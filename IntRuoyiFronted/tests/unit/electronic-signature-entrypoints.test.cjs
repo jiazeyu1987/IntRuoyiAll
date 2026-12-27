@@ -15,9 +15,21 @@ const components = new Map()
 const binding = (tag, name, directive = 'bind') => tag.props
   .find(prop => prop.name === directive && prop.arg?.content === name)?.exp?.content
 
-// The caller may provide the identity scope, but the shared field must resolve
-// the signer's method and own the time session. Inspect keys even if values are dynamic.
-function checkInputBindings(tag) {
+// 退回整改由原员工签名，不能读当前登录组长的设置。只接受按本次事件读取的原员工设置。
+// 密码与 PIN 交叉、失效设置和过期响应由 team-leader-return-correction-signature.test.mjs 实测。
+const correctionEntry = 'views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitCorrection'
+function checkCorrectionSigner(prop, view) {
+  assert.ok(ts.isPropertyAssignment(prop) && prop.initializer.getText() === 'correctionCredentialType',
+    '业务页不能替换原员工签名方式')
+  const load = view.definitions.get('loadProductionCorrectionCredentialType').getText()
+  assert.match(load, /if \(!requiresOwnProductionReturnCorrection\(event\)\) return undefined/)
+  assert.match(load, /const settings = await getProductionReportCorrectionSignatureSettings\(event\.id\)\s+if /)
+  assert.match(load, /return settings\.credentialType\s*\}$/)
+  const open = view.definitions.get('openCorrection').getText()
+  assert.match(open, /const credentialType = await loadProductionCorrectionCredentialType\(current\)\s+if \(!isCurrent\(\)\) return\s+correctionCredentialType\.value = credentialType\s+await openProductionCorrection\(current,/)
+}
+
+function checkInputBindings(tag, ref, view) {
   const attrs = binding(tag, 'input-attrs')
   if (!attrs) return
   const source = ts.createSourceFile('dialog.ts', 'const attrs = ' + attrs, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
@@ -26,6 +38,10 @@ function checkInputBindings(tag) {
   for (const prop of init.properties) {
     assert.ok(prop.name && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)), '签名属性名必须可核对')
     const key = prop.name.text.replaceAll('-', '').toLowerCase()
+    if (key === 'credentialtype' && ref === correctionEntry) {
+      checkCorrectionSigner(prop, view)
+      continue
+    }
     assert.ok(!['credentialtype', 'credentialonly', 'signature', 'modelvalue'].includes(key),
       '业务页不能替换签名方式、时间会话或凭据绑定 ' + prop.name.text)
   }
@@ -92,7 +108,7 @@ for (const file of files) {
       assert.ok(binding(tag, 'credential', 'model') ||
         (binding(tag, 'credential') && binding(tag, 'update:credential', 'on')), '签名凭据须双向绑定')
       assert.notEqual(binding(tag, 'signing'), 'false', '签名流程被禁用')
-      checkInputBindings(tag)
+      checkInputBindings(tag, ref, view)
       const target = forwardedSessions[file + '#' + session]
       let owner = view
       let fields = session
@@ -120,4 +136,17 @@ test('a business dialog cannot freeze a PIN/password selection or disable its ti
     const tag = { props: [{ name: 'bind', arg: { content: 'input-attrs' }, exp: { content: attrs } }] }
     assert.throws(() => checkInputBindings(tag), /业务页不能替换|签名属性名必须可核对/)
   }
+})
+
+test('退回整改不能指定固定方式、登录人方式或替换原员工签名设置来源', () => {
+  const view = component(correctionEntry.split('#')[0])
+  const tag = value => ({ props: [{ name: 'bind', arg: { content: 'input-attrs' },
+    exp: { content: '{ credentialType: ' + value + ' }' } }] })
+  for (const value of ["'PIN'", "'PASSWORD'", 'loginUserMode', "correctionCredentialType || 'PIN'"]) {
+    assert.throws(() => checkInputBindings(tag(value), correctionEntry, view), /不能替换原员工签名方式/)
+  }
+  const definitions = new Map(view.definitions)
+  definitions.set('loadProductionCorrectionCredentialType', { getText: () => 'async () => getSignatureSettings()' })
+  assert.throws(() => checkInputBindings(tag('correctionCredentialType'), correctionEntry, { definitions }), assert.AssertionError)
+  assert.throws(() => checkInputBindings(tag('correctionCredentialType'), 'other#submitCorrection', view), /业务页不能替换/)
 })

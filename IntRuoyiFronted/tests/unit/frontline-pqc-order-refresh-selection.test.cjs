@@ -11,7 +11,8 @@ function makeRefresh(state, orders, chosen, lastId, errors = []) {
   pqcPatrolRoundCreating:{value:false}, pqcAppendDialog:{value:undefined}, selectedPqcBusinessDate:{value:''},
   selectInitialPqcTaskScope(){}, applyPqcTaskLocks(){}, isFrontlinePqcProcess:()=>false, readLastSelectedPqcActiveOrderId:()=>lastId,
   loadFrontlinePqcActiveOrders:orders, handleSelectActiveOrder:async o=>{chosen.push(o);state.selectedActiveOrder=o},
-  ProFeedbackApi:{getPqcProcesses:async()=>[]}, showFrontlineError:error=>errors.push(error)
+  ProFeedbackApi:{getPqcProcesses:async()=>[]}, showFrontlineError:error=>errors.push(error),
+  clearUnavailablePqcActiveOrder:()=>errors.push(state.lastError || '当前订单已不可用，请重新选择订单。')
  }
  return Function(...Object.keys(bindings),refreshCode+';return refreshPqcActiveOrdersAndEnsureSelection')(...Object.values(bindings))
 }

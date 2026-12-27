@@ -3,6 +3,7 @@ const { test } = require('node:test')
 const { readFileSync } = require('node:fs')
 const ts = require('typescript')
 const vue = require('vue')
+const { renderToString } = require('vue/server-renderer')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 
 function component(file) {
@@ -54,6 +55,11 @@ test('selecting production days carries both approved totals and never accepts t
   await form.submit()
   assert.equal(sent[0].initialQuantity, 7000)
   assert.equal(sent[0].quantity, 5000)
+  form.open({ ...process, productionDays: undefined }, task, false)
+  assert.match(form.error.value, /未返回分日生产数据/)
+  assert.equal(form.available.value.length, 0)
+  form.open({ ...process, productionDays: [] }, task, false)
+  assert.match(form.error.value, /暂无已审核通过的生产报工/)
   form.open({ ...process, productionDays: [], productionProblem: '未配置' }, task, false)
   assert.equal(form.error.value, '未配置')
   await form.submit()
@@ -120,4 +126,47 @@ test('a production change updates only the pending quantity, keeping signed figu
   refresh(selected, refreshed)
   assert.equal(pending.productionEvidence, undefined)
   assert.equal(pending.reportedDailyQuantity, undefined)
+
+  const returned = { ...signed, taskStatus: 'PENDING', returnedSubmission: { row: { rejectedReviewId: 31 } } }
+  refresh({ pqcTaskOptions: [returned] }, { pqcTaskOptions: [
+    { ...returned, productionNotice: '生产已撤回' }
+  ] })
+  assert.equal(returned.productionNotice, '生产已撤回')
+  assert.equal(returned.dailyProductionQuantity, 7000)
+  assert.equal(returned.productionEvidence, 'original')
+})
+
+function dailyQuantityCell() {
+  const { descriptor } = parse(readFileSync(__dirname + '/FrontlineFixedTemplatePanel.vue', 'utf8'))
+  const template = descriptor.template.content
+  const start = template.indexOf('<small v-if="row.inspectionDay">')
+  const end = template.indexOf('</small>', start)
+  assert.ok(start >= 0 && end > start)
+  const render = vue.compile(template.slice(start, end + '</small>'.length))
+  return async (dailySource, productionProblem) => {
+    const row = { inspectionDay: '2026-12-26', dailySource, process: { productionProblem } }
+    const html = await renderToString(vue.createSSRApp({ render, setup: () => ({ row }) }))
+    return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+  }
+}
+
+test('a rejected inspection keeps the signed daily quantity while editable and after re-signing', async () => {
+  const display = dailyQuantityCell()
+  const signed = { dailyProductionQuantity: 250, taskStatus: 'SUBMITTED', productionEvidence: 'original' }
+  const returned = { ...signed, taskStatus: 'PENDING', returnedSubmission: { row: { rejectedReviewId: 31 } } }
+  assert.equal(await display(signed), '2026-12-26 250 支')
+  assert.equal(await display(returned), '2026-12-26 250 支')
+  assert.equal(await display({ ...returned, productionNotice: '生产已撤回' }), '2026-12-26 250 支')
+  const resubmitted = { ...returned, returnedSubmission: undefined, taskStatus: 'SUBMITTED', currentReviewStatus: 'PENDING' }
+  assert.equal(await display(resubmitted), '2026-12-26 250 支')
+  assert.equal(await display({ ...resubmitted, taskStatus: 'CONFIRMED', currentReviewStatus: 'APPROVED',
+    productionNotice: '生产已补报' }), '2026-12-26 250 支')
+})
+
+test('an unsigned inspection shows live approved output and never reuses a withdrawn daily quantity', async () => {
+  const display = dailyQuantityCell()
+  const pending = { dailyProductionQuantity: 100, taskStatus: 'PENDING' }
+  assert.equal(await display({ ...pending, reportedDailyQuantity: 250 }), '2026-12-26 250 支')
+  assert.equal(await display(pending), '2026-12-26 暂无有效报工')
+  assert.equal(await display(pending, '请先在工艺路线中配置产量来源'), '2026-12-26 请先在工艺路线中配置产量来源')
 })

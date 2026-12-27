@@ -198,9 +198,7 @@
 
         <el-result v-if="releaseResult" icon="success" title="生产放行完成">
           <template #sub-title>
-            <span data-pqc-production-release-batch-execution-id>
-              批次执行 {{ releaseResult.batchExecutionId }} 已完成生产放行，已提交上市放行。
-            </span>
+            <span data-pqc-production-release-success>已提交上市放行。</span>
           </template>
         </el-result>
 

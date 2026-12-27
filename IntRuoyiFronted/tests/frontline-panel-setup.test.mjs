@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { parse } from 'vue/compiler-sfc'
 import * as vue from 'vue'
+import mitt from 'mitt'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -25,14 +26,20 @@ function loadModule(path, imports) {
   return exports
 }
 const codes = loadModule('../src/api/mes/pro/feedbackFrontlineTemplate.ts', {})
+const { createSignature } = loadModule('../src/components/SignatureCredentialInput/signatureTime.ts', {})
 const template = loadModule('../src/views/mes/pro/feedback/frontlineTemplate.ts', codes)
 const { ALL_PQC_RANGES } = loadModule('../src/views/mes/pro/processpool/qaBatchRanges.ts', {})
+const { MES_OUTPUT_RULES_RECALCULATED } = loadModule('../src/views/mes/pro/shared/scheduleEvents.ts', {})
 
 function panelTest(mode, name, verify) {
   test(name, async () => {
     const errors = [], scope = vue.effectScope()
+    const emitter = mitt()
     const deps = {
       ...vue,
+      useEmitt: () => ({ emitter }),
+      MES_OUTPUT_RULES_RECALCULATED,
+      createSignature,
       defineProps: () => ({ mode }), withDefaults: (props, defaults) => ({ ...defaults, ...props }),
       onMounted() {}, onUnmounted() {}, onBeforeUnmount() {}, onDeactivated() {},
       watch: (source, callback, options) => vue.watch(source, (...args) => {

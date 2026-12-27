@@ -33,7 +33,7 @@ export const validateMaterialGroups = (
     const name = `${label}第${index + 1}组`
     if (!['ALL', 'ANY', 'ORDER_LIST', 'MODEL'].includes(mode)) throw new Error(`${name}规则无效`)
     if (!materialIds.length) throw new Error(`${name}请选择物料`)
-    if (mode !== 'ALL' && materialIds.length < 2) throw new Error(`${name}至少需要两种候选物料`)
+    if ((mode === 'ANY' || mode === 'MODEL') && materialIds.length < 2) throw new Error(`${name}至少需要两种候选物料`)
     const models = new Set<string>()
     for (const value of materialIds) {
       const id = memberId(value)

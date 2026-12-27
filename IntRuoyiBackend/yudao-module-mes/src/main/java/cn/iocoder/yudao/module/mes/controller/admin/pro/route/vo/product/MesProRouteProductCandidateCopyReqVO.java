@@ -16,6 +16,9 @@ public class MesProRouteProductCandidateCopyReqVO {
     @NotNull(message = "路线候选版本编号不能为空")
     private Long routeVersionId;
 
+    @Schema(description = "页面已加载的候选版本快照指纹")
+    private String expectedRouteSnapshotSha256;
+
     @Schema(description = "源产品物料编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "源产品物料编号不能为空")
     private Long sourceItemId;

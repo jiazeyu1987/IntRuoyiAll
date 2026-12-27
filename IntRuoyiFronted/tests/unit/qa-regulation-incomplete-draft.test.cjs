@@ -30,7 +30,11 @@ function editor() {
       lifecycleStatus: 'DRAFT', versionNo: 'A/1', finalInspectionNotApplicableReason: '' }),
     resolveDccProjectId: String, resolveQaRegulationDraftVersionNoForSave: () => 'A/1',
     qaActiveTab: ref('overview'), qaEquipmentAutoSaving: ref(false), qaEquipmentDirtyRows: new Set(),
-    qaRegulationPublishing: ref(false), qaInspectionTypeRules: [{ key: 'FINAL', required: false }],
+    qaRegulationPublishing: ref(false), qaInspectionTypeRules: reactive([
+      { key: 'FIRST', inspectionType: 'FIRST', required: true },
+      { key: 'PATROL', inspectionType: 'PATROL', required: true },
+      { key: 'FINAL', inspectionType: 'FINAL', required: false }
+    ]),
     commonRegulationBindingRows: ref([]), commonRegulationBindingLoading: ref(false),
     commonRegulationBindingLoadError: ref(''), commonRegulationVersionOptionsLoading: ref(false),
     commonRegulationVersionOptionsLoadError: ref(''), qaCurrentConfigurationLoading: ref(false),
@@ -52,12 +56,48 @@ test('new project saves real identity only; no invented type, decision, stage, s
   assert.deepEqual(payload.processes[0].items[0], { itemSort: 1, itemCode: 'A-1', itemName: '外观', applicableInspectionTypes: [] })
   h.qaRegulationItems.value = h.flattenQaRegulationProcesses(payload.processes)
   assert.deepEqual(h.qaMissingFields.value.map(f => f.field), ['finalInspectionNotApplicableReason', 'standardText',
-    'samplingPlanText', 'inspectionMethod', 'inspectionTool', 'resultType', 'critical', 'applicableInspectionTypes'])
+    'samplingPlanText', 'inspectionMethod', 'inspectionTool', 'resultType', 'critical', 'applicableInspectionTypes',
+    'inspectionTypeCoverage.FIRST', 'inspectionTypeCoverage.PATROL'])
   assert.equal(h.qaRegulationItems.value[0].critical, undefined)
   await h.runQaPublishPrecheck()
-  assert.match(h.warnings[0], /8 项待补/)
+  assert.match(h.warnings[0], /10 项待补/)
   assert.match(page, /qaRegulationSaving \|\| qaPublishBlockers.length > 0/)
   assert.match(page, /buildQaRegulationSavePayload\(true\)/)
+})
+
+function completeRow(itemCode, types, processCode = 'WASH', processName = '清洗') {
+  return { processCode, processName, sort: 1, items: [{ itemSort: 1, itemCode, itemName: '外观',
+    standardText: '表面清洁', samplingPlanText: '按规程抽样', inspectionMethod: '目视检查', inspectionTool: '目测',
+    resultType: 'BOOLEAN', critical: false, applicableInspectionTypes: types,
+    firstInspectionQuantity: 3, inspectionLevel: 'I', aql: 0.4 }] }
+}
+
+test('a first-only draft can be saved while precheck names the missing patrol type and current process', async () => {
+  const h = editor()
+  h.qaRegulationDraft.finalInspectionNotApplicableReason = '本产品不适用末检'
+  h.qaRegulationItems.value = h.flattenQaRegulationProcesses([completeRow('WASH-01', ['FIRST'])])
+  assert.deepEqual(h.buildQaRegulationSavePayload(true).processes[0].items[0].applicableInspectionTypes, ['FIRST'])
+  assert.deepEqual(h.qaMissingFields.value.map(issue => issue.field), ['inspectionTypeCoverage.PATROL'])
+  assert.match(h.qaMissingFields.value[0].detail, /巡检（PATROL）[\s\S]*清洗（WASH）/)
+  await h.runQaPublishPrecheck()
+  assert.match(h.warnings[0], /巡检（PATROL）[\s\S]*清洗（WASH）/)
+  assert.equal(h.qaRegulationPublishing.value, false)
+  assert.equal(h.qaPublishBlockers.value.length, 1)
+  Object.assign(h.qaRegulationItems.value[0], { patrolInspectionEnabled: true })
+  assert.deepEqual(h.qaMissingFields.value, [])
+  assert.deepEqual(h.qaPublishBlockers.value, [])
+})
+
+test('type coverage applies to the complete regulation and preserves process-specific inspection stages', () => {
+  const h = editor()
+  h.qaRegulationDraft.finalInspectionNotApplicableReason = '本产品不适用末检'
+  h.qaRegulationItems.value = h.flattenQaRegulationProcesses([
+    completeRow('WASH-01', ['FIRST']), completeRow('PACK-01', ['PATROL'], 'PACK', '包装')
+  ])
+  assert.deepEqual(h.qaMissingFields.value, [])
+  assert.deepEqual(h.qaPublishBlockers.value, [])
+  h.qaInspectionTypeRules[1].required = false
+  assert.match(h.qaMissingFields.value[0].detail, /包装（PACK）[\s\S]*巡检（PATROL）[\s\S]*未启用/)
 })
 
 test('conditional fields are independent, including zero lower limit, false critical and missing quantities', () => {

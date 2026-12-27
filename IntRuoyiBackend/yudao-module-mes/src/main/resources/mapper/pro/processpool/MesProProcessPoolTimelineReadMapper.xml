@@ -59,11 +59,29 @@
         END
     </sql>
 
+    <sql id="SubmittedAt">
+        <choose>
+            <when test="_parameter.containsKey('reqVO') and reqVO.eventType == 'PRODUCTION_SUBMIT'">
+                pool_event.server_submit_time
+            </when>
+            <otherwise>
+                <bind name="submittedAtSql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesPqcSubmissionTimeSql@SUBMITTED_AT"/>
+                ${submittedAtSql}
+            </otherwise>
+        </choose>
+    </sql>
+
+    <sql id="SubmissionTimeColumns">
+        <bind name="hasResubmissionSql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesPqcSubmissionTimeSql@HAS_RESUBMISSION"/>
+        <include refid="SubmittedAt"/> AS submittedAt,
+        CASE WHEN ${hasResubmissionSql} THEN pool_event.server_submit_time END AS initialSubmittedAt
+    </sql>
+
     <sql id="TimelineColumns">
         pool_event.id AS id,
         pool_event.event_type AS eventType,
         pool_event.pool_id AS processPoolId,
-        pool_event.server_submit_time AS submittedAt,
+        <include refid="SubmissionTimeColumns"/>,
         pool_event.device_account_id AS loginUserId,
         NULL AS loginUserName,
         pool_event.actual_employee_id AS actualEmployeeUserId,
@@ -263,8 +281,8 @@
             </choose>
         </if>
         <if test="reqVO.submittedAtStart != null and reqVO.submittedAtEnd != null">
-            AND pool_event.server_submit_time <![CDATA[>=]]> #{reqVO.submittedAtStart}
-            AND pool_event.server_submit_time <![CDATA[<]]> #{reqVO.submittedAtEnd}
+            AND <include refid="SubmittedAt"/> <![CDATA[>=]]> #{reqVO.submittedAtStart}
+            AND <include refid="SubmittedAt"/> <![CDATA[<]]> #{reqVO.submittedAtEnd}
         </if>
         <if test="reqVO.employeeUserId != null">
             AND pool_event.actual_employee_id = #{reqVO.employeeUserId}
@@ -377,7 +395,9 @@
                                        WHEN group_review.review_status = 'REJECTED' THEN 0
                                        WHEN group_review.review_status IS NULL OR group_review.review_status = 'PENDING' THEN 1
                                        ELSE 2
-                                   END, group_event.id DESC
+                                   END,
+                                   <bind name="groupResubmittedAtSql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesPqcSubmissionTimeSql@GROUP_RESUBMITTED_AT"/>
+                                   ${groupResubmittedAtSql} DESC, group_event.id DESC
                                ) AS group_rank
                         FROM mes_pro_process_pool_event group_event
                         <if test="reqVO.eventIds != null and reqVO.eventIds.size() > 0">
@@ -775,7 +795,7 @@
                 </if>
                 <include refid="ListFilterPayloadJoins"/>
         WHERE <include refid="TimelineFilters"/>
-                ORDER BY pool_event.server_submit_time DESC, pool_event.id DESC
+                ORDER BY <include refid="SubmittedAt"/> DESC, pool_event.id DESC
                 LIMIT #{offset}, #{reqVO.pageSize}
             )
         </if>
@@ -871,7 +891,7 @@
             <include refid="ListFilterPayloadJoins"/>
         WHERE <include refid="TimelineFilters"/>
         </if>
-        ORDER BY pool_event.server_submit_time DESC, pool_event.id DESC
+        ORDER BY submittedAt DESC, pool_event.id DESC
         <if test="reqVO.eventType != 'PRODUCTION_SUBMIT' and reqVO.eventType != 'PQC_INSPECTION'">
             LIMIT #{offset}, #{reqVO.pageSize}
         </if>
@@ -939,7 +959,7 @@
     <select id="selectPqcProcessSubmissions"
             resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO$PqcProcessSubmission">
         SELECT pool_event.id,
-               pool_event.server_submit_time AS submittedAt,
+               <include refid="SubmissionTimeColumns"/>,
                COALESCE(NULLIF(inspector.nickname, ''), NULLIF(inspector.username, '')) AS actualEmployeeUserName,
                task.inspection_type AS inspectionType,
                task.round_no AS roundNo,
@@ -977,7 +997,7 @@
                     </include>
             </otherwise>
         </choose>
-        ORDER BY pool_event.server_submit_time, pool_event.id
+        ORDER BY submittedAt, pool_event.id
     </select>
 
     <select id="selectPqcSubmissionGroupPayloadsByGroupIds"

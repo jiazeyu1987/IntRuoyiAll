@@ -35,8 +35,10 @@ assert.match(rows, /productionMaterialDrafts\[material.key\]\.outputQuantity \?\
 assert.match(rows, /@input="updateProductionOutputQuantity\(material.key, \$event\)"/)
 assert.match(rows, /@click="adjustProductionOutputQuantity\(material.key, -1\)"/)
 assert.match(rows, /@click="adjustProductionOutputQuantity\(material.key, 1\)"/)
-assert.match(rows, /@focusin="switchProductionMaterial\(material.key\)"/,
-  'The shared loss and device panels must follow the focused row without a separate click.')
+assert.doesNotMatch(rows, /@focusin=/,
+  'Editing an output quantity must not silently change loss attribution.')
+assert.match(panel, /aria-label="损耗及设备所属物料"[\s\S]*@change="switchProductionMaterial/)
+assert.match(panel, /<option disabled value="">请选择所属物料<\/option>/)
 assert.match(panel, /const switchProductionMaterial[\s\S]*persistActiveProductionMaterialDraft\(\)[\s\S]*restoreProductionMaterialDraft\(materialKey\)/)
 assert.match(panel, /const resolveProductionProgressQuantity[\s\S]*if \(materials\.length === 0\) return submittedProductionQuantity\.value/)
 assert.match(panel, /const buildProductionFormalSubmitConfirmation[\s\S]*outputQuantity: resolveProductionProgressQuantity\(materialDetails\)/)

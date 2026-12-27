@@ -1526,6 +1526,12 @@ class MesReportAllocationCommandServiceTest {
         verify(reviewMapper).insert(reviewCaptor.capture());
         assertEquals(MesProcessPoolSubmissionReviewDO.STATUS_REJECTED, reviewCaptor.getValue().getReviewStatus());
         assertEquals("数量与现场不符", reviewCaptor.getValue().getReviewRemark());
+        assertTrue(reviewCaptor.getValue().withdrawsProductionApproval());
+        assertEquals(7301L, JsonUtils.parseTree(reviewCaptor.getValue().getReviewSignatureSnapshotJson())
+                .path("withdrawnApprovalId").longValue());
+        verify(signatureService).recordTeamLeaderReviewSignature(3001L, "reject-pass",
+                "组长撤回生产报工批准:PRODUCTION:1001", "PROCESS_POOL_EVENT", 1001L,
+                "撤回批准 #7301（生产报工）");
         assertInitialReviewContentEvidence(reviewCaptor.getValue(), event);
         ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
         verify(gxpAuditService).append(auditCaptor.capture());
@@ -1706,6 +1712,8 @@ class MesReportAllocationCommandServiceTest {
         Long reviewId = service.rejectProductionSubmission(1001L, 3001L, "不合格", "reject-pass", MesProductionDisplayedContextFixture.displayed(service, 1001L));
 
         assertEquals(7402L, reviewId);
+        verify(signatureService).recordTeamLeaderReviewSignature(3001L, "reject-pass",
+                "组长驳回生产报工:PRODUCTION:1001", "PROCESS_POOL_EVENT", 1001L, "生产报工组长驳回");
         verify(allocationMapper).supersedeCurrentRows(List.of(7101L), 2);
         verify(quantityFragmentService).rebuildForVersion(event, 2, List.of());
         verify(completionService).reconcileAffectedAllocations(event, List.of(current));

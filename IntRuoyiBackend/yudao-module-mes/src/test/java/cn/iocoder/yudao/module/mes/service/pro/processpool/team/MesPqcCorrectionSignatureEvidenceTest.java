@@ -165,10 +165,37 @@ class MesPqcCorrectionSignatureEvidenceTest {
                 new ElectronicSignatureVerificationDTO(SIGNATURE, "VALID", evidence.contentHash(), evidence.contentHash(),
                         evidence.evidenceHash(), evidence.evidenceHash(), "SHA-256", "v1",
                         "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", "CONSISTENT", "CONSISTENT", "SERVER_CLOCK", "NOT_BOUND",
-                        "CONSISTENT", List.of(), LocalDateTime.of(2026, 10, 7, 12, 0), "V1"));
+                        "CONSISTENT", List.of(), LocalDateTime.of(2026, 10, 7, 12, 0), evidence.evidenceFormatVersion()));
     }
 
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void releasedV1CorrectionSignatureRemainsReadableWithoutChangingFrozenEvidence(boolean developmentDisabled) {
+        String previousChallenge = com.alibaba.fastjson.JSON.parseObject(evidence.canonicalContentJson())
+                .getString("signatureChallengeHash");
+        String previousHash = evidence.contentHash();
+        String challenge = MesCorrectionBaselineGuard.challenge(EVENT, BEFORE_PAYLOAD, SIGNED_PAYLOAD, REASON);
+        evidence = signatureEvidence(SIGNATURE, 344L, "FIELD_CHANGE", null, null, challenge, REASON, "V1");
+        audit.setSignatureContentHash(evidence.contentHash());
+        audit.setEvidenceManifestJson(audit.getEvidenceManifestJson().replace(previousChallenge, challenge)
+                .replace(previousHash, evidence.contentHash()).replace("SIGNED_CORRECTION_REQUEST_V3", "SIGNED_CORRECTION_REQUEST_V2"));
+        var original = evidence;
+        try (var mode = mockStatic(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.class,
+                CALLS_REAL_METHODS)) {
+            mode.when(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode::disabled).thenReturn(developmentDisabled);
+            var team = service.getTeam(341L, ACTIVE_ORDER, SIGNATURE);
+            var history = service.getBatch(800L, null, SIGNATURE);
+            assertSame(original, team.evidence());
+            assertSame(original, history.evidence());
+            assertEquals("V1", history.verification().evidenceFormatVersion());
+            assertEquals(original.contentHash(), history.evidence().contentHash());
+            assertEquals(original.evidenceHash(), history.evidence().evidenceHash());
+            assertEquals(original.canonicalContentJson(), history.evidence().canonicalContentJson());
+            assertEquals(original.signedAt(), history.evidence().signedAt());
+        }
+        if (developmentDisabled) verifyNoInteractions(auditEventMapper);
+    }
 
     @Test void approvedPqcCorrectionReadsFieldChangeThroughFormalRevisionAndAudit() {
         assertEquals(MesProBatchRecordExecutionFieldAuditHasher.sha256("CORRECTION_V3|" + EVENT + "|0|"
@@ -417,7 +444,7 @@ class MesPqcCorrectionSignatureEvidenceTest {
         when(signatureQueryService.verifyEvidence(SIGNATURE)).thenReturn(new ElectronicSignatureVerificationDTO(
                 SIGNATURE, "MISMATCH", evidence.contentHash(), "changed", evidence.evidenceHash(), "changed", "SHA-256", "v1",
                 "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", "MISMATCH", "CONSISTENT", "SERVER_CLOCK", "NOT_BOUND",
-                "CONSISTENT", List.of("DIGEST_MISMATCH"), LocalDateTime.of(2026, 10, 7, 12, 0), "V1"));
+                "CONSISTENT", List.of("DIGEST_MISMATCH"), LocalDateTime.of(2026, 10, 7, 12, 0), evidence.evidenceFormatVersion()));
         assertThrows(IllegalStateException.class, () -> service.getTeam(341L, ACTIVE_ORDER, SIGNATURE));
     }
 
@@ -1001,15 +1028,33 @@ class MesPqcCorrectionSignatureEvidenceTest {
 
     private ElectronicSignatureEvidenceDTO signatureEvidence(Long id, Long actor, String action, String sourceType,
                                                               Long sourceId, String challenge, String reason) {
+        return signatureEvidence(id, actor, action, sourceType, sourceId, challenge, reason,
+                Set.of("FIELD_CHANGE", "PQC_PATROL_ROUND_CORRECTION").contains(action) ? "V2" : "V1");
+    }
+
+    private ElectronicSignatureEvidenceDTO signatureEvidence(Long id, Long actor, String action, String sourceType,
+                                                              Long sourceId, String challenge, String reason, String format) {
         String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, action, null, null,
                 null, null, null, null, null, sourceType, sourceId, null, null, null, null, null, challenge);
         String version = MesProBatchRecordExecutionFieldAuditHasher.sha256(subject);
         var snapshot = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
                 actor, "MES", action, "MES_BATCH_RECORD", subject, version, reason));
-        String hash = MesProBatchRecordExecutionFieldAuditHasher.sha256(snapshot.canonicalContentJson());
+        String canonical = snapshot.canonicalContentJson();
+        if ("V2".equals(format)) {
+            var content = (ObjectNode) JsonUtils.parseTree(canonical);
+            content.put("evidenceFormatVersion", "V2").put("commandHashVersion", "V2");
+            content.putObject("signatureIdentity").put("domain", "SYSTEM_USER")
+                    .put("tenantId", "1").put("signerId", actor.toString()).put("operatorId", actor.toString())
+                    .put("displayName", "正式补正人员");
+            content.putObject("signatureTime");
+            content.putObject("signatureImage");
+            content.putObject("nodePosition");
+            canonical = content.toString();
+        }
+        String hash = MesProBatchRecordExecutionFieldAuditHasher.sha256(canonical);
         return new ElectronicSignatureEvidenceDTO(id, "MES", action, "MES_BATCH_RECORD", subject, version,
                 actor, action, "业务签名", reason, SIGNED_AT, "time", "SESSION_PLUS_PASSWORD", hash,
                 "evidence-" + id, "SHA-256", "v1", "p1", "VALID", null, null, null, null,
-                snapshot.canonicalContentJson(), null, null, null, "正式补正人员", "Asia/Shanghai", null, "V1");
+                canonical, null, null, null, "正式补正人员", "Asia/Shanghai", null, format);
     }
 }

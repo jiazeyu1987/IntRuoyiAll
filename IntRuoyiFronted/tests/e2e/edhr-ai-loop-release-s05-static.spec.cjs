@@ -28,7 +28,7 @@ for (const selector of [
   'data-pqc-production-release-signature-password',
   'data-pqc-production-release-approval-opinion',
   'data-pqc-production-release-confirm',
-  'data-pqc-production-release-batch-execution-id'
+  'data-pqc-production-release-success'
 ]) {
   assert.match(pqcReleasePage, new RegExp(selector), `PQC production release page missing ${selector}`)
 }

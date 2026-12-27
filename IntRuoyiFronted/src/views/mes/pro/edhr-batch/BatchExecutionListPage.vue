@@ -304,8 +304,8 @@
     >
       <template #header><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
       <dl v-if="releaseTarget" class="edhr-detail-summary" aria-label="上市放行对象">
-        <div><dt>工单号</dt><dd>{{ releaseTarget.workOrderCode }}</dd></div>
-        <div><dt>批号</dt><dd>{{ releaseTarget.batchCode }}</dd></div>
+        <div><dt>订单号</dt><dd>{{ releaseTarget.workOrderCode }}</dd></div>
+        <div><dt>批次号</dt><dd>{{ releaseTarget.batchCode }}</dd></div>
       </dl>
       <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
       <MarketReleaseNegativeDecision
@@ -1716,7 +1716,7 @@ const readMarketReleaseTarget = (preview: ApprovalReviewPreview): MarketReleaseT
   const task = data?.workTask
   if (typeof batch?.workOrderCode !== 'string' || !batch.workOrderCode.trim() ||
       typeof batch.batchCode !== 'string' || !batch.batchCode.trim()) {
-    throw new Error('上市放行签署资料缺少工单号或批号，无法签署。')
+    throw new Error('上市放行签署资料缺少订单号或批次号，无法签署。')
   }
   if (data.scopeCode !== 'EDHR_RELEASE' || release.releaseStatus !== 'PENDING_APPROVAL' ||
       ![task?.id, release.id, batch.id, batch.workOrderId].every(id => typeof id === 'string' && /^[1-9]\d*$/.test(id)) ||
@@ -1757,7 +1757,7 @@ const loadMarketReleasePreview = async (
   }
   const target = readMarketReleaseTarget(preview)
   if (!matchesMarketReleaseTarget(target, batch, context)) {
-    throw new Error('签署资料与当前工单、批号或放行任务不一致，请刷新后重新核对。')
+    throw new Error('签署资料与当前订单、批次号或放行任务不一致，请刷新后重新核对。')
   }
   return { ...preview, target }
 }
@@ -2099,7 +2099,7 @@ const submitRelease = async () => {
   if (!matchesMarketReleaseTarget(preview.target, batch, context)) {
     releasePreview.value = undefined
     releaseForm.password = ''
-    releaseError.value = '上市放行对象已变化，请重新打开后核对工单号和批号。'
+    releaseError.value = '上市放行对象已变化，请重新打开后核对订单号和批次号。'
     return
   }
   const scopeKey = marketReleaseWriteScope(context)

@@ -664,6 +664,7 @@ export interface TeamLeaderActiveOrderInputMaterialDetailRespVO {
   sourcePickListDocuments: TeamLeaderActiveOrderPickListDocumentRespVO[]
   sourceSnapshotHash?: string
   sourceMatchWarning?: string
+  routeOutputProcessNames?: string[]
 }
 
 export interface ReviewPickTrace {
@@ -1469,10 +1470,14 @@ export const syncTeamLeaderProductionOrder = async (code: string) => {
   })
 }
 
-export const addTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderAddReqVO) => {
+export const addTeamLeaderActiveOrder = async (
+  data: TeamLeaderActiveOrderAddReqVO,
+  options?: { ignoreErrorMessage?: boolean }
+) => {
   return await request.post<TeamLeaderActiveOrderAddRespVO>({
     url: '/mes/pro/process-pool/team-leader/active-order/add',
-    data
+    data,
+    ignoreErrorMessage: options?.ignoreErrorMessage
   })
 }
 

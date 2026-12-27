@@ -42,12 +42,38 @@ class MesActiveOrderSignatureEvidenceServiceTest {
     @Mock cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper workTaskMapper;
     @Mock cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper batchMapper;
     @Mock cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper revisionMapper;
+    @Mock MesActiveOrderCorrectionEvidenceService correctionEvidence;
     @InjectMocks MesActiveOrderSignatureEvidenceService service;
 
     @BeforeEach void verifiedPort() {
         cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.stubInspection(signatureQueryService);
         cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(service, signatureQueryService, 1L);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "nonconformanceReviewService", nonconformanceReviewService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "correctionEvidence", correctionEvidence);
+    }
+
+    @Test void displayedResubmissionSignatureUsesItsExactVerifiedRevisionBinding() {
+        var signature = new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignatureId(9002L)
+                .setSignerName("重新签署的检验员").setRole("PQC_RESUBMIT");
+        var detail = new MesTeamLeaderActiveOrderDetail().setActiveOrderId(8101L).setPqcSubmissions(List.of(
+                new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail().setSubmittedEventIds(List.of(61L))
+                        .setSubmitterSignatures(List.of(signature))));
+        var revision = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO()
+                .setId(101L).setEventId(61L).setRevisionSignatureId(9002L);
+        var evidence = mock(ElectronicSignatureEvidenceDTO.class);
+        var verified = new MesCorrectionSignatureEvidenceReader.Verified(evidence, null, "重新签署的检验员", List.of());
+        when(teamDetailService.getDetail(3001L, 8101L)).thenReturn(detail);
+        when(revisionMapper.selectBySignatureId(9002L)).thenReturn(revision);
+        when(correctionEvidence.verifyRelated(detail, revision)).thenReturn(verified);
+        var result = service.getTeam(3001L, 8101L, 9002L);
+        assertSame(evidence, result.evidence());
+        assertEquals("重新签署的检验员", result.signerName());
+        verify(correctionEvidence).verifyRelated(detail, revision);
+        verify(signatureQueryService, never()).inspect(9002L);
+        detail.getPqcSubmissions().get(0).setReviewerSignatures(List.of(
+                new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignatureId(9002L).setRole("FORM_REVIEW")));
+        assertThrows(RuntimeException.class, () -> service.getTeam(3001L, 8101L, 9002L));
+        verify(correctionEvidence, times(1)).verifyRelated(detail, revision);
     }
 
     @ParameterizedTest

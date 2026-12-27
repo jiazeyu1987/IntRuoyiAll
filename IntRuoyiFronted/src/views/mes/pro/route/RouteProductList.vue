@@ -172,7 +172,7 @@
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { CommonStatusEnum } from '@/utils/constants'
-import { ProRouteProductApi, type ProRouteProductVO } from '@/api/mes/pro/route/product'
+import { ProRouteProductApi, type ProRouteProductVO, type RouteProductSaveReceipt } from '@/api/mes/pro/route/product'
 import { ProRouteApi, type MesRouteId, type RouteVersionEditContext } from '@/api/mes/pro/route'
 import { MdItemApi, type MdItemVO } from '@/api/mes/md/item'
 import RouteProductBomList from './RouteProductBomList.vue'
@@ -185,9 +185,11 @@ const props = defineProps<{
   formType: string
   submitting?: boolean
   routeVersionEditContext?: RouteVersionEditContext
+  getRouteSnapshotSha256: (routeVersionId: MesRouteId) => Promise<string>
 }>()
 const emit = defineEmits<{
   'request-submit': []
+  'candidate-saved': [receipt: RouteProductSaveReceipt]
 }>()
 
 const { t } = useI18n() // 国际化
@@ -275,8 +277,15 @@ const submitSelectedProducts = async (items: MdItemVO[]) => {
       if (props.routeId !== routeId || requireCandidateRouteVersionId('产品批量关联') !== routeVersionId) {
         throw new Error('路线版本已切换，请重新打开编号选择器')
       }
-      await ProRouteProductApi.createRouteProduct({ routeId, routeVersionId, itemId: item.id })
+      const receipt = await ProRouteProductApi.saveCandidateRouteProduct({
+        routeId, routeVersionId, itemId: item.id,
+        expectedRouteSnapshotSha256: await props.getRouteSnapshotSha256(routeVersionId)
+      })
+      emit('candidate-saved', receipt)
       completed++
+      if (props.routeId !== routeId || requireCandidateRouteVersionId('产品批量关联') !== routeVersionId) {
+        throw new Error('路线版本已切换，已保存的关联保留在原版本，请重新打开编号选择器')
+      }
       list.value.push({ routeId, routeVersionId, itemId: item.id, itemCode: item.code, itemName: item.name })
     }
     list.value = await ProRouteProductApi.getRouteProductListByRoute(routeId, routeVersionId)
@@ -486,7 +495,11 @@ const submitForm = async () => {
       productItem,
       requireCandidateRouteVersionId('产品绑定保存')
     )
-    await ProRouteProductApi.updateRouteProduct(payload)
+    const receipt = await ProRouteProductApi.saveCandidateRouteProduct({
+      ...payload,
+      expectedRouteSnapshotSha256: await props.getRouteSnapshotSha256(payload.routeVersionId!)
+    })
+    emit('candidate-saved', receipt)
     message.success(t('common.updateSuccess'))
     formVisible.value = false
     await getList()
@@ -509,12 +522,14 @@ const submitCopyForm = async () => {
   copyFormLoading.value = true
   try {
     const routeVersionId = requireCandidateRouteVersionId('产品复制保存')
-    await ProRouteProductApi.copyCandidateRouteProduct({
+    const receipt = await ProRouteProductApi.copyCandidateRouteProductWithReceipt({
       routeId: props.routeId,
       routeVersionId,
       sourceItemId: copyFormData.value.sourceItemId,
-      targetItemId: targetItem.id
+      targetItemId: targetItem.id,
+      expectedRouteSnapshotSha256: await props.getRouteSnapshotSha256(routeVersionId)
     })
+    emit('candidate-saved', receipt)
     message.success('复制成功')
     copyFormVisible.value = false
     await getList()
@@ -527,7 +542,11 @@ const submitCopyForm = async () => {
 const handleDelete = async (row: ProRouteProductVO) => {
   try {
     await message.delConfirm(`确认解绑产品“${row.itemCode}”？确认后立即生效，无需审批。`, '删除关联产品')
-    await ProRouteProductApi.unbindRouteProduct(props.routeId, row.itemId)
+    const routeVersionId = requireCandidateRouteVersionId('产品解绑')
+    const receipt = await ProRouteProductApi.unbindRouteProductWithReceipt(
+      props.routeId, row.itemId, routeVersionId, await props.getRouteSnapshotSha256(routeVersionId)
+    )
+    emit('candidate-saved', receipt)
     message.success(t('common.delSuccess'))
     await getList()
   } catch (error) {

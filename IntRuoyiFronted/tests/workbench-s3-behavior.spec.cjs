@@ -561,6 +561,26 @@ test('module Long bounds/canonical values and unsafe formal response identities 
  }
 })
 
+test('returning to the cached workbench refreshes rows and badge once without a browser focus event',async()=>{
+ const f=fixture()
+ try {
+  f.hooks.mount();f.hooks.activate();await tick()
+  const pageReads=()=>f.requests.filter(r=>r.url.endsWith('/page')).length
+  assert.equal(pageReads(),1)
+  assert.equal(f.page.todoRows.value.length,1)
+  assert.equal(f.badge.todoTotal,3)
+  f.hooks.deactivate()
+  f.setTransport(async(r,next)=>{
+   const data=await next(r)
+   return r.url.endsWith('/page')?{...data,rows:[],filteredTotal:0,businessTotal:2}:data
+  })
+  f.hooks.activate();await tick()
+  assert.equal(pageReads(),2)
+  assert.equal(f.page.todoRows.value.length,0)
+  assert.equal(f.badge.todoTotal,2)
+ } finally {f.hooks.unmount();f.scope.stop()}
+})
+
 test('actual Menu/store focus and visibility refresh without page; page takes sole listener ownership',async()=>{
  const f=fixture(),menu=f.mountMenu();await tick();assert.equal(f.badge.todoTotal,3)
  const gate=deferred();let once=true

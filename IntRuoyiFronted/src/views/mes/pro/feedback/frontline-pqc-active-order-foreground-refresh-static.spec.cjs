@@ -11,7 +11,7 @@ assert.match(
 )
 assert.match(
   source,
-  /refreshPqcActiveOrdersAndEnsureSelection[\s\S]*loadFrontlinePqcActiveOrders\(deviceState, isCurrent\)[\s\S]*!deviceState\.selectedActiveOrder[\s\S]*readLastSelectedPqcActiveOrderId\(currentLoginUserId\.value\)[\s\S]*!order\.readBlocked[\s\S]*handleSelectActiveOrder\(lastSelectedActiveOrder\)/,
+  /refreshPqcActiveOrdersAndEnsureSelection[\s\S]*loadFrontlinePqcActiveOrders\(deviceState, isCurrent\)[\s\S]*allowInitialSelection && !deviceState\.selectedActiveOrder[\s\S]*readLastSelectedPqcActiveOrderId\(currentLoginUserId\.value\)[\s\S]*!order\.readBlocked[\s\S]*handleSelectActiveOrder\(lastSelectedActiveOrder\)/,
   'PQC focused refresh must reload active orders and restore only the last accessible order on initial selection.'
 )
 assert.match(

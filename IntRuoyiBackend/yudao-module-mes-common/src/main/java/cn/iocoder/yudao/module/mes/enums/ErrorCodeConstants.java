@@ -1132,7 +1132,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_EMPTY = new ErrorCode(1_040_760_113,
             "当前没有活跃订单，PQC 不能选择订单");
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED = new ErrorCode(1_040_760_114,
-            "PQC 选择的订单不是当前活跃订单，workOrderId={}, routeId={}");
+            "当前订单已不在活跃订单中，请重新选择订单。");
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_ROUTE_REQUIRED = new ErrorCode(1_040_760_115,
             "PQC 活跃订单缺少产品对应的正式工艺路线，workOrderId={}, productId={}, routeId={}");
     ErrorCode PRO_FRONTLINE_PQC_ROUTE_PROCESS_EMPTY = new ErrorCode(1_040_760_116,
@@ -1368,6 +1368,8 @@ public interface ErrorCodeConstants {
             "活跃订单已进入生产放行链路，禁止移除、重建或版本升级：activeOrderId={}，releaseApplicationRefs={}");
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_REPORT_REMOVAL_BLOCKED = new ErrorCode(1_040_760_422,
             "该订单已有报工记录，不能移除（包含待批准、已批准和已驳回的报工）");
+    ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_SUMMARY_PENDING = new ErrorCode(1_040_760_424,
+            "活跃订单汇总尚未同步，暂时无法读取订单。请联系管理员同步订单汇总后刷新。");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_SNAPSHOT_INVALID = new ErrorCode(1_040_760_373,
             "一线生产活跃订单工序快照无效：activeOrderId={}，{}");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_MISMATCH = new ErrorCode(1_040_760_374,

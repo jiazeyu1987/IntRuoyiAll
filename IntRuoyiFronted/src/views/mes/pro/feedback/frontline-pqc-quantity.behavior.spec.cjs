@@ -131,13 +131,13 @@ test('real template compiles and the inspection page keeps only the route table 
   const template = descriptor.template.content
   assert.match(template, /data-pqc-page-toolbar[\s\S]*data-pqc-order-summary-card/)
   assert.match(template, /data-pqc-inspection-item-table/)
-  assert.match(template, /label="检验数量"[\s\S]*label="损耗数量"[\s\S]*data-pqc-row-scrap-quantity[\s\S]*label="检验结果"/)
+  assert.match(template, /label="检验数量（支）"[\s\S]*label="损耗数量（支）"[\s\S]*data-pqc-row-scrap-quantity[\s\S]*label="检验结果"/)
   assert.doesNotMatch(template, /data-pqc-setup-collapse|工序与检验类型设置|frontline-pqc-quantity-toolbar/)
   assert.doesNotMatch(template, /frontlinePqcInspectionTotal|frontlinePqcInspectionQuantity|frontlinePqcScrapQuantity/)
 })
 
 const renderScrap = compile(descriptor.template.content.match(
-  /<el-table-column label="损耗数量"[^>]*>\s*<template #default="\{ row \}">([\s\S]*?)<\/template>\s*<\/el-table-column>/
+  /<el-table-column label="损耗数量（支）"[^>]*>\s*<template #default="\{ row \}">([\s\S]*?)<\/template>\s*<\/el-table-column>/
 )[1])
 const rowMethods = compileMethods(['getPqcProcessForTaskOption', 'getPqcTaskDraftKey', 'createPqcTaskDraftState',
   'getPqcTaskDraft', 'persistCurrentPqcTaskDraft', 'normalizePqcQuantity', 'getPqcInspectionQuantityForTask',

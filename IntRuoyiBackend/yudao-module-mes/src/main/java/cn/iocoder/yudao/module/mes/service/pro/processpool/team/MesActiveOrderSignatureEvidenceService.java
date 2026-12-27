@@ -132,7 +132,7 @@ public class MesActiveOrderSignatureEvidenceService {
                 submission.getProductionSubmitterSignatures().forEach(s ->
                         add(bindings, s, Set.of("PRODUCTION_SUBMIT"), null, List.of(), submission.getProductionEventIds()));
                 submission.getSubmitterSignatures().forEach(s ->
-                        add(bindings, s, Set.of("PQC_SUBMIT"), "MES_PQC_INSPECTION_TASK", submission.getPqcTaskIds(),
+                        add(bindings, s, Set.of("PQC_RESUBMIT".equals(s.getRole()) ? "FIELD_CHANGE" : "PQC_SUBMIT"), "MES_PQC_INSPECTION_TASK", submission.getPqcTaskIds(),
                                 submission.getSubmittedEventIds()));
                 submission.getReviewerSignatures().forEach(s ->
                         addPqcReview(bindings, s, submission.getSubmittedEventIds(), submission.getPqcTaskIds()));
@@ -154,6 +154,18 @@ public class MesActiveOrderSignatureEvidenceService {
                     actions, null, List.of(), List.of(), false, List.of()));
         }
         var related = bindings.stream().filter(b -> Objects.equals(b.id(), signatureId)).toList();
+        boolean resubmission = detail.getPqcSubmissions().stream().flatMap(s -> s.getSubmitterSignatures().stream())
+                .anyMatch(s -> Objects.equals(s.getSignatureId(), signatureId) && "PQC_RESUBMIT".equals(s.getRole()));
+        if (resubmission) {
+            // A revision cannot simultaneously stand for an initial submission or a leader review.
+            if (related.stream().anyMatch(b -> !b.actions().isEmpty() && !b.actions().equals(Set.of("FIELD_CHANGE")))) {
+                throw exception(EVIDENCE_INVALID);
+            }
+            var signedRevision = revisionMapper.selectBySignatureId(signatureId);
+            if (signedRevision == null) throw exception(EVIDENCE_INVALID);
+            var correction = correctionEvidence.verifyRelated(detail, signedRevision);
+            return new Result(detail.getActiveOrderId(), correction.signerName(), correction.evidence(), correction.verification());
+        }
         if (related.isEmpty()) {
             List<MesProProcessPoolEventRevisionDO> correctionMatches = new ArrayList<>();
             for (Long eventId : MesActiveOrderCorrectionEvidenceService.eventNames(detail).keySet()) {
@@ -622,16 +634,18 @@ public class MesActiveOrderSignatureEvidenceService {
         var expected = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
                 evidence.actorId(), "MES", evidence.actionCode(), "MES_BATCH_RECORD", expectedSubject,
                 evidence.subjectVersion(), evidence.reason()));
+        var frozenContent = verifiedContent(evidence.id());
+        String challengeRole = MesCorrectionSignatureEvidenceReader.challengeRole(frozenContent);
         if (!Objects.equals(expectedSubject, evidence.subjectId())
                 || !Objects.equals(MesProBatchRecordExecutionFieldAuditHasher.sha256(expectedSubject), evidence.subjectVersion())
-                || !JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(verifiedContent(evidence.id()).businessContentJson()))) {
+                || !JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(frozenContent.businessContentJson()))) {
             throw exception(EVIDENCE_INVALID);
         }
         if (!MesCorrectionSignatureEvidenceReader.matchesChallenge(new GxpAuditEvidence("SIGNATURE_CHALLENGE",
-                evidence.id().toString(), null, subject[16], "SIGNED_CORRECTION_REQUEST_V3"), revision,
+                evidence.id().toString(), null, subject[16], challengeRole), revision,
                 revisionMapper.selectListByEventId(revision.getEventId()))) throw exception(EVIDENCE_INVALID);
         requireCorrectionAudit(evidence, event, review, revision, snapshot.getLong("supersededReviewId"),
-                activeOrderId, payloadHash, subject[16], tenantId);
+                activeOrderId, payloadHash, subject[16], challengeRole, tenantId);
         String signerName = revisionSignature.getActorName();
         if (signerName == null || signerName.isBlank()) throw exception(EVIDENCE_INVALID);
         return signerName;
@@ -640,7 +654,7 @@ public class MesActiveOrderSignatureEvidenceService {
     private void requireCorrectionAudit(ElectronicSignatureEvidenceDTO signature, MesProProcessPoolEventDO event,
                                         MesProcessPoolSubmissionReviewDO review, MesProProcessPoolEventRevisionDO revision,
                                         Long previousReviewId, Long activeOrderId, String payloadHash,
-                                        String challenge, Long tenantId) {
+                                        String challenge, String challengeRole, Long tenantId) {
         if (cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) return;
         String operation = "mes.pqc-inspection.correct";
         String request = "MES-PQC-CORRECTION:" + revision.getId();
@@ -679,7 +693,7 @@ public class MesActiveOrderSignatureEvidenceService {
         if (evidences == null || evidences.size() != 3) throw exception(EVIDENCE_INVALID);
         var challenges = evidences.stream().filter(item -> item != null && "SIGNATURE_CHALLENGE".equals(item.evidenceType())
                 && signatureId.equals(item.sourceId()) && item.sourceVersion() == null && challenge.equals(item.sha256())
-                && "SIGNED_CORRECTION_REQUEST_V3".equals(item.role())).toList();
+                && challengeRole.equals(item.role())).toList();
         if (challenges.size() != 1)
             throw exception(EVIDENCE_INVALID);
         Set<GxpAuditEvidence> expectedEvidences = Set.of(

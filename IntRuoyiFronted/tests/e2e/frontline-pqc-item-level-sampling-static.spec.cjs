@@ -35,7 +35,7 @@ const task = {
   draft: { itemQuantities: { A: 3 } },
   inspectionItems: [
     { itemCode: 'A', plannedInspectionQuantity: 1 },
-    { itemCode: 'B', plannedInspectionQuantity: 2 }
+    { itemCode: 'B', itemName: '外观', plannedInspectionQuantity: 2 }
   ]
 }
 assert.equal(quantity(task, 'A'), 3)
@@ -43,5 +43,5 @@ assert.equal(quantity(task, 'B'), 2)
 assert.equal(quantity({ ...task, draft: {} }, 'A'), 1)
 for (const invalid of [0, -1, 1.5, undefined, Number.MAX_SAFE_INTEGER + 1]) {
   task.inspectionItems[1].plannedInspectionQuantity = invalid
-  assert.throws(() => quantity(task, 'B'), /B缺少冻结抽样数量/)
+  assert.throws(() => quantity(task, 'B'), /^Error: 检验项目“外观”缺少抽样数量，请联系组长核对检验规程。$/)
 }

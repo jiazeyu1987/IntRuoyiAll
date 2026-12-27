@@ -18,10 +18,11 @@ type Item = QaItemInspectionState & {
 }
 
 type Issue = QaInspectionRegulationMissingFieldVO & { rowIndex?: number; detail: string }
+type InspectionRule = { inspectionType: string; required: boolean }
 const positiveInteger = (value?: number) => Number.isSafeInteger(value) && Number(value) > 0
 
 // Check all rows, not just the visible page. Keep the real row index for navigating back to the editor.
-export function qaRegulationMissingFields(items: Item[], finalReason: string): Issue[] {
+export function qaRegulationMissingFields(items: Item[], finalReason: string, rules?: InspectionRule[]): Issue[] {
   const issues: Issue[] = []
   const finalProcesses = new Set(items.filter(i => i.finalInspectionEnabled).map(i => i.processCode.trim()))
   if (!finalProcesses.size && !finalReason.trim()) {
@@ -65,5 +66,27 @@ export function qaRegulationMissingFields(items: Item[], finalReason: string): I
       add('finalInspectionQuantity', '末检数量')
     }
   })
+  if (rules) {
+    const enabledTypes = new Set(rules.filter(rule => rule.required).map(rule => rule.inspectionType))
+    const types = [
+      { type: 'FIRST', label: '首检', enabled: (item: Item) => item.firstInspectionEnabled },
+      { type: 'PATROL', label: '巡检', enabled: (item: Item) => item.patrolInspectionEnabled },
+      { type: 'FINAL', label: '末检', enabled: (item: Item) => item.finalInspectionEnabled }
+    ]
+    const processNames = (rows: Item[]) => Array.from(new Set(rows.map(item =>
+      `${item.processName}（${item.processCode.trim()}）`))).join('、')
+    for (const { type, label, enabled } of types) {
+      const actualItems = items.filter(enabled)
+      const typeLabel = `${label}（${type}）`
+      if (enabledTypes.has(type) && !actualItems.length) {
+        issues.push({ field: `inspectionTypeCoverage.${type}`, label: `${typeLabel}检验项目`,
+          detail: `规程内未找到${typeLabel}检验项目，当前工序为${processNames(items)}` })
+      }
+      if (!enabledTypes.has(type) && actualItems.length) {
+        issues.push({ field: `inspectionTypeCoverage.${type}`, label: `${typeLabel}检验规则`,
+          detail: `工序${processNames(actualItems)}已配置${typeLabel}检验项目，但对应检验规则未启用` })
+      }
+    }
+  }
   return issues
 }

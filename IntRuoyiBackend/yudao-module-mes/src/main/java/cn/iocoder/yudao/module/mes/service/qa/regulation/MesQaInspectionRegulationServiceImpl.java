@@ -1415,6 +1415,9 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         if (!allowMissing && !missing.isEmpty()) {
             throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "请补齐：" + describeMissingFields(missing));
         }
+        if (!draft && !common) {
+            validateEnabledInspectionCoverage(reqVO);
+        }
         return new ValidatedRequest(dccProjectCode, missing);
     }
 
@@ -1785,6 +1788,36 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.require(version);
         } catch (IllegalArgumentException ex) {
             throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, ex.getMessage());
+        }
+    }
+
+    private static void validateEnabledInspectionCoverage(MesQaInspectionRegulationSaveReqVO reqVO) {
+        Map<String, String> typeNames = Map.of("FIRST", "首检", "PATROL", "巡检", "FINAL", "末检");
+        Set<String> enabledTypes = reqVO.getInspectionTypeRules().stream()
+                .filter(rule -> Boolean.TRUE.equals(rule.getRequired()))
+                .map(rule -> normalizeInspectionType(rule.getInspectionType()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<String> problems = new ArrayList<>();
+        String processNames = reqVO.getProcesses().stream()
+                .map(process -> process.getProcessName() + "（" + process.getProcessCode() + "）")
+                .collect(Collectors.joining("、"));
+        Set<String> actualTypes = actualInspectionTypes(reqVO);
+        for (String type : List.of("FIRST", "PATROL", "FINAL")) {
+            String typeLabel = typeNames.get(type) + "（" + type + "）";
+            if (enabledTypes.contains(type) && !actualTypes.contains(type)) {
+                problems.add("规程内未找到" + typeLabel + "检验项目，当前工序为" + processNames);
+            }
+            if (!enabledTypes.contains(type) && actualTypes.contains(type)) {
+                String affectedProcesses = reqVO.getProcesses().stream()
+                        .filter(process -> process.getItems().stream().anyMatch(item ->
+                                normalizedInspectionTypes(item.getApplicableInspectionTypes()).contains(type)))
+                        .map(process -> process.getProcessName() + "（" + process.getProcessCode() + "）")
+                        .collect(Collectors.joining("、"));
+                problems.add("工序" + affectedProcesses + "已配置" + typeLabel + "检验项目，但对应检验规则未启用");
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, String.join("；", problems));
         }
     }
 

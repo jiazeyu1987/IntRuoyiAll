@@ -272,7 +272,7 @@ const defaultColumns: UserTableColumnDefinition[] = [
   { key: 'workOrderCode', label: '工单号', width: 220 },
   { key: 'productName', label: '产品名称', width: 200 },
   { key: 'materialSpecification', label: '规格型号', width: 180 },
-  { key: 'orderQuantity', label: '订单生产数量', width: 140 },
+  { key: 'orderQuantity', label: '订单生产数量（支）', width: 160 },
   { key: 'batchCode', label: '生产批号', width: 210 },
   { key: 'startedAt', label: '开始时间', width: 180 },
   { key: 'pqcReleasedAt', label: 'PQC放行时间', width: 180 },

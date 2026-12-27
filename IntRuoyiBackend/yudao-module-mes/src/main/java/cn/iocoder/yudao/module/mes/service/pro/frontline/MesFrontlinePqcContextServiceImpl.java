@@ -438,7 +438,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var order = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (order == null || !"ACTIVE".equals(order.getActiveStatus()) || !"ACTIVE".equals(order.getBusinessStatus())
                 || order.getReleaseDecisionId() != null) {
-            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED, activeOrderId, null);
+            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED);
         }
         nonconformanceReviewService.ensurePqcSubmissionNotFrozen(activeOrderId, order.getWorkOrderId(), action);
         if (roundReleaseStateService.findReleasedActiveOrderIdsForUpdate(List.of(activeOrderId)).contains(activeOrderId)
@@ -891,8 +891,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         option.setInspectionTotal(payload.getLong("inspectionTotal"));
                         option.setProductionEvidence(payload.getString("productionEvidence"));
                         option.setQuantitySourceEventId(payload.getLong("quantitySourceEventId"));
-                        option.setSubmittedDate(event.getServerSubmitTime().toLocalDate());
-                        option.setSubmittedAt(event.getServerSubmitTime());
+                        var submittedAt = payload.containsKey("pqcResubmissionRejectedReviewId")
+                                ? processPoolEventMapper.selectPqcResubmittedAt(event.getId(), event.getTenantId())
+                                : event.getServerSubmitTime();
+                        requireValue(submittedAt, "pqcTask.submittedAt taskId=" + task.getId());
+                        option.setSubmittedDate(submittedAt.toLocalDate());
+                        option.setSubmittedAt(submittedAt);
                         Map<String, Object> signatureSnapshot = JsonUtils.parseObject(
                                 event.getSignatureSnapshot(), Map.class);
                         if (signatureSnapshot == null
@@ -2481,7 +2485,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         requirePositive(activeOrderId, "activeOrderId");
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectById(activeOrderId);
         if (activeOrder == null || !Objects.equals("ACTIVE", activeOrder.getActiveStatus())) {
-            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED, activeOrderId, null);
+            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED);
         }
         requireActiveOrderIdentity(activeOrder);
         requirePositive(activeOrder.getRouteVersionId(), "activeOrder.routeVersionId");
@@ -2700,13 +2704,24 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         return details;
     }
 
+    private static ServiceException invalidInspectionEquipment(MesFrontlinePqcInspectionItem item, String reason) {
+        return new ServiceException(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID.getCode(),
+                "检验项目“" + item.itemName() + "”" + reason);
+    }
+
     static MesFrontlinePqcInspectionItem.EquipmentOption resolveSelectedEquipment(
             MesFrontlinePqcInspectionItem item, MesFrontlinePqcSubmitCommand.ItemResult itemResult) {
         boolean hasSelectedEquipment = itemResult.getSelectedEquipmentId() != null
                 || StrUtil.isNotBlank(itemResult.getSelectedEquipmentNumber());
         if (!Boolean.TRUE.equals(item.equipmentRequired()) && hasSelectedEquipment) {
-            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                    item.itemCode() + ".selectedEquipment");
+            String inspectionTool = StrUtil.trimToNull(item.inspectionTool());
+            if (itemResult.getSelectedEquipmentId() != null || inspectionTool == null
+                    || inspectionTool.length() > 64
+                    || !Objects.equals(inspectionTool, StrUtil.trimToNull(itemResult.getSelectedEquipmentNumber()))) {
+                throw invalidInspectionEquipment(item, "的器具与检验规程不一致，请刷新后核对规程中的器具。");
+            }
+            return new MesFrontlinePqcInspectionItem.EquipmentOption(
+                    null, null, null, inspectionTool, false, Integer.MAX_VALUE);
         }
         if (!hasSelectedEquipment) {
             return null;
@@ -2714,15 +2729,13 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (itemResult.getSelectedEquipmentId() == null) {
             String customEquipmentText = StrUtil.trim(itemResult.getSelectedEquipmentNumber());
             if (StrUtil.isBlank(customEquipmentText) || customEquipmentText.length() > 64) {
-                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                        item.itemCode() + ".selectedEquipment");
+                throw invalidInspectionEquipment(item, "的器具名称应为 1 至 64 个字符，请修改后再签名。");
             }
             return new MesFrontlinePqcInspectionItem.EquipmentOption(
                     null, null, null, customEquipmentText, false, Integer.MAX_VALUE);
         }
         if (StrUtil.isBlank(itemResult.getSelectedEquipmentNumber())) {
-            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                    item.itemCode() + ".selectedEquipment");
+            throw invalidInspectionEquipment(item, "缺少设备编号，请重新选择检验设备。");
         }
         if (CollUtil.isNotEmpty(item.equipmentOptions())) {
             Optional<MesFrontlinePqcInspectionItem.EquipmentOption> configuredEquipment =
@@ -2734,8 +2747,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 return configuredEquipment.get();
             }
         }
-        throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                item.itemCode() + ".selectedEquipment");
+        throw invalidInspectionEquipment(item, "所选设备不在当前规程的设备清单中，请刷新后重新选择。");
     }
 
     private MesProWorkOrderDO requireWorkOrder(Long workOrderId) {

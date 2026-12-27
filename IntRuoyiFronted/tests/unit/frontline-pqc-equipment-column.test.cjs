@@ -16,7 +16,7 @@ const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.S
 const names = ['FRONTLINE_VISUAL_INSPECTION_LABEL', 'FRONTLINE_VISUAL_INSPECTION_VALUE',
   'FRONTLINE_OTHER_OPTION_VALUE', 'FRONTLINE_OTHER_OPTION_LABEL', 'getPqcValidationCellKey', 'isPqcValidationCellMissing', 'hasPqcEquipmentOptions', 'getPqcItemSelectionKey', 'getPqcItemSelection',
   'isPqcActiveInspectionRow', 'isPqcEquipmentSelectionReadonly', 'getUniquePqcEquipmentOptions', 'formatPqcEquipmentLabel',
-  'getPqcSubmittedEquipmentNumber', 'getPqcSelectedEquipmentOption', 'getPqcRowEquipmentLabel',
+  'getPqcSubmittedEquipmentNumber', 'getPqcUnconfiguredEquipmentLabel', 'getPqcSelectedEquipmentOption', 'getPqcRowEquipmentLabel',
   'getPqcCustomEquipmentText', 'isPqcCustomEquipmentSelection', 'getPqcSelectedEquipmentParameters',
   'FRONTLINE_OTHER_OPTION_VALUE', 'FRONTLINE_OTHER_OPTION_LABEL']
 const methods = ast.statements.filter(s => ts.isVariableStatement(s) &&
@@ -25,8 +25,8 @@ const code = ts.transpileModule(methods.map(s => s.getText(ast)).join('\n') + `\
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 const device = { equipmentId: 1, equipmentName: '撤压机', equipmentNumber: 'C01017' }
 const patrol = { pqcTaskId: 2, taskStatus: 'PENDING' }
-async function renderCell(task, options, selection, active = false) {
-  const row = { taskOption: task, item: { key: 'A', equipmentOptions: options } }
+async function renderCell(task, options, selection, active = false, inspectionTool = '目测') {
+  const row = { taskOption: task, item: { key: 'A', inspectionTool, equipmentOptions: options } }
   const activePqcTaskOption = ref(active ? task : { pqcTaskId: 1 })
   const selections = { '1:A': { selectedEquipmentNumber: '另一行设备' }, '2:A': selection }
   const helpers = new Function('activePqcTaskOption', 'pqcItemSelections', 'pqcMissingInspectionCell', code)(activePqcTaskOption, selections, ref())
@@ -39,6 +39,7 @@ async function renderCell(task, options, selection, active = false) {
 
 test('visual rows show visual inspection and pending task rows offer equipment selection', async () => {
   assert.match(await renderCell(undefined, []), />目测</)
+  assert.match(await renderCell(patrol, [], undefined, false, '手感'), />手感</)
   const uncreated = await renderCell(undefined, [device])
   assert.doesNotMatch(uncreated, /撤压机|C01017/)
   const html = await renderCell(patrol, [device])
@@ -46,6 +47,16 @@ test('visual rows show visual inspection and pending task rows offer equipment s
   assert.match(html, /撤压机 \/ C01017/)
   assert.doesNotMatch(html, /另一行设备/)
   assert.match(html, /<option value="__FRONTLINE_VISUAL_INSPECTION__">目测<\/option>/)
+})
+
+test('historical rows with no saved equipment show the missing record explicitly', async () => {
+  const submitted = { ...patrol, taskStatus: 'SUBMITTED', submittedInspection: { items: [{ itemCode: 'A' }] } }
+  const returned = { ...patrol, returnedSubmission: { pqc: { items: [{ itemCode: 'A' }] } } }
+  for (const task of [submitted, returned]) {
+    const html = await renderCell(task, [])
+    assert.match(html, />未记录</)
+    assert.doesNotMatch(html, />目测</)
+  }
 })
 
 test('equipment choices and manual input remain tied to the patrol row', async () => {

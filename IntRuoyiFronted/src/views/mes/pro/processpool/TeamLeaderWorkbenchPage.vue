@@ -743,7 +743,10 @@
             :width="getSubmissionColumnWidthString('submittedAt')"
             :min-width="getSubmissionColumnMinWidthString('submittedAt', 160)"
           >
-            <template #default="{ row }">{{ formatDateTime(row.submittedAt) }}</template>
+            <template #default="{ row }">
+              <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(row.submittedAt) }}</div>
+              <small v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTime(row.initialSubmittedAt) }}</small>
+            </template>
           </el-table-column>
           <el-table-column
             v-if="isSubmissionColumnVisible('employeeUser')"
@@ -1484,7 +1487,8 @@
           data-team-leader-structured-detail
         >
           <el-descriptions-item v-if="!multiplePqcSubmissions" label="服务端提交时间">
-            {{ formatDateTime(detail.submittedAt) }}
+            <div>{{ detail.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(detail.submittedAt) }}</div>
+            <small v-if="detail.initialSubmittedAt != null">首次提交 {{ formatDateTime(detail.initialSubmittedAt) }}</small>
           </el-descriptions-item>
           <el-descriptions-item v-if="!multiplePqcSubmissions" :label="employeeDetailLabel">
             {{ detail.actualEmployeeUserName || '--' }}
@@ -1564,7 +1568,8 @@
                 <el-table-column v-if="multiplePqcSubmissions" label="检验员 / 提交时间" min-width="156">
                   <template #default="{ row }">
                     <div>{{ row.actualEmployeeUserName || '--' }}</div>
-                    <div>{{ formatDateTime(row.submittedAt) }}</div>
+                    <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(row.submittedAt) }}</div>
+                    <small v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTime(row.initialSubmittedAt) }}</small>
                   </template>
                 </el-table-column>
                 <el-table-column v-if="multiplePqcSubmissions" label="复核状态" min-width="88">
@@ -1667,7 +1672,7 @@
       data-team-leader-active-order-release-error
       @close="releaseApplicationErrorMessage = ''"
     >
-      <span v-if="releaseApplicationErrorOrder">工单号：{{ releaseApplicationErrorOrder.workOrderCode }}</span>
+      <span v-if="releaseApplicationErrorOrder">订单号：{{ releaseApplicationErrorOrder.workOrderCode }}</span>
     </el-alert>
     <UnifiedListTemplate
       table-key="mes.processPool.teamLeader.activeOrders"
@@ -1805,7 +1810,7 @@
             <el-table-column v-if="column.key === 'routeName'" :width="column.width" label="路线名称" prop="routeName" sortable="custom" min-width="200" />
             <el-table-column v-if="column.key === 'erpFixedQuantitySnapshot'" prop="erpFixedQuantitySnapshot" :width="column.width" label="ERP生产数量" min-width="130">
               <template #default="{ row }">
-                {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot) }}
+                {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot, true) }}
               </template>
             </el-table-column>
             <el-table-column v-if="column.key === 'productionProgressPercent'" :width="column.width" label="生产进度" prop="productionProgressPercent" min-width="200">
@@ -2286,8 +2291,11 @@
         :rules="abnormalRules"
         label-width="100px"
       >
-        <el-form-item label="活跃订单ID">
-          <el-input :model-value="abnormalForm.activeOrderId" disabled />
+        <el-form-item label="订单号">
+          <span>{{ abnormalForm.workOrderCode }}</span>
+        </el-form-item>
+        <el-form-item v-if="abnormalForm.batchCode" label="批次号">
+          <span>{{ abnormalForm.batchCode }}</span>
         </el-form-item>
         <el-form-item label="异常原因" prop="abnormalDescription">
           <el-input
@@ -3576,7 +3584,7 @@
     :review-status="batchReviewStatus"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
-    :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : displayDecimal(row.outputQuantity)"
+    :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : formatSubmissionQuantity(row.outputQuantity)"
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
     @withdrawn="refreshBatchApprovedSubmissions"
@@ -3665,7 +3673,7 @@
         <span v-else>{{ reviewEvent?.workOrderName || '--' }}</span>
       </strong>
       <span>本次报工数量</span>
-      <strong>{{ displayDecimal(reviewEvent?.outputQuantity ?? '--') }}</strong>
+      <strong>{{ formatSubmissionQuantity(reviewEvent?.outputQuantity) }}</strong>
     </div>
     <template #footer="{ confirm, pending }">
       <el-checkbox
@@ -4131,6 +4139,8 @@ import { readPreference, preferredOption, rememberPreference } from '@/hooks/web
 import { ALL_PQC_RANGES } from './qaBatchRanges'
 
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
+import { useEmitt } from '@/hooks/web/useEmitt'
+import { MES_OUTPUT_RULES_RECALCULATED } from '../shared/scheduleEvents'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import { isSystemPasswordStrong, SYSTEM_PASSWORD_MESSAGE } from '@/views/system/user/systemPasswordPolicy'
 import { checkPermi } from '@/utils/permission'
@@ -5743,6 +5753,8 @@ const correctionChangePreview = computed<ProductionReportCorrectionPreviewItem[]
 
 const abnormalForm = reactive({
   activeOrderId: 0,
+  workOrderCode: '',
+  batchCode: '',
   abnormalDescription: ''
 })
 
@@ -6022,10 +6034,11 @@ const resolveStage1GenerateFormDisabledReason = (row: TeamLeaderActiveOrderRespV
   return '生成批记录和过程检验记录'
 }
 
-const formatActiveOrderErpQuantity = (value: number | string | undefined) => {
+const formatActiveOrderErpQuantity = (value: number | string | undefined, showUnit = false) => {
   if (value === undefined || value === null || value === '') return '-'
   const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed.toFixed(0) : String(value)
+  if (!Number.isFinite(parsed)) return String(value)
+  return showUnit ? `${parsed.toFixed(0)} 支` : parsed.toFixed(0)
 }
 
 const formatTraceQuantity = (value: number | string | undefined) => {
@@ -7886,7 +7899,7 @@ const matchPqcInspectionItems = (details: PqcItemSnapshotDetail[], process: unkn
 
 // 分组提交只读取各成员的原始快照，不重复展示合并快照，也不跨任务按编码去重。
 const resolvePqcInspectionTasks = (row: Pick<ProcessPoolTimelineEventVO,
-  'id' | 'submittedAt' | 'actualEmployeeUserName' | 'submissionReviewStatus' | 'inspectionType' |
+  'id' | 'submittedAt' | 'initialSubmittedAt' | 'actualEmployeeUserName' | 'submissionReviewStatus' | 'inspectionType' |
   'roundNo' | 'originalPayloadJson' | 'groupedOriginalPayloadJsons'>) => {
   const members = row.groupedOriginalPayloadJsons
   const snapshots = members?.length ? members : [row.originalPayloadJson]
@@ -7896,6 +7909,7 @@ const resolvePqcInspectionTasks = (row: Pick<ProcessPoolTimelineEventVO,
       items: matchPqcInspectionItems(details, rootPayload?.selectedProcess),
       eventId: row.id,
       submittedAt: row.submittedAt,
+      initialSubmittedAt: row.initialSubmittedAt,
       actualEmployeeUserName: row.actualEmployeeUserName,
       submissionReviewStatus: row.submissionReviewStatus,
       inspectionType: members?.length ? String(rootPayload?.inspectionType ?? '') : row.inspectionType,
@@ -7907,9 +7921,9 @@ const resolvePqcInspectionTasks = (row: Pick<ProcessPoolTimelineEventVO,
 }
 
 const flattenPqcInspectionItems = (tasks: ReturnType<typeof resolvePqcInspectionTasks>) =>
-  tasks.flatMap(({ items, inspectionType, roundNo, submittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal }) =>
+  tasks.flatMap(({ items, inspectionType, roundNo, submittedAt, initialSubmittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal }) =>
     items.map((item) => ({
-      ...item, inspectionType, roundNo, submittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal
+      ...item, inspectionType, roundNo, submittedAt, initialSubmittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal
     }))
   )
 
@@ -8852,6 +8866,9 @@ async function getSubmissionList() {
   const diagnosticId = `pqc-submission-${Date.now()}-${generation}`
   const startedAt = Date.now()
   const params = buildSubmissionParams()
+  const listName = params.leaderType === 'PQC'
+    ? params.pqcFormView === 'HISTORY' ? 'PQC 检验历史' : 'PQC 检验管理'
+    : params.allocationView === 'HISTORY' ? '生产报工历史' : '生产报工管理'
   const scope = JSON.stringify(params)
   const isCurrent = () => generation === submissionReadGeneration && initialContext === context() && scope === JSON.stringify(buildSubmissionParams())
   loading.value = true
@@ -8882,7 +8899,7 @@ async function getSubmissionList() {
     if (!isCurrent()) return false
     submissionList.value = []
     submissionTotal.value = 0
-    loadError.value = resolveErrorMessage(error, '班组长提交看板加载失败')
+    loadError.value = `${listName}读取失败，${resolveErrorMessage(error, '提交列表读取失败')}`
     ElMessage.error(loadError.value)
     throw error
   } finally {
@@ -9784,6 +9801,8 @@ const submitDisposition = async () => {
 
 const resetAbnormalForm = () => {
   abnormalForm.activeOrderId = 0
+  abnormalForm.workOrderCode = ''
+  abnormalForm.batchCode = ''
   abnormalForm.abnormalDescription = ''
   abnormalFormRef.value?.clearValidate?.()
 }
@@ -9801,6 +9820,8 @@ const openAbnormalDialog = (row: TeamLeaderActiveOrderRespVO) => {
   }
   resetAbnormalForm()
   abnormalForm.activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
+  abnormalForm.workOrderCode = row.workOrderCode?.trim() || '未记录订单号'
+  abnormalForm.batchCode = row.batchCode?.trim() || ''
   abnormalDialogVisible.value = true
 }
 
@@ -10066,7 +10087,9 @@ const submitAddActiveOrder = async () => {
       }
       materialSelections[choice.key] = id
     }
-    const receipt = await addTeamLeaderActiveOrder({ workOrderId, materialSelections })
+    const receipt = await addTeamLeaderActiveOrder(
+      { workOrderId, materialSelections }, { ignoreErrorMessage: true }
+    )
     writeCompleted = true
     if (receipt.action === 'ADD') approvalInvalidation.publishEdhrSuccess(approvalEvent)
     requirePositiveNumber(receipt.activeOrderId, '活跃订单提交回执未关联订单')
@@ -10221,7 +10244,7 @@ const assertActiveOrderReleaseApplicationReceipt = (
   activeOrderId: number | string,
   requireInitialStatus = false
 ) => {
-  if (!result || requireActiveOrderReleaseIdentity(result.activeOrderId, '放行申请回执缺少活跃订单ID') !== requireActiveOrderReleaseIdentity(activeOrderId, '原活跃订单ID缺失或不精确')) {
+  if (!result || requireActiveOrderReleaseIdentity(result.activeOrderId, '放行申请回执缺少订单信息') !== requireActiveOrderReleaseIdentity(activeOrderId, '原订单信息不完整，请刷新核对')) {
     throw new Error('放行申请回执的活跃订单与当前订单不一致')
   }
   requireActiveOrderReleaseIdentity(result.applicationId, '放行申请回执缺少申请记录ID')
@@ -10287,8 +10310,12 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     await ElMessageBox.confirm(
       h('div', { class: 'active-order-completion' }, [
         h('div', { class: 'active-order-completion__order' }, [
-          h('span', '工单号'),
+          h('span', '订单号'),
           h('strong', { 'data-team-leader-release-confirm-work-order': '' }, row.workOrderCode)
+        ]),
+        h('div', { class: 'active-order-completion__order' }, [
+          h('span', '批次号'),
+          h('strong', { 'data-team-leader-release-confirm-batch': '' }, row.batchCode)
         ]),
         h('div', { class: 'active-order-completion__progress' }, [
           { label: '生产进度（已批准）', value: row.productionProgressPercent },
@@ -10703,6 +10730,7 @@ const handleOrderUpdated = async () => {
   }
 }
 
+const { emitter: outputRuleEvents } = useEmitt()
 const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff() || !isOwnedActiveOrder(row) || maintenanceSubmitting.value) return
   maintenanceSubmitting.value = true
@@ -10712,13 +10740,14 @@ const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) =>
     const version = row.version
     if (version == null) throw new Error('未取得订单版本，请刷新列表')
     await ElMessageBox.confirm(
-      `将按已发布的“报工任选一种”或“按用料清单选一种”规则重算订单 ${row.workOrderCode} 的产出进度。原报工、审批记录和其他工序配置不变。`,
+      `将按已发布的“报工任选一种”“按用料清单选一种”或“按订单用料清单”产出分组规则重算订单 ${row.workOrderCode} 的产出进度。只调整产出判定并重算已批准完成量，保留原报工、审批记录和其他工序配置。未选规格的原报工数量必须为 0。重算后，本窗口该订单的生产作业将重新加载，请先确认没有未提交的内容。`,
       '重算产出进度',
       { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
     )
     if (!requireWritableHandoff()) return
     const count = await recalculateTeamLeaderOutputRules(id, version)
     applied = true
+    if (count > 0) outputRuleEvents.emit(MES_OUTPUT_RULES_RECALCULATED, id)
     await loadActiveOrders()
     ElMessage.success(`已更新 ${count} 道工序的产出判定方式`)
   } catch (error) {

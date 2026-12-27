@@ -103,6 +103,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String sourceSnapshotHash;
         @Schema(description = "冻结输入物料未匹配正式领料时的非阻断提示")
         private String sourceMatchWarning;
+        @Schema(description = "冻结路线中配置该物料为产出的工序名称，不代表实际消耗")
+        private List<String> routeOutputProcessNames;
     }
 
     @Data

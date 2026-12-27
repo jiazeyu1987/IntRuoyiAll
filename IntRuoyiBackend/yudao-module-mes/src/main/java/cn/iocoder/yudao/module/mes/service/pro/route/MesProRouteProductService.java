@@ -15,6 +15,19 @@ import java.util.List;
  */
 public interface MesProRouteProductService {
 
+    /** 同一事务中产品保存前后的候选快照指纹。 */
+    record CandidateProductSaveReceipt(Long routeVersionId, String previousRouteSnapshotSha256,
+                                       String routeSnapshotSha256) {}
+
+    CandidateProductSaveReceipt saveCandidateRouteProduct(@Valid MesProRouteProductSaveReqVO reqVO,
+                                                          String expectedRouteSnapshotSha256);
+
+    CandidateProductSaveReceipt copyCandidateRouteProductWithReceipt(Long routeId, Long routeVersionId,
+            Long sourceItemId, Long targetItemId, String expectedRouteSnapshotSha256);
+
+    CandidateProductSaveReceipt unbindRouteProductWithReceipt(Long routeId, Long itemId, Long routeVersionId,
+                                                              String expectedRouteSnapshotSha256);
+
     void unbindRouteProduct(Long routeId, Long itemId);
 
     java.util.Set<Long> getOtherRouteItemIds(Long routeId);

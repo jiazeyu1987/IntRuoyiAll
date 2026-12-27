@@ -84,6 +84,7 @@ function fixture(options = {}) {
  const ast=ts.createSourceFile('page.ts',s,ts.ScriptTarget.Latest,true),body=ast.statements.filter(s=>!ts.isImportDeclaration(s)).map(s=>s.getText(ast)).join('\n')
  const bindings={...vue,...api,...registry,...context,...badgeModule,useProfileWorkbenchTodoBadgeStore:()=>badge,useUserStore:()=>user,getAccessToken:auth.getAccessToken,
   defineOptions(){},useRouter:()=>({push:async route=>routes.push(route)}),onMounted:fn=>hooks.mount=fn,onBeforeUnmount:fn=>hooks.unmount=fn,
+  onActivated:fn=>hooks.activate=fn,onDeactivated:fn=>hooks.deactivate=fn,
   ElMessage:{error:m=>messages.push(m),success:m=>successes.push(m)},ElMessageBox:{confirm:async()=>{}},useUserTableColumns:()=>({}),useTableQuickFilter:()=>({}),
   window:dom,document:dom
  }

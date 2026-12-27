@@ -61,7 +61,7 @@ test('multiple inspection items submit as one stage task with independent sample
   assert.equal(h.getPqcCurrentSubmitTaskOptions().length, 1)
   assert.equal(h.getPqcInspectionQuantityForItem(option, 'A'), 2)
   assert.equal(h.getPqcInspectionQuantityForItem(option, 'B'), 5)
-  assert.throws(() => h.getPqcInspectionQuantityForItem(option, 'missing'), /冻结抽样数量/)
+  assert.throws(() => h.getPqcInspectionQuantityForItem(option, 'missing'), /当前检验项目缺少抽样数量，请联系组长核对检验规程/)
 })
 
 test('submitted stages disappear from executable options without hiding other stages', () => {

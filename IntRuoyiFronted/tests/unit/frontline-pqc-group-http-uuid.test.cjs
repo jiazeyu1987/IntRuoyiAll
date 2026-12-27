@@ -19,7 +19,7 @@ vm.runInNewContext(ts.transpileModule(availabilitySource, {
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', script, ts.ScriptTarget.Latest, true)
 const names = ['buildPqcInspectionSubmitPayloads', 'handleConfirmPqcSubmit', 'handlePqcBatchSignatureAction',
-  'savePendingInspectionDrafts', 'saveInspectionDraft', 'inspectionDraftKey', 'requirePqcScrapQuantity',
+  'savePendingInspectionDrafts', 'saveInspectionDraft', 'inspectionDraftKey', 'storedInspectionDraftKeys', 'requirePqcScrapQuantity',
   'assertPqcFormalSubmissionReady', 'getPqcProcessForTaskOption', 'isFrontlinePqcProcess', 'hasPqcTaskOptionSnapshot']
 const statements = ast.statements.filter(node => ts.isFunctionDeclaration(node)
   ? names.includes(node.name.text)

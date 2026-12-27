@@ -10855,9 +10855,19 @@ onBeforeUnmount(() => {
   )
 })
 
-// 仅接续本页已加载快照上的名称保存，不重载尚未保存的配置。
+const getRouteSnapshotSha256 = async (routeVersionId: MesRouteId) => {
+  // 初次打开起点产品区域时也加载版本。已有缓存直接复用，不能刷新成他人的最新指纹。
+  await ensureSelectedProcessRouteConfigCache()
+  const snapshot = selectedProcessRouteConfigCache.value?.productionProcessConfigSnapshot
+  if (!snapshot || !sameRouteProcessId(snapshot.routeVersionId, routeVersionId) || !snapshot.routeSnapshotSha256) {
+    throw new Error('当前路线版本快照尚未加载，请重新读取版本后重试')
+  }
+  return snapshot.routeSnapshotSha256
+}
+
+// 仅接续本页已加载快照上的保存回执，不重载尚未保存的配置。
 // 指纹不同表示期间已有其他修改，保留旧指纹，让后续保存明确报冲突。
-const acknowledgeRouteNameDraftSave = (
+const acknowledgeCandidateSnapshotSave = (
   routeVersionId: MesRouteId,
   previousRouteSnapshotSha256: string,
   routeSnapshotSha256: string
@@ -10874,7 +10884,11 @@ const acknowledgeRouteNameDraftSave = (
   }
 }
 
+const acknowledgeRouteNameDraftSave = acknowledgeCandidateSnapshotSave
+
 defineExpose({
+  getRouteSnapshotSha256,
+  acknowledgeCandidateSnapshotSave,
   acknowledgeRouteNameDraftSave,
   autoLayoutOnEntry,
   validateBeforeSubmit,

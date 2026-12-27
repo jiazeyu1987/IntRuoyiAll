@@ -784,7 +784,10 @@ public class MesReportAllocationCommandService {
             insertRejectionAudits(event, leaderUserId, rejectReason, rejectedVersion, current);
         }
 
-        ReviewSignaturePayload signature = recordRejectionSignature(event, leaderUserId, signaturePassword, expectedReview);
+        Long withdrawnApprovalId = existingReview != null && MesProcessPoolSubmissionReviewDO.STATUS_APPROVED
+                .equals(existingReview.getReviewStatus()) && returnedCorrection == null ? existingReview.getId() : null;
+        ReviewSignaturePayload signature = recordRejectionSignature(event, leaderUserId, signaturePassword,
+                expectedReview, returnedCorrection, withdrawnApprovalId);
         MesProcessPoolSubmissionReviewDO rejectedReview = MesProcessPoolSubmissionReviewDO.builder()
                 .eventId(eventId)
                 .leaderUserId(leaderUserId)
@@ -1510,15 +1513,29 @@ public class MesReportAllocationCommandService {
         }
     }
 
+    static String withdrawalSource(Long approvalId) {
+        // Keep the round identifier inside the indexed prefix of the signature idempotency key.
+        return "撤回批准 #" + approvalId + "（生产报工）";
+    }
+
     private ReviewSignaturePayload recordRejectionSignature(MesProProcessPoolEventDO event,
                                                                Long leaderUserId,
-                                                               String signaturePassword, MesSubmissionReviewExpectedContext expectedReview) {
-        var correction = returnCorrectionResolver.find(event, reviewMapper.selectLatestByEventIdForUpdate(event.getId()));
-        Long signatureId = correction == null ? signatureService.recordTeamLeaderReviewSignature(
-                leaderUserId, signaturePassword, "组长驳回生产报工:PRODUCTION:" + event.getId(),
-                "PROCESS_POOL_EVENT", event.getId(), "生产报工组长驳回")
-                : signatureService.recordTeamLeaderReviewSignature(leaderUserId, signaturePassword,
+                                                               String signaturePassword, MesSubmissionReviewExpectedContext expectedReview,
+                                                               MesProProcessPoolEventRevisionDO correction,
+                                                               Long withdrawnApprovalId) {
+        Long signatureId;
+        if (withdrawnApprovalId != null) {
+            // The signed source distinguishes each withdrawal, including a second one after reapproval.
+            signatureId = signatureService.recordTeamLeaderReviewSignature(leaderUserId, signaturePassword,
+                    "组长撤回生产报工批准:PRODUCTION:" + event.getId(), "PROCESS_POOL_EVENT", event.getId(),
+                    withdrawalSource(withdrawnApprovalId));
+        } else if (correction != null) {
+            signatureId = signatureService.recordTeamLeaderReviewSignature(leaderUserId, signaturePassword,
                     "组长驳回本人更正报工:PRODUCTION:" + event.getId(), reviewSignatureContext(event, "REJECTED", correction));
+        } else {
+            signatureId = signatureService.recordTeamLeaderReviewSignature(leaderUserId, signaturePassword,
+                    "组长驳回生产报工:PRODUCTION:" + event.getId(), "PROCESS_POOL_EVENT", event.getId(), "生产报工组长驳回");
+        }
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("signatureId", signatureId);
         snapshot.put("actorId", leaderUserId);
@@ -1527,6 +1544,7 @@ public class MesReportAllocationCommandService {
         snapshot.put("eventType", event.getEventType());
         snapshot.put("leaderType", MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION);
         snapshot.put("reviewStatus", MesProcessPoolSubmissionReviewDO.STATUS_REJECTED);
+        if (withdrawnApprovalId != null) snapshot.put("withdrawnApprovalId", withdrawnApprovalId);
         snapshot.put("expectedReview", expectedReview);
         addCorrectionEvidence(snapshot, event, correction);
         return new ReviewSignaturePayload(signatureId, leaderUserId, JsonUtils.toJsonString(snapshot));

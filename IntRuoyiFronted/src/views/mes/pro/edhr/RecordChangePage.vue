@@ -269,24 +269,29 @@
       :signature="actionFields"
       :confirm-action="() => performAction(false)"
       :loading="actionLoading"
+      :context-key="requestSignatureKey"
+      :field-error="actionError"
     >
-      <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon class="mb-12px" />
-      <el-form label-width="100px" @submit.prevent>
+      <el-form label-width="100px" :disabled="actionLoading" @submit.prevent>
         <template v-if="actionMode === 'request'">
           <el-form-item label="变更类型" required>
-            <el-select v-model="actionForm.changeType">
+            <el-select v-model="actionForm.changeType" @change="resetRequestSignature">
               <el-option label="重开" value="REOPEN" />
               <el-option label="补录" value="SUPPLEMENT" />
               <el-option label="单张记录作废" value="VOID" />
             </el-select>
           </el-form-item>
           <el-form-item label="变更对象" required>
-            <el-radio-group v-model="actionForm.targetScope" :disabled="['SUPPLEMENT', 'VOID'].includes(actionForm.changeType)">
+            <el-radio-group v-model="actionForm.targetScope" :disabled="['SUPPLEMENT', 'VOID'].includes(actionForm.changeType)" @change="resetRequestSignature">
               <el-radio value="BATCH">批次</el-radio><el-radio value="EXECUTION">执行记录</el-radio>
             </el-radio-group>
           </el-form-item>
-          <el-form-item label="批次 ID" required><el-input v-model="actionForm.batchExecutionId" placeholder="请输入真实批次 ID" /></el-form-item>
-          <el-form-item v-if="actionForm.targetScope === 'EXECUTION'" label="执行记录 ID" required><el-input v-model="actionForm.executionId" placeholder="请输入真实执行记录 ID" /></el-form-item>
+          <el-form-item label="批次 ID" required>
+            <el-input v-model="actionForm.batchExecutionId" placeholder="请输入真实批次 ID" @change="resetRequestSignature" />
+          </el-form-item>
+          <el-form-item v-if="actionForm.targetScope === 'EXECUTION'" label="执行记录 ID" required>
+            <el-input v-model="actionForm.executionId" placeholder="请输入真实执行记录 ID" @change="resetRequestSignature" />
+          </el-form-item>
           <el-alert v-if="actionForm.changeType === 'VOID'" type="warning" :closable="false" show-icon class="mb-12px" :title="`本次仅申请作废批次 #${actionForm.batchExecutionId || '待填写'} 中的执行记录 #${actionForm.executionId || '待填写'}。批准后该记录及其归档失效。`" />
           <el-form-item label="原因分类" required><el-input v-model="actionForm.reasonCategory" /></el-form-item>
           <el-form-item label="原因说明" required><el-input v-model="actionForm.reasonText" type="textarea" :rows="3" /></el-form-item>
@@ -306,7 +311,13 @@
           <el-form-item v-if="decision !== 'APPROVE'" label="决定原因" required><el-input v-model="decisionReason" type="textarea" maxlength="500" :rows="3" /></el-form-item>
         </template>
         <el-form-item v-if="actionMode !== 'approve'" label="审批人" required>
-          <RecordChangeUserSelect v-model="actionForm.approverUserId" :load-user-options="getEdhrRecordChangeApprovers" exclude-current-user placeholder="请选择本次变更审批人" />
+          <RecordChangeUserSelect
+            v-model="actionForm.approverUserId"
+            :load-user-options="getEdhrRecordChangeApprovers"
+            exclude-current-user
+            placeholder="请选择本次变更审批人"
+            @change="clearApproverError"
+          />
         </el-form-item>
         <el-form-item :label="actionMode === 'approve' ? '审批备注' : '申请备注'"><el-input v-model="actionForm.comment" type="textarea" :rows="2" /></el-form-item>
       </el-form>
@@ -346,6 +357,7 @@ import {
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import { useUserStore } from '@/store/modules/user'
 import RecordChangeUserSelect from '@/views/system/user/components/UserSelect.vue'
+import { batchReopenErrorMessage, RECORD_CHANGE_APPROVER_REQUIRED } from './shared/recordChangeMessages'
 import { decideEdhrRecordChange, resubmitEdhrRecordChange, getEdhrRecordChangeApprovers, requestVoidExecution, approveVoidExecution, requestReopenBatch, requestReopenExecution, requestSupplement, saveSupplementDraft, submitSupplement, approveReopenBatch, approveReopenExecution, approveSupplement } from '@/api/mes/pro/edhr/change'
 const actionFields = createSignature()
 
@@ -355,6 +367,15 @@ const currentUserId = computed(() => useUserStore().getUser.id)
 const actionVisible = ref(false)
 const actionLoading = ref(false)
 const actionError = ref('')
+// 变更类型或对象改变后重新签名。ID 在确认修改时重置，避免每输入一位就重新读取签名设置。
+const requestSignatureKey = ref(0)
+const resetRequestSignature = () => {
+  requestSignatureKey.value++
+  actionError.value = ''
+}
+const clearApproverError = () => {
+  if (actionForm.approverUserId && actionError.value === RECORD_CHANGE_APPROVER_REQUIRED) actionError.value = ''
+}
 const decision = ref<'APPROVE' | 'REJECTED' | 'RETURNED'>('APPROVE')
 const decisionReason = ref('')
 const actionMode = ref<'request' | 'submit' | 'approve' | 'resubmit'>('request')
@@ -382,9 +403,20 @@ const openDecision = (row: EdhrRecordChangeRespVO, mode: 'submit' | 'approve' | 
 const performAction = async (draft: boolean) => {
   if (actionLoading.value) return
   if (!draft && !actionForm.password.trim()) { actionError.value = '请输入本人签名凭据。'; return }
-  if (!draft && actionMode.value !== 'approve' && !actionForm.approverUserId) { actionError.value = '请选择本次变更审批人。'; return }
-  if (actionMode.value === 'request' && (!parsePositiveRouteQueryId(actionForm.batchExecutionId) || !actionForm.reasonCategory.trim() || !actionForm.reasonText.trim() || (actionForm.targetScope === 'EXECUTION' && !parsePositiveRouteQueryId(actionForm.executionId)))) {
-    actionError.value = '请填写完整的变更对象与变更原因。'; return
+  if (!draft && actionMode.value !== 'approve' && !actionForm.approverUserId) { actionError.value = RECORD_CHANGE_APPROVER_REQUIRED; return }
+  if (actionMode.value === 'request') {
+    if (!parsePositiveRouteQueryId(actionForm.batchExecutionId)) {
+      actionError.value = '请填写有效的批次 ID。'
+      return
+    }
+    if (actionForm.targetScope === 'EXECUTION' && !parsePositiveRouteQueryId(actionForm.executionId)) {
+      actionError.value = '请填写该批次下已批准的单张执行记录 ID。不能用批次 ID 或报工单号代替。'
+      return
+    }
+    if (!actionForm.reasonCategory.trim() || !actionForm.reasonText.trim()) {
+      actionError.value = '请填写原因分类和原因说明。'
+      return
+    }
   }
   if (actionMode.value === 'resubmit' && (!actionForm.reasonCategory.trim() || !actionForm.reasonText.trim())) { actionError.value = '请填写原因分类与补正说明。'; return }
   if (actionMode.value === 'approve' && decision.value !== 'APPROVE' && !decisionReason.value.trim()) { actionError.value = '请填写决定原因。'; return }
@@ -419,8 +451,12 @@ const performAction = async (draft: boolean) => {
     message.success(draft ? '补录草稿已保存' : actionMode.value === 'approve' ? (decision.value === 'APPROVE' ? '变更已批准，原申请人已收到结果通知' : decision.value === 'RETURNED' ? '已退回，原申请人已收到补正待办与通知' : '已驳回终止，原申请人已收到结果通知') : '申请已提交，指定审批人已收到待办及通知')
     await getList()
     if (detailDialogVisible.value && selectedChange.value?.id) await openDetail(selectedChange.value)
-  } catch (error) { actionError.value = resolveErrorMessage(error, '记录变更操作失败。') }
-  finally { actionLoading.value = false }
+  } catch (error) {
+    const reason = resolveErrorMessage(error, '记录变更操作失败。')
+    actionError.value = actionMode.value === 'request' && actionForm.changeType === 'REOPEN' && actionForm.targetScope === 'BATCH'
+      ? batchReopenErrorMessage(error, reason)
+      : reason
+  } finally { actionLoading.value = false }
 }
 
 const route = useRoute()

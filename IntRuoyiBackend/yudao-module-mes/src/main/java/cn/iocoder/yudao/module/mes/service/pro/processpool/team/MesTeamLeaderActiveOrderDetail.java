@@ -98,6 +98,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private List<SourcePickListDocument> sourcePickListDocuments = List.of();
         private String sourceSnapshotHash;
         private String sourceMatchWarning;
+        private List<String> routeOutputProcessNames = List.of();
     }
 
     @Data

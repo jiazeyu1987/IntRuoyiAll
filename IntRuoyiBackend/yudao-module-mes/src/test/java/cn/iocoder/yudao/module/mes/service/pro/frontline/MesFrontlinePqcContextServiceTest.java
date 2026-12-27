@@ -160,6 +160,59 @@ class MesFrontlinePqcContextServiceTest {
         assertNull(MesFrontlinePqcContextServiceImpl.resolveSelectedEquipment(item, result));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"目测", "手感", "目测、手感"})
+    void submitUnconfiguredInspectionToolPersistsThroughOriginalHistorySnapshot(String tool) throws Exception {
+        var command = preparePqcSubmit("FIRST", "FIRST", "FIRST");
+        var firstItem = publishedItem("FIRST");
+        firstItem.setInspectionTool(tool);
+        when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
+                .thenReturn(List.of(firstItem, publishedItem("PATROL")));
+        command.getItemResults().get(0).setSelectedEquipmentNumber(tool);
+
+        service.submitPqcInspection(3001L, command);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.Collection<MesPqcInspectionPieceDetailDO>> detailsCaptor =
+                ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(pieceDetailMapper).insertBatch(detailsCaptor.capture());
+        for (var detail : detailsCaptor.getValue()) {
+            assertNull(detail.getSelectedEquipmentId());
+            assertNull(detail.getSelectedEquipmentName());
+            assertEquals(tool, detail.getSelectedEquipmentNumber());
+        }
+        var requestCaptor = ArgumentCaptor.forClass(MesProcessPoolCreatePqcInspectionReqDTO.class);
+        verify(eventService).createPqcInspectionEvent(requestCaptor.capture());
+        Map<?, ?> payload = JsonUtils.parseObject(requestCaptor.getValue().getRawPayload(), Map.class);
+        Method readOriginal = cn.iocoder.yudao.module.mes.service.pro.processpool.team
+                .MesTeamLeaderActiveOrderDetailServiceImpl.class.getDeclaredMethod(
+                        "resolvePqcSubmittedItemDetails", Object.class, Long.class);
+        readOriginal.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var originalRows = (List<cn.iocoder.yudao.module.mes.service.pro.processpool.team
+                .MesTeamLeaderActiveOrderDetail.PqcSubmissionItemDetail>) readOriginal.invoke(
+                        null, payload.get("pqcItemDetails"), ACTIVE_ORDER_ID);
+        assertEquals(2, originalRows.size());
+        assertTrue(originalRows.stream().allMatch(row -> tool.equals(row.getSelectedEquipmentNumber())));
+    }
+
+    @Test
+    void unconfiguredInspectionToolRejectsAnInventedDeviceAndKeepsEmptyOldRequestsEmpty() {
+        var item = new MesFrontlinePqcInspectionItem(
+                "ID-001", "外观", "触摸检验", "合格", "手感", "全检",
+                null, null, "", null, false, "QUALITATIVE", List.of());
+        var result = MesFrontlinePqcSubmitCommand.ItemResult.builder()
+                .itemCode("ID-001").sampleValues(List.of("合格")).build();
+        assertNull(MesFrontlinePqcContextServiceImpl.resolveSelectedEquipment(item, result));
+        result.setSelectedEquipmentNumber("目测");
+        var error = assertThrows(ServiceException.class,
+                () -> MesFrontlinePqcContextServiceImpl.resolveSelectedEquipment(item, result));
+        assertEquals("检验项目“外观”的器具与检验规程不一致，请刷新后核对规程中的器具。", error.getMessage());
+        result.setSelectedEquipmentNumber("手感");
+        result.setSelectedEquipmentId(1101L);
+        assertThrows(ServiceException.class, () -> MesFrontlinePqcContextServiceImpl.resolveSelectedEquipment(item, result));
+    }
+
     @Test
     void processResponseKeepsTaskIdentityOnlyInTaskOptions() {
         Set<String> forbiddenProcessFields = Set.of(
@@ -1563,17 +1616,22 @@ class MesFrontlinePqcContextServiceTest {
                         productionSubmitEvent(9203L, 30003L, 40003L)));
 
         for (long taskId : List.of(9101L, 9103L)) {
+            var event = new MesProProcessPoolEventDO().setId(taskId + 1000)
+                    .setActualEmployeeId(401L).setSignatureUserId(401L).setSignatureId(taskId + 2000)
+                    .setSignatureSnapshot(pqcIdentitySnapshot(taskId + 2000, 401L, taskId))
+                    .setServerSubmitTime(LocalDateTime.of(2026, 8, 19, 10, 0))
+                    .setRawPayload(taskId == 9101L ? "{\"scrapQuantity\":0}"
+                            : "{\"scrapQuantity\":0,\"pqcResubmissionRejectedReviewId\":301}");
+            event.setTenantId(1L);
             when(processPoolEventMapper.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", taskId))
-                    .thenReturn(List.of(new MesProProcessPoolEventDO().setId(taskId + 1000)
-                            .setActualEmployeeId(401L).setSignatureUserId(401L).setSignatureId(taskId + 2000)
-                            .setSignatureSnapshot(pqcIdentitySnapshot(taskId + 2000, 401L, taskId))
-                            .setServerSubmitTime(LocalDateTime.of(2026, 8, 19, 10, 0))
-                            .setRawPayload("{\"scrapQuantity\":0}")));
+                    .thenReturn(List.of(event));
             when(pieceDetailMapper.selectListByTaskId(taskId)).thenReturn(
                     java.util.stream.IntStream.rangeClosed(1, 5).mapToObj(sample ->
                             new MesPqcInspectionPieceDetailDO().setTaskId(taskId).setItemCode("ID-001")
                                     .setSampleNo(sample).setMeasuredValue("合格")).toList());
         }
+        var resubmittedAt = LocalDateTime.of(2026, 8, 20, 11, 30);
+        when(processPoolEventMapper.selectPqcResubmittedAt(10103L, 1L)).thenReturn(resubmittedAt);
         when(pqcTaskMapper.selectLatestSubmittedForWorkOrder(WORK_ORDER_ID)).thenReturn(
                 MesPqcInspectionTaskDO.builder().actualInspectionQuantity(8).submittedEventId(10103L).build());
         List<MesFrontlinePqcProcessRespVO> result = service.listProcessesByActiveOrder(ACTIVE_ORDER_ID);
@@ -1630,6 +1688,11 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(List.of("PENDING", "SUBMITTED", "CONFIRMED", "CANCELLED"),
                 result.get(0).getPqcTaskOptions().stream()
                         .map(MesFrontlinePqcProcessRespVO.PqcTaskOption::getTaskStatus).toList());
+        assertEquals(LocalDateTime.of(2026, 8, 19, 10, 0), result.get(0).getPqcTaskOptions().get(2).getSubmittedAt());
+        assertEquals(resubmittedAt, result.get(0).getPqcTaskOptions().get(1).getSubmittedAt());
+        assertEquals(resubmittedAt.toLocalDate(), result.get(0).getPqcTaskOptions().get(1).getSubmittedDate());
+        assertEquals(LocalDate.of(2026, 8, 12), result.get(0).getPqcTaskOptions().get(1).getBusinessDate());
+        verify(processPoolEventMapper, never()).selectPqcResubmittedAt(10101L, 1L);
         assertEquals(List.of(10, 20, 20, 40), result.get(0).getPqcTaskOptions().stream()
                 .map(MesFrontlinePqcProcessRespVO.PqcTaskOption::getRuleSort).toList());
         assertEquals("PATROL",

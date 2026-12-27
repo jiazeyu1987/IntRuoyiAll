@@ -14,6 +14,13 @@ import java.util.List;
 @Mapper
 public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessPoolEventDO> {
 
+    @org.apache.ibatis.annotations.Select("SELECT " + MesPqcSubmissionTimeSql.RESUBMITTED_AT + """
+            FROM mes_pro_process_pool_event pool_event
+            WHERE pool_event.id = #{id} AND pool_event.tenant_id = #{tenantId}
+              AND pool_event.event_type = 'PQC_INSPECTION' AND pool_event.deleted = 0
+            """)
+    java.time.LocalDateTime selectPqcResubmittedAt(@Param("id") Long id, @Param("tenantId") Long tenantId);
+
     @org.apache.ibatis.annotations.Update("""
             UPDATE mes_pro_process_pool_event e SET deleted = 1, updater = #{userId}, update_time = NOW()
             WHERE e.id = #{id} AND e.tenant_id = #{tenantId} AND e.deleted = 0
@@ -245,6 +252,24 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
                 .orderByDesc(MesProProcessPoolEventDO::getId)
                 .last("FOR UPDATE"));
     }
+
+    record CompletionTime(Long eventId, java.time.LocalDateTime completedAt) {}
+
+    /** 只查当前订单已取到的正式提交事件，按签名归属读取选填的实际完成时间。 */
+    @org.apache.ibatis.annotations.Select("""
+            <script>
+            SELECT e.id AS event_id, s.business_occurred_at AS completed_at
+            FROM mes_pro_process_pool_event e
+            JOIN mes_batch_signature_fact s ON s.id = e.signature_id AND s.tenant_id = e.tenant_id
+                AND s.actor_id = e.actual_employee_id
+                AND ((e.event_type = 'PRODUCTION_SUBMIT' AND s.action_type = 'PRODUCTION_SUBMIT')
+                  OR (e.event_type = 'PQC_INSPECTION' AND s.action_type = 'PQC_SUBMIT'))
+            WHERE e.deleted = 0 AND e.simulated = 0 AND s.business_occurred_at IS NOT NULL
+              AND e.id IN
+              <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<CompletionTime> selectCompletionTimes(@Param("ids") Collection<Long> eventIds);
 
     record ReportDay(Long eventId, java.time.LocalDate productionDate) {}
 

@@ -1361,7 +1361,8 @@
     "20261225_unified_signature_projections.sql",
     "20261226_dcc_registration_certificate_rejection_opinion.sql",
     "20261226_mes_signature_personnel_snapshot.sql",
-    "20261226_mes_record_change_signature_trace.sql"
+    "20261226_mes_record_change_signature_trace.sql",
+    "20261227_mes_pqc_production_mapping.sql"
   ],
   "migrationScopes": [
     {

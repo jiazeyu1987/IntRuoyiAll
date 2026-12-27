@@ -20,7 +20,15 @@ const body = names.map(name => {
   return declaration.getText(ast)
 }).join('\n')
 const js = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-const setup = detail => Function('props', 'computed', `${js}; return { ${names.join(',')}, detail: props.detail }`)({ detail }, computed)
+const helperJs = ts.transpileModule(fs.readFileSync('src/views/mes/pro/processpool/components/activeOrderMaterialTrace.ts', 'utf8'),
+  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
+const helpers = Function('exports', `${helperJs}; return exports`)({})
+const decimalJs = ts.transpileModule(fs.readFileSync('src/utils/decimalDisplay.ts', 'utf8'),
+  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
+const { displayDecimal } = Function('exports', `${decimalJs}; return exports`)({})
+const setup = detail => Function('props', 'computed', 'hasFormalInputMaterialEvidence', 'inputMaterialEvidenceKey', 'displayDecimal',
+  `${js}; return { ${names.join(',')}, detail: props.detail, displayDecimal }`)(
+  { detail }, computed, helpers.hasFormalInputMaterialEvidence, helpers.inputMaterialEvidenceKey, displayDecimal)
 const code = 'A001.02.034.201'
 const line = { pickListId: '2118566488787140609', billNo: '881SOUT00252219', materialCode: code, materialName: '弹簧', actualQuantity: 3019, lotNumber: 'YG250901' }
 const trace = { source: 'ERP_CURRENT', note: 'ERP 当前源单，不是完工快照', lines: [line] }
@@ -63,7 +71,7 @@ test('只按完整编码匹配，跨单逐行保留来源，缺批号显示具�
   detail.reviewPickTrace = { source: 'UNAVAILABLE', note: '无查询权限', lines: [] }
   assert.match(label(), /原因见表头/)
   delete detail.reviewPickTrace
-  assert.equal(label(), '-')
+  assert.deepEqual(state.pickListMaterials.value, [])
 })
 
 test('冻结批号不被当前 ERP 数据改写，未完工的冻结绑定不标为 ERP', () => {

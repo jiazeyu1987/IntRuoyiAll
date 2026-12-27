@@ -238,6 +238,7 @@
             <el-alert v-if="detail.canTransferToNcr === false" class="mt-8px" type="warning" :closable="false" :title="detail.transferToNcrBlockedReason" />
           </div>
           <el-divider />
+          <el-alert v-if="signatureOpinionError" type="error" :closable="false" :title="signatureOpinionError" class="mb-12px" />
           <el-alert v-if="handlingError" type="error" :closable="false" :title="handlingError">
             <el-button size="default" link type="primary" @click="loadHandling">重试</el-button>
           </el-alert>
@@ -373,7 +374,7 @@
                   <template #default="scope"><span data-deviation-signature-actor-name>{{ resolveUserName(scope.row.actorId) }}</span></template>
                 </el-table-column>
                 <el-table-column prop="meaningLabel" label="签名含义" min-width="140" />
-                <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span class="signature-opinion">{{ row.reason }}</span></template></el-table-column>
+                <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span v-if="row.reason?.trim()" class="signature-opinion">{{ row.reason }}</span><span v-else>签名证据中未提供意见</span></template></el-table-column>
                 <el-table-column label="签名时间（北京时间）" min-width="220">
                   <template #default="{ row }">
                     <div v-if="row.businessOccurredAt != null">完成 {{ signatureRecordSignedAt(row.businessOccurredAt, false) }}</div>
@@ -390,7 +391,7 @@
                 <el-table-column label="签名人" min-width="150"><template #default="scope">{{ resolveUserName(scope.row.actorId) }}</template></el-table-column>
                 <el-table-column prop="validityStatus" label="有效性" width="150"><template #default="{ row }">{{ row.validityStatus === 'CURRENT_VALID' ? '当前有效' : row.validityStatus === 'SUPERSEDED_INVALID' ? '已被替代，失效' : row.validityStatus }}</template></el-table-column>
                 <el-table-column prop="meaningLabel" label="签名含义" min-width="140" />
-                <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span class="signature-opinion">{{ row.reason }}</span></template></el-table-column>
+                <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span v-if="row.reason?.trim()" class="signature-opinion">{{ row.reason }}</span><span v-else>签名证据中未提供意见</span></template></el-table-column>
                 <el-table-column label="签名时间（北京时间）" min-width="220">
                   <template #default="{ row }">
                     <div v-if="row.businessOccurredAt != null">完成 {{ signatureRecordSignedAt(row.businessOccurredAt, false) }}</div>
@@ -442,6 +443,7 @@
         <el-form-item label="签名节点"><el-select v-model="signForm.node"><el-option v-for="node in mySignNodes" :key="node" :label="nodeLabels[node]" :value="node" /></el-select></el-form-item>
         <el-form-item label="签名意见"><el-input v-model="signForm.comment" type="textarea" /></el-form-item>
       </el-form>
+      <p>签名意见保存在电子签名证据中。办理与验证中填写的验证意见保存在处理记录中。</p>
       <template #footer="{ confirm, pending }"><el-button :disabled="pending" size="default" @click="signVisible = false">取消</el-button><el-button size="default" :loading="signing" @click="confirm">确认签名</el-button></template>
     </ElectronicSignatureDialog>
     <ElectronicSignatureDialog v-model="ncrCreateVisible" title="发起不合格审批" width="520px"
@@ -514,6 +516,7 @@ const ncrReviewDetail = ref<EdhrNonconformanceReviewRespVO>()
 const ncrSignatureEvidence = ref<{ signatureId: number; actionType: string; signedAt: string; aggregateHash: string }>()
 const error = ref('')
 const handlingError = ref('')
+const signatureOpinionError = ref('')
 const ncrReviewError = ref('')
 const ncrSignatureEvidenceError = ref('')
 const handlingLoading = ref(false)
@@ -850,9 +853,10 @@ const loadHandling = async () => {
   handlingLoading.value = true
   handlingError.value = ''
   try {
-    const record = await getDeviationHandling(id, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
+    const record: DeviationHandlingRespVO | undefined = await getDeviationHandling(id, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
     if (!isCurrent()) return
     applyHandling(record)
+    return record
   } catch {
     if (!isCurrent()) return
     resetHandling()
@@ -991,12 +995,25 @@ const signHandling = async () => {
   const id = props.id
   const sequence = loadSequence
   const reviewed = handling.value!
+  const submitted = { ...signForm, comment: signForm.comment.trim() }
   signing.value = true
   try {
-    await signDeviationHandling({ deviationId: id, ...signFields.capture(), ...signForm, expectedContentVersion: reviewed.contentVersion!, expectedContentHash: reviewed.contentHash! })
+    const signatureId = await signDeviationHandling({ deviationId: id, ...signFields.capture(), ...submitted, expectedContentVersion: reviewed.contentVersion!, expectedContentHash: reviewed.contentHash! })
     if (id !== props.id || sequence !== loadSequence) return
     signVisible.value = false
-    await loadHandling()
+    signatureOpinionError.value = ''
+    const signedHandling = await loadHandling()
+    if (id !== props.id || sequence !== loadSequence) return
+    if (!signedHandling) {
+      signatureOpinionError.value = `签名 ${signatureId} 已完成，但签名证据回读失败。请刷新核对，勿重复签署。`
+      return
+    }
+    const evidence = [...(signedHandling.signatureEvidence || []), ...(signedHandling.signatureHistory || [])]
+      .filter(row => String(row.id) === String(signatureId))
+    if (submitted.comment && (!evidence.length || evidence.some(row => row.node !== submitted.node || row.reason !== submitted.comment))) {
+      signatureOpinionError.value = `签名 ${signatureId} 已完成，但回读的签名意见与本次填写内容不一致。请保留签名编号并联系管理员核对，勿重复签署。`
+      return
+    }
     ElMessage.success('电子签名已记录')
   } finally {
     if (id === props.id && sequence === loadSequence) {
@@ -1057,6 +1074,7 @@ const load = async () => {
   loading.value = true
   error.value = ''
   handlingError.value = ''
+  signatureOpinionError.value = ''
   try {
     const record = await getDeviation(id, { ignoreErrorMessage: true, isRequestContextCurrent: () => approvalInvalidation.isCurrent(sessionKey) && routeKey === router.currentRoute.value.fullPath && id === props.id && sequence === loadSequence })
     if (!approvalInvalidation.isCurrent(sessionKey) || routeKey !== router.currentRoute.value.fullPath || id !== props.id || sequence !== loadSequence) return

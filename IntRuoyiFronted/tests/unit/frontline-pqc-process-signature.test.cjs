@@ -122,6 +122,36 @@ test('daily report warnings do not cross dates or disappear behind a later signa
   assert.equal(groups.get(rows[2].rowKey).signers.get(1).timeWarning, false)
 })
 
+test('production refresh updates only the matching signed event color and keeps signing enabled', async () => {
+  const { api, rows, single } = setup()
+  const { syncPqcReportedProduction } = loadPanelFunctions(['syncPqcReportedProduction'], {})
+  const early = rows[4].taskOption
+  const onTime = rows[6].taskOption
+  Object.assign(early, { submittedEventId: 101, productionTimeWarning: false,
+    businessDate: '2026-12-27', dailyProductionQuantity: 7013, productionEvidence: 'original' })
+  Object.assign(onTime, { submittedEventId: 102, productionTimeWarning: true })
+  const selected = { pqcTaskOptions: [early, onTime] }
+  const signer = index => api.pqcSignatureGroups.value.get(rows[index].rowKey).signers.get(1)
+  assert.equal(signer(4).timeWarning, false)
+  assert.equal(signer(6).timeWarning, true)
+  syncPqcReportedProduction(selected, { pqcTaskOptions: [
+    { ...early, productionTimeWarning: true, submittedAt: 999, productionEvidence: 'changed' },
+    { ...onTime, productionTimeWarning: false }
+  ] })
+  assert.equal(signer(4).timeWarning, true)
+  assert.equal(signer(4).at.getTime(), 123)
+  assert.equal(early.productionEvidence, 'original')
+  assert.equal(signer(6).timeWarning, false)
+  syncPqcReportedProduction(selected, { pqcTaskOptions: [
+    { ...early, submittedEventId: 103, productionTimeWarning: false },
+    { ...onTime, businessDate: '2026-12-26', productionTimeWarning: true }
+  ] })
+  assert.equal(signer(4).timeWarning, true)
+  assert.equal(signer(6).timeWarning, false)
+  await api.signPqcInspectionRow(rows[4])
+  assert.deepEqual(single, [22])
+})
+
 test('historical rows show only the latest time per inspector even out of order', () => {
   const { api, rows } = setup()
   rows.slice(0, 4).forEach((row, i) => Object.assign(row.taskOption, {

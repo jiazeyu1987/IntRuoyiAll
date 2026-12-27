@@ -228,6 +228,16 @@ test('生产放行确认弹窗不显示异常清单，保留错误提示、签�
   assert.match(await render(undefined), /确认放行/)
 })
 
+test('生产放行完成时保留订单号和批次号，回执只写下一步', () => {
+  const dialog = pqc.template.content.match(/<ElectronicSignatureDialog\b[^>]*data-pqc-production-release-dialog[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
+  assert.match(dialog, /label="订单号"[\s\S]*?selectedRow\.workOrderCode/)
+  assert.match(dialog, /label="批次号"[\s\S]*?selectedRow\.batchCode/)
+  const result = dialog.match(/<el-result v-if="releaseResult"[\s\S]*?<\/el-result>/)[0]
+  assert.match(result, /title="生产放行完成"/)
+  assert.match(result, /已提交上市放行。/)
+  assert.doesNotMatch(result, /批次执行|batchExecutionId|申请编号|applicationId/)
+})
+
 test('PQC 每次打开都核对申请和任务，不把异常清单传入签名弹窗，不自动签名', async () => {
   const reads = []
   const h = pqcDialog(async id => {

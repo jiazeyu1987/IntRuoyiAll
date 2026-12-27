@@ -981,15 +981,8 @@
       :signature="reopenFields"
       :confirm-action="submitReopenBatch"
       :loading="reopenLoading"
+      :field-error="reopenError"
     >
-      <el-alert
-        v-if="reopenError"
-        :title="reopenError"
-        type="error"
-        :closable="false"
-        show-icon
-        class="edhr-batch-detail__dialog-alert"
-      />
       <el-form label-width="96px">
         <el-form-item label="批次编号">
           {{ detail?.batchExecutionCode || detail?.id || '--' }}
@@ -1017,7 +1010,13 @@
           />
         </el-form-item>
         <el-form-item label="审批人" required>
-          <RecordChangeUserSelect v-model="reopenApproverUserId" :load-user-options="getEdhrRecordChangeApprovers" exclude-current-user placeholder="请选择本次变更审批人" />
+          <RecordChangeUserSelect
+            v-model="reopenApproverUserId"
+            :load-user-options="getEdhrRecordChangeApprovers"
+            exclude-current-user
+            placeholder="请选择本次变更审批人"
+            @change="clearReopenApproverError"
+          />
         </el-form-item>
         <el-form-item label="备注">
           <el-input
@@ -1637,6 +1636,7 @@ import {
 import dayjs from 'dayjs'
 import { requestReopenBatch, getEdhrRecordChangeApprovers } from '@/api/mes/pro/edhr/change'
 import RecordChangeUserSelect from '@/views/system/user/components/UserSelect.vue'
+import { batchReopenErrorMessage, RECORD_CHANGE_APPROVER_REQUIRED } from '@/views/mes/pro/edhr/shared/recordChangeMessages'
 import {
   buildEdhrSpecialNodeAttachmentPreviewSource,
   type OnlineFilePreviewSource
@@ -1729,6 +1729,9 @@ const loadError = ref('')
 const secondaryLoadError = ref('')
 const recordbookGlobalEnabled = ref(true)
 const reopenError = ref('')
+const clearReopenApproverError = () => {
+  if (reopenApproverUserId.value && reopenError.value === RECORD_CHANGE_APPROVER_REQUIRED) reopenError.value = ''
+}
 const reexecuteError = ref('')
 const specialNodeSkipError = ref('')
 const specialNodeCompleteError = ref('')
@@ -4922,7 +4925,7 @@ const submitReopenBatch = async () => {
     return
   }
   if (!reopenApproverUserId.value) {
-    reopenError.value = '请选择本次变更审批人。'
+    reopenError.value = RECORD_CHANGE_APPROVER_REQUIRED
     return
   }
   if (!reopenForm.password.trim()) {
@@ -4945,7 +4948,7 @@ const submitReopenBatch = async () => {
     message.success('重开申请已提交')
     await loadDetail()
   } catch (error) {
-    reopenError.value = resolveErrorMessage(error, '电子批记录批次重开申请提交失败。')
+    reopenError.value = batchReopenErrorMessage(error, resolveErrorMessage(error, '电子批记录批次重开申请提交失败。'))
     message.error(reopenError.value)
   } finally {
     reopenLoading.value = false

@@ -40,8 +40,28 @@ export interface ProRouteProductByItemSaveReqVO {
   routeId?: number | null
 }
 
+export interface RouteProductSaveReceipt {
+  routeVersionId: MesRouteId
+  previousRouteSnapshotSha256: string
+  routeSnapshotSha256: string
+}
+
 // MES 工艺路线产品 API
 export const ProRouteProductApi = {
+  saveCandidateRouteProduct: (data: ProRouteProductVO & { expectedRouteSnapshotSha256: string }) =>
+    request.post<RouteProductSaveReceipt>({ url: '/mes/pro/route-product/save-candidate', data }),
+
+  copyCandidateRouteProductWithReceipt: (
+    data: ProRouteProductCandidateCopyReqVO & { expectedRouteSnapshotSha256: string }
+  ) => request.post<RouteProductSaveReceipt>({ url: '/mes/pro/route-product/copy-candidate-with-receipt', data }),
+
+  unbindRouteProductWithReceipt: (
+    routeId: number, itemId: number, routeVersionId: MesRouteId, expectedRouteSnapshotSha256: string
+  ) => request.delete<RouteProductSaveReceipt>({
+    url: '/mes/pro/route-product/unbind-with-receipt',
+    params: { routeId, itemId, routeVersionId, expectedRouteSnapshotSha256 }
+  }),
+
   unbindRouteProduct: (routeId: number, itemId: number) =>
     request.delete({ url: '/mes/pro/route-product/unbind', params: { routeId, itemId } }),
 

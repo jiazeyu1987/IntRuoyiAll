@@ -70,11 +70,14 @@ const open = (process: FrontlinePqcProcessVO, task: FrontlinePqcTaskOptionVO, ap
   resetDraft.value = !append || split
   otherDates = new Set(daily.filter(t => !resetDraft.value || t.businessDate !== task.businessDate)
     .map(t => t.businessDate))
-  available.value = process.productionDays ?? []
+  const productionDays = process.productionDays
+  available.value = Array.isArray(productionDays) ? productionDays : []
   days.value = []
   if (resetDraft.value) days.value.push({ date: quantity(task.businessDate) == null ? '' : task.businessDate })
   if (append) days.value.push({ date: '' })
-  error.value = process.productionProblem || (available.value.length ? '' : '该工序暂无已审核通过的生产报工。')
+  error.value = process.productionProblem || (!Array.isArray(productionDays)
+    ? '系统未返回分日生产数据，请联系管理员核对前后端版本。'
+    : available.value.length ? '' : '该工序暂无已审核通过的生产报工。')
   visible.value = true
 }
 

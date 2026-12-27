@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrDeviation
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl;
+import cn.iocoder.yudao.module.signature.service.ElectronicSignatureQueryServiceImpl;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi;
@@ -393,6 +394,13 @@ class MesDeviationNodeSignatureTransactionTest {
             assertEquals("MES_BATCH_RECORD", row.getSubjectType());
             assertEquals(99L, row.getActorId());
             assertEquals("确认", row.getReason());
+            assertEquals("确认", JSON.parseObject(row.getCanonicalContentJson()).getString("reason"));
+            var query = new ElectronicSignatureQueryServiceImpl();
+            setField(query, "signatureRecordMapper", records);
+            var evidence = query.listBySubject(row.getModuleCode(), row.getSubjectType(), row.getSubjectId());
+            assertEquals(1, evidence.size());
+            assertEquals(id, evidence.get(0).id());
+            assertEquals("确认", evidence.get(0).reason());
             assertEquals(LocalDateTime.of(2026, 12, 23, 19, 30), row.getBusinessOccurredAt());
             assertEquals(LocalDateTime.of(2026, 12, 24, 9, 35), row.getSignedAt());
             var task = tasks.selectById(501L);
