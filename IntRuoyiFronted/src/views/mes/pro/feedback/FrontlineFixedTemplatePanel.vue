@@ -53,10 +53,13 @@
       <header class="frontline-pqc-page-toolbar" data-pqc-page-toolbar>
         <el-form inline class="frontline-pqc-context-form">
           <el-form-item label="生产订单">
-            <el-button type="primary" plain data-pqc-order-summary-card :disabled="isPqcNavigationUnavailable"
+            <el-button type="primary" plain data-pqc-order-summary-card :class="{ 'with-production-notice': pqcProductionNotice }" :disabled="isPqcNavigationUnavailable"
               @click="openPicker('order')">
-              <span data-pqc-order-code>{{ productionOrderLabel }}</span>
-              <template v-if="selectedActiveOrder"> / <span data-pqc-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
+              <span>
+                <span data-pqc-order-code>{{ productionOrderLabel }}</span>
+                <template v-if="selectedActiveOrder"> / <span data-pqc-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
+                <small v-if="pqcProductionNotice" class="pqc-production-notice">{{ pqcProductionNotice }}</small>
+              </span>
             </el-button>
           </el-form-item>
           <el-form-item label="生产数量">
@@ -363,7 +366,10 @@
                   <small v-if="row.inspectionDay === 'FINAL'">整单末检</small>
                   <template v-if="row.dailySource">
                     <small v-if="row.inspectionDay">
-                      {{ row.dailySource.inspectionTotal }} 支
+                      {{ row.inspectionDay }}<br />
+                      <template v-if="row.dailySource.taskStatus !== 'PENDING'">{{ row.dailySource.dailyProductionQuantity }} 支</template>
+                      <template v-else-if="row.dailySource.reportedDailyQuantity != null">{{ row.dailySource.reportedDailyQuantity }} 支</template>
+                      <template v-else>{{ row.process.productionProblem || '暂无有效报工' }}</template>
                     </small>
                     <div v-if="!isPqcSpecificTaskEntry && !row.outsideBatchRange">
                       <el-button
@@ -376,7 +382,7 @@
                         link type="primary" size="small"
                         :disabled="isPqcProcessNavigationBlocked || pqcBatchSelectionMode || hasReturnNotification"
                         @click.stop="dailyInspectionDialog?.open(row.process, row.dailySource, false)"
-                      >{{ row.inspectionDay ? '修改' : '填产量' }}</el-button>
+                      >{{ row.inspectionDay ? '修改日期' : '选日期' }}</el-button>
                     </div>
                   </template>
                   <div v-if="row.process.batchRangeName">
@@ -1563,7 +1569,7 @@
       data-production-submit-confirmation-dialog :append-to-body="!isProductionFullscreen"
       v-model:credential="productionSignaturePassword" :signature="productionFields"
       :confirm-action="confirmProductionFormalSubmitConfirmation" :loading="payloadLoading"
-      :input-attrs="{ id: 'frontlineProductionSignaturePassword', autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
+      :input-attrs="{ id: 'frontlineProductionSignaturePassword', requireCompletionTime: true, autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
       auto-confirm-pin @update:model-value="cancelProductionFormalSubmitConfirmation()"
     >
         <p class="frontline-production-submit-confirmation-employee">{{ selectedEmployeeLabel }}</p>
@@ -3434,7 +3440,7 @@ const pqcSubmitContextKey = () => {
     isFrontlinePqcProcess(process) ? [process.activeOrderId, process.routeId, process.qaProcessId,
       process.pqcTaskOptions.map((option) => [option.pqcTaskId, option.regulationVersionId,
         option.qaProcessId, option.taskStatus, option.inspectionRuleKey, option.inspectionType, option.businessDate,
-        option.shiftCode, option.roundNo, option.inspectionTotal, option.quantitySourceEventId, option.returnedSubmission?.row.rejectedReviewId, option.returnedSubmission?.row.expectedRevisionId, option.plannedInspectionQuantity, option.inspectionTypeRule,
+        option.shiftCode, option.roundNo, option.inspectionTotal, option.quantitySourceEventId, option.productionEvidence, option.returnedSubmission?.row.rejectedReviewId, option.returnedSubmission?.row.expectedRevisionId, option.plannedInspectionQuantity, option.inspectionTypeRule,
         option.inspectionItems])] : undefined
   ])
 }
@@ -4187,6 +4193,12 @@ const switchableProcessOptions = computed(() => {
 const allSwitchablePqcProcessOptions = computed(() =>
   switchableProcessOptions.value.filter(isFrontlinePqcProcess)
 )
+const pqcProductionNotice = computed(() => {
+  const notices = new Set(allSwitchablePqcProcessOptions.value
+    .filter(p => p.activeOrderId === selectedActiveOrder.value?.activeOrderId)
+    .flatMap(p => p.pqcTaskOptions.map(t => t.productionNotice)))
+  return ['生产已撤回', '生产已更正', '生产已补报', '生产日期待核对'].find(text => notices.has(text))
+})
 const getPqcProcessForTaskOption = (taskOption?: PqcTaskOptionSnapshot) => {
   if (!taskOption) return undefined
   const selected = deviceState.selectedProcess
@@ -4227,7 +4239,8 @@ const pqcRouteInspectionRows = computed<PqcRouteInspectionRow[]>(() =>
     return days.flatMap(inspectionDay => {
       const dayTasks = tasks.filter(task => inspectionDay === undefined ||
         (task.inspectionRuleKey === 'FINAL' ? inspectionDay === 'FINAL' : task.businessDate === inspectionDay))
-      const dailySource = dayTasks.find(task => task.inspectionRuleKey !== 'FINAL')
+      const dailySource = dayTasks.find(task => task.inspectionRuleKey !== 'FINAL' && task.taskStatus === 'PENDING')
+        ?? dayTasks.find(task => task.inspectionRuleKey !== 'FINAL')
       return process.inspectionItems.flatMap((sourceItem) =>
         PQC_INSPECTION_RULE_ORDER
           .filter((ruleKey) => sourceItem.applicableInspectionTypes.includes(PQC_INSPECTION_RULE_TYPES[ruleKey]) &&
@@ -6904,7 +6917,7 @@ const saveDailyInspection = async (request: PqcDailyInspectionRequest) => {
     await nextTick()
     pqcInspectionTableRef.value?.$el.querySelector(`[data-inspection-day="${inspectionPosition(target)}:${request.productionDate}"]`)
       ?.scrollIntoView({ block: 'center' })
-    message.success('已保存当天产量并更新抽样数量。')
+    message.success('已保存生产日期和当日产量。')
   } catch (error) {
     if (!saved) throw new Error(resolveErrorMessage(error))
     showFrontlineError('生产日期已保存，请刷新页面核对检验记录。' + resolveErrorMessage(error))
@@ -7106,7 +7119,7 @@ const changePqcInspectionTotal = async (value: Event | number) => {
     showFrontlineError('生产数量必须是正整数。')
     return
   }
-  if (total === option.inspectionTotal) return
+  if (total === option.inspectionTotal || option.dailyProductionQuantity != null) return
   if (option.inspectionType === 'FIRST') {
     // 生产数量是草稿键的一部分；改总数时保留实际加检数量和已填的样本。
     const { itemQuantities } = getPqcTaskDraft(option)
@@ -7817,6 +7830,7 @@ const applyPqcTaskLocks = (orderId: number, latest: Map<number, FrontlinePqcTask
           fresh.quantitySourceEventId != null && fresh.quantitySourceEventId !== task.quantitySourceEventId &&
           !pqcActionInProgress.value && !pqcSignatureDialogVisible.value && !pqcTouchedTaskIds.has(task.pqcTaskId) &&
           fresh.businessDate === task.businessDate && fresh.dailyProductionQuantity === task.dailyProductionQuantity &&
+          fresh.productionEvidence === task.productionEvidence &&
           fresh.inspectionTotal === task.inspectionTotal && fresh.plannedInspectionQuantity === task.plannedInspectionQuantity) {
         task.quantitySourceEventId = fresh.quantitySourceEventId
       }
@@ -7867,7 +7881,7 @@ const refreshPqcTaskLocks = async (stillCurrent: () => boolean) => {
     }
   }
   const locked = applyPqcTaskLocks(orderId, latest)
-  return { latest, locked }
+  return { latest, locked, processes }
 }
 
 const checkPqcProcessSelection = async (process: FrontlinePqcProcessVO, selection: number) => {
@@ -8855,6 +8869,10 @@ const syncPqcSubmittedInspectionInBackground = async (
         task.submittedByName = source.submittedByName
         task.submittedAt = source.submittedAt
         task.productionTimeWarning = source.productionTimeWarning
+        task.productionNotice = source.productionNotice
+        task.dailyProductionQuantity = source.dailyProductionQuantity
+        task.productionEvidence = source.productionEvidence
+        task.reportedDailyQuantity = source.reportedDailyQuantity
         task.submittedInspection = source.submittedInspection
         task.submittedContentHash = source.submittedContentHash
         task.submittedDate = source.submittedDate
@@ -8930,9 +8948,13 @@ const verifyPendingPqcSubmission = async (
         task.returnedSubmission?.row.expectedRevisionId !== local.returnedSubmission?.row.expectedRevisionId) {
       throw new Error('待签检验任务或退回轮次已变化，请重新加载订单后核对。')
     }
-    // 非按日检验允许手填生产数量，核对来源和按日产量，不要求手填值等于服务器建议值。
-    if (!task.returnedSubmission && (task.quantitySourceEventId !== payload.quantitySourceEventId ||
-        task.dailyProductionQuantity !== local.dailyProductionQuantity)) {
+    if (task.returnedSubmission) continue
+    if (task.dailyProductionQuantity !== local.dailyProductionQuantity ||
+        task.productionEvidence !== payload.productionEvidence ||
+        task.reportedDailyQuantity !== payload.reportedDailyQuantity) {
+      throw new Error('当日报工已变化，请刷新订单并核对产量。')
+    }
+    if (task.quantitySourceEventId !== payload.quantitySourceEventId) {
       throw new Error('订单已有新的检验提交，请重新加载订单并核对生产数量。')
     }
   }
@@ -9906,6 +9928,10 @@ const buildPqcInspectionSubmitPayloadForTask = (
   if (!isFrontlinePqcProcess(process) || !employee) {
     throw new Error('缺少PQC任务上下文，无法提交。')
   }
+  if (taskOption.dailyProductionQuantity != null && !taskOption.returnedSubmission &&
+      (!taskOption.productionEvidence || taskOption.reportedDailyQuantity == null)) {
+    throw new Error(process.productionProblem || '当天暂无已审核通过的生产报工，请核对生产日期。')
+  }
   assertPqcSubmissionSampleQuantitiesForTask(taskOption)
   const actualInspectionQuantity = getPqcInspectionQuantityForTask(taskOption)
   const scrapQuantity = requirePqcScrapQuantity(getPqcTaskDraft(taskOption).scrapQuantity, actualInspectionQuantity)
@@ -9928,6 +9954,8 @@ const buildPqcInspectionSubmitPayloadForTask = (
     shiftCode: taskOption.shiftCode,
     roundNo: taskOption.roundNo,
     inspectionTotal: taskOption.inspectionTotal,
+    reportedDailyQuantity: taskOption.reportedDailyQuantity,
+    productionEvidence: taskOption.productionEvidence,
     quantitySourceEventId: taskOption.quantitySourceEventId,
     actualInspectionQuantity,
     scrapQuantity,
@@ -10304,6 +10332,26 @@ const initializeProductionSelection = async () => {
 }
 
 // 两台设备都停在填写页时，切回前台的事件不会触发。后台核对只收紧权限，不自动开启退回修改。
+// 按签署状态同步报工，不替换检验任务对象或清空草稿。
+const syncPqcReportedProduction = (selected: FrontlinePqcProcessVO, refreshed: FrontlinePqcProcessVO) => {
+  selected.productionDays = refreshed.productionDays
+  selected.productionProblem = refreshed.productionProblem
+  const latest = new Map(refreshed.pqcTaskOptions.map(option => [option.pqcTaskId, option]))
+  for (const option of selected.pqcTaskOptions) {
+    const current = latest.get(option.pqcTaskId)
+    if (!current || current.businessDate !== option.businessDate ||
+        current.dailyProductionQuantity !== option.dailyProductionQuantity ||
+        current.submittedEventId !== option.submittedEventId) continue
+    if (option.taskStatus !== 'PENDING') {
+      option.productionNotice = current.productionNotice
+    } else if (current.taskStatus === 'PENDING' && !option.returnedSubmission && !current.returnedSubmission) {
+      option.productionEvidence = current.productionEvidence
+      option.reportedDailyQuantity = current.reportedDailyQuantity
+      option.productionTimeWarning = current.productionTimeWarning
+    }
+  }
+}
+
 const pollPqcTaskLocks = async () => {
   const available = () => isPqcMode.value && route.path === frontlinePagePath &&
     document.visibilityState === 'visible' && deactivatedPqcRouteFullPath === undefined &&
@@ -10311,10 +10359,17 @@ const pollPqcTaskLocks = async () => {
     !pqcActiveOrderRefreshPromise && !isPqcInteractionPending.value && !pqcBatchSignatureValidating.value &&
     !pqcSubmitResultUncertain.value
   if (pqcLockPollRunning || !available() || !allSwitchablePqcProcessOptions.value.some(process =>
-    process.pqcTaskOptions.some(task => task.taskStatus === 'PENDING'))) return
+    process.pqcTaskOptions.some(task => task.taskStatus === 'PENDING' || task.productionEvidence))) return
   pqcLockPollRunning = true
   try {
-    await refreshPqcTaskLocks(available)
+    const result = await refreshPqcTaskLocks(available)
+    if (!result || !available() || pqcSignatureDialogVisible.value || pqcActionInProgress.value) return
+    const targets = new Set(allSwitchablePqcProcessOptions.value)
+    if (isFrontlinePqcProcess(deviceState.selectedProcess)) targets.add(deviceState.selectedProcess)
+    for (const target of targets) {
+      const current = result.processes.find(p => p.activeOrderId === target.activeOrderId && isSameProcess(p, target))
+      if (current) syncPqcReportedProduction(target, current)
+    }
   } catch (error) {
     showFrontlineError(error)
   } finally {
@@ -10412,7 +10467,8 @@ const refreshPqcActiveOrdersAndEnsureSelection = async () => {
           return
         }
         if (refreshed) {
-          // 仅清理状态或数量来源发生变化的任务草稿。
+          // 报工变化不改变按订单计算的抽样量。保留检验草稿，只刷新待签产量和已签提示。
+          syncPqcReportedProduction(selected, refreshed)
           const latest = new Map(refreshed.pqcTaskOptions.map(option => [option.pqcTaskId, option]))
           const changed = selected.pqcTaskOptions.filter(option => {
             const current = latest.get(option.pqcTaskId)
@@ -11312,6 +11368,16 @@ onUnmounted(() => {
   }
 }
 
+.with-production-notice { height: auto; }
+.pqc-production-notice {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--el-text-color-secondary);
+  text-align: left;
+}
 .pqc-time-warning {
   color: var(--el-color-danger);
 }

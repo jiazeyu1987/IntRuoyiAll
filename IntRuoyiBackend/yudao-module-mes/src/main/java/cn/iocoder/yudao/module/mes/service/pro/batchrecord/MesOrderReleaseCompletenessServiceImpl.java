@@ -442,7 +442,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
         }
 
-        Map<String, Map<LocalDate, Long>> dailyQuantities = new LinkedHashMap<>();
+        Set<String> dailyProcesses = new LinkedHashSet<>();
         Set<LocalDate> initialDates = new LinkedHashSet<>();
         Map<String, Set<LocalDate>> datesByProcess = new LinkedHashMap<>();
         Map<LocalDate, Set<String>> firstProcessesByDate = new LinkedHashMap<>();
@@ -472,10 +472,10 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 if (task.getDailyProductionQuantity() == null) {
                     initialDates.add(task.getBusinessDate());
                 } else {
-                    Long total = dailyQuantities.computeIfAbsent(process, ignored -> new LinkedHashMap<>())
-                            .putIfAbsent(task.getBusinessDate(), task.getDailyProductionQuantity());
-                    if (task.getDailyProductionQuantity() <= 0 || total != null && !total.equals(task.getDailyProductionQuantity())) {
-                        missing.add(fullPqcTaskIdentity(task) + " 当天生产数量无效或不一致");
+                    // 补报后不同签署时点的产量快照可不同，放行仍须核对各阶段和日期是否齐全。
+                    dailyProcesses.add(process);
+                    if (task.getDailyProductionQuantity() <= 0) {
+                        missing.add(fullPqcTaskIdentity(task) + " 当天生产数量无效");
                     }
                 }
             }
@@ -526,7 +526,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         }
         // 各工序独立分日。未分日的工序保持初始批次检查，不能给其他工序追加应检日期。
         for (String process : requiredProcesses) {
-            Set<LocalDate> expectedDates = dailyQuantities.containsKey(process)
+            Set<LocalDate> expectedDates = dailyProcesses.contains(process)
                     ? datesByProcess.get(process) : initialDates;
             if (!dates.isEmpty() && expectedDates.isEmpty()) missing.add(process + " 缺少首检或巡检任务");
             for (LocalDate date : expectedDates) {

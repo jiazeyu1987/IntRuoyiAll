@@ -246,6 +246,21 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
                 .last("FOR UPDATE"));
     }
 
+    record ReportDay(Long eventId, java.time.LocalDate productionDate) {}
+
+    @org.apache.ibatis.annotations.Select("""
+            <script>
+            SELECT e.id AS eventId, DATE(s.business_occurred_at) AS productionDate
+            FROM mes_pro_process_pool_event e
+            JOIN mes_batch_signature_fact s ON s.id = e.signature_id AND s.tenant_id = e.tenant_id
+                 AND s.actor_id = e.actual_employee_id AND s.action_type = 'PRODUCTION_SUBMIT'
+            WHERE e.deleted = 0 AND e.event_type = 'PRODUCTION_SUBMIT' AND e.simulated = 0
+              AND s.business_occurred_at IS NOT NULL AND e.id IN
+              <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<ReportDay> selectReportDays(@Param("ids") Collection<Long> ids);
+
     default List<MesProProcessPoolEventDO> selectProductionSubmitsByIds(Collection<Long> eventIds) {
         if (eventIds == null || eventIds.isEmpty()) {
             return Collections.emptyList();

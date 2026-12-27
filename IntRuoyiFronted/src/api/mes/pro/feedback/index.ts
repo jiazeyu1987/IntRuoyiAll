@@ -305,6 +305,8 @@ export interface FrontlinePqcTaskSummaryVO {
 }
 
 export interface FrontlinePqcProcessVO {
+  productionDays?: { date: string; quantity: number; evidence: string }[]
+  productionProblem?: string
   batchRangeName?: string
   routeId: number
   routeCode?: string
@@ -358,6 +360,7 @@ export interface PqcDailyInspectionRequest {
 export interface FrontlinePqcTaskOptionVO {
   dailyProductionQuantity?: number | null
   productionTimeWarning?: boolean
+  productionNotice?: string
   inspectionGroupNo: number
   pqcTaskId: number
   routeProcessId?: number | null
@@ -375,6 +378,8 @@ export interface FrontlinePqcTaskOptionVO {
   currentReviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED'
   returnedSubmission?: OwnReturnDetail
   inspectionTotal?: number
+  reportedDailyQuantity?: number
+  productionEvidence?: string
   quantitySourceEventId?: number
   submittedDate?: string
   submittedByName?: string
@@ -546,6 +551,8 @@ export interface FrontlinePqcItemResultSubmitReqVO {
 
 export interface FrontlinePqcInspectionSubmitReqVO {
   inspectionTotal?: number
+  reportedDailyQuantity?: number
+  productionEvidence?: string
   quantitySourceEventId?: number
   activeOrderId: number
   pqcTaskId: number

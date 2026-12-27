@@ -24,7 +24,7 @@ public record MesPqcDailyInspection(@NotNull @Positive Long activeOrderId, @NotN
 
     record Changes(List<MesPqcInspectionTaskDO> updates, List<MesPqcInspectionTaskDO> additions) {}
 
-    Changes plan(List<MesPqcInspectionTaskDO> tasks, MesPqcSamplingRecalculation sampling) {
+    Changes plan(List<MesPqcInspectionTaskDO> tasks, MesPqcSamplingRecalculation sampling, long orderQuantity) {
         var source = tasks.stream().filter(t -> sourceTaskId.equals(t.getId()) && activeOrderId.equals(t.getActiveOrderId())
                         && ("FIRST".equals(t.getInspectionType()) || "PATROL".equals(t.getInspectionType()))
                         && sourceDate.equals(t.getBusinessDate()) && Objects.equals(expectedDailyQuantity, t.getDailyProductionQuantity()))
@@ -36,7 +36,8 @@ public record MesPqcDailyInspection(@NotNull @Positive Long activeOrderId, @NotN
                 .toList();
         var day = process.stream().filter(t -> sourceDate.equals(t.getBusinessDate())).toList();
         if (day.stream().anyMatch(t -> "CANCELLED".equals(t.getTaskStatus())
-                || !Objects.equals(t.getDailyProductionQuantity(), expectedDailyQuantity))) {
+                || t.getSubmittedEventId() == null && source.getSubmittedEventId() == null
+                && !Objects.equals(t.getDailyProductionQuantity(), expectedDailyQuantity))) {
             throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "当天任务已撤销或产量不一致，请核对后重试");
         }
         boolean editable = day.stream().allMatch(t -> "PENDING".equals(t.getTaskStatus()) && t.getSubmittedEventId() == null);
@@ -58,7 +59,7 @@ public record MesPqcDailyInspection(@NotNull @Positive Long activeOrderId, @NotN
         for (var task : day) {
             if (split || !add) {
                 var update = new MesPqcInspectionTaskDO().setId(task.getId());
-                configure(task, update, split ? initialDate : productionDate, split ? initialQuantity : quantity, sampling);
+                configure(task, update, split ? initialDate : productionDate, split ? initialQuantity : quantity, sampling, orderQuantity);
                 changes.updates().add(update);
             }
             if (add) {
@@ -73,7 +74,7 @@ public record MesPqcDailyInspection(@NotNull @Positive Long activeOrderId, @NotN
                         .shiftCode(task.getShiftCode()).inspectionGroupNo(task.getInspectionGroupNo())
                         .simulated(task.getSimulated()).simulationStage(task.getSimulationStage()).simulationRunId(task.getSimulationRunId())
                         .actualInspectionQuantity(0).taskStatus("PENDING").build();
-                configure(task, next, productionDate, quantity, sampling);
+                configure(task, next, productionDate, quantity, sampling, orderQuantity);
                 changes.additions().add(next);
             }
         }
@@ -87,11 +88,11 @@ public record MesPqcDailyInspection(@NotNull @Positive Long activeOrderId, @NotN
     }
 
     private static void configure(MesPqcInspectionTaskDO source, MesPqcInspectionTaskDO target, LocalDate date,
-                                  long total, MesPqcSamplingRecalculation sampling) {
+                                  long total, MesPqcSamplingRecalculation sampling, long orderQuantity) {
         target.setBusinessDate(date).setDailyProductionQuantity(total);
         var plan = new LinkedHashMap<>(MesPqcInspectionItemPlan.require(source));
         if ("PATROL".equals(source.getInspectionType())) {
-            var evidence = sampling.calculate(source, total);
+            var evidence = sampling.calculate(source, orderQuantity);
             if (!plan.keySet().equals(evidence.keySet())) {
                 throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "巡检项目与抽样规则不一致");
             }

@@ -352,6 +352,8 @@ public class MesFrontlineDeviceAccountController {
                 .shiftCode(reqVO.getShiftCode())
                 .roundNo(reqVO.getRoundNo())
                 .inspectionTotal(reqVO.getInspectionTotal())
+                .reportedDailyQuantity(reqVO.getReportedDailyQuantity())
+                .productionEvidence(reqVO.getProductionEvidence())
                 .quantitySourceEventId(reqVO.getQuantitySourceEventId())
                 .actualInspectionQuantity(reqVO.getActualInspectionQuantity())
                 .actualEmployeeId(reqVO.getActualEmployeeId())

@@ -155,6 +155,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
     @jakarta.annotation.Resource
     private MesPqcProductionTimeReader productionTimeReader;
+    @jakarta.annotation.Resource
+    private MesPqcDailyProduction dailyProduction;
 
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesProProcessPoolEventMapper processPoolEventMapper;
@@ -459,7 +461,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var order = lockEditableInspectionOrder(loginUserId, request.activeOrderId(), "登记分日检验");
         var tasks = pqcTaskMapper.selectInitialListByActiveOrderIdForUpdate(order.getId());
         validateFrozenSampling(order, tasks);
-        var changes = request.plan(tasks, samplingRecalculation);
+        long orderQuantity = defaultInspectionTotal(requireWorkOrder(order.getWorkOrderId()).getQuantity());
+        var changes = request.plan(tasks, samplingRecalculation, orderQuantity);
+        var source = tasks.stream().filter(t -> request.sourceTaskId().equals(t.getId())).findFirst().orElseThrow();
+        var days = dailyProduction.requireDays(source);
+        MesPqcDailyProduction.require(days, request.productionDate(), request.quantity());
+        if (request.initialDate() != null) MesPqcDailyProduction.require(days, request.initialDate(), request.initialQuantity());
         for (var update : changes.updates()) {
             if (CollUtil.isNotEmpty(pqcPieceDetailMapper.selectListByTaskIdForUpdate(update.getId()))) {
                 throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "当天已有正式检验明细，不能修改");
@@ -573,8 +580,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             for (var option : process.getPqcTaskOptions()) {
                 if (!PQC_TASK_STATUS_PENDING.equals(option.getTaskStatus())) continue;
                 var task = byId.get(option.getPqcTaskId());
-                long total = task.getDailyProductionQuantity() == null
-                        ? defaultInspectionTotal(orderQuantity) : task.getDailyProductionQuantity();
+                long total = defaultInspectionTotal(orderQuantity);
                 option.setInspectionTotal(total);
                 option.setQuantitySourceEventId(latest == null ? null : latest.getSubmittedEventId());
                 // FIRST already has the fixed item quantities from the locked QA version.
@@ -740,6 +746,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                                                                           Long actualEmployeeId) {
         List<MesFrontlinePqcProcessRespVO> processes = listProcessesByActiveOrder(activeOrderId);
         applyLastSelectedEquipmentDefaults(loginUserId, actualEmployeeId, processes);
+        dailyProduction.apply(requireActiveOrder(activeOrderId), processes);
         productionTimeReader.apply(activeOrderId, processes);
         return processes;
     }
@@ -882,6 +889,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         var event = requireUniqueSubmittedEvent(task);
                         var payload = JSONObject.parseObject(event.getRawPayload());
                         option.setInspectionTotal(payload.getLong("inspectionTotal"));
+                        option.setProductionEvidence(payload.getString("productionEvidence"));
                         option.setQuantitySourceEventId(payload.getLong("quantitySourceEventId"));
                         option.setSubmittedDate(event.getServerSubmitTime().toLocalDate());
                         option.setSubmittedAt(event.getServerSubmitTime());
@@ -1753,6 +1761,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var inspectionResult = inspection.inspectionResult();
         if (PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
             var planUpdate = MesPqcInspectionTaskDO.builder().id(task.getId())
+                    .dailyProductionQuantity(task.getDailyProductionQuantity())
                     .inspectionSamplingPlanJson(task.getInspectionSamplingPlanJson())
                     .inspectionItemPlanJson(task.getInspectionItemPlanJson())
                     .plannedInspectionQuantity(task.getPlannedInspectionQuantity()).build();
@@ -1761,6 +1770,10 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var formalPayload = JsonUtils.parseObject(buildPqcInspectionEventRawPayload(command, pieceDetails, inspectionResult),
                 com.fasterxml.jackson.databind.node.ObjectNode.class);
         formalPayload.put("inspectionTotal", command.getInspectionTotal());
+        if (command.getProductionEvidence() != null) {
+            formalPayload.put("dailyProductionQuantity", command.getReportedDailyQuantity());
+            formalPayload.put("productionEvidence", command.getProductionEvidence());
+        }
         formalPayload.put("quantitySourceEventId", command.getQuantitySourceEventId());
         formalPayload.set("inspectionItemPlan", JsonUtils.getObjectMapper().valueToTree(MesPqcInspectionItemPlan.require(task)));
         formalPayload.set("inspectionSamplingPlan", JsonUtils.getObjectMapper().valueToTree(MesPqcInspectionItemPlan.requireSampling(task)));
@@ -2178,9 +2191,16 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             if (command.getInspectionTotal() == null) {
                 throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "inspectionTotal");
             }
-            if (task.getDailyProductionQuantity() != null
-                    && !task.getDailyProductionQuantity().equals(command.getInspectionTotal())) {
-                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "当天产量已变化，请刷新后核对抽样数量");
+            if (task.getDailyProductionQuantity() != null) {
+                var day = MesPqcDailyProduction.require(dailyProduction.requireDays(task),
+                        task.getBusinessDate(), command.getReportedDailyQuantity());
+                if (!day.evidence().equals(command.getProductionEvidence())
+                        || defaultInspectionTotal(requireWorkOrder(task.getWorkOrderId()).getQuantity()) != command.getInspectionTotal()) {
+                    throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "报工或订单数量已变化，请刷新后核对");
+                }
+                task.setDailyProductionQuantity(day.quantity());
+            } else if (command.getProductionEvidence() != null || command.getReportedDailyQuantity() != null) {
+                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "请先登记实际生产日期");
             }
             if (command.getInspectionTotal() <= 0) {
                 throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "检验总数必须是正整数");

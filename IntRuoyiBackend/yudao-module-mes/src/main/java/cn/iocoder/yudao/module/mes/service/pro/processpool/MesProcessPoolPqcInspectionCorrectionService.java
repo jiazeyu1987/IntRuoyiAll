@@ -240,6 +240,10 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         if (command.getInspectionTotal() != null && command.getInspectionTotal() <= 0) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "inspectionTotal");
         }
+        if (task.getDailyProductionQuantity() != null && command.getInspectionTotal() != null
+                && !command.getInspectionTotal().equals(com.alibaba.fastjson.JSON.parseObject(event.getRawPayload()).getLong("inspectionTotal"))) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "分日检验更正应保留原签名的抽样基数");
+        }
         if (command.getInspectionTotal() != null && !"FIRST".equals(task.getInspectionType())) {
             var sampling = samplingRecalculation.calculate(task, command.getInspectionTotal());
             var plan = new java.util.LinkedHashMap<>(MesPqcInspectionItemPlan.require(task));

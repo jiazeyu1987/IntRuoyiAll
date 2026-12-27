@@ -1,5 +1,7 @@
 {
   "changes": [
+    {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/route/MesPqcProductionMappingController.java", "kind": "permission", "value": "mes:pro-route:update", "reason": "工艺路线列表的检验关联弹窗沿用路线编辑及检验模板查询权限，并校验项目编辑资格。没有新增菜单、角色或租户套餐授权。"},
+    {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/route/MesPqcProductionMappingController.java", "kind": "permission", "value": "mes:qc-template:query", "reason": "工艺路线列表的检验关联弹窗沿用路线编辑及检验模板查询权限，并校验项目编辑资格。没有新增菜单、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesProEdhrDeviationHandlingServiceImpl.java","kind":"permission","value":"HH:mm:ss","reason":"偏差签署重试按时分秒对比和显示原签名的实际完成时间。HH:mm:ss 仅用于格式化时间，无菜单、角色权限或租户套餐授权变更。"},
     {"source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/query/DccRegistrationCertificateStatisticsController.java", "kind": "permission", "value": "dcc:registration-certificate:query-current", "reason": "注册证列表全量统计沿用注册证现行查询权限和租户范围，未增加角色、菜单或套餐权限。"},
     {"source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/change/DccRegistrationCertificateChangeService.java", "kind": "permission", "value": "dcc:registration-certificate:void", "reason": "整证撤销服务补充原控制器同一撤销权限校验，不新增菜单或变更任何角色及套餐授权。"},

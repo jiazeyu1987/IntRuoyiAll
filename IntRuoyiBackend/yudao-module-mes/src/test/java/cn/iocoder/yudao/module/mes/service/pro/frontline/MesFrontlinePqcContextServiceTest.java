@@ -385,6 +385,8 @@ class MesFrontlinePqcContextServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcReviewHistoryReader", historyReader);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "productionTimeReader",
                 mock(MesPqcProductionTimeReader.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "dailyProduction",
+                mock(MesPqcDailyProduction.class));
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
     }
 

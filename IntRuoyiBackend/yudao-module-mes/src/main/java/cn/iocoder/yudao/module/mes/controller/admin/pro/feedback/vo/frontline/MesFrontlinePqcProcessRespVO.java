@@ -53,6 +53,8 @@ public class MesFrontlinePqcProcessRespVO {
     private PqcTaskSummary taskSummary;
     @Schema(description = "当前 QA 工序待检任务选项")
     private List<PqcTaskOption> pqcTaskOptions;
+    private List<cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcDailyProduction.Day> productionDays;
+    private String productionProblem;
     @Schema(description = "当前订单可绑定的正式生产提交事件")
     private List<ProductionSubmitCandidate> productionSubmitCandidates;
 
@@ -60,6 +62,9 @@ public class MesFrontlinePqcProcessRespVO {
     public static class PqcTaskOption {
         private Long inspectionTotal;
         private Long dailyProductionQuantity;
+        private Long reportedDailyQuantity;
+        private String productionEvidence;
+        private String productionNotice;
         @Schema(description = "仅用于检验填报签名颜色，不影响提交")
         private boolean productionTimeWarning;
         private Long quantitySourceEventId;

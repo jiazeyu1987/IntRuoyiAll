@@ -90,6 +90,16 @@ class MesPqcProductionTimeReaderTest {
         assertFalse(first.isProductionTimeWarning());
     }
 
+    @Test void linkedInspectionOnlyShowsTheNoticeEvenWhenReportWasWithdrawn() {
+        first.setProductionEvidence("signed");
+        first.setProductionNotice("生产已撤回");
+        first.setSubmittedAt(DAY.atTime(10, 0));
+        reader.apply(1L, List.of(process));
+        assertFalse(first.isProductionTimeWarning());
+        assertEquals("生产已撤回", first.getProductionNotice());
+        assertTrue(second.isProductionTimeWarning());
+    }
+
     @Test void otherStepsCannotClearTheWarning() {
         when(allocations.selectListByActiveOrderIds(List.of(1L))).thenReturn(List.of(allocation(4)));
         when(reviews.selectBatchIds(List.of(14L))).thenReturn(List.of(approval(4)));

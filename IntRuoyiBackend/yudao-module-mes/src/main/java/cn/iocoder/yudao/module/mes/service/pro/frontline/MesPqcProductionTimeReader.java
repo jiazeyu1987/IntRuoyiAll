@@ -42,6 +42,8 @@ class MesPqcProductionTimeReader {
             if (name.isBlank() || matches.size() != 1 || steps == null || steps.size() != 1) return;
             var step = new Step(steps.get(0).getRouteProcessId(), steps.get(0).getProcessId());
             for (var task : matches.get(0).getPqcTaskOptions()) {
+                // 有报工依据时按关联工序和实际生产日期提示，不能再按同名工序的提交时间标红。
+                if (task.getProductionEvidence() != null) continue;
                 // 未分日的订单不能用入池日期代替实际生产日期。
                 LocalDate day = task.getDailyProductionQuantity() == null ? null : task.getBusinessDate();
                 var latest = times.get(new Report(step, day));
