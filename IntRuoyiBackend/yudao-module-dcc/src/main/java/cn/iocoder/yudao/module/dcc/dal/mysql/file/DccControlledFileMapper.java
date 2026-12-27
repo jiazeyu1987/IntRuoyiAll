@@ -28,6 +28,18 @@ import java.util.Map;
 @Mapper
 public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO> {
 
+    // The project is already locked by controlled import placement. Include existing pre-migration versions.
+    @Select("""
+            SELECT f.id, f.file_number, f.version_no, f.source_original_file_name
+            FROM dcc_controlled_file f JOIN dcc_controlled_file_master m
+              ON m.id=f.master_id AND m.tenant_id=f.tenant_id AND m.deleted=0
+            WHERE f.tenant_id=#{tenant} AND f.dcc_project_code_id=#{project}
+              AND f.file_type_taxonomy_id=#{leaf} AND f.source_original_file_name=#{name}
+              AND f.deleted=0 FOR UPDATE
+            """)
+    List<DccControlledFileDO> lockUploadCandidates(@Param("tenant") Long tenant, @Param("project") Long project,
+                                                  @Param("leaf") Long leaf, @Param("name") String name);
+
     @Delete("DELETE FROM dcc_project_file_reference WHERE tenant_id=#{tenantId} AND master_id=#{masterId}")
     int deleteProjectReferencesByMaster(@Param("tenantId") Long tenantId, @Param("masterId") Long masterId);
 

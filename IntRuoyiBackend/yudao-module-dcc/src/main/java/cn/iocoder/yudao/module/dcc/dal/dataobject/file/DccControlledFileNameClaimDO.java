@@ -40,5 +40,7 @@ public class DccControlledFileNameClaimDO extends BaseDO {
     private LocalDateTime obsoleteTime;
     private LocalDateTime retainUntil;
 
+    /** 0 for ordinary reservations. Already-controlled imports own a per-master claim. */
+    private Long importMasterId;
     private Long masterId;
 }

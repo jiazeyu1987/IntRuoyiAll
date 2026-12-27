@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
  * DCC error codes.
  */
 public interface ErrorCodeConstants {
+    ErrorCode CONTROLLED_IMPORT_DUPLICATE = new ErrorCode(1_080_000_681,
+            "上传重复：当前项目或文件库的同一文件类型下已存在编号、版本和原始文件名相同的文件");
     ErrorCode CONTROLLED_IMPORT_PERMISSION_REQUIRED = new ErrorCode(1_080_000_376,
             "未获得已受控文件上传权限，请联系管理员授权");
     ErrorCode CONTROLLED_IMPORT_PROJECT_EDIT_REQUIRED = new ErrorCode(1_080_000_377,

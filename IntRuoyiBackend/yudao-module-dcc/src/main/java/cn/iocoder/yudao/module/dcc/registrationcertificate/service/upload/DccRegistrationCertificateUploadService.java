@@ -211,6 +211,16 @@ public class DccRegistrationCertificateUploadService {
             return row;
         }).toList();
     }
+    /** Only committed requests belonging to this tenant and applicant are receipts. */
+    public String findUploadReceipt(Long tenantId, Long actorId, String key) {
+        var request = requestMapper.selectByTenantAndRequestKey(tenantId, key);
+        if (request == null || actorId == null || !actorId.equals(request.getRequesterUserId())
+                || !REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())) {
+            return null;
+        }
+        return request.getId().toString();
+    }
+
     public Long rejectedCertificateId(Long tenantId, Long actorId, Long sourceRequestId) {
         return sourceRequestId == null ? null : requireRejectedSource(tenantId,actorId,sourceRequestId).getCertificateId();
     }
