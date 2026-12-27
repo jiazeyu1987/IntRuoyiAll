@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeSourceLock;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionMaterialList;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionMaterialListClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
@@ -21,6 +22,7 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Collection;
 import java.util.Collections;
@@ -31,6 +33,9 @@ import java.util.List;
 @Validated
 @RequiredArgsConstructor
 public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingdeeProductionMaterialListSyncService {
+
+    @jakarta.annotation.Resource
+    private ErpKingdeeSourceLock sourceLock;
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
@@ -63,35 +68,52 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
 
     @Override
     public ErpKingdeeSyncRunResult syncAllSkipExisting(Long runId, LocalDateTime windowStart, LocalDateTime windowEnd) {
-        return syncAllPages(runId, windowStart, windowEnd, false);
+        return syncPages(runId, windowStart, windowEnd, "WINDOW_SKIP");
     }
 
     @Override
     public ErpKingdeeSyncRunResult syncAllWithUpdates(Long runId) {
-        return syncAllPages(runId, null, null, true);
+        return syncPages(runId, null, null, "FULL_UPDATE");
     }
 
-    private ErpKingdeeSyncRunResult syncAllPages(Long runId, LocalDateTime windowStart,
-                                                LocalDateTime windowEnd, boolean updateExisting) {
+    @Override
+    public ErpKingdeeSyncRunResult syncAutomaticWindow(Long runId, LocalDateTime windowStart,
+                                                       LocalDateTime windowEnd) {
+        if (windowStart == null || windowEnd == null || windowStart.isAfter(windowEnd)) {
+            throw new IllegalArgumentException("自动同步必须使用有效的固定窗口");
+        }
+        return syncPages(runId, windowStart, windowEnd, ErpKingdeeResumeCapabilities.AUTO_UPDATE);
+    }
+
+    private ErpKingdeeSyncRunResult syncPages(Long runId, LocalDateTime windowStart,
+                                               LocalDateTime windowEnd, String mode) {
         java.util.Objects.requireNonNull(runId, "生产用料清单同步任务编号不能为空");
-        ErpKingdeeProperties properties = configService.getEffectiveProperties();
-        properties.validateProductionOrderSyncConfig();
         var run = java.util.Objects.requireNonNull(runMapper.selectById(runId), "同步任务不存在");
         java.util.Objects.requireNonNull(run.getWindowEndTime(), "同步任务结束窗口不能为空");
-        if (!"FULL".equals(run.getTriggerType())) throw new IllegalArgumentException("仅全量任务支持断点续传");
-        if (!updateExisting && (!java.util.Objects.equals(windowStart, run.getWindowStartTime())
+        boolean automatic = ErpKingdeeResumeCapabilities.AUTO_UPDATE.equals(mode);
+        boolean updateExisting = !"WINDOW_SKIP".equals(mode);
+        if (!ErpKingdeeResumeCapabilities.matches("PRODUCTION_MATERIAL_LIST", run.getTriggerType(), mode)
+                || run.getTargetCode() != null) {
+            throw new IllegalArgumentException("同步模式与原任务不一致");
+        }
+        if ((automatic || !updateExisting) && (!java.util.Objects.equals(windowStart, run.getWindowStartTime())
                 || !java.util.Objects.equals(windowEnd, run.getWindowEndTime()))) {
             throw new IllegalArgumentException("同步窗口与原任务不一致");
         }
+        ErpKingdeeProperties properties = configService.getEffectiveProperties();
+        properties.validateProductionOrderSyncConfig();
         String source = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(
                 properties.getBaseUrl(), properties.getAcctId(), properties.getUsername(), properties.getLcid(), "PRD_PPBOM"));
-        var checkpoint = checkpointService.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source),
-                updateExisting ? "FULL_UPDATE" : "WINDOW_SKIP");
+        // Keep old full/window fingerprints intact. Automatic checkpoints bind both ends as well.
+        if (automatic) source += "|" + mode + "|" + windowStart + "|" + windowEnd;
+        var checkpoint = checkpointService.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source), mode);
         int[] counts = new int[3];
         long[] sourceRows = {0};
         try {
             java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> consumer = page -> {
-                ErpKingdeeSyncRunResult result = writePageIsolated(runId, page, windowStart != null, updateExisting);
+                ErpKingdeeSyncRunResult result = automatic
+                        ? sourceLock.withProductionWrite(() -> writePageIsolated(runId, page, false, true))
+                        : writePageIsolated(runId, page, windowStart != null, updateExisting);
                 counts[0] = Math.addExact(counts[0], result.getCreatedCount());
                 counts[1] = Math.addExact(counts[1], result.getUpdatedCount());
                 counts[2] = Math.addExact(counts[2], result.getSkippedCount());
@@ -105,7 +127,8 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
             }
             checkpointService.finish(runId);
         } catch (RuntimeException failure) {
-            throw new IllegalStateException("生产用料清单全量同步失败，已提交源数据 " + sourceRows[0]
+            throw new IllegalStateException((automatic ? "生产用料清单自动同步失败" : "生产用料清单全量同步失败")
+                    + "，已提交源数据 " + sourceRows[0]
                     + " 行；已提交批次保留，失败批次已回滚。原因：" + failure.getMessage(), failure);
         }
         return ErpKingdeeSyncRunResult.success(null, counts[0], counts[1], counts[2], 0);

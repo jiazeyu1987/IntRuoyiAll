@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncWatermarkDO
 import cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncRunMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncWatermarkMapper;
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncRunStatusEnum;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,6 +71,24 @@ public class ErpKingdeeSyncRuntimeTransactionService {
         boolean initialSync = !targeted && (watermark == null || command.isForceInitialWindowStart());
         LocalDateTime windowStart = targeted ? null
                 : initialSync ? resolveInitialWindowStart(command) : toSeconds(watermark.getLastSuccessTime());
+        // The per-type execution lock is held here, including recovery after a process exit.
+        // A later schedule must neither bypass a human pause nor reread a committed prefix.
+        if (command.isPageTransactions() && !targeted && command.getTriggerType() == ErpKingdeeSyncTriggerTypeEnum.AUTO
+                && command.getSyncType() == ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST) {
+            var previous = runMapper.selectLatestAuto(command.getSyncType().getType());
+            if (previous != null && (Integer.valueOf(30).equals(previous.getStatus())
+                    || Integer.valueOf(60).equals(previous.getStatus()))
+                    && checkpointService.get(previous.getId()) != null
+                    && !runMapper.hasLaterWrites(previous.getId(), previous.getSyncType())) {
+                if (Integer.valueOf(60).equals(previous.getStatus())) {
+                    throw new IllegalStateException("用料清单同步已暂停，请从原运行记录继续");
+                }
+                if (windowStart.equals(previous.getWindowStartTime())) {
+                    command.setResumeRunId(previous.getId());
+                    return resume(command);
+                }
+            }
+        }
         ErpKingdeeSyncRunDO run = ErpKingdeeSyncRunDO.builder()
                 .syncType(command.getSyncType().getType())
                 .triggerType(command.getTriggerType().getTriggerType())
@@ -106,6 +126,17 @@ public class ErpKingdeeSyncRuntimeTransactionService {
         }
         if (result.getFailedCount() > 0) {
             throw new IllegalStateException("同步结果包含失败记录，禁止推进水位");
+        }
+        var context = execution.getContext();
+        if (context.isPageTransactions() && context.getSyncType() == ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST
+                && context.getTriggerType() == ErpKingdeeSyncTriggerTypeEnum.AUTO) {
+            var checkpoint = checkpointService.get(execution.getRunId());
+            if (checkpoint == null || !Boolean.TRUE.equals(checkpoint.getExhausted())
+                    || !context.getSyncType().getType().equals(checkpoint.getSyncType())
+                    || !ErpKingdeeResumeCapabilities.AUTO_UPDATE.equals(checkpoint.getMode())
+                    || result.getWatermarkTime() == null || !result.getWatermarkTime().equals(context.getWindowEnd())) {
+                throw new IllegalStateException("用料清单自动同步窗口未完整结束，不能推进同步时间");
+            }
         }
         if (result.getWatermarkTime() != null) {
             ErpKingdeeSyncWatermarkDO watermark = watermarkMapper.selectBySyncType(
@@ -226,14 +257,25 @@ public class ErpKingdeeSyncRuntimeTransactionService {
 
     private ErpKingdeeSyncExecution resume(ErpKingdeeSyncCommand command) {
         if (!command.isPageTransactions()
-                || !ErpKingdeeResumeCapabilities.supportsType(command.getSyncType().getType())
-                || command.getTriggerType() != cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum.FULL
+                || command.getTriggerType() == null
+                || !ErpKingdeeResumeCapabilities.supportsRun(command.getSyncType().getType(),
+                        command.getTriggerType().getTriggerType())
                 || command.getTargetCode() != null) {
-            throw new IllegalStateException("该类型或触发方式不支持全量分页续传");
+            throw new IllegalStateException("该类型或触发方式不支持分页续传");
         }
         var checkpoint = checkpointService.requireResumable(command.getResumeRunId());
         ErpKingdeeSyncRunDO run = runMapper.selectById(command.getResumeRunId());
-        if (!command.getSyncType().getType().equals(run.getSyncType())) throw new IllegalStateException("续传类型与原任务不符");
+        if (!command.getSyncType().getType().equals(run.getSyncType())
+                || !command.getTriggerType().getTriggerType().equals(run.getTriggerType()))
+            throw new IllegalStateException("续传类型或触发方式与原任务不符");
+        if (command.getTriggerType() == ErpKingdeeSyncTriggerTypeEnum.AUTO) {
+            var mark = watermarkMapper.selectBySyncType(run.getSyncType());
+            LocalDateTime currentStart = mark == null ? resolveInitialWindowStart(command)
+                    : toSeconds(mark.getLastSuccessTime());
+            if (!currentStart.equals(toSeconds(run.getWindowStartTime()))) {
+                throw new IllegalStateException("自动同步起点已变化，不能从旧断点继续");
+            }
+        }
         if (runMapper.selectRunningBySyncType(run.getSyncType()) != null)
             throw new IllegalStateException("同类型已有运行中的任务");
         if (runMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ErpKingdeeSyncRunDO>()
@@ -248,7 +290,7 @@ public class ErpKingdeeSyncRuntimeTransactionService {
             throw new IllegalStateException("续传次数保存失败");
         return new ErpKingdeeSyncExecution(run.getId(), ErpKingdeeSyncContext.builder()
                 .runId(run.getId()).syncType(command.getSyncType()).triggerType(command.getTriggerType())
-                .targetCode(null).initialSync(true).pageTransactions(true)
+                .targetCode(null).initialSync("FULL".equals(run.getTriggerType())).pageTransactions(true)
                 .windowStart(toSeconds(run.getWindowStartTime())).windowEnd(toSeconds(run.getWindowEndTime())).build());
     }
 

@@ -80,7 +80,7 @@ public class MesKingdeeProductionMaterialListBatchWriter {
         ErpKingdeeSyncRunResult result = writeTenant(targets, skipAllExisting, updateExisting);
         // Counters share the current tenant's data transaction.
         runtimeTransactionService.recordProductionMaterialListProgress(runId, result);
-        // Every caller is the full-sync page path, which must have opened a checkpoint.
+        // Both automatic and full page paths must have opened a checkpoint.
         // Missing checkpoint storage must roll back the data, never disable resumability.
         checkpointService.advance(runId, cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialListCursor
                 .of(rows.get(rows.size() - 1)).toJson());

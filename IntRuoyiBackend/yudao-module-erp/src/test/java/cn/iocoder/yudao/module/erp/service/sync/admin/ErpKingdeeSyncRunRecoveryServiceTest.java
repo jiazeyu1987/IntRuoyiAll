@@ -198,4 +198,16 @@ class ErpKingdeeSyncRunRecoveryServiceTest {
     private int status() {
         return jdbc.queryForObject("SELECT status FROM erp_kingdee_sync_run", Integer.class);
     }
+
+    @Test void onlyMatchingAutomaticMaterialCheckpointCanBePaused() {
+        prepareCheckpointTable();
+        jdbc.update("INSERT INTO erp_kingdee_sync_checkpoint VALUES (7,9,0,0,'PRODUCTION_MATERIAL_LIST','AUTO_UPDATE')");
+        assertThrows(IllegalStateException.class, () -> service.requestPause(7L, "PRODUCTION_MATERIAL_LIST"));
+        jdbc.update("UPDATE erp_kingdee_sync_run SET trigger_type = 'AUTO'");
+        jdbc.update("UPDATE erp_kingdee_sync_checkpoint SET mode = 'WINDOW_SKIP'");
+        assertThrows(IllegalStateException.class, () -> service.requestPause(7L, "PRODUCTION_MATERIAL_LIST"));
+        jdbc.update("UPDATE erp_kingdee_sync_checkpoint SET mode = 'AUTO_UPDATE'");
+        service.requestPause(7L, "PRODUCTION_MATERIAL_LIST");
+        assertEquals(50, status());
+    }
 }

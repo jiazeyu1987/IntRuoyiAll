@@ -16,7 +16,7 @@ public class ErpKingdeeSyncCheckpointService {
     public ErpKingdeeSyncCheckpointDO open(Long runId, String fingerprint, String mode) {
         var run = requireRun(runId, 10);
         if (fingerprint == null || fingerprint.isBlank()
-                || !ErpKingdeeResumeCapabilities.supportsMode(run.getSyncType(), mode))
+                || !ErpKingdeeResumeCapabilities.matches(run.getSyncType(), run.getTriggerType(), mode))
             throw new IllegalArgumentException("断点来源指纹和模式不能为空");
         ErpKingdeeSyncCheckpointDO checkpoint = get(runId);
         if (checkpoint != null) {
@@ -66,7 +66,7 @@ public class ErpKingdeeSyncCheckpointService {
             throw new IllegalStateException("同类型后续运行已写入数据，请重新全量同步，避免旧断点覆盖新数据");
         ErpKingdeeSyncCheckpointDO checkpoint = get(runId);
         if (checkpoint == null || !run.getSyncType().equals(checkpoint.getSyncType())
-                || !ErpKingdeeResumeCapabilities.supportsMode(run.getSyncType(), checkpoint.getMode()) || (Boolean.TRUE.equals(checkpoint.getExhausted())
+                || !ErpKingdeeResumeCapabilities.matches(run.getSyncType(), run.getTriggerType(), checkpoint.getMode()) || (Boolean.TRUE.equals(checkpoint.getExhausted())
                 && run.getFailedCount() != null && run.getFailedCount() > 0))
             throw new IllegalStateException("该运行没有未完成的持久断点，不能续传");
         return checkpoint;
@@ -77,9 +77,8 @@ public class ErpKingdeeSyncCheckpointService {
         if (runId == null) throw new IllegalArgumentException("运行编号不能为空");
         ErpKingdeeSyncRunDO run = status == 10 ? runMapper.lockForCheckpoint(runId) : runMapper.selectById(runId);
         if (run == null || (!Integer.valueOf(status).equals(run.getStatus()) && !(status == 30 && Integer.valueOf(60).equals(run.getStatus())))
-                || !ErpKingdeeResumeCapabilities.supportsType(run.getSyncType())
-                || !"FULL".equals(run.getTriggerType()) || run.getTargetCode() != null)
-            throw new IllegalStateException("当前租户运行不存在或不满足全量断点状态");
+                || !ErpKingdeeResumeCapabilities.supportsRun(run.getSyncType(), run.getTriggerType()) || run.getTargetCode() != null)
+            throw new IllegalStateException("当前租户运行不存在或不满足断点状态");
         return run;
     }
 }

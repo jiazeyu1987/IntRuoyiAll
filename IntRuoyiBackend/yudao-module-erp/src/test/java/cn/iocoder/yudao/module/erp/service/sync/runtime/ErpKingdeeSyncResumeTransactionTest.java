@@ -167,4 +167,50 @@ class ErpKingdeeSyncResumeTransactionTest {
         verify(marks, never()).updateById(any(ErpKingdeeSyncWatermarkDO.class));
         verify(marks, never()).insert(any(ErpKingdeeSyncWatermarkDO.class));
     }
+
+    @Test void automaticMaterialResumeBindsModeAndOriginalWindow() {
+        run.setTriggerType("AUTO");
+        run.setStatus(60);
+        when(marks.selectBySyncType("PRODUCTION_MATERIAL_LIST"))
+                .thenReturn(ErpKingdeeSyncWatermarkDO.builder().lastSuccessTime(start).build());
+        var auto = command();
+        auto.setTriggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO);
+        assertThrows(IllegalStateException.class, () -> service.requireResumable(7L));
+        checkpoint.setMode("AUTO_UPDATE");
+        assertThrows(IllegalStateException.class, () -> transactions.start(command()));
+        var context = transactions.start(auto).getContext();
+        assertEquals(start, context.getWindowStart());
+        assertEquals(end, context.getWindowEnd());
+        assertEquals(ErpKingdeeSyncTriggerTypeEnum.AUTO, context.getTriggerType());
+        verify(runs, never()).insert(any(ErpKingdeeSyncRunDO.class));
+        verify(marks, never()).insert(any(ErpKingdeeSyncWatermarkDO.class));
+        when(marks.selectBySyncType("PRODUCTION_MATERIAL_LIST"))
+                .thenReturn(ErpKingdeeSyncWatermarkDO.builder().lastSuccessTime(start.plusMinutes(2)).build());
+        assertThrows(IllegalStateException.class, () -> transactions.start(auto));
+        run.setTriggerType("FULL");
+        assertThrows(IllegalStateException.class, () -> service.requireResumable(7L));
+        run.setTriggerType("AUTO");
+        run.setSyncType("SALE_ORDER");
+        checkpoint.setSyncType("SALE_ORDER");
+        assertThrows(IllegalStateException.class, () -> service.requireResumable(7L));
+    }
+
+    @Test void scheduleCannotOverridePauseAndReusesOnlyFailedAutomaticWindow() {
+        run.setTriggerType("AUTO");
+        run.setStatus(60);
+        checkpoint.setMode("AUTO_UPDATE");
+        var scheduled = command();
+        scheduled.setResumeRunId(null);
+        scheduled.setTriggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO);
+        when(runs.selectLatestAuto("PRODUCTION_MATERIAL_LIST")).thenReturn(run);
+        when(marks.selectBySyncType("PRODUCTION_MATERIAL_LIST"))
+                .thenReturn(ErpKingdeeSyncWatermarkDO.builder().lastSuccessTime(start).build());
+        assertThrows(IllegalStateException.class, () -> transactions.start(scheduled));
+        verify(runs, never()).insert(any(ErpKingdeeSyncRunDO.class));
+        run.setStatus(30);
+        var execution = transactions.start(scheduled);
+        assertEquals(7L, execution.getRunId());
+        assertEquals(end, execution.getContext().getWindowEnd());
+        verify(runs, never()).insert(any(ErpKingdeeSyncRunDO.class));
+    }
 }

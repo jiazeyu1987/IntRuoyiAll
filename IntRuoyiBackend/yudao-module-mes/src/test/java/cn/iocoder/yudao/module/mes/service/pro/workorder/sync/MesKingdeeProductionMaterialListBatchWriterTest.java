@@ -52,6 +52,7 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
     private ErpKingdeeSyncCheckpointService checkpointService;
     private cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper checkpointMapper;
     private ErpKingdeeSyncRunMapper runMapper;
+    private ErpKingdeeSyncWatermarkMapper watermarkMapper;
     private JdbcTemplate jdbc;
     private GenericApplicationContext application;
     private DataSourceTransactionManager transactions;
@@ -75,6 +76,7 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         application.registerBean(DataSource.class, () -> source);
         jdbc = new JdbcTemplate(source);
         loadSchema("20260613_mes_kingdee_production_material_list.sql");
+        loadSchema("20261215_erp_mes_sync_source_create_time.sql", "ALTER TABLE `mes_kingdee_production_material_list`");
         loadSchema("20260612_erp_kingdee_sync_runtime.sql");
         // Column added by 20261128_erp_kingdee_sync_target_code.sql; its combined
         // MySQL ADD COLUMN / ADD INDEX syntax is not accepted by H2.
@@ -111,8 +113,12 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         checkpointMapper = sessions.getMapper(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper.class);
         runMapper = sessions.getMapper(ErpKingdeeSyncRunMapper.class);
         transactions = new DataSourceTransactionManager(source);
-        runtime = proxy(new ErpKingdeeSyncRuntimeTransactionService(
-                sessions.getMapper(ErpKingdeeSyncWatermarkMapper.class), sessions.getMapper(ErpKingdeeSyncRunMapper.class)));
+        watermarkMapper = sessions.getMapper(ErpKingdeeSyncWatermarkMapper.class);
+        var runtimeTarget = new ErpKingdeeSyncRuntimeTransactionService(watermarkMapper, runMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(runtimeTarget, "checkpointMapper", checkpointMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(runtimeTarget, "checkpointService",
+                proxy(new ErpKingdeeSyncCheckpointService(checkpointMapper, runMapper)));
+        runtime = proxy(runtimeTarget);
         orders = mock(MesProWorkOrderMapper.class);
         boms = mock(MesProWorkOrderBomMapper.class);
         items = mock(MesMdItemMapper.class);
@@ -325,6 +331,10 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         return (T) factory.getProxy();
     }
     private void loadSchema(String name) throws Exception {
+        loadSchema(name, "");
+    }
+
+    private void loadSchema(String name, String prefix) throws Exception {
         Path root = Path.of("").toAbsolutePath();
         while (root != null && !Files.exists(root.resolve("IntRuoyiBackend/sql/mysql").resolve(name))) root = root.getParent();
         assertNotNull(root, "repository SQL migration must be available");
@@ -336,7 +346,10 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
                 .replace("b'0'", "0")
                 .replaceAll("(?i)ENGINE\\s*=\\s*InnoDB", "")
                 .replaceAll("(?i)DEFAULT CHARSET=utf8mb4", "");
-        for (String statement : sql.split(";")) if (!statement.isBlank()) jdbc.execute(statement);
+        var statements = java.util.Arrays.stream(sql.split(";")).map(String::trim)
+                .filter(statement -> !statement.isEmpty() && statement.startsWith(prefix)).toList();
+        assertFalse(statements.isEmpty(), name);
+        for (String statement : statements) jdbc.execute(statement);
     }
     private MesProWorkOrderDO order(Long id, Long tenant, Long product) {
         var result = new MesProWorkOrderDO().setId(id).setCode("MO").setProductId(product);
@@ -363,4 +376,49 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         assertEquals(0, progress("updated_count"));
     }
 
+
+    @Test void automaticPageSurvivesInterruptionAndOnlyTheFinishedWindowMovesTheWatermark() {
+        var end = LocalDateTime.of(2026, 12, 27, 8, 0);
+        var type = ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST;
+        var run = runMapper.selectById(91L);
+        run.setTriggerType("AUTO");
+        run.setWindowStartTime(LocalDateTime.of(1970, 1, 1, 0, 0));
+        run.setWindowEndTime(end);
+        assertEquals(1, runMapper.updateById(run));
+        var checkpoints = proxy(new ErpKingdeeSyncCheckpointService(checkpointMapper, runMapper));
+        checkpoints.open(91L, "source", "AUTO_UPDATE");
+        var target = new MesKingdeeProductionMaterialListBatchWriter(materials, orders, boms, items, runtime);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "checkpointService", checkpoints);
+        var pages = proxy(target);
+        pages.writeRefreshPage(91L, List.of(row(1), row(2)));
+        String cursor = checkpoints.get(91L).getCursorJson();
+        assertNotNull(cursor);
+        runtime.recoverInterruptedAfterLock(type.getType());
+        assertEquals(30, runMapper.selectById(91L).getStatus());
+        assertThrows(IllegalStateException.class, () -> pages.writeRefreshPage(91L, List.of(row(3))));
+        assertEquals(2, count());
+        assertEquals(cursor, checkpoints.get(91L).getCursorJson());
+        assertNull(watermarkMapper.selectBySyncType(type.getType()));
+
+        var next = ErpKingdeeSyncCommand.builder().syncType(type).windowEnd(end.plusDays(1))
+                .triggerType(cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum.AUTO)
+                .pageTransactions(true).build();
+        var resumed = runtime.start(next);
+        assertEquals(91L, resumed.getRunId());
+        assertEquals(end, resumed.getContext().getWindowEnd());
+        assertEquals(cursor, checkpoints.open(91L, "source", "AUTO_UPDATE").getCursorJson());
+        assertEquals(1, checkpoints.get(91L).getResumeCount());
+        assertThrows(IllegalStateException.class, () -> runtime.complete(resumed,
+                ErpKingdeeSyncRunResult.success(end, 0, 0, 0, 0)));
+        assertNull(watermarkMapper.selectBySyncType(type.getType()));
+        assertEquals(10, runMapper.selectById(91L).getStatus());
+        pages.writeRefreshPage(91L, List.of(row(3)));
+        assertEquals(3, count());
+        assertNull(watermarkMapper.selectBySyncType(type.getType()));
+        checkpoints.finish(91L);
+        runtime.complete(resumed, ErpKingdeeSyncRunResult.success(end, 1, 0, 0, 0));
+        assertEquals(3, progress("created_count"));
+        assertEquals(20, runMapper.selectById(91L).getStatus());
+        assertEquals(end, watermarkMapper.selectBySyncType(type.getType()).getLastSuccessTime());
+    }
 }

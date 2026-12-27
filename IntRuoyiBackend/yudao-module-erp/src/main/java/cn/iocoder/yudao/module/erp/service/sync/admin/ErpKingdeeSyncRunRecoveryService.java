@@ -57,11 +57,15 @@ public class ErpKingdeeSyncRunRecoveryService {
                 String.class, runId, tenantId, syncType);
         if (modes.size() != 1 || !cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities.supportsMode(syncType, modes.get(0)))
             throw new IllegalStateException("当前租户运行没有可继续的断点模式");
+        String mode = modes.get(0);
+        String trigger = cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities.AUTO_UPDATE
+                .equals(mode) ? "AUTO" : "FULL";
         int changed = jdbcTemplate.update("UPDATE erp_kingdee_sync_run r SET status = 50, update_time = CURRENT_TIMESTAMP "
                 + "WHERE r.id = ? AND r.tenant_id = ? AND r.sync_type = ? AND r.status = 10 AND r.deleted = 0 "
-                + "AND r.trigger_type = 'FULL' AND r.target_code IS NULL AND EXISTS (SELECT 1 FROM erp_kingdee_sync_checkpoint c "
-                + "WHERE c.sync_type = r.sync_type AND c.run_id = r.id AND c.tenant_id = r.tenant_id AND c.deleted = 0 AND (c.exhausted = 0 OR r.failed_count = 0))",
-                runId, tenantId, syncType);
+                + "AND r.trigger_type = ? AND r.target_code IS NULL AND EXISTS (SELECT 1 FROM erp_kingdee_sync_checkpoint c "
+                + "WHERE c.sync_type = r.sync_type AND c.run_id = r.id AND c.tenant_id = r.tenant_id AND c.deleted = 0 "
+                + "AND c.mode = ? AND (c.exhausted = 0 OR r.failed_count = 0))",
+                runId, tenantId, syncType, trigger, mode);
         if (changed != 1) throw new IllegalStateException("运行状态已变化或没有可继续的断点，请刷新");
     }
 
