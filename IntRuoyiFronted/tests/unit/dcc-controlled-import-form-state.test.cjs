@@ -5,9 +5,23 @@ const ts = require('typescript')
 const vue = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const { body } = require('./dcc-detail-read-test-loader.cjs')
+function loadFolderModule(path, dependencies = {}) {
+  const exports = {}
+  const src = fs.readFileSync('src/views/dcc/controlled-file/' + path, 'utf8')
+  new Function('exports', 'require', ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText)(exports, id => dependencies[id])
+  return exports
+}
+const folderOptions = loadFolderModule('controlled-upload/qms-folder-options.ts', {
+  '../basic-data/components/project-folder-tree': loadFolderModule('basic-data/components/project-folder-tree.ts')
+})
 const drain = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); await vue.nextTick() }
 const projects = [{ id: '11', projectName: '任务项目', projectCode: 'TASK' }, { id: '12', projectName: '另一项目', projectCode: 'NEXT' }]
-const options = () => ({ projects, folders: [{ id: '21', parentId: '0', name: '技术资料' }, { id: '22', parentId: '21', name: '规范' }], fileTypes: [{ categoryId: '31', fileTypeTaxonomyId: '41', label: '其他' }], departments: [{ id: '51', name: '文控' }] })
+const options = () => ({ projects, qmsFolders: [
+  { id: '21', parentId: '0', projectCodeId: '71', name: '技术资料', sortOrder: 0, active: true },
+  { id: '22', parentId: '21', projectCodeId: '71', name: '规范', sortOrder: 1, active: true }
+], folders: [{ id: '21', parentId: '0', name: '技术资料' }, { id: '22', parentId: '21', name: '规范' }], fileTypes: [{ categoryId: '31', fileTypeTaxonomyId: '41', label: '其他' }], departments: [{ id: '51', name: '文控' }] })
 function mount(api = {}) {
   const filename = 'src/views/dcc/controlled-file/controlled-upload/index.vue'
   const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename })
@@ -16,6 +30,7 @@ function mount(api = {}) {
   const exports = {}, calls = [], navigation = []
   let uuid = 0
   new Function('exports', 'require', ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(exports, id => {
+    if (id === './qms-folder-options') return folderOptions
     if (id === 'vue') return vue
     if (id === 'vue-router') return { useRouter: () => ({ push: value => navigation.push(value) }) }
     if (id === '@/api/dcc/controlledFile/bodyReadContext') return body
@@ -201,4 +216,28 @@ test('blocked duplicate type stays visible but cannot submit while a valid type 
     const source = fs.readFileSync('src/views/dcc/controlled-file/controlled-upload/index.vue', 'utf8')
     assert.match(source, /:disabled="Boolean\(item.uploadBlocker\)"/)
   } finally { c.app.unmount() }
+})
+
+test('controlled upload only normalizes manually entered fields and keeps the exact original name', async () => {
+  for (const slash of ['/', '∕', '／', '⁄']) {
+    const c = mount()
+    try {
+      await fill(c)
+      const filename = 'INT∕QP（E∕0）2025年质量方针与目标.pdf'
+      c.state.file = new File(['original'], filename, { type: 'application/pdf' })
+      c.state.fileNumber = ''
+      c.state.versionNo = ''
+      await c.state.submit()
+      assert.equal(c.calls.length, 0)
+      assert.equal(c.state.fileNumber, '')
+      assert.equal(c.state.versionNo, '')
+      c.state.fileNumber = ` Int ${slash} Pd ${slash} 7.1-01 `
+      c.state.versionNo = ` e ${slash} 2 `
+      await c.state.submit()
+      assert.equal(c.calls.length, 1)
+      assert.equal(c.calls[0].get('fileNumber'), 'INT/PD/7.1-01')
+      assert.equal(c.calls[0].get('versionNo'), 'E/2')
+      assert.equal(c.calls[0].get('file').name, filename)
+    } finally { c.app.unmount() }
+  }
 })

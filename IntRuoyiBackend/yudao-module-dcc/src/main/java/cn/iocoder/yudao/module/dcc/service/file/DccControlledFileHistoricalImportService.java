@@ -6,7 +6,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_CATEGORY_EDIT_REQUIRED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_DUPLICATE;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileHistoricalImportReqVO;
@@ -123,7 +123,7 @@ public class DccControlledFileHistoricalImportService {
         var path=taxonomy.validateCategoryMapping(req.getFileTypeTaxonomyId(),req.getCategoryId(),true);
         // Imported/effective timestamps are DATETIME(0); persist one event instant without MySQL rounding it forward.
         var now=clock.now().withNano(0);
-        var version=versions.parse(req.getVersionNo().trim());
+        var version=versions.parse(DccControlledImportIdentity.normalize(req.getVersionNo()));
         if(version==null || version.isWorkingIteration()) throw new ServiceException(BAD_REQUEST.getCode(),"必须填写合法正式受控版本，不能导入工作小版本");
         var materials=req.getAttachments()==null?List.<org.springframework.web.multipart.MultipartFile>of():req.getAttachments();
         for(var material:materials) {
@@ -143,7 +143,11 @@ public class DccControlledFileHistoricalImportService {
         byte[] content=upload.getBytes();
         if(DccControlledFileUploadTypePolicy.isPdfName(name) && !DccControlledFileUploadTypePolicy.isRealPdfFile(name,content))
             throw new ServiceException(BAD_REQUEST.getCode(),"上传文件不是有效PDF正文");
-        String number=req.getFileNumber().trim(), key="IMPORT:"+req.getIdempotencyKey().trim();
+        String number = DccControlledImportIdentity.normalize(req.getFileNumber());
+        if (number == null || number.isBlank() || number.length() > 128)
+            throw new ServiceException(BAD_REQUEST.getCode(), "请填写有效文件编号");
+        String variant = DccControlledImportIdentity.variant(version.display(), name);
+        String key = "IMPORT:" + req.getIdempotencyKey().trim();
         String hash=DigestUtil.sha256Hex(JsonUtils.toJsonString(Arrays.asList(req.getDccProjectCodeId(),req.getProjectFolderId(),
                 req.getCategoryId(),path.id(),number,version.display(),
                 name,DigestUtil.sha256Hex(content),materials.stream().map(m->Arrays.asList(m.getOriginalFilename(),m.getContentType(),m.getSize())).toList(),materialHashes)));
@@ -158,23 +162,27 @@ public class DccControlledFileHistoricalImportService {
                     throw new ServiceException(BAD_REQUEST.getCode(),"同一导入请求键对应的内容已改变");
                 return prior.getId();
             }
-            if(masters.selectByNewLogicalIdentity(storage.tenantId,storage.projectId,path.id(),number)!=null)
-                throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+            // Placement holds the project lock across folders. Compare pre-upgrade rows too, without rewriting history.
+            if (files.lockUploadCandidates(storage.tenantId, storage.projectId, path.id(), name).stream()
+                    .anyMatch(row -> DccControlledImportIdentity.matches(row, number, version.display(), name)))
+                throw exception(CONTROLLED_IMPORT_DUPLICATE);
             names.requireNumberAvailableForNewFile(number);
-            var deleted = masters.selectDeletedIdentity(storage.tenantId, storage.projectId, path.id(), number);
-            if (deleted != null && !names.releaseDeletedIdentity(storage.tenantId, deleted.getId()))
-                throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+            Long deleted = masters.lockDeletedImport(storage.tenantId, storage.projectId, path.id(), number, variant);
+            if (deleted != null && !names.releaseDeletedIdentity(storage.tenantId, deleted))
+                throw exception(CONTROLLED_IMPORT_DUPLICATE);
             var master=DccControlledFileMasterDO.builder().tenantId(storage.tenantId).categoryId(storage.categoryId)
                     .directoryId(storage.storageDirectoryId).fileName(name).fileNumber(number).normalizedFileNumber(number)
-                    .dccProjectCodeId(storage.projectId).fileTypeTaxonomyLeafId(path.id()).status("ACTIVE_CHAIN").build();
+                    .importVariant(variant).dccProjectCodeId(storage.projectId).fileTypeTaxonomyLeafId(path.id())
+                    .status("ACTIVE_CHAIN").build();
             try {
-                masters.insert(master);
+                if (masters.insert(master) != 1 || master.getId() == null)
+                    throw new IllegalStateException("受控文件主记录创建失败");
             } catch (org.springframework.dao.DuplicateKeyException conflict) {
-                if (masters.selectByNewLogicalIdentity(storage.tenantId, storage.projectId, path.id(), number) != null)
-                    throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+                if (conflict.getMostSpecificCause().getMessage().toLowerCase(Locale.ROOT).contains("uk_dcc_new_logical_file_identity"))
+                    throw exception(CONTROLLED_IMPORT_DUPLICATE);
                 throw conflict;
             }
-            names.claimIdentity(storage.tenantId,name,storage.projectId,path.id(),number,master.getId());
+            names.claimControlledImport(storage.tenantId, master.getId(), name, number, version.display());
             var ticket=DccControlledFileUploadTypePolicy.isPdfName(name)?null:
                     prepareConversionSource(actor,storage.categoryId,content,name,upload.getContentType());
             Long source=ticket==null?store(content,name,upload.getContentType()):ticket.storageFileId();

@@ -29,6 +29,8 @@ public class DccControlledFileMasterDO extends BaseDO {
     private Long dccProjectCodeId;
     private Long fileTypeTaxonomyLeafId;
     private String normalizedFileNumber;
+    /** Empty for ordinary workflow chains, version + original name digest for controlled uploads. */
+    private String importVariant;
     private Long currentActiveControlledFileId;
     private Long latestControlledFileId;
     private String status;

@@ -67,6 +67,7 @@ public class DccControlledFileNameClaimService {
             occupied=claimMapper.selectActiveByName(tenant,originalName);
         }
         if(occupied==null) {
+            requireNoImportedName(tenant, originalName);
             if(reservation!=null && Integer.valueOf(1).equals(reservation.getActive()))throw new IllegalStateException("active name reservation has no modern claim");
             return null;
         }
@@ -102,6 +103,37 @@ public class DccControlledFileNameClaimService {
     @Transactional(rollbackFor = Exception.class)
     public void claim(Long tenantId, String fileName, Long masterId) {
         throw new IllegalStateException("name-only reservation is retired; original source name and complete number identity require claimIdentity");
+    }
+
+    private void requireNoImportedName(Long tenant, String name) {
+        if (!claimMapper.lockImportedName(tenant, name.getBytes(StandardCharsets.UTF_8)).isEmpty())
+            throw exception(CONTROLLED_FILE_NAME_EXISTS);
+    }
+
+    /** Imports have no tenant-wide basename reservation. Their full identity is enforced by the master index. */
+    @Transactional(rollbackFor = Exception.class)
+    public void claimControlledImport(Long tenant, Long masterId, String name, String number, String version) {
+        var master = lockMaster(tenant, masterId);
+        requireHistoricalSourcesVerified(tenant);
+        if (!name.equals(master.getFileName()) || !number.equals(master.getNormalizedFileNumber())
+                || !DccControlledImportIdentity.variant(version, name).equals(master.getImportVariant()))
+            throw new IllegalStateException("受控上传主记录与原始文件不一致");
+        byte[] key = number.getBytes(StandardCharsets.UTF_8);
+        String hex = java.util.HexFormat.of().withUpperCase().formatHex(key);
+        if (!claimMapper.lockRetainedNumberOwners(tenant, key, masterId).isEmpty()
+                || !reservationMapper.lockRetainedLegacyNumberOwners(tenant, hex, masterId).isEmpty())
+            throw exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_RETAINED_NUMBER_EXISTS);
+        var reserved = reservationMapper.lockName(tenant, name.getBytes(StandardCharsets.UTF_8));
+        if (reserved != null && Integer.valueOf(1).equals(reserved.getActive()) && "LEGACY_GROUP".equals(reserved.getReservationKind()))
+            throw exception(CONTROLLED_FILE_NAME_EXISTS);
+        if (reservationMapper.activeLegacyNumberOwners(tenant, master.getDccProjectCodeId(),
+                master.getFileTypeTaxonomyLeafId(), hex, masterId) > 0)
+            throw exception(CONTROLLED_FILE_NAME_EXISTS);
+        var claim = DccControlledFileNameClaimDO.builder()
+                .tenantId(tenant).masterId(masterId).importMasterId(masterId)
+                .dccProjectCodeId(master.getDccProjectCodeId()).fileTypeTaxonomyLeafId(master.getFileTypeTaxonomyLeafId())
+                .normalizedName(name).sourceOriginalFileName(name).normalizedFileNumber(number).build();
+        if (claimMapper.insert(claim) != 1) throw new IllegalStateException("受控上传文件登记失败");
     }
 
     /** Number scope remains the formal project + leaf + normalized-number identity. */
@@ -179,6 +211,20 @@ public class DccControlledFileNameClaimService {
                 || !Objects.equals(number, master.getNormalizedFileNumber())) {
             throw new IllegalArgumentException("reservation identity must match the locked formal master");
         }
+        if (StrUtil.isNotBlank(master.getImportVariant())) {
+            if (context.intent() != DccNameReservationContext.Intent.EXISTING_MASTER_VERSION)
+                throw exception(CONTROLLED_FILE_NAME_EXISTS);
+            var selected = fileMapper.selectById(context.selectedControlledFileId());
+            var claim = claimMapper.lockImportClaim(tenantId, masterId);
+            if (selected == null || !masterId.equals(selected.getMasterId()) || !tenantId.equals(selected.getTenantId())
+                    || !projectId.equals(selected.getDccProjectCodeId()) || !leafId.equals(selected.getFileTypeTaxonomyId())
+                    || !number.equals(selected.getFileNumber()) || !fileName.equals(requireSourceName(selected))
+                    || claim == null || !number.equals(claim.getNormalizedFileNumber())
+                    || !fileName.equals(claim.getSourceOriginalFileName()) || !projectId.equals(claim.getDccProjectCodeId())
+                    || !leafId.equals(claim.getFileTypeTaxonomyLeafId()))
+                throw exception(CONTROLLED_FILE_NAME_EXISTS);
+            return;
+        }
         var previousOwner = claimMapper.selectActiveByName(tenantId, fileName);
         if (previousOwner != null && !masterId.equals(previousOwner.getMasterId()))
             releasePreviousOwner(tenantId, previousOwner.getMasterId());
@@ -198,6 +244,8 @@ public class DccControlledFileNameClaimService {
                 throw new IllegalArgumentException("reservation requires the actual own selected source identity");
         }
         var reservation=reservationMapper.lockName(tenantId,fileName.getBytes(StandardCharsets.UTF_8));
+        if (context.intent() == DccNameReservationContext.Intent.NEW_LOGICAL_FILE)
+            requireNoImportedName(tenantId, fileName);
         if(reservation!=null && Integer.valueOf(1).equals(reservation.getActive()) && "LEGACY_GROUP".equals(reservation.getReservationKind())) {
             boolean exactLegacy=context.intent()==DccNameReservationContext.Intent.EXISTING_MASTER_VERSION
                 && reservationMapper.verifiedNames(tenantId,masterId,context.selectedControlledFileId()).contains(fileName);
@@ -318,6 +366,13 @@ public class DccControlledFileNameClaimService {
 
     private boolean releaseUnretainedNames(Long tenantId, Long masterId, boolean deletedMaster) {
         if (reservationMapper.rawLegacyClaimCount(tenantId, masterId) != 0) return false;
+        var imported = claimMapper.lockImportClaim(tenantId, masterId);
+        if (imported != null) {
+            if (!deletedMaster || imported.getObsoleteTime() != null || imported.getRetainUntil() != null) return false;
+            if (claimMapper.releaseByMasterId(tenantId, masterId) != 1)
+                throw new IllegalStateException("受控上传文件释放失败");
+            return true;
+        }
         var reservations = reservationMapper.lockModernNames(tenantId, masterId);
         if (reservations.isEmpty() && !deletedMaster) return false;
         for (var row : reservations) {

@@ -130,6 +130,20 @@ class DccControlledFileIdentityServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void importedVersionCorrectionUpdatesTheOriginalNameKey() {
+        lockFile(true);
+        current.setImportSource(DccControlledFileHistoricalImportService.SOURCE);
+        master.setImportVariant(DccControlledImportIdentity.variant("B/4", "原件.pdf"));
+        request.setVersionNo(" m ∕ 3 ");
+        when(masters.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(files.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+        save();
+        var change = org.mockito.ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
+        verify(masters).updateById(change.capture());
+        assertEquals(DccControlledImportIdentity.variant("M/3", "原件.pdf"), change.getValue().getImportVariant());
+    }
+
+    @Test
     void onlyVersionChangesKeepOriginalNumberTitleAndStorage() {
         lockFile(true);
         request.setVersionNo(" m/3 ");

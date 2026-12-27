@@ -82,10 +82,10 @@
                 <el-option v-for="item in options?.fileTypes || []" :key="item.categoryId" :value="String(item.categoryId)" :label="item.label" :title="item.uploadBlocker || undefined" :disabled="Boolean(item.uploadBlocker)" />
               </el-select>
             </el-form-item>
-            <el-form-item label="文件编号" required><el-input v-model="fileNumber" maxlength="128" show-word-limit /></el-form-item>
+            <el-form-item label="文件编号" required><el-input v-model="fileNumber" maxlength="128" show-word-limit @blur="normalizeManualFields" /></el-form-item>
             <el-form-item label="版本" required>
-              <el-input v-model="versionNo" placeholder="如 A/0、AA/0" />
-              <div class="version-hint">填写文件现有的受控版本，按当前正式版本规范填写。</div>
+              <el-input v-model="versionNo" maxlength="64" @blur="normalizeManualFields" placeholder="如 A/0、AA/0" />
+              <div class="version-hint">手动填写编号和版本，字母统一为大写，斜杠统一为 /。</div>
             </el-form-item>
           </section>
         </div>
@@ -124,6 +124,12 @@ const folderId = ref('')
 const categoryId = ref('')
 const fileNumber = ref('')
 const versionNo = ref('')
+const normalizeManualValue = (value: string) =>
+  value.trim().replace(/\s*[∕／⁄/]\s*/gu, '/').toUpperCase()
+const normalizeManualFields = () => {
+  fileNumber.value = normalizeManualValue(fileNumber.value)
+  versionNo.value = normalizeManualValue(versionNo.value)
+}
 const attachmentFiles = ref<UploadUserFile[]>([])
 const files = ref<UploadUserFile[]>([])
 const mainUpload = ref<UploadInstance>()
@@ -203,10 +209,11 @@ const submit = async () => {
     error.value = '请选择当前授权的项目、目录及文件类型'; return
   }
   if (type.uploadBlocker) { error.value = type.uploadBlocker; return }
+  normalizeManualFields()
   if (!fileNumber.value.trim() || fileNumber.value.trim().length > 128 || !versionNo.value.trim()) {
     error.value = '请填写有效文件编号及版本'; return
   }
-  if (!/^[A-HJ-NP-Z]+\/[0-9]$/.test(versionNo.value.trim().toUpperCase())) {
+  if (!/^[A-HJ-NP-Z]+\/[0-9]$/.test(versionNo.value)) {
     error.value = '版本格式无效，请按正式版本规范填写（如 A/0、AA/0；字母不含 I、O，数字 0～9）'; return
   }
   if (!file.value?.size) { error.value = '请选择非空受控文件'; return }

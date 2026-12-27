@@ -550,8 +550,7 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
     @Test void sameNameWithDifferentNumberReclaimsHistoricalDeletedOwner() {
         reserve();
         simulateOldBrowserDeletion();
-        additionalMaster(11L);
-        jdbc.update("UPDATE dcc_controlled_file_master SET normalized_file_number='SOP-002',file_number='SOP-002' WHERE id=11");
+        additionalMaster(11L, 5L, "SOP-002");
         claimService.claimIdentity(1L, "SOP.pdf", 5L, 6L, "SOP-002", 11L);
         assertNull(masterMapper.selectDeletedIdentity(1L, 5L, 6L, "SOP-001"));
         assertEquals(11L, jdbc.queryForObject("SELECT master_id FROM dcc_controlled_file_name_claim WHERE deleted=0", Long.class));
@@ -637,23 +636,25 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0",Integer.class));
     }
     @Test void exactBinaryIdentityAndNumberGuardUseIndependentKeys() {
-        for (long id=11;id<=15;id++) additionalMaster(id);
-        jdbc.update("UPDATE dcc_controlled_file_master SET dcc_project_code_id=id-4 WHERE id BETWEEN 11 AND 13");
+        for (long id=11;id<=13;id++) additionalMaster(id, id-4, "SOP-001");
+        additionalMaster(14L, 99L, "different");
         claimService.claimExistingVersion(1L,"SOP.pdf",5L,6L,"SOP-001",10L,20L);
         claimService.claimIdentity(1L,"sop.pdf",7L,6L,"SOP-001",11L);
         claimService.claimIdentity(1L,"SOP.PDF",8L,6L,"SOP-001",12L);
         claimService.claimIdentity(1L,"SOP.docx",9L,6L,"SOP-001",13L);
         assertThrows(RuntimeException.class, () -> claimService.claimIdentity(1L,"SOP.pdf",99L,6L,"different",14L));
-        assertThrows(RuntimeException.class, () -> claimService.claimIdentity(1L,"new.pdf",5L,6L,"SOP-001",15L));
+        // Ordinary master identities now conflict at insertion, before claiming a second name.
+        assertThrows(org.springframework.dao.DuplicateKeyException.class, () -> additionalMaster(15L, 5L, "SOP-001"));
         assertEquals(4,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim",Integer.class));
     }
     @Test void retentionRejectsNewChainAndAllowsSameChain() {
-        additionalMaster(11L);
+        additionalMaster(11L, 5L, "SOP-002");
+        additionalMaster(12L, 7L, "SOP-001");
         reserve(); claimService.retainObsoleteIdentity(1L,10L,obsolete,deadline);
         assertFalse(claimService.releaseExpiredIdentity(1L,10L,deadline.minusSeconds(1)));
         claimService.claimExistingVersion(1L,"SOP.pdf",5L,6L,"SOP-001",10L,20L);
         assertThrows(RuntimeException.class, () -> claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-002",11L));
-        assertThrows(RuntimeException.class, () -> claimService.claimIdentity(1L,"new.pdf",5L,6L,"SOP-001",11L));
+        assertThrows(RuntimeException.class, () -> claimService.claimIdentity(1L,"new.pdf",7L,6L,"SOP-001",12L));
     }
     @Test void retainedNumberBlocksOtherProjectAndTypeEvenWhenOriginalNameChanges() {
         additionalMaster(100L);
@@ -678,12 +679,13 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
         assertFalse(claimService.releaseExpiredIdentity(1L,10L,deadline));
     }
     @Test void expiredUnusedIdentityReleasesBothKeysWithoutDeletingHistory() {
-        additionalMaster(11L);
+        additionalMaster(11L, 7L, "SOP-001");
         reserve(); claimService.retainObsoleteIdentity(1L,10L,obsolete,deadline);
         jdbc.update("UPDATE dcc_controlled_file SET status='OBSOLETE'");
         jdbc.update("UPDATE dcc_controlled_file_master SET current_active_controlled_file_id=NULL,status='OBSOLETE_CHAIN' WHERE id=10");
         assertTrue(claimService.releaseExpiredIdentity(1L,10L,deadline));
-        claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-001",11L);
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE master_id=10 AND deleted=0", Integer.class));
+        claimService.claimIdentity(1L,"SOP.pdf",7L,6L,"SOP-001",11L);
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file",Integer.class));
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim",Integer.class));
     }
@@ -701,10 +703,10 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
         assertThrows(IllegalArgumentException.class, () -> claimService.retainObsoleteIdentity(1L,10L,obsolete,obsolete));
     }
     @Test void unresolvedHistoricalSourceIdentityBlocksNewClaims() {
-        additionalMaster(11L);
+        additionalMaster(11L, 5L, "SOP-002");
         jdbc.update("INSERT INTO dcc_controlled_file_name_claim(tenant_id,master_id,normalized_name) VALUES(1,10,'legacy-template')");
         cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException(
-                () -> claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-001",11L),
+                () -> claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-002",11L),
                 cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_HISTORICAL_SOURCE_VERIFICATION_REQUIRED);
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE master_id=11", Integer.class));
@@ -866,7 +868,10 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
     }
     private void reserve() { claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-001",10L); }
     private void additionalMaster(Long id) {
-        jdbc.update("INSERT INTO dcc_controlled_file_master(id,tenant_id,category_id,directory_id,file_name,file_number,status,dcc_project_code_id,file_type_taxonomy_leaf_id,normalized_file_number) VALUES(?,1,2,3,?,'SOP-001','ACTIVE_CHAIN',?,6,'SOP-001')",id,"master-"+id,id>=100?id:5L);
+        additionalMaster(id, id >= 100 ? id : 5L, "SOP-001");
+    }
+    private void additionalMaster(Long id, Long project, String number) {
+        jdbc.update("INSERT INTO dcc_controlled_file_master(id,tenant_id,category_id,directory_id,file_name,file_number,status,dcc_project_code_id,file_type_taxonomy_leaf_id,normalized_file_number) VALUES(?,1,2,3,?,?,'ACTIVE_CHAIN',?,6,?)",id,"master-"+id,number,project,number);
     }
     private DccControlledFileQueryServiceImpl queryWithRealLifecycleMappers() {
         var query=new DccControlledFileQueryServiceImpl();

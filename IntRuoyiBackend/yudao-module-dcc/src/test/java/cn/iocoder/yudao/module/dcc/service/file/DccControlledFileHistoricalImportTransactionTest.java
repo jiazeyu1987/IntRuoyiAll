@@ -36,7 +36,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+@org.springframework.context.annotation.Import(DccControlledFileNameClaimService.class)
 class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
+    @Resource DccControlledFileNameClaimService names;
     @Resource DataSource dataSource;
     @Resource PlatformTransactionManager transactions;
     @Resource DccControlledFileMapper files;
@@ -91,7 +93,7 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         when(taxonomy.validateCategoryMapping(30L,20L,true)).thenReturn(new DccFileTypeTaxonomyPath(30L,"DHF","设计","规程",null,null));
         var placement=mock(DccPublicUploadPlacementService.class);
         when(placement.createControlledImport(eq(88L),any(),any(Function.class))).thenAnswer(c->
-                ((Function<DccDerivedUploadStorage,Long>)c.getArgument(2)).apply(new DccDerivedUploadStorage(1L,88L,10L,11L,20L,1L,2L,3L,false)));
+                ((Function<DccDerivedUploadStorage,Long>)c.getArgument(2)).apply(new DccDerivedUploadStorage(1L,88L,10L,request.getProjectFolderId(),20L,1L,2L,3L,false)));
         var ownership=mock(DccControlledFileSourceOwnershipService.class);
         when(ownership.rollbackCleanup(any())).thenReturn(()->{});
         doAnswer(call->{
@@ -108,7 +110,7 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         var target=new DccControlledFileHistoricalImportService();
         wire(target,"files",files,"masters",masters,"taxonomy",taxonomy,
                 "importPermission",mock(DccControlledFileImportPermissionSupport.class),"placement",placement,
-                "names",mock(DccControlledFileNameClaimService.class),"ownership",ownership,"platform",platform,"relationStore",relationStore,
+                "names",names,"ownership",ownership,"platform",platform,"relationStore",relationStore,
                 "clock",clock,"versions",DccControlledFileVersionPolicy.defaultPolicy(),
                 "sizePolicy",mock(DccUploadSizePolicyService.class),
                 "fileService",storage,"fileMapper",fileMapper,"converter",converter,"uploadTickets",tickets,"transactionManager",transactions);
@@ -125,6 +127,71 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
     private static void wire(Object target,Object... args) {
         for(int i=0;i<args.length;i+=2) ReflectionTestUtils.setField(target,(String)args[i],args[i+1]);
     }
+    private Long uploadPdf(String number, String version, String filename) throws Exception {
+        request.setIdempotencyKey(UUID.randomUUID().toString());
+        request.setFileNumber(number);
+        request.setVersionNo(version);
+        request.setFile(new MockMultipartFile("file", filename, "application/pdf", "%PDF-1.7\ncontrolled".getBytes(StandardCharsets.UTF_8)));
+        return service.create(88L, request).id();
+    }
+
+    @Test void onlyAnExactTripleConflictsAndDeletionReleasesJustThatUpload() throws Exception {
+        String name = "INT∕QP（E∕0）2025年质量方针与目标.pdf";
+        Long id = uploadPdf(" int ∕ qp ", " e ／ 0 ", name);
+        var first = files.selectById(id);
+        assertEquals("INT/QP", first.getFileNumber());
+        assertEquals("E/0", first.getVersionNo());
+        assertEquals(name, first.getSourceOriginalFileName());
+        request.setProjectFolderId(12L);
+        for (String slash : List.of("/", "∕", "／", "⁄")) {
+            var conflict = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> uploadPdf("Int" + slash + "Qp", "E" + slash + "0", name));
+            assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_DUPLICATE.getCode(), conflict.getCode());
+        }
+        Long annual = uploadPdf("INT/QP", "E/0", name.replace("2025", "2026"));
+        Long differentNumber = uploadPdf("INT/QP-01", "E/0", name);
+        Long differentVersion = uploadPdf("INT/QP", "E/1", name);
+        assertEquals(4, files.selectList().size());
+        assertEquals(4, masters.selectList().size());
+        names.claimExistingVersion(1L, name, 10L, 30L, "INT/QP", first.getMasterId(), id);
+        files.deleteById(id);
+        masters.deleteById(first.getMasterId());
+        assertTrue(names.releaseDeletedIdentity(1L, first.getMasterId()));
+        assertNotEquals(id, uploadPdf("INT/QP", "E/0", name));
+        for (Long other : List.of(annual, differentNumber, differentVersion)) assertNotNull(files.selectById(other));
+        assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0", Integer.class));
+    }
+
+    @Test void ordinaryNewApplicationsStillRejectAnImportedBasename() throws Exception {
+        String name = "shared.pdf";
+        uploadPdf("INT/QM", "E/0", name);
+        uploadPdf("INT/QP", "E/0", name);
+        var ordinary = cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO.builder()
+                .tenantId(1L).categoryId(20L).directoryId(3L).fileName(name).fileNumber("INT/NEW")
+                .normalizedFileNumber("INT/NEW").dccProjectCodeId(10L).fileTypeTaxonomyLeafId(30L)
+                .status("ACTIVE_CHAIN").build();
+        masters.insert(ordinary);
+        var error = cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NAME_EXISTS;
+        var preflight = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> names.preflightNewSourceName(88L, 20L, 10L, 30L, name, "session", "hash"));
+        assertEquals(error.getCode(), preflight.getCode());
+        var submit = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> names.claimIdentity(1L, name, 10L, 30L, "INT/NEW", ordinary.getId()));
+        assertEquals(error.getCode(), submit.getCode());
+    }
+
+    @Test void oldNonCanonicalNumberStillMatchesWithoutRewritingExistingRows() throws Exception {
+        Long id = uploadPdf("INT/QP", "E/0", "old.pdf");
+        jdbc.update("UPDATE dcc_controlled_file SET file_number=? WHERE id=?", "int ∕ qp", id);
+        jdbc.update("UPDATE dcc_controlled_file_master SET import_variant='', normalized_file_number=? WHERE id=?",
+                "int ∕ qp", files.selectById(id).getMasterId());
+        var conflict = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> uploadPdf("INT/QP", "E/0", "old.pdf"));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_DUPLICATE.getCode(), conflict.getCode());
+        assertEquals("int ∕ qp", files.selectById(id).getFileNumber());
+        assertNotNull(uploadPdf("INT/QP", "E/0", "new.pdf"));
+    }
+
     private void allowRealCallback() {
         when(conversionClient.convertToPdf(any())).thenAnswer(call->{
             DccOnlyOfficeConversionCommand command=call.getArgument(0);

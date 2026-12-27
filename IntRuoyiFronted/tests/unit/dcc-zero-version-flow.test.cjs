@@ -29,11 +29,13 @@ test('controlled upload submits zero versions and rejects invalid versions befor
       idempotencyKey: { value: 'unit-test' }, result: {}, FormData,
       importControlledFile: async data => { requests.push(data); return { id: '5' } }
     }
+    state.normalizeManualValue = loadFunction('controlled-upload/index.vue', 'normalizeManualValue', state)
+    state.normalizeManualFields = loadFunction('controlled-upload/index.vue', 'normalizeManualFields', state)
     await loadFunction('controlled-upload/index.vue', 'submit', state)()
     const valid = ['A/0', 'AA/0', 'b/0', 'AB/9'].includes(version)
     assert.equal(requests.length, valid ? 1 : 0, version)
     if (valid) {
-      assert.equal(requests[0].get('versionNo'), version)
+      assert.equal(requests[0].get('versionNo'), version.toUpperCase())
       assert.equal(state.error.value, '')
     } else assert.match(state.error.value, /版本格式无效/)
   }
