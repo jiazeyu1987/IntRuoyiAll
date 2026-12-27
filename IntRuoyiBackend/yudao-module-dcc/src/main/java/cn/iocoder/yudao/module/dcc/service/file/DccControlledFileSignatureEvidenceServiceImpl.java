@@ -65,8 +65,10 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
         return DccControlledFileSignatureEvidence.builder()
                 .selectedEffectiveTime(req.getSelectedEffectiveTime()).attributeRound(req.getAttributeRound())
                 .revisionId(revision.getId())
-                .processInstanceId(req.getProcessInstanceId())
-                .fileNumberSnapshot(req.getProcessInstanceId() == null ? null : revision.getFileNumber())
+                .processInstanceId(req.getProcessInstanceId() == null ? revision.getProcessInstanceId() : req.getProcessInstanceId())
+                .fileNumberSnapshot(revision.getFileNumber())
+                .fileTitleSnapshot(revision.getTitle())
+                .fileNameSnapshot(revision.getFileName())
                 .versionNo(revision.getVersionNo())
                 .sourceFileId(revision.getSourceFileId())
                 .sourceFileHash(sourceFileHash)
@@ -96,6 +98,32 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                 .build();
     }
 
+    /** Freeze the file identity before authentication. Only the signature service assigns signedAt. */
+    @Override
+    public DccControlledFileSignatureEvidence prepareSigningIntent(DccControlledFileSignatureEvidenceCreateReq req) {
+        if ("DELAYED_EFFECTIVE_CONFIRM_APPROVE".equals(req.getMeaningCode())) {
+            return createDelayedSigningIntent(req);
+        }
+        validateConfig();
+        validateSignatureImageReq(req);
+        validateControlledCopyReq(req);
+        var file = controlledFileMapper.selectById(req.getControlledFileId());
+        if (file == null || file.getSourceFileId() == null || Boolean.TRUE.equals(file.getDeleted())
+                || !Objects.equals(file.getTenantId(), req.getTenantId())
+                || !Objects.equals(req.getTenantId(), cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())
+                || req.getSignedAt() != null || req.getSelectedEffectiveTime() != null || req.getAttributeRound() != null) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        }
+        String sourceHash = digestFile(file.getSourceFileId());
+        return DccControlledFileSignatureEvidence.builder()
+                .revisionId(file.getId()).versionNo(file.getVersionNo()).fileNumberSnapshot(file.getFileNumber())
+                .fileTitleSnapshot(file.getTitle()).fileNameSnapshot(file.getFileName())
+                .processInstanceId(req.getProcessInstanceId()).sourceFileId(file.getSourceFileId())
+                .sourceFileHash(sourceHash).recordHashSnapshot(sourceHash).recordVersionSnapshot(file.getVersionNo())
+                .controlledCopyHash("").evidenceHash("").evidencePayloadVersion(payloadVersion(req))
+                .canonicalPayload(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(req)).build();
+    }
+
     @Override
     public DccControlledFileSignatureEvidence createDelayedSigningIntent(DccControlledFileSignatureEvidenceCreateReq req){
         validateConfig();validateSignatureImageReq(req);
@@ -111,6 +139,7 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                 || !Objects.equals(file.getProcessInstanceId(),req.getProcessInstanceId()))throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
         String sourceHash=digestFile(file.getSourceFileId());req.setSignedAt(null);
         return DccControlledFileSignatureEvidence.builder().revisionId(file.getId()).versionNo(file.getVersionNo()).fileNumberSnapshot(file.getFileNumber())
+                .fileTitleSnapshot(file.getTitle()).fileNameSnapshot(file.getFileName())
                 .processInstanceId(req.getProcessInstanceId()).sourceFileId(file.getSourceFileId()).sourceFileHash(sourceHash).recordHashSnapshot(sourceHash)
                 .recordVersionSnapshot(file.getVersionNo()).controlledCopyHash("").evidenceHash("").evidencePayloadVersion(PAYLOAD_VERSION_V5_DELAYED)
                 .selectedEffectiveTime(req.getSelectedEffectiveTime()).attributeRound(req.getAttributeRound())

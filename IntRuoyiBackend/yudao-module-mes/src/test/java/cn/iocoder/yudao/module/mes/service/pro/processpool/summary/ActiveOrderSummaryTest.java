@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.summary;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -244,9 +245,10 @@ class ActiveOrderSummaryTest {
     @Test
     void failureRollsBackSourceAndLeavesUnacknowledgedKeysBlockingOnlyTheirTenant() {
         sql.update("INSERT INTO mes_pro_active_order_dirty VALUES(1,101,0)");
-        assertThrows(IllegalStateException.class, () -> reader.leaderList(11L));
-        assertThrows(IllegalStateException.class, () -> reader.production(11L));
-        assertThrows(IllegalStateException.class, reader::pqc);
+        var leaderError = assertThrows(ServiceException.class, () -> reader.leaderList(11L));
+        assertEquals("活跃订单汇总尚未同步，暂时无法读取订单。请联系管理员同步订单汇总后刷新。", leaderError.getMessage());
+        assertEquals(leaderError.getCode(), assertThrows(ServiceException.class, () -> reader.production(11L)).getCode());
+        assertEquals(leaderError.getCode(), assertThrows(ServiceException.class, reader::pqc).getCode());
         TenantContextHolder.setTenantId(2L);
         assertEquals(1, reader.pqc().size());
         var orders = mock(MesProcessPoolActiveOrderMapper.class);

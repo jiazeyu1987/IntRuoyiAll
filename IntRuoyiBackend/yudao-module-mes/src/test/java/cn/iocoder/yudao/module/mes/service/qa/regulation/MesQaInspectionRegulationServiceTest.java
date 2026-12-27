@@ -2173,6 +2173,83 @@ class MesQaInspectionRegulationServiceTest {
         verify(versionMapper, never()).insert(any(MesQaInspectionRegulationVersionDO.class));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"FIRST", "PATROL"})
+    void publishRejectsMissingEnabledTypeWithItsNameAndProcessBeforeAnyWrite(String missingType) {
+        var request = requestWithoutFinalInspection();
+        request.getProcesses().get(0).getItems().get(0).setApplicableInspectionTypes(
+                List.of("FIRST".equals(missingType) ? "PATROL" : "FIRST"));
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+
+        var error = assertThrows(ServiceException.class, () -> service.publish(request));
+
+        assertEquals(QA_INSPECTION_REGULATION_ITEM_INVALID.getCode(), error.getCode());
+        assertTrue(error.getMessage().contains("FIRST".equals(missingType) ? "首检（FIRST）" : "巡检（PATROL）"));
+        assertTrue(error.getMessage().contains("清洗（ID-QA-001）"));
+        verifyNoInteractions(regulationMapper, versionMapper, processMapper, itemMapper,
+                itemEquipmentMapper, commonRegulationProductBindingMapper);
+    }
+
+    @Test
+    void firstOnlyConfigurationStillSavesAsDraftButCannotBePublished() {
+        var request = requestWithoutFinalInspection();
+        request.getProcesses().get(0).getItems().get(0).setApplicableInspectionTypes(List.of("FIRST"));
+        prepareAssociationPublication();
+
+        var draft = service.saveDraft(request);
+
+        assertEquals("DRAFT", draft.getLifecycleStatus());
+        var savedVersion = ArgumentCaptor.forClass(MesQaInspectionRegulationVersionDO.class);
+        verify(versionMapper).insert(savedVersion.capture());
+        var saved = com.alibaba.fastjson.JSON.parseObject(savedVersion.getValue().getSnapshotJson(),
+                MesQaInspectionRegulationSaveReqVO.class);
+        assertEquals(List.of("FIRST"), saved.getProcesses().get(0).getItems().get(0).getApplicableInspectionTypes());
+        var error = assertThrows(ServiceException.class, () -> service.publish(request));
+        assertTrue(error.getMessage().contains("巡检（PATROL）"));
+        verify(versionMapper, never()).updateById(any(MesQaInspectionRegulationVersionDO.class));
+    }
+
+    @Test
+    void publicationAcceptsInspectionTypeCoverageDistributedAcrossProcesses() {
+        var request = requestWithoutFinalInspection();
+        var firstProcess = request.getProcesses().get(0);
+        firstProcess.getItems().get(0).setApplicableInspectionTypes(List.of("FIRST"));
+        var patrolProcess = com.alibaba.fastjson.JSON.parseObject(com.alibaba.fastjson.JSON.toJSONString(firstProcess),
+                MesQaInspectionRegulationSaveReqVO.InspectionProcess.class);
+        patrolProcess.setProcessCode("ID-QA-PACK").setProcessName("包装").setSort(2);
+        patrolProcess.getItems().get(0).setItemCode("ID-PACK-APP").setApplicableInspectionTypes(List.of("PATROL"));
+        request.setProcesses(List.of(firstProcess, patrolProcess));
+        prepareAssociationPublication();
+        when(itemMapper.selectListByVersionId(VERSION_ID)).thenReturn(List.of(
+                item("FIRST", 5, null), item("PATROL", null, new BigDecimal("0.4"))));
+
+        assertEquals("PUBLISHED", service.publish(request).getLifecycleStatus());
+
+        verify(processMapper, org.mockito.Mockito.times(2)).insert(any(MesQaInspectionRegulationProcessDO.class));
+    }
+
+    @Test
+    void publicationRejectsItemsWhoseInspectionRuleIsDisabled() {
+        var request = requestWithoutFinalInspection();
+        request.getInspectionTypeRules().get(1).setRequired(false);
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+
+        var error = assertThrows(ServiceException.class, () -> service.publish(request));
+
+        assertTrue(error.getMessage().contains("清洗（ID-QA-001）"));
+        assertTrue(error.getMessage().contains("巡检（PATROL）"));
+        assertTrue(error.getMessage().contains("对应检验规则未启用"));
+        verifyNoInteractions(regulationMapper, versionMapper, processMapper, itemMapper);
+    }
+
+    private static MesQaInspectionRegulationSaveReqVO requestWithoutFinalInspection() {
+        var request = validRequest();
+        request.setFinalInspectionApplicable(false).setFinalInspectionNotApplicableReason("本产品不适用末检");
+        request.getInspectionTypeRules().get(2).setRequired(false);
+        request.getProcesses().get(0).getItems().get(0).setApplicableInspectionTypes(List.of("FIRST", "PATROL"));
+        return request;
+    }
+
     private static MesQaInspectionRegulationSaveReqVO validRequest() {
         MesQaInspectionRegulationSaveReqVO reqVO = new MesQaInspectionRegulationSaveReqVO();
         reqVO.setDccProjectCodeId(DCC_PROJECT_ID);

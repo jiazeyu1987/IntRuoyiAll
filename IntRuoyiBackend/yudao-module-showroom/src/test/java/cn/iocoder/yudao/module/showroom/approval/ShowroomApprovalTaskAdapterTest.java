@@ -166,7 +166,7 @@ class ShowroomApprovalTaskAdapterTest {
         assertEquals(100L, supervisor.getActorUserId());
         assertEquals("主管确认通过", supervisor.getComment());
         assertEquals("SHOWROOM_SIGNATURE", supervisor.getEvidenceType());
-        assertEquals("showroom_change_request_signature:3001", supervisor.getDomainReferenceId());
+        assertEquals("system_electronic_signature:3001", supervisor.getDomainReferenceId());
 
         ApprovalTaskTimelineEntry publicityPending = timeline.get(2);
         assertEquals("PUBLICITY", publicityPending.getNodeCode());

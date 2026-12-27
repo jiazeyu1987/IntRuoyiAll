@@ -232,6 +232,7 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         respVO.setId(event.getId())
                 .setProcessPoolId(event.getProcessPoolId())
                 .setSubmittedAt(event.getSubmittedAt())
+                .setInitialSubmittedAt(event.getInitialSubmittedAt())
                 .setLoginUserId(event.getLoginUserId())
                 .setLoginUserName(event.getLoginUserName())
                 .setActualEmployeeUserId(event.getActualEmployeeUserId())

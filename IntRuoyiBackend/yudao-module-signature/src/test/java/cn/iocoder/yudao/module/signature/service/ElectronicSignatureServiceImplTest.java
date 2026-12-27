@@ -184,6 +184,8 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             var record = signatureRecordMapper.selectById(result.signatureId());
             assertEquals(LocalDateTime.of(2025, 12, 23, 18, 20), record.getBusinessOccurredAt());
             assertEquals(result.signedAt(), record.getSignedAt());
+            assertEquals(record.getBusinessOccurredAt(), result.businessOccurredAt());
+            assertEquals(result, signatureService.sign(command));
             assertTrue(record.getSignedAt().isAfter(record.getBusinessOccurredAt()));
             assertEquals("CONSISTENT", signatureQueryService.verifyEvidence(record.getId()).digestStatus());
             request.removeHeader(SignatureBusinessTime.HEADER);
@@ -193,6 +195,20 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             assertEquals("MISMATCH", signatureQueryService.verifyEvidence(record.getId()).digestStatus());
         } finally {
             org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    @Test
+    void emptyCompletionIsPreservedOnOriginalAndRepeatedReceipt() {
+        var command = new ElectronicSignatureCommand("TEST", "APPROVE", "TEST_RECORD", "R001", "V1",
+                "test", "审批通过", "no-completion", null, null);
+        try (var login = mockStatic(SecurityFrameworkUtils.class)) {
+            login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
+            var first = signatureService.sign(command);
+            assertNull(first.businessOccurredAt());
+            assertNotNull(first.signedAt());
+            assertEquals(first, signatureService.sign(command));
+            assertNull(signatureRecordMapper.selectById(first.signatureId()).getBusinessOccurredAt());
         }
     }
 
@@ -209,6 +225,7 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             assertNotNull(result.signatureId());
             assertEquals("VALID", result.verificationStatus());
             assertNotNull(result.signedAt());
+            assertEquals(LocalDateTime.of(2026, 9, 8, 9, 0), result.businessOccurredAt());
             assertNotNull(result.timeEvidenceId());
             assertEquals("V1", result.subjectVersion());
             assertEquals(64, result.contentHash().length());
@@ -521,6 +538,9 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
 
     @TestConfiguration
     static class TestAdapterConfiguration {
+        @Bean
+        java.time.Clock signatureClock() { return java.time.Clock.systemUTC(); }
+
 
         @Bean
         ElectronicSignatureSubjectAdapter testElectronicSignatureSubjectAdapter() {

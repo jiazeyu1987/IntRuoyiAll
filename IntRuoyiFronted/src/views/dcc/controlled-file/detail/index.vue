@@ -1929,7 +1929,7 @@
         </el-table-column>
         <el-table-column v-if="isDccSignatureEvidenceColumnVisible('signer')" label="签名人" prop="signer" :min-width="getDccSignatureEvidenceColumnMinWidthString('signer', 220)">
           <template #default="{ row }">
-            <div>{{ getSignatureActorSummary(row, userNameMap) }}</div>
+            <div>{{ getSignatureActorSummary(row) }}</div>
             <div class="signature-snapshot-muted">
               {{ row.actorUsernameSnapshot || '旧版证据未记录' }}
             </div>
@@ -2035,7 +2035,7 @@
         </el-table-column>
         <el-table-column v-if="isDccSignatureEvidenceColumnVisible('signedAt')" label="签名时间" prop="signedAt" align="center" :width="getDccSignatureEvidenceColumnWidthString('signedAt', 180)">
           <template #default="{ row }">
-            {{ formatControlledFileDateTime(row.signedAt) }}
+            <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line">{{ line }}</div>
           </template>
         </el-table-column>
       </el-table>
@@ -2133,7 +2133,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog
+    <ElectronicSignatureDialog
       v-model="actionDialog.visible"
       class="dcc-signature-dialog"
       :title="actionDialogTitle"
@@ -2141,7 +2141,12 @@
       :close-on-click-modal="!actionDialog.submitting"
       :close-on-press-escape="!actionDialog.submitting"
       :show-close="!actionDialog.submitting"
-      destroy-on-close
+      v-model:credential="actionDialog.form.password"
+      :signature="actionFields"
+      :confirm-action="submitActionDialog"
+      :loading="actionDialog.submitting"
+      :input-attrs="{ 'name': 'dcc-actionDialog-signature-password' }"
+      :field-error="actionDialog.fieldErrors.password"
     >
       <el-alert
         v-if="actionDialog.inlineError"
@@ -2220,14 +2225,6 @@
             :autosize="{ minRows: 3, maxRows: 6 }"
             :placeholder="actionDialog.mode === 'reject' ? '请填写具体的驳回原因，便于申请人修改' : '请输入审批意见'"
             type="textarea"
-          />
-        </el-form-item>
-        <el-form-item label="电子签名" required :error="actionDialog.fieldErrors.password">
-          <SignatureCredentialInput
-            v-model="actionDialog.form.password"
-            :signature="actionFields" v-if="actionDialog.visible"
-            name="dcc-actionDialog-signature-password"
-            clearable
           />
         </el-form-item>
 
@@ -2360,15 +2357,15 @@
           </el-form-item>
         </template>
       </el-form>
-      <template #footer>
-        <el-button :type="actionDialog.mode === 'reject' ? 'danger' : 'primary'" :class="{ 'action-signature-confirm--approve': actionDialog.mode === 'approve' }" :loading="actionDialog.submitting" @click="submitActionDialog">
+      <template #footer="{ confirm }">
+        <el-button :type="actionDialog.mode === 'reject' ? 'danger' : 'primary'" :class="{ 'action-signature-confirm--approve': actionDialog.mode === 'approve' }" :loading="actionDialog.submitting" @click="confirm">
           {{ actionDialog.submitting ? '提交中' : actionDialog.mode === 'reject' ? '确认驳回并签名' : '确认批准并签名' }}
         </el-button>
         <el-button :disabled="actionDialog.submitting" @click="closeActionDialog">取消</el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
 
-    <el-dialog
+    <ElectronicSignatureDialog
       v-model="taskActionDialog.visible"
       :close-on-click-modal="!taskActionDialog.submitting"
       :close-on-press-escape="!taskActionDialog.submitting"
@@ -2376,7 +2373,12 @@
       class="dcc-signature-dialog"
       :title="taskActionDialogTitle"
       width="560px"
-      destroy-on-close
+      v-model:credential="taskActionDialog.form.password"
+      :signature="taskFields"
+      :confirm-action="submitTaskActionDialog"
+      :loading="taskActionDialog.submitting"
+      :input-attrs="{ 'name': 'dcc-taskActionDialog-signature-password' }"
+      :field-error="taskActionDialog.fieldErrors.password"
     >
       <el-alert
         v-if="taskActionDialog.inlineError"
@@ -2440,22 +2442,14 @@
             type="textarea"
           />
         </el-form-item>
-        <el-form-item label="电子签名" required :error="taskActionDialog.fieldErrors.password">
-          <SignatureCredentialInput
-            v-model="taskActionDialog.form.password"
-            :signature="taskFields" v-if="taskActionDialog.visible"
-            name="dcc-taskActionDialog-signature-password"
-            clearable
-          />
-        </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button type="primary" :loading="taskActionDialog.submitting" @click="submitTaskActionDialog">
+      <template #footer="{ confirm }">
+        <el-button type="primary" :loading="taskActionDialog.submitting" @click="confirm">
           确认签名
         </el-button>
         <el-button :disabled="taskActionDialog.submitting" @click="closeTaskActionDialog">取消</el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
 
     <el-dialog
       v-model="paperDistributionIssueDialog.visible"
@@ -2493,7 +2487,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog
+    <ElectronicSignatureDialog
       v-model="electronicReceiptDialog.visible"
       :close-on-click-modal="!electronicReceiptDialog.submitting"
       :close-on-press-escape="!electronicReceiptDialog.submitting"
@@ -2501,7 +2495,13 @@
       class="dcc-signature-dialog"
       title="电子发放签收"
       width="520px"
-      destroy-on-close
+      v-model:credential="electronicReceiptDialog.form.password"
+      :signature="receiptFields"
+      :confirm-action="submitElectronicReceiptDialog"
+      :loading="electronicReceiptDialog.submitting"
+      :blocked="isElectronicReceiptConfirmDisabled"
+      :input-attrs="{ 'name': 'dcc-electronicReceiptDialog-signature-password' }"
+      :field-error="electronicReceiptDialog.fieldErrors.password"
     >
       <el-alert
         v-if="electronicReceiptDialog.inlineError"
@@ -2522,21 +2522,13 @@
             type="textarea"
           />
         </el-form-item>
-        <el-form-item label="电子签名" required :error="electronicReceiptDialog.fieldErrors.password">
-          <SignatureCredentialInput
-            v-model="electronicReceiptDialog.form.password"
-            :signature="receiptFields" v-if="electronicReceiptDialog.visible"
-            name="dcc-electronicReceiptDialog-signature-password"
-            clearable
-          />
-        </el-form-item>
       </el-form>
-      <template #footer>
+      <template #footer="{ confirm }">
         <el-button
           type="primary"
           :disabled="isElectronicReceiptConfirmDisabled"
           :loading="electronicReceiptDialog.submitting"
-          @click="submitElectronicReceiptDialog"
+          @click="confirm"
         >
           <template v-if="electronicReceiptDialog.confirmCountdownSeconds > 0">
             确认签收（{{ electronicReceiptDialog.confirmCountdownSeconds }}s）
@@ -2545,7 +2537,7 @@
         </el-button>
         <el-button :disabled="electronicReceiptDialog.submitting" @click="closeElectronicReceiptDialog">取消</el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
 
     <DetailObsoleteApplication
       v-if="fileDetail" v-model="obsoleteDialog.visible" :file="fileDetail"
@@ -2944,8 +2936,9 @@
 </template>
 
 <script lang="ts" setup>
+import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { readBusinessEvidence } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -4370,9 +4363,9 @@ const buildSignatureTraceRow = (signature: ControlledFileSignatureSummaryVO): Si
   traceRole: ['ACTIVE', 'CONTROLLED_PENDING_EFFECTIVE', 'SUPERSEDED', 'OBSOLETE'].includes(fileDetail.value?.status || '')
     ? resolveRecordedSignatureDuty(signature, fileDetail.value)
     : resolveSignatureDuty(signature, approvalTaskList.value, approvalProgressScope.value),
-  actorName: getSignatureActorSummary(signature, userNameMap.value),
+  actorName: getSignatureActorSummary(signature),
   approvalCommentText: formatSignatureTraceComment(signature.comment),
-  signedAtText: formatControlledFileDateTime(signature.signedAt),
+  signedAtText: signatureTimeLines(signature.signedAt, signature.businessOccurredAt).join(' / '),
   signatureModeText: signature.signatureMode || signature.authenticationMethod || '-',
   evidenceStatusText: getSignatureEvidenceStatusLabel(signature.evidenceStatus),
   fileHashText: signature.controlledCopyHashShort || signature.sourceFileHashShort || signature.evidenceHashShort || '-',

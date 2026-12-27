@@ -337,6 +337,21 @@ class MesProBatchRecordExecutionFieldResponsibilityServiceTest extends BaseDbUni
                 baselineItem.getReasonCodes());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PASSWORD", "PIN"})
+    void credentialModesAcceptOnlyTheOriginalCompletionTime(String mode) {
+        var fixture = responsibilityFixture(false, mode, LocalDateTime.of(2026, 7, 9, 23, 45, 17));
+        var complete = summary(fixture.execution(), List.of(fixture.audit()),
+                List.of(fixture.batch()), List.of(fixture.signature()));
+        assertEquals(MesProBatchRecordExecutionResponsibilityEvidenceStatus.COMPLETE,
+                item(complete, "temperature").getEvidenceStatus());
+        fixture.signature().setBusinessOccurredAt(null);
+        var changed = summary(fixture.execution(), List.of(fixture.audit()),
+                List.of(fixture.batch()), List.of(fixture.signature()));
+        assertEquals(List.of(MesProBatchRecordExecutionResponsibilityReasonCode.SIGNATURE_INVALID),
+                item(changed, "temperature").getReasonCodes());
+    }
+
     @Test
     void signatureMissingAndInvalidAreDistinguished() {
         ResponsibilityFixture missingFixture = isolatedResponsibilityFixture();
@@ -1051,6 +1066,11 @@ class MesProBatchRecordExecutionFieldResponsibilityServiceTest extends BaseDbUni
     }
 
     private ResponsibilityFixture responsibilityFixture(boolean includeAmbiguousFields) {
+        return responsibilityFixture(includeAmbiguousFields, "PASSWORD", null);
+    }
+
+    private ResponsibilityFixture responsibilityFixture(boolean includeAmbiguousFields, String mode,
+                                                        LocalDateTime businessOccurredAt) {
         String currentValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
                 MesProBatchRecordExecutionFieldAuditValueType.NUMBER, 37.2);
         String snapshotJson = includeAmbiguousFields ? """
@@ -1079,7 +1099,8 @@ class MesProBatchRecordExecutionFieldResponsibilityServiceTest extends BaseDbUni
                 .setActionType("FIELD_CHANGE")
                 .setActorId(101L)
                 .setActorName("Alice")
-                .setSignatureMode(MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_PASSWORD)
+                .setSignatureMode(mode)
+                .setBusinessOccurredAt(businessOccurredAt)
                 .setPasswordVerified(Boolean.TRUE)
                 .setSignedAt(changedAt)
                 .setSignatureDisplayAt(changedAt)
@@ -1573,6 +1594,7 @@ class MesProBatchRecordExecutionFieldResponsibilityServiceTest extends BaseDbUni
                 .setSignatureMode(signature.getSignatureMode())
                 .setPasswordVerified(signature.getPasswordVerified())
                 .setSignedAt(signature.getSignedAt())
+                .setBusinessOccurredAt(signature.getBusinessOccurredAt())
                 .setSelectedSignedAt(signature.getSelectedSignedAt())
                 .setSignatureDisplayAt(signature.getSignatureDisplayAt())
                 .setSignatureTimeMode(signature.getSignatureTimeMode())

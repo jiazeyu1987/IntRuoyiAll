@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.system.service.user;
 
+import cn.iocoder.yudao.module.system.service.dept.DeptSupervisorService;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi;
 import cn.iocoder.yudao.module.system.api.permission.dto.ApprovalAuthorityRevisionDTO;
@@ -27,6 +28,7 @@ class AdminUserSignatureWriterLockTest {
     private final AdminUserPasswordHistoryMapper history = mock(AdminUserPasswordHistoryMapper.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final OAuth2TokenService tokens = mock(OAuth2TokenService.class);
+    private final DeptSupervisorService supervisors = mock(DeptSupervisorService.class);
     private final AdminUserServiceImpl service = new AdminUserServiceImpl();
     private AdminUserDO user;
     @BeforeEach void setup() {
@@ -37,12 +39,12 @@ class AdminUserSignatureWriterLockTest {
         ReflectionTestUtils.setField(service, "passwordHistoryMapper", history);
         ReflectionTestUtils.setField(service, "passwordEncoder", encoder);
         ReflectionTestUtils.setField(service, "oauth2TokenService", tokens);
+        ReflectionTestUtils.setField(service, "supervisorService", supervisors);
         user = new AdminUserDO(); user.setId(12L); user.setTenantId(7L); user.setPassword("old-hash");
         user.setStatus(0); user.setLoginFailureCount(0); user.setPasswordUpdateTime(LocalDateTime.now().minusDays(1));
         when(users.selectPermissionSubjectForUpdate(7L, 12L)).thenReturn(user);
         when(users.selectById(12L)).thenReturn(user);
         when(users.updateById(any(AdminUserDO.class))).thenReturn(1);
-        when(history.selectLatestListForUpdate(7L, 12L, 5)).thenReturn(List.of());
         when(history.insert(any(AdminUserPasswordHistoryDO.class))).thenReturn(1);
         when(encoder.encode(anyString())).thenReturn("new-hash");
         when(authority.lockTenantApprovalAuthority(7L)).thenReturn(new ApprovalAuthorityRevisionDTO(7L, 3L));
@@ -50,11 +52,12 @@ class AdminUserSignatureWriterLockTest {
     @AfterEach void clear() { TenantContextHolder.clear(); TransactionSynchronizationManager.clear(); }
     @Test void disableLocksIdentityBeforeAuthorityAndTokenRevocation() {
         service.updateUserStatus(12L, 1);
-        var order = inOrder(users, authority, tokens);
+        var order = inOrder(users, authority, supervisors, tokens);
         order.verify(users).selectPermissionSubjectForUpdate(7L, 12L);
         order.verify(authority).lockTenantApprovalAuthority(7L);
         order.verify(users).updateById(argThat((AdminUserDO row) -> row.getStatus() == 1));
         order.verify(authority).incrementLockedAuthorityRevision(7L, 3L);
+        order.verify(supervisors).releaseAssignments(List.of(12L), "账号停用");
         order.verify(tokens).removeAccessToken(eq(12L), anyInt());
     }
     @Test void passwordResetReadsIdentityUnderLockBeforeHistoryAndUpdate() {
@@ -83,8 +86,8 @@ class AdminUserSignatureWriterLockTest {
         var order = inOrder(users, encoder, history, tokens);
         order.verify(users).selectPermissionSubjectForUpdate(7L, 12L);
         order.verify(encoder).matches("old", "old-hash");
-        order.verify(history).selectLatestListForUpdate(7L, 12L, 5);
-        order.verify(history).insert(any(AdminUserPasswordHistoryDO.class));
+        order.verify(history).insert(argThat((AdminUserPasswordHistoryDO row) ->
+                "old-hash".equals(row.getPasswordHash()) && "SELF_CHANGE".equals(row.getSourceType())));
         order.verify(users).updateById(argThat((AdminUserDO row) -> "ACTIVE".equals(row.getPasswordCredentialStatus())));
         order.verify(tokens).removeAccessToken(eq(12L), anyInt());
         verify(users, never()).selectById(anyLong());

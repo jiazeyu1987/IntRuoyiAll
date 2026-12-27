@@ -50,18 +50,21 @@ test('department leader rejection identifies the node and uses the shared reject
   assert.equal(m.actionDialogTitle.value, '部门负责人驳回')
   assert.equal(m.actionDialogSubmitFlowText.value, '驳回后由申请人修改并重新提交。')
 })
+const sharedDialog = fs.readFileSync('src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue', 'utf8')
 test('both modes share ordered fields, masked password and busy controls; Vue template compiles', () => {
-  const dialog = descriptor.template.content.split('v-model="actionDialog.visible"')[1].split('</el-dialog>')[0]
-  const labels = ['icon="ep:document"', '{{ fileDetail?.fileName }}', '<dt>文件编号</dt>', '<dt>版本</dt>', '<dt>签名人</dt>', '<strong>提交后流转</strong>', 'v-model="actionDialog.form.reason"', 'v-model="actionDialog.form.password"', '<template #footer>']
+  const dialog = descriptor.template.content.split('v-model="actionDialog.visible"')[1].split('</ElectronicSignatureDialog>')[0]
+  const labels = ['icon="ep:document"', '{{ fileDetail?.fileName }}', '<dt>文件编号</dt>', '<dt>版本</dt>', '<dt>签名人</dt>', '<strong>提交后流转</strong>', 'v-model="actionDialog.form.reason"', '<template #footer="{ confirm }">']
   for (let i = 1; i < labels.length; i++) assert.ok(dialog.indexOf(labels[i]) > dialog.indexOf(labels[i - 1]), labels[i])
   assert.doesNotMatch(dialog, /签名含义|签名动作|任务ID|电子签名审计证据|证据前置|文件类型/)
   assert.doesNotMatch(dialog, /签署说明/)
   assert.ok(descriptor.styles.some(style => style.src === '../shared/approval-signature.css' && style.scoped))
   assert.match(signatureStyles, /\.action-signature-file__name\s*\{[^}]*overflow-wrap: anywhere/s)
-  assert.match(dialog, /label="电子签名" required/)
+  assert.match(dialog, /v-model:credential="actionDialog.form.password"/)
+  assert.match(dialog, /:confirm-action="submitActionDialog"/)
+  assert.match(sharedDialog, /<slot><\/slot>[\s\S]*<SignatureCredentialInput[\s\S]*<slot name="footer"/)
   assert.match(signatureStyles, /\.action-signature-confirm--approve\s*\{[^}]*--el-button-bg-color: #008f7a/s)
   assert.match(dialog, /action-signature-flow--reject/)
-  for (const text of ['审批意见（选填）', '驳回原因（必填）', '请输入审批意见', '请填写具体的驳回原因，便于申请人修改', 'SignatureCredentialInput', '确认批准并签名', '确认驳回并签名', '提交中', "'danger' : 'primary'"]) assert.ok(dialog.includes(text), text)
+  for (const text of ['审批意见（选填）', '驳回原因（必填）', '请输入审批意见', '请填写具体的驳回原因，便于申请人修改', ':signature="actionFields"', '确认批准并签名', '确认驳回并签名', '提交中', "'danger' : 'primary'"]) assert.ok(dialog.includes(text), text)
   assert.match(dialog, /:disabled="actionDialog.submitting"/)
   for (const prop of ['close-on-click-modal', 'close-on-press-escape', 'show-close']) assert.ok(dialog.includes(`:${prop}="!actionDialog.submitting"`))
   const result = compileTemplate({ source: descriptor.template.content, filename: 'detail/index.vue', id: 'issue14' })
@@ -89,11 +92,11 @@ test('actual countersign title and next step follow remaining verified participa
 })
 
 test('all shared signature dialogs place confirmation before rightmost cancel', () => {
-  const dialog = descriptor.template.content.split('v-model="actionDialog.visible"')[1].split('</el-dialog>')[0]
-  const footer = dialog.split('<template #footer>')[1]
-  assert.ok(footer.indexOf('@click="submitActionDialog"') < footer.indexOf('@click="closeActionDialog"'))
+  const dialog = descriptor.template.content.split('v-model="actionDialog.visible"')[1].split('</ElectronicSignatureDialog>')[0]
+  const footer = dialog.split('<template #footer="{ confirm }">')[1]
+  assert.match(footer, /@click="confirm"[\s\S]*@click="closeActionDialog"/)
   assert.match(dialog, /label-position="left"/)
-  assert.match(dialog, /label="电子签名" required/)
+  assert.match(dialog, /:field-error="actionDialog.fieldErrors.password"/)
 })
 
 
@@ -117,11 +120,13 @@ test('each signing dialog places opinion before masked required signature and co
     ['electronicReceiptDialog', 'comment', 'submitElectronicReceiptDialog', 'closeElectronicReceiptDialog']
   ]) {
     const start = source.indexOf(`v-model="${name}.visible"`)
-    const dialog = source.slice(start, source.indexOf('</el-dialog>', start))
-    assert.ok(dialog.indexOf(`v-model="${name}.form.${opinion}"`) < dialog.indexOf(`v-model="${name}.form.password"`))
-    assert.match(dialog, /label="电子签名" required/)
-    assert.match(dialog, new RegExp(String.raw`<SignatureCredentialInput\s+v-model="${name}\.form\.password"`))
-    assert.ok(dialog.indexOf(`@click="${submit}"`) < dialog.indexOf(`@click="${close}"`))
+    const dialog = source.slice(start, source.indexOf('</ElectronicSignatureDialog>', start))
+    assert.ok(dialog.includes(`v-model="${name}.form.${opinion}"`))
+    assert.ok(dialog.includes(`v-model:credential="${name}.form.password"`))
+    assert.ok(dialog.includes(`:field-error="${name}.fieldErrors.password"`))
+    assert.ok(dialog.includes(`:confirm-action="${submit}"`))
+    assert.ok(dialog.indexOf('@click="confirm"') > dialog.indexOf('#footer'))
+    assert.ok(dialog.indexOf('@click="confirm"') < dialog.indexOf(`@click="${close}"`))
     assert.ok(dialog.includes(`:disabled="${name}.submitting"`))
   }
   const credentialTemplate = parse(fs.readFileSync('src/components/SignatureCredentialInput/SignatureCredentialInput.vue', 'utf8')).descriptor.template.content
@@ -135,7 +140,7 @@ test('signing footer buttons are siblings so cancel is always visible outside co
   const ast = require('vue/compiler-sfc').compileTemplate({ source: descriptor.template.content, filename: 'detail.vue', id: 'detail' }).ast
   let count = 0
   function visit(node) {
-    if (node.tag === 'el-dialog' && node.props?.some(p => p.name === 'class' && p.value?.content === 'dcc-signature-dialog')) {
+    if (node.tag === 'ElectronicSignatureDialog' && node.props?.some(p => p.name === 'class' && p.value?.content === 'dcc-signature-dialog')) {
       const footer = node.children.find(n => n.tag === 'template' && n.props.some(p => p.name === 'slot' && p.arg?.content === 'footer'))
       const buttons = footer.children.filter(n => n.tag === 'el-button')
       assert.equal(buttons.length, 2)

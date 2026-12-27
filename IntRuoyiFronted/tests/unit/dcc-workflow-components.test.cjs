@@ -19,7 +19,10 @@ function component(name) {
   const compiled = compileScript(descriptor, { id: name })
   const exported = compileModule(compiled.content, id => {
     if (id === 'vue') return vue
-    if (id === '@/components/SignatureCredentialInput/SignatureCredentialInput.vue') return { default: {} }
+    if (id === '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue') return { default: {} }
+    if (id === '@/components/SignatureCredentialInput/signatureTime') {
+      return compileModule(fs.readFileSync('src/components/SignatureCredentialInput/signatureTime.ts', 'utf8'))
+    }
     if (id === '@/views/system/user/components/UserSelectV2.vue') return { default: { render: () => vue.h('user-selector') } }
     if (id === './workflow-actions') return actions
     throw new Error(`Unexpected component dependency: ${id}`)
@@ -40,6 +43,7 @@ function mountAssignment(save) {
   const app = renderer.createApp({ render: () => vue.h(panel, { ...props, onSaved: () => { saved++ } }) })
   const root = app.mount({ children: [] })
   const state = root.$.subTree.component.setupState
+  state.signatureFields.bind(() => ({}))
   state.selected = ['99']; state.password = 'test-credential'; state.reason = '指派本人'
   return { props, state, app, saved: () => saved }
 }

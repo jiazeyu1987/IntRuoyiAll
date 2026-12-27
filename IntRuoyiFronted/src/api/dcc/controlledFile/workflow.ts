@@ -783,7 +783,8 @@ export interface ControlledFileSignatureSummaryVO {
   actionType?: string
   signatureMode?: string
   comment?: string
-  signedAt?: number
+  signedAt?: string | number
+  businessOccurredAt?: string | number | null
 }
 
 export type DccSignatureTaskActionResult = 'APPROVED' | 'REJECTED'
@@ -799,6 +800,7 @@ export interface DccSignatureActionRespVO {
   evidenceStatus: string
   evidenceHashShort: string
   signedAt: number
+  businessOccurredAt?: string | number | null
   nextStatus: string
 }
 

@@ -743,7 +743,10 @@
             :width="getSubmissionColumnWidthString('submittedAt')"
             :min-width="getSubmissionColumnMinWidthString('submittedAt', 160)"
           >
-            <template #default="{ row }">{{ formatDateTime(row.submittedAt) }}</template>
+            <template #default="{ row }">
+              <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(row.submittedAt) }}</div>
+              <small v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTime(row.initialSubmittedAt) }}</small>
+            </template>
           </el-table-column>
           <el-table-column
             v-if="isSubmissionColumnVisible('employeeUser')"
@@ -1484,7 +1487,8 @@
           data-team-leader-structured-detail
         >
           <el-descriptions-item v-if="!multiplePqcSubmissions" label="服务端提交时间">
-            {{ formatDateTime(detail.submittedAt) }}
+            <div>{{ detail.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(detail.submittedAt) }}</div>
+            <small v-if="detail.initialSubmittedAt != null">首次提交 {{ formatDateTime(detail.initialSubmittedAt) }}</small>
           </el-descriptions-item>
           <el-descriptions-item v-if="!multiplePqcSubmissions" :label="employeeDetailLabel">
             {{ detail.actualEmployeeUserName || '--' }}
@@ -1564,7 +1568,8 @@
                 <el-table-column v-if="multiplePqcSubmissions" label="检验员 / 提交时间" min-width="156">
                   <template #default="{ row }">
                     <div>{{ row.actualEmployeeUserName || '--' }}</div>
-                    <div>{{ formatDateTime(row.submittedAt) }}</div>
+                    <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(row.submittedAt) }}</div>
+                    <small v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTime(row.initialSubmittedAt) }}</small>
                   </template>
                 </el-table-column>
                 <el-table-column v-if="multiplePqcSubmissions" label="复核状态" min-width="88">
@@ -1667,7 +1672,7 @@
       data-team-leader-active-order-release-error
       @close="releaseApplicationErrorMessage = ''"
     >
-      <span v-if="releaseApplicationErrorOrder">工单号：{{ releaseApplicationErrorOrder.workOrderCode }}</span>
+      <span v-if="releaseApplicationErrorOrder">订单号：{{ releaseApplicationErrorOrder.workOrderCode }}</span>
     </el-alert>
     <UnifiedListTemplate
       table-key="mes.processPool.teamLeader.activeOrders"
@@ -1805,7 +1810,7 @@
             <el-table-column v-if="column.key === 'routeName'" :width="column.width" label="路线名称" prop="routeName" sortable="custom" min-width="200" />
             <el-table-column v-if="column.key === 'erpFixedQuantitySnapshot'" prop="erpFixedQuantitySnapshot" :width="column.width" label="ERP生产数量" min-width="130">
               <template #default="{ row }">
-                {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot) }}
+                {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot, true) }}
               </template>
             </el-table-column>
             <el-table-column v-if="column.key === 'productionProgressPercent'" :width="column.width" label="生产进度" prop="productionProgressPercent" min-width="200">
@@ -2235,15 +2240,19 @@
       </template>
     </el-dialog>
 
-    <el-dialog
+    <ElectronicSignatureDialog
       :model-value="!!disposition"
       title="处置工单异常"
       width="540px"
-      destroy-on-close
       :close-on-click-modal="false"
       :close-on-press-escape="!abnormalSubmitting"
       :show-close="!abnormalSubmitting"
       @close="resetDisposition"
+      v-model:credential="closeCredential"
+      :signature="closeFields"
+      :confirm-action="submitDisposition"
+      :loading="abnormalSubmitting"
+      :blocked="!closeRemark.trim() || !closeCredential.trim()"
     >
       <template v-if="disposition">
         <el-descriptions :column="1" border>
@@ -2258,18 +2267,15 @@
           <el-form-item label="处置结论" required>
             <el-input v-model="closeRemark" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="abnormalSubmitting" />
           </el-form-item>
-          <el-form-item label="电子签名" required>
-            <SignatureCredentialInput :signature="closeFields" v-model="closeCredential" :disabled="abnormalSubmitting" />
-          </el-form-item>
         </el-form>
       </template>
-      <template #footer>
+      <template #footer="{ confirm }">
         <el-button :disabled="abnormalSubmitting" @click="resetDisposition">取消</el-button>
-        <el-button type="warning" :disabled="!closeRemark.trim() || !closeCredential.trim()" :loading="abnormalSubmitting" @click="submitDisposition">
+        <el-button type="warning" :disabled="!closeRemark.trim() || !closeCredential.trim()" :loading="abnormalSubmitting" @click="confirm">
           签名并解除异常
         </el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
 
     <el-dialog
       v-model="abnormalDialogVisible"
@@ -2285,8 +2291,11 @@
         :rules="abnormalRules"
         label-width="100px"
       >
-        <el-form-item label="活跃订单ID">
-          <el-input :model-value="abnormalForm.activeOrderId" disabled />
+        <el-form-item label="订单号">
+          <span>{{ abnormalForm.workOrderCode }}</span>
+        </el-form-item>
+        <el-form-item v-if="abnormalForm.batchCode" label="批次号">
+          <span>{{ abnormalForm.batchCode }}</span>
         </el-form-item>
         <el-form-item label="异常原因" prop="abnormalDescription">
           <el-input
@@ -3575,19 +3584,26 @@
     :review-status="batchReviewStatus"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
-    :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : displayDecimal(row.outputQuantity)"
+    :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : formatSubmissionQuantity(row.outputQuantity)"
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
     @withdrawn="refreshBatchApprovedSubmissions"
     @rejected="getSubmissionList"
   />
 
-  <el-dialog
+  <ElectronicSignatureDialog
     v-model="reviewVisible"
     :title="reviewDialogTitle"
     width="min(760px, calc(100vw - 32px))"
     class="team-leader-workbench__review-dialog"
     data-team-leader-review-dialog
+    v-model:credential="reviewForm.reviewSignaturePassword"
+    :signature="reviewFields"
+    :confirm-action="submitReview"
+    :loading="reviewSubmitting"
+    :blocked="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed"
+    :input-attrs="{ 'data-team-leader-review-signature-password': true }"
+    :input-disabled="reviewSubmitting || (reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed)"
   >
     <template v-if="(reviewDialogMode === 'WITHDRAWAL' || reviewDialogMode === 'CLOSE_WRONG_EMPLOYEE') && reviewEvent">
       <el-descriptions :column="2" border class="mb-12px">
@@ -3641,13 +3657,6 @@
           show-word-limit
         />
       </el-form-item>
-      <el-form-item label="电子签名" required data-team-leader-review-signature>
-        <SignatureCredentialInput :signature="reviewFields" v-if="reviewVisible"
-          v-model="reviewForm.reviewSignaturePassword"
-          :disabled="reviewSubmitting || (reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed)"
-          data-team-leader-review-signature-password
-        />
-      </el-form-item>
     </el-form>
     <div
       v-if="isProductionLeader && reviewDialogMode === 'APPROVAL'"
@@ -3664,9 +3673,9 @@
         <span v-else>{{ reviewEvent?.workOrderName || '--' }}</span>
       </strong>
       <span>本次报工数量</span>
-      <strong>{{ displayDecimal(reviewEvent?.outputQuantity ?? '--') }}</strong>
+      <strong>{{ formatSubmissionQuantity(reviewEvent?.outputQuantity) }}</strong>
     </div>
-    <template #footer>
+    <template #footer="{ confirm, pending }">
       <el-checkbox
         v-if="reviewDialogMode === 'APPROVAL'"
         v-model="reviewForm.clearanceConfirmed"
@@ -3674,21 +3683,26 @@
         :disabled="reviewSubmitting"
         data-team-leader-clearance-confirmed
       >已确认清场</el-checkbox>
-      <el-button @click="reviewVisible = false">取消</el-button>
-      <el-button type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="submitReview">{{
+      <el-button :disabled="pending" @click="reviewVisible = false">取消</el-button>
+      <el-button type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="confirm">{{
         reviewDialogSubmitText
       }}</el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 
-  <el-dialog
+  <ElectronicSignatureDialog
     v-model="correctionVisible"
     :title="correctionForm.correctionMode === 'PQC' ? '修改PQC表单' : '修改报工内容'"
     width="min(760px, calc(100vw - 24px))"
     class="team-leader-workbench__correction-dialog"
-    destroy-on-close
     data-production-report-correction-dialog
     data-pqc-inspection-correction-dialog
+    v-model:credential="correctionForm.signaturePassword"
+    :signature="correctionFields"
+    :confirm-action="submitCorrection"
+    :loading="correctionSubmitting"
+    :input-attrs="{ 'data-production-report-correction-signature-password': true, credentialType: correctionCredentialType }"
+    :credential-label="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent) ? '原员工电子签名' : '电子签名'"
   >
     <section
       class="team-leader-workbench__correction-section"
@@ -4027,22 +4041,15 @@
           <el-table-column prop="beforeValue" label="修改前" />
           <el-table-column prop="afterValue" label="修改后" />
         </el-table>
-        <el-form-item :label="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent) ? '原员工签名凭据' : '签名凭据'" prop="signaturePassword">
-          <SignatureCredentialInput :signature="correctionFields" v-if="correctionVisible"
-            v-model="correctionForm.signaturePassword"
-            data-production-report-correction-signature-password
-            @keyup.enter="submitCorrection"
-          />
-        </el-form-item>
       </section>
     </el-form>
-    <template #footer>
-      <el-button @click="correctionVisible = false">取消</el-button>
-      <el-button type="primary" :loading="correctionSubmitting" @click="submitCorrection">
+    <template #footer="{ confirm, pending }">
+      <el-button :disabled="pending" @click="correctionVisible = false">取消</el-button>
+      <el-button type="primary" :loading="correctionSubmitting" @click="confirm">
         确认修改
       </el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 
   <ActiveOrderUpdateDialog
     v-if="updateTarget && !handoffReadOnly"
@@ -4132,6 +4139,8 @@ import { readPreference, preferredOption, rememberPreference } from '@/hooks/web
 import { ALL_PQC_RANGES } from './qaBatchRanges'
 
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
+import { useEmitt } from '@/hooks/web/useEmitt'
+import { MES_OUTPUT_RULES_RECALCULATED } from '../shared/scheduleEvents'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import { isSystemPasswordStrong, SYSTEM_PASSWORD_MESSAGE } from '@/views/system/user/systemPasswordPolicy'
 import { checkPermi } from '@/utils/permission'
@@ -4149,7 +4158,7 @@ const isOwnedActiveOrder = (row: TeamLeaderActiveOrderRespVO) =>
 const ownerOnlyActionReason = (row: TeamLeaderActiveOrderRespVO) =>
   isOwnedActiveOrder(row) ? undefined : '此操作仅限订单所属生产组长办理'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
@@ -4266,6 +4275,7 @@ import {
   type TeamLeaderResponsibleRouteRespVO,
   type TeamLeaderSubmissionPageReqVO,
   type TeamLeaderType,
+  type TeamLeaderProductionReportApproveReqVO,
   type TeamPqcPersonnelRespVO,
   type TeamDeviceRespVO,
   type DeviceParameterValueType,
@@ -4278,7 +4288,8 @@ import type {
 } from '@/api/mes/pro/processpool'
 import {
   correctProcessPoolPqcInspection,
-  correctProcessPoolProductionReport
+  correctProcessPoolProductionReport,
+  getProductionReportCorrectionSignatureSettings
 } from '@/api/mes/pro/processpool/eventRevision'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
@@ -4609,6 +4620,7 @@ const submissionMaterialNameCache = ref<Record<string, string>>({})
 const detail = ref<ProcessPoolTimelineDetailVO>()
 const reviewEvent = ref<ProcessPoolTimelineEventVO>()
 const correctionEvent = ref<ProcessPoolTimelineEventVO>()
+const correctionCredentialType = ref<'PIN' | 'PASSWORD'>()
 const correctionGuard = createFormalActionGuard(() => JSON.stringify([
   approvalInvalidation.syncSession().key, route.fullPath
 ]))
@@ -5097,6 +5109,15 @@ const requiresOwnProductionReturnCorrection = (row: ProcessPoolTimelineEventVO) 
   const payload = parsePqcOriginalPayload(row.originalPayloadJson)
   const raw = payload && isRecord(payload.rawPayload) ? payload.rawPayload : payload
   return raw?.signatureIdentityDomain === 'SYSTEM_USER'
+}
+
+const loadProductionCorrectionCredentialType = async (event: ProcessPoolTimelineEventVO) => {
+  if (!requiresOwnProductionReturnCorrection(event)) return undefined
+  const settings = await getProductionReportCorrectionSignatureSettings(event.id)
+  if (settings.credentialType !== 'PIN' && settings.credentialType !== 'PASSWORD') {
+    throw new Error('原员工电子签名方式无效，请重新打开整改记录')
+  }
+  return settings.credentialType
 }
 
 // 完工只读与最终放行是不同状态；生产报工只有明确未锁定时才允许操作。
@@ -5732,6 +5753,8 @@ const correctionChangePreview = computed<ProductionReportCorrectionPreviewItem[]
 
 const abnormalForm = reactive({
   activeOrderId: 0,
+  workOrderCode: '',
+  batchCode: '',
   abnormalDescription: ''
 })
 
@@ -6011,10 +6034,11 @@ const resolveStage1GenerateFormDisabledReason = (row: TeamLeaderActiveOrderRespV
   return '生成批记录和过程检验记录'
 }
 
-const formatActiveOrderErpQuantity = (value: number | string | undefined) => {
+const formatActiveOrderErpQuantity = (value: number | string | undefined, showUnit = false) => {
   if (value === undefined || value === null || value === '') return '-'
   const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed.toFixed(0) : String(value)
+  if (!Number.isFinite(parsed)) return String(value)
+  return showUnit ? `${parsed.toFixed(0)} 支` : parsed.toFixed(0)
 }
 
 const formatTraceQuantity = (value: number | string | undefined) => {
@@ -7314,19 +7338,13 @@ const submitProcessConfigParameterRule = async () => {
   }
 }
 
-const productionReportApproveRequestIdentity = (request: {
-  eventId: number
-  leaderType: TeamLeaderType
-  expectedVersion?: number
-  reviewRemark?: string
-}) => JSON.stringify(request)
+type ProductionApprovalIdentity = Pick<
+  TeamLeaderProductionReportApproveReqVO,
+  'eventId' | 'leaderType' | 'expectedVersion' | 'expectedReview' | 'reviewRemark'
+>
+const productionReportApproveRequestIdentity = (request: ProductionApprovalIdentity) => JSON.stringify(request)
 
-const getOrCreateProductionReportApproveIdempotencyKey = (request: {
-  eventId: number
-  leaderType: TeamLeaderType
-  expectedVersion?: number
-  reviewRemark?: string
-}) => {
+const getOrCreateProductionReportApproveIdempotencyKey = (request: ProductionApprovalIdentity) => {
   const requestIdentity = productionReportApproveRequestIdentity(request)
   if (productionReportApproveIdempotencyState.value?.requestIdentity !== requestIdentity) {
     productionReportApproveIdempotencyState.value = {
@@ -7338,8 +7356,8 @@ const getOrCreateProductionReportApproveIdempotencyKey = (request: {
 }
 
 const buildReviewSignaturePayload = () => {
-  const signaturePassword = reviewForm.reviewSignaturePassword.trim()
-  if (!signaturePassword) {
+  const signaturePassword = reviewForm.reviewSignaturePassword
+  if (!signaturePassword.trim()) {
     throw new Error('请输入所选签名方式的六位 PIN 码或密码')
   }
   return { ...reviewFields.capture(), signaturePassword }
@@ -7881,7 +7899,7 @@ const matchPqcInspectionItems = (details: PqcItemSnapshotDetail[], process: unkn
 
 // 分组提交只读取各成员的原始快照，不重复展示合并快照，也不跨任务按编码去重。
 const resolvePqcInspectionTasks = (row: Pick<ProcessPoolTimelineEventVO,
-  'id' | 'submittedAt' | 'actualEmployeeUserName' | 'submissionReviewStatus' | 'inspectionType' |
+  'id' | 'submittedAt' | 'initialSubmittedAt' | 'actualEmployeeUserName' | 'submissionReviewStatus' | 'inspectionType' |
   'roundNo' | 'originalPayloadJson' | 'groupedOriginalPayloadJsons'>) => {
   const members = row.groupedOriginalPayloadJsons
   const snapshots = members?.length ? members : [row.originalPayloadJson]
@@ -7891,6 +7909,7 @@ const resolvePqcInspectionTasks = (row: Pick<ProcessPoolTimelineEventVO,
       items: matchPqcInspectionItems(details, rootPayload?.selectedProcess),
       eventId: row.id,
       submittedAt: row.submittedAt,
+      initialSubmittedAt: row.initialSubmittedAt,
       actualEmployeeUserName: row.actualEmployeeUserName,
       submissionReviewStatus: row.submissionReviewStatus,
       inspectionType: members?.length ? String(rootPayload?.inspectionType ?? '') : row.inspectionType,
@@ -7902,9 +7921,9 @@ const resolvePqcInspectionTasks = (row: Pick<ProcessPoolTimelineEventVO,
 }
 
 const flattenPqcInspectionItems = (tasks: ReturnType<typeof resolvePqcInspectionTasks>) =>
-  tasks.flatMap(({ items, inspectionType, roundNo, submittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal }) =>
+  tasks.flatMap(({ items, inspectionType, roundNo, submittedAt, initialSubmittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal }) =>
     items.map((item) => ({
-      ...item, inspectionType, roundNo, submittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal
+      ...item, inspectionType, roundNo, submittedAt, initialSubmittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal
     }))
   )
 
@@ -8847,6 +8866,9 @@ async function getSubmissionList() {
   const diagnosticId = `pqc-submission-${Date.now()}-${generation}`
   const startedAt = Date.now()
   const params = buildSubmissionParams()
+  const listName = params.leaderType === 'PQC'
+    ? params.pqcFormView === 'HISTORY' ? 'PQC 检验历史' : 'PQC 检验管理'
+    : params.allocationView === 'HISTORY' ? '生产报工历史' : '生产报工管理'
   const scope = JSON.stringify(params)
   const isCurrent = () => generation === submissionReadGeneration && initialContext === context() && scope === JSON.stringify(buildSubmissionParams())
   loading.value = true
@@ -8877,7 +8899,7 @@ async function getSubmissionList() {
     if (!isCurrent()) return false
     submissionList.value = []
     submissionTotal.value = 0
-    loadError.value = resolveErrorMessage(error, '班组长提交看板加载失败')
+    loadError.value = `${listName}读取失败，${resolveErrorMessage(error, '提交列表读取失败')}`
     ElMessage.error(loadError.value)
     throw error
   } finally {
@@ -9254,6 +9276,7 @@ const submitReview = async () => {
           eventId,
           leaderType: 'PRODUCTION',
           expectedVersion: expectedReview.allocationVersion,
+          expectedReview,
           reviewRemark
         }),
         reviewRemark,
@@ -9488,6 +9511,7 @@ const openCorrection = async (event: ProcessPoolTimelineEventVO) => {
   if (!requireWritableHandoff()) return
   if (correctionSubmitting.value) return
   correctionVisible.value = false
+  correctionCredentialType.value = undefined
   correctionGuard.invalidate()
   const isCurrent = correctionGuard.capture()
   try {
@@ -9512,6 +9536,9 @@ const openCorrection = async (event: ProcessPoolTimelineEventVO) => {
     const current = await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
     if (!isCurrent()) return
     if (Number(current.id) !== eventId || !canCorrectSubmission(current)) throw new Error('记录已变化，请刷新后核对')
+    const credentialType = await loadProductionCorrectionCredentialType(current)
+    if (!isCurrent()) return
+    correctionCredentialType.value = credentialType
     await openProductionCorrection(current, eventId, isCurrent)
   } catch (error) {
     if (!isCurrent()) return
@@ -9545,7 +9572,7 @@ const requireCorrectionAuditFields = () => {
 
 const buildProductionCorrectionRequest = () => {
   let expectedRejectedReviewId: string | undefined
-  if (correctionEvent.value && requiresOwnProductionReturnCorrection(correctionEvent.value)) {
+  if (correctionEvent.value?.submissionReviewStatus === 'REJECTED') {
     const reviews = correctionEvent.value.expectedReviews?.filter(item =>
       String(item.eventId) === String(correctionEvent.value?.id) && item.reviewStatus === 'REJECTED') || []
     if (reviews.length !== 1) throw new Error('缺少唯一原退回轮次，请刷新后重新打开整改记录')
@@ -9774,6 +9801,8 @@ const submitDisposition = async () => {
 
 const resetAbnormalForm = () => {
   abnormalForm.activeOrderId = 0
+  abnormalForm.workOrderCode = ''
+  abnormalForm.batchCode = ''
   abnormalForm.abnormalDescription = ''
   abnormalFormRef.value?.clearValidate?.()
 }
@@ -9791,6 +9820,8 @@ const openAbnormalDialog = (row: TeamLeaderActiveOrderRespVO) => {
   }
   resetAbnormalForm()
   abnormalForm.activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
+  abnormalForm.workOrderCode = row.workOrderCode?.trim() || '未记录订单号'
+  abnormalForm.batchCode = row.batchCode?.trim() || ''
   abnormalDialogVisible.value = true
 }
 
@@ -10056,7 +10087,9 @@ const submitAddActiveOrder = async () => {
       }
       materialSelections[choice.key] = id
     }
-    const receipt = await addTeamLeaderActiveOrder({ workOrderId, materialSelections })
+    const receipt = await addTeamLeaderActiveOrder(
+      { workOrderId, materialSelections }, { ignoreErrorMessage: true }
+    )
     writeCompleted = true
     if (receipt.action === 'ADD') approvalInvalidation.publishEdhrSuccess(approvalEvent)
     requirePositiveNumber(receipt.activeOrderId, '活跃订单提交回执未关联订单')
@@ -10211,7 +10244,7 @@ const assertActiveOrderReleaseApplicationReceipt = (
   activeOrderId: number | string,
   requireInitialStatus = false
 ) => {
-  if (!result || requireActiveOrderReleaseIdentity(result.activeOrderId, '放行申请回执缺少活跃订单ID') !== requireActiveOrderReleaseIdentity(activeOrderId, '原活跃订单ID缺失或不精确')) {
+  if (!result || requireActiveOrderReleaseIdentity(result.activeOrderId, '放行申请回执缺少订单信息') !== requireActiveOrderReleaseIdentity(activeOrderId, '原订单信息不完整，请刷新核对')) {
     throw new Error('放行申请回执的活跃订单与当前订单不一致')
   }
   requireActiveOrderReleaseIdentity(result.applicationId, '放行申请回执缺少申请记录ID')
@@ -10277,8 +10310,12 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     await ElMessageBox.confirm(
       h('div', { class: 'active-order-completion' }, [
         h('div', { class: 'active-order-completion__order' }, [
-          h('span', '工单号'),
+          h('span', '订单号'),
           h('strong', { 'data-team-leader-release-confirm-work-order': '' }, row.workOrderCode)
+        ]),
+        h('div', { class: 'active-order-completion__order' }, [
+          h('span', '批次号'),
+          h('strong', { 'data-team-leader-release-confirm-batch': '' }, row.batchCode)
         ]),
         h('div', { class: 'active-order-completion__progress' }, [
           { label: '生产进度（已批准）', value: row.productionProgressPercent },
@@ -10693,6 +10730,7 @@ const handleOrderUpdated = async () => {
   }
 }
 
+const { emitter: outputRuleEvents } = useEmitt()
 const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff() || !isOwnedActiveOrder(row) || maintenanceSubmitting.value) return
   maintenanceSubmitting.value = true
@@ -10702,13 +10740,14 @@ const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) =>
     const version = row.version
     if (version == null) throw new Error('未取得订单版本，请刷新列表')
     await ElMessageBox.confirm(
-      `将按已发布的“报工任选一种”或“按用料清单选一种”规则重算订单 ${row.workOrderCode} 的产出进度。原报工、审批记录和其他工序配置不变。`,
+      `将按已发布的“报工任选一种”“按用料清单选一种”或“按订单用料清单”产出分组规则重算订单 ${row.workOrderCode} 的产出进度。只调整产出判定并重算已批准完成量，保留原报工、审批记录和其他工序配置。未选规格的原报工数量必须为 0。重算后，本窗口该订单的生产作业将重新加载，请先确认没有未提交的内容。`,
       '重算产出进度',
       { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
     )
     if (!requireWritableHandoff()) return
     const count = await recalculateTeamLeaderOutputRules(id, version)
     applied = true
+    if (count > 0) outputRuleEvents.emit(MES_OUTPUT_RULES_RECALCULATED, id)
     await loadActiveOrders()
     ElMessage.success(`已更新 ${count} 道工序的产出判定方式`)
   } catch (error) {

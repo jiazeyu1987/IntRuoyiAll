@@ -27,8 +27,20 @@ public class MesProScheduleOrderExportExcelVO {
     @ExcelProperty("规格型号")
     private String productSpecification;
 
-    @ExcelProperty("数量/进度")
-    private String quantityProgress;
+    @ExcelProperty("产品数量（产品单位）")
+    private BigDecimal quantity;
+
+    @ExcelProperty("工序累计量（工序单位累计）")
+    private BigDecimal totalQuantity;
+
+    @ExcelProperty("实际已完成（工序单位累计）")
+    private BigDecimal completedQuantity;
+
+    @ExcelProperty("未完成（工序单位累计）")
+    private BigDecimal uncompletedQuantity;
+
+    @ExcelProperty("进度（%，按工序累计量）")
+    private BigDecimal progressPercent;
 
     @ExcelProperty("承诺交期")
     private LocalDate promiseDate;
@@ -61,7 +73,11 @@ public class MesProScheduleOrderExportExcelVO {
                 .productCode(row.getProductCode())
                 .productName(row.getProductName())
                 .productSpecification(row.getProductSpecification())
-                .quantityProgress(buildQuantityProgress(row))
+                .quantity(row.getQuantity())
+                .totalQuantity(row.getTotalQuantity())
+                .completedQuantity(row.getCompletedQuantity())
+                .uncompletedQuantity(row.getUncompletedQuantity())
+                .progressPercent(row.getProgressPercent())
                 .promiseDate(row.getPromiseDate())
                 .latestStartTime(row.getLatestStartTime())
                 .plannedStartTime(row.getPlannedStartTime())
@@ -71,12 +87,6 @@ public class MesProScheduleOrderExportExcelVO {
                 .currentProcessName(buildCurrentProcess(row))
                 .createTime(row.getCreateTime())
                 .build();
-    }
-
-    private static String buildQuantityProgress(MesProScheduleOrderRespVO row) {
-        BigDecimal totalQuantity = row.getTotalQuantity() != null ? row.getTotalQuantity() : row.getQuantity();
-        BigDecimal progressPercent = row.getProgressPercent() != null ? row.getProgressPercent() : BigDecimal.ZERO;
-        return String.format("工序累计量 %s / %s%%", formatDecimal(totalQuantity), formatDecimal(progressPercent));
     }
 
     private static String buildCurrentProcess(MesProScheduleOrderRespVO row) {

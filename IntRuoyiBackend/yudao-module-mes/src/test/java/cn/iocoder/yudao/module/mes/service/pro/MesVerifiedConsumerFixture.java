@@ -8,6 +8,16 @@ import static org.mockito.Mockito.*;
 /** Explicit unit-port double. Does not verify cryptography or creation audit: see MesSignatureContentProtocolTest. */
 public final class MesVerifiedConsumerFixture {
     private MesVerifiedConsumerFixture() {}
+
+    public static void stubInspection(ElectronicSignatureQueryService signatureQueryService) {
+        lenient().when(signatureQueryService.inspect(anyLong())).thenAnswer(call -> {
+            Long id = call.getArgument(0);
+            var evidence = signatureQueryService.getById(id);
+            if (evidence == null) throw new IllegalArgumentException("签名记录不存在");
+            return new ElectronicSignatureQueryService.Inspection(evidence, signatureQueryService.verifyEvidence(id));
+        });
+    }
+
     public static <T> T wire(T consumer, ElectronicSignatureQueryService expectedRows, Long expectedTenant) {
         var port = mock(ElectronicSignatureVerifiedFactService.class, invocation -> {
             String operation = invocation.getMethod().getName();

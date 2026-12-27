@@ -678,6 +678,16 @@ watch(
   { flush: 'sync' }
 )
 let releaseFocusRefresh: (() => void) | undefined
+// KeepAlive also activates on initial mount. Only reload after a real departure.
+let returningToWorkbench = false
+onDeactivated(() => {
+  returningToWorkbench = true
+})
+onActivated(() => {
+  if (!returningToWorkbench) return
+  returningToWorkbench = false
+  if (!visibilityWritePending.value) void loadWorkbench()
+})
 onBeforeUnmount(() => {
   releaseFocusRefresh?.()
   disposed = true

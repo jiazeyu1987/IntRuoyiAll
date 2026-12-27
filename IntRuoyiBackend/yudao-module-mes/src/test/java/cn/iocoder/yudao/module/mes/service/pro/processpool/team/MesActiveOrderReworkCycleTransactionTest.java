@@ -229,6 +229,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
                 BigDecimal.valueOf(2), "II", BigDecimal.ONE)));
         var old = tasks.selectById(20L).setTaskStatus(status)
                 .setInspectionType("PATROL").setInspectionRuleKey("PATROL")
+                .setDailyProductionQuantity(10L)
                 .setInspectionSamplingPlanJson(sampling)
                 .setDraftInspectionItemQuantityJson("{\"ITEM-1\":9}")
                 .setCancelReason("previous cancellation").setCancelledBy(77L)
@@ -244,6 +245,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
         assertNotEquals(old.getId(), task.getId());
         assertEquals("PENDING", task.getTaskStatus());
         assertEquals(0, task.getActualInspectionQuantity());
+        assertNull(task.getDailyProductionQuantity());
         assertNull(task.getDraftInspectionItemQuantityJson());
         assertNull(task.getCancelReason());
         assertNull(task.getCancelledBy());
@@ -260,12 +262,45 @@ public class MesActiveOrderReworkCycleTransactionTest {
     }
 
     @Test
+    void reworkOnSameDateDoesNotCarryDailyRegistrationOrDuplicateSplitItems() {
+        var old = tasks.selectById(20L).setDailyProductionQuantity(6L);
+        tasks.updateById(old);
+        // 首检原日已签的抽样证据是 {}，新增未签日为空，两者都使用同一个固定项目计划。
+        tasks.insert(tasks.selectById(20L).setId(21L).setBusinessDate(old.getBusinessDate().minusDays(1))
+                .setDailyProductionQuantity(4L).setTaskStatus("PENDING").setActualInspectionQuantity(0)
+                .setSubmittedEventId(null).setSubmittedContentHash(null).setInspectionSamplingPlanJson(null));
+        String previous = JsonUtils.toJsonString(tasks.selectListByActiveOrderId(1L));
+
+        Long next = service.start(1L, workOrderId, 100L, old.getBusinessDate().atTime(18, 41));
+
+        var copied = tasks.selectInitialListByActiveOrderId(next);
+        assertEquals(1, copied.size());
+        assertEquals(old.getBusinessDate(), copied.get(0).getBusinessDate());
+        assertNull(copied.get(0).getDailyProductionQuantity());
+        assertNull(copied.get(0).getSubmittedEventId());
+        assertEquals(old.getInspectionItemPlanJson(), copied.get(0).getInspectionItemPlanJson());
+        assertEquals(previous, JsonUtils.toJsonString(tasks.selectListByActiveOrderId(1L)));
+    }
+
+    @Test
+    void conflictingDailyPlansCannotSilentlyReplaceTheFrozenPlan() {
+        var old = tasks.selectById(20L);
+        tasks.insert(tasks.selectById(20L).setId(21L).setBusinessDate(old.getBusinessDate().minusDays(1))
+                .setDailyProductionQuantity(4L).setSubmittedEventId(31L)
+                .setPlannedInspectionQuantity(3).setInspectionItemPlanJson("{\"ITEM-1\":3}"));
+        assertTrue(assertThrows(IllegalStateException.class,
+                () -> service.start(1L, workOrderId, 100L, old.getBusinessDate().atTime(18, 41)))
+                .getMessage().contains("分日抽样计划不一致"));
+        assertSourceNotRetired(2);
+    }
+
+    @Test
     void historicalTasksCannotSubstituteForMissingInitialPlan() {
         // The only task is now outside the initial scope, while historical evidence still exists.
         tasks.updateById(tasks.selectById(20L).setBusinessDate(LocalDate.of(2026, 9, 26)));
         assertEquals("REWORK_FROZEN_PROCESS_AND_PQC_PLAN_REQUIRED", assertThrows(IllegalStateException.class,
                 () -> service.start(1L, workOrderId, 100L, LocalDateTime.now())).getMessage());
-        assertSourceNotRetired();
+        assertSourceNotRetired(1);
     }
 
     @Test
@@ -273,7 +308,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
         jdbc.update("UPDATE mes_pro_process_pool_active_order SET joined_at=NULL WHERE id=1");
         assertEquals("REWORK_FROZEN_ORDER_CONTEXT_REQUIRED", assertThrows(IllegalStateException.class,
                 () -> service.start(1L, workOrderId, 100L, LocalDateTime.now())).getMessage());
-        assertSourceNotRetired();
+        assertSourceNotRetired(1);
     }
 
     private void insertHistoricalTask(Long id, LocalDate date, int round, int group) {
@@ -282,14 +317,14 @@ public class MesActiveOrderReworkCycleTransactionTest {
         tasks.insert(task);
     }
 
-    private void assertSourceNotRetired() {
+    private void assertSourceNotRetired(int originalTaskCount) {
         var source = orders.selectById(1L);
         assertEquals("COMPLETED", source.getBusinessStatus());
         assertEquals("ACTIVE", source.getActiveStatus());
         assertEquals(7, source.getVersion());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_process_pool_active_order", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_process_pool_active_order_process_snapshot", Integer.class));
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pqc_inspection_task", Integer.class));
+        assertEquals(originalTaskCount, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pqc_inspection_task", Integer.class));
     }
 
     public void exerciseTwoReworks(java.util.function.Consumer<MesProcessPoolActiveOrderCompletionReceiptDO> downstream) {

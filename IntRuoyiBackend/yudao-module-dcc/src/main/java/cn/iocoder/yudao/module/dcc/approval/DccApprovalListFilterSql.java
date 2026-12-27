@@ -56,8 +56,15 @@ public final class DccApprovalListFilterSql {
     public static Map<String,Field> training(String node,Long actor) {
         String t="dcc_controlled_file.";
         Map<String,String> f=base("'文控上传线下培训记录'",t+"title",t+"file_number",t+"status",node,userLabel(t+"requester_id",t+"tenant_id"),userLabel(actor.toString(),t+"tenant_id"),"NULL","NULL",t+"approved_time","NULL",t+"submitted_time");
-        String version=contextValue(t+"version_no");
-        f.put("extraSummary",joinVisible(visibleField("文件编号",t+"file_number"),visibleField("版本",version),visibleField("当前审批节点",node),visibleTag("版本",t+"version_no")));
+        // requireWaiting accepts only formal file versions (e.g. A/0). These and the three
+        // Chinese duty labels are display values, never workflow codes to translate.
+        String version = "TRIM(" + t + "version_no)";
+        f.put("nodeName", node);
+        f.put("extraSummary", joinVisible(
+                visibleField("文件编号", t + "file_number"),
+                "CONCAT('版本 ', " + version + ")",
+                "CONCAT('当前审批节点 ', " + node + ")",
+                "CONCAT('版本：', " + version + ")"));
         f.put("capabilities","'TIMELINE'");
         return ApprovalListFilterSql.fields(f,false);
     }
@@ -81,7 +88,7 @@ public final class DccApprovalListFilterSql {
     public static String statusLabel(String value) {
         String[] codes={"MY_INITIATED","TODO","DONE","CC","APPROVE","APPROVED","REJECT","REJECTED","CANCELED","CANCELLED","RUNNING","PENDING","PENDING_REVIEW","PENDING_APPROVAL","WRITING","COMPLETED","WRITE_FAILED","PENDING_SUPERVISOR_REVIEW","PENDING_MATRIX_REVIEW","PENDING_MATRIX_APPROVAL","PENDING_DOC_CONTROL_REVIEW","PENDING_APPLICANT_REWORK","PENDING_APPLICANT_TRAINING_RECORD","PENDING_DELAYED_EFFECTIVE_CONFIRM","CONTROLLED_PENDING_EFFECTIVE","WORKING","DRAFT","NEW","SUBMITTED","APPROVING","ACTIVE","SUPERSEDED","OBSOLETE","WITHDRAWN","DELETED"};
         String[] labels={"我发起的","待办","已办","抄送我的","通过","已通过","驳回","已驳回","已取消","已取消","进行中","待处理","待审核","待批准","写入中","已完成","写入失败","待所属部门主管审核","待会签","待批准","待文控审核","待申请人返工","待文控上传培训记录","待延迟生效确认","受控（待生效）","工作小版本","草稿","新建","已提交","审批中","现行","已替代","已作废","已撤回","已删除"};
-        StringBuilder sql=new StringBuilder("CASE BINARY TRIM(").append(value).append(")");
+        StringBuilder sql=new StringBuilder("CASE CAST(TRIM(").append(value).append(") AS BINARY)");
         for(int i=0;i<codes.length;i++)sql.append(" WHEN '").append(codes[i]).append("' THEN '").append(labels[i]).append("'");
         return sql.append(" ELSE CASE WHEN NULLIF(TRIM(").append(value).append("),'') IS NULL THEN '--' WHEN ").append(value).append(" REGEXP '[A-Za-z]' THEN '未配置中文状态' ELSE TRIM(").append(value).append(") END END").toString();
     }

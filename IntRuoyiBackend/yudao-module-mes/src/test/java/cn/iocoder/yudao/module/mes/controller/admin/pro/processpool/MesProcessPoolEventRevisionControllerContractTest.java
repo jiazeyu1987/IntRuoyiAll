@@ -1,11 +1,15 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolEventRevisionUpdateReqVO;
+import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,7 +41,7 @@ class MesProcessPoolEventRevisionControllerContractTest {
     }
 
     @Test
-    void requestVoOnlyAcceptsBusinessFieldsSignaturePasswordAndFifoDiffFields() throws IOException {
+    void requestVoOnlyAcceptsBusinessFieldsSignaturePasswordAndFifoDiffFields() throws IOException, NoSuchFieldException {
         String reqVO = Files.readString(REQ_VO);
 
         assertTrue(reqVO.contains("private Long eventId;"), "Request must include eventId.");
@@ -64,8 +68,12 @@ class MesProcessPoolEventRevisionControllerContractTest {
                 "Request VO must pass only the signature password into the internal BO.");
         assertTrue(reqVO.contains("@NotBlank(message = \"修改原因不能为空\")"),
                 "Missing or blank change reason must fail fast at request validation.");
-        assertTrue(reqVO.contains("@NotBlank(message = \"电子签名密码不能为空\")"),
-                "Missing signature password must fail fast at request validation.");
+        NotBlank signatureCredentialRequired = ProcessPoolEventRevisionUpdateReqVO.class
+                .getDeclaredField("signaturePassword").getAnnotation(NotBlank.class);
+        assertNotNull(signatureCredentialRequired,
+                "Missing signature credential must fail fast at request validation.");
+        assertEquals("电子签名凭据不能为空", signatureCredentialRequired.message(),
+                "Signature credential validation must retain the current shared password/PIN message.");
         assertTrue(reqVO.contains("@NotEmpty(message = \"字段级修改明细不能为空\")"),
                 "Missing field diff must fail fast at request validation.");
     }

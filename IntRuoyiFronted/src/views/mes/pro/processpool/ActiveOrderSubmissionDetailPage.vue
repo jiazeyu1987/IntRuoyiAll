@@ -111,11 +111,10 @@ const resolveSourceWorkOrderCode = () => {
 }
 
 const loadSourceWorkOrder = async (sourceWorkOrderCode: string) => {
-  const data = await ProWorkOrderApi.getWorkOrderPage({
-    pageNo: 1,
-    pageSize: 20,
-    code: sourceWorkOrderCode
-  })
+  const data = await ProWorkOrderApi.getWorkOrderPage(
+    { pageNo: 1, pageSize: 20, code: sourceWorkOrderCode },
+    { ignoreErrorMessage: true }
+  )
   const rows = (data?.list ?? []).filter((row: ProWorkOrderVO) => row.code === sourceWorkOrderCode)
   if (rows.length !== 1) {
     throw new Error(
@@ -156,7 +155,7 @@ const loadDetail = async () => {
     const activeOrderId = requireActiveOrderId()
     const sourceWorkOrderCode = resolveSourceWorkOrderCode()
     const [detailResult, sourceWorkOrderResult] = await Promise.all([
-      getTeamLeaderActiveOrderDetail(activeOrderId),
+      getTeamLeaderActiveOrderDetail(activeOrderId, { ignoreErrorMessage: true }),
       sourceWorkOrderCode ? loadSourceWorkOrder(sourceWorkOrderCode) : Promise.resolve(undefined)
     ])
     if (requestGeneration !== detailRequestGeneration) return

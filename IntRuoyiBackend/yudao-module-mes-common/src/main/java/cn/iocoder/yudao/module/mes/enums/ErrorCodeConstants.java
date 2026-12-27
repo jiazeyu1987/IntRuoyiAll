@@ -551,6 +551,10 @@ public interface ErrorCodeConstants {
             "模拟报工工序数量必须在 1 到 20 之间");
     ErrorCode PRO_FEEDBACK_SIMULATE_SOURCE_NOT_ENOUGH = new ErrorCode(1_040_506_032,
             "当前可模拟报工的排产工序数量不足，请求数量：{}，可用数量：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_NUMBER_INVALID = new ErrorCode(1_040_506_033,
+            "第三方报工导入 {} 第 {} 行字段 [{}] 数量格式不正确：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_QUANTITY_NOT_POSITIVE = new ErrorCode(1_040_506_034,
+            "第三方报工导入 {} 第 {} 行字段 [{}] 必须大于 0：{}");
     ErrorCode PRO_FRONTLINE_TEMPLATE_BINDING_REQUIRED = new ErrorCode(1_040_506_100,
             "一线固定模板绑定缺失，actualEmployeeId={}，routeProcessId={}，processId={}");
     ErrorCode PRO_FRONTLINE_TEMPLATE_CONTEXT_REQUIRED = new ErrorCode(1_040_506_101,
@@ -1132,7 +1136,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_EMPTY = new ErrorCode(1_040_760_113,
             "当前没有活跃订单，PQC 不能选择订单");
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED = new ErrorCode(1_040_760_114,
-            "PQC 选择的订单不是当前活跃订单，workOrderId={}, routeId={}");
+            "当前订单已不在活跃订单中，请重新选择订单。");
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_ROUTE_REQUIRED = new ErrorCode(1_040_760_115,
             "PQC 活跃订单缺少产品对应的正式工艺路线，workOrderId={}, productId={}, routeId={}");
     ErrorCode PRO_FRONTLINE_PQC_ROUTE_PROCESS_EMPTY = new ErrorCode(1_040_760_116,
@@ -1368,6 +1372,8 @@ public interface ErrorCodeConstants {
             "活跃订单已进入生产放行链路，禁止移除、重建或版本升级：activeOrderId={}，releaseApplicationRefs={}");
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_REPORT_REMOVAL_BLOCKED = new ErrorCode(1_040_760_422,
             "该订单已有报工记录，不能移除（包含待批准、已批准和已驳回的报工）");
+    ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_SUMMARY_PENDING = new ErrorCode(1_040_760_424,
+            "活跃订单汇总尚未同步，暂时无法读取订单。请联系管理员同步订单汇总后刷新。");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_SNAPSHOT_INVALID = new ErrorCode(1_040_760_373,
             "一线生产活跃订单工序快照无效：activeOrderId={}，{}");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_MISMATCH = new ErrorCode(1_040_760_374,

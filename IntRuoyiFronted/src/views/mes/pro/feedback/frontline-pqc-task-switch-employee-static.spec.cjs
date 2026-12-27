@@ -44,7 +44,7 @@ assert.match(
 )
 
 const taskSelectionFunctions = [
-  ['selectPqcInspectionTab', 'const getPqcSelectedEquipmentLabel', 'option'],
+  ['selectPqcInspectionTab', 'const formatPqcInspectionItemTabLabel', 'option'],
   ['selectPqcInspectionRule', 'const updatePqcQuantity', 'currentRuleOption']
 ]
 
@@ -69,33 +69,31 @@ for (const [functionName, endMarker, optionName] of taskSelectionFunctions) {
 
 const ruleSelection = sliceBetween(panelSource, 'const selectPqcInspectionRule = async',
   'const updatePqcQuantity', 'PQC inspection rule selection')
-assert.match(panelSource, /@select-rule="selectPqcInspectionRule"/)
-assert.match(panelSource, /@click="selectPqcInspectionTab\(item\.key\)"/)
+// Today's table activates a task through its row, including when switching production dates.
+const rowSelection = sliceBetween(panelSource, 'const activatePqcInspectionRow = async',
+  'const handlePickerProcessClick', 'PQC row and date selection')
+assert.match(rowSelection, /selectedPqcBusinessDate\.value = option\.businessDate[\s\S]*setPqcDailyProcessSelectionFromTasks\(option\.businessDate\)/)
+assert.match(rowSelection, /applyPqcTaskOptionToSelectedProcess\(currentOption\)[\s\S]*await switchPqcCurrentLoginEmployeeForActiveTask\(\)/)
+assert.match(panelSource, /@click="signPqcInspectionRow\(row\)"/)
 assert.match(ruleSelection, /getPqcTaskOptionForRule\(currentProcess, ruleKey, activePqcTabKey\.value\)/)
 assert.match(ruleSelection, /activePqcTaskOptionId\.value !== currentRuleOption\.pqcTaskId \|\| !deviceState\.selectedEmployee/)
 assert.match(ruleSelection, /applyPqcTaskOptionToSelectedProcess\(currentRuleOption\)[\s\S]*await switchPqcCurrentLoginEmployeeForActiveTask\(\)/)
 assert.match(ruleSelection, /findFirstPqcProcessForInspectionRule\([\s\S]*await handleSelectProcess\(targetProcess\)/)
-assert.match(ruleSelection, /if \(!targetProcess\)[\s\S]*clearPqcTaskOptionDraft\(\)[\s\S]*showFrontlineError/)
+assert.match(ruleSelection, /if \(!targetProcess\)[\s\S]*clearPqcTaskOptionDraft\(true\)[\s\S]*showFrontlineError/)
 const processSelection = sliceBetween(panelSource, 'const handleSelectProcess = async',
   'const handlePickerProcessClick', 'formal process selection')
 assert.match(processSelection, /await selectFrontlinePqcProcess\(deviceState, selectedProcess\)/)
 assert.match(processSelection, /applyPqcTaskSnapshotToDraft\(selectedProcess\)/)
-assert.match(processSelection, /findInitialEmployee\(\)[\s\S]*await handleSelectEmployee\(initialEmployee\)/)
+assert.match(processSelection, /findInitialEmployee\(requireRequestedEmployee\)[\s\S]*await handleSelectEmployee\(initialEmployee\)/)
 const employeeSelection = sliceBetween(panelSource, 'const handleSelectEmployee = async',
   'watch(currentLoginUserId', 'formal employee selection')
 assert.match(employeeSelection, /!isCurrentLoginEmployee\(employee\)/)
-assert.match(employeeSelection, /await switchFrontlinePqcActualEmployee\(deviceState, activePqcTaskOption\.value, employee\.userId\)/)
+assert.match(employeeSelection, /switchFrontlinePqcActualEmployee\(deviceState, activePqcTaskOption\.value, employee\.userId\)[\s\S]*result = await pendingSelection/)
 
-const pqcSubmitButton = sliceBetween(
-  panelSource,
-  '<button\n            class="frontline-pqc-submit-button"',
-  '</button>',
-  'PQC submit button'
-)
-assert.match(
-  pqcSubmitButton,
-  /deviceState\.loadingTemplate|isPqcSubmitBlocked/,
-  'PQC submit must stay disabled while the new employee context is switching'
-)
+const pqcSubmitButton = sliceBetween(panelSource, 'data-pqc-row-signature', '</el-button>', 'PQC row submit')
+assert.match(pqcSubmitButton, /:disabled="isPqcNavigationUnavailable/)
+assert.match(panelSource, /:inert="isPqcWorkspaceLocked \|\| undefined"/)
+assert.match(panelSource, /const isPqcInteractionPending = computed[\s\S]*deviceState\.loadingTemplate\s*\)\s*const isPqcWorkspaceLocked = computed\(\(\) =>\s*isPqcInteractionPending\.value/,
+  'PQC workspace including the signature button must be inert while the employee context switches')
 
 console.log('frontline-pqc-task-switch-employee-static: PASS')

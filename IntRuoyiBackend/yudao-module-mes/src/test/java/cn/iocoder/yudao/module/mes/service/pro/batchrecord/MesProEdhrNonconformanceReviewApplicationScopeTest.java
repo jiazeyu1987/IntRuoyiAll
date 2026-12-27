@@ -106,6 +106,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
     @org.junit.jupiter.api.AfterEach
     void clearIdentity() {
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
         TenantContextHolder.clear();
     }
 
@@ -245,7 +246,8 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             var invocation = org.mockito.Mockito.mockingDetails(signatureService).getInvocations().stream()
                     .filter(i -> java.util.Set.of("recordQaDispositionSignature", "recordNonconformanceReviewCreateSignature",
                             "recordBatchActionSignature").contains(i.getMethod().getName()))
-                    .reduce((first, second) -> second).orElseThrow();
+                    .reduce((first, second) -> second).orElse(null);
+            if (invocation == null) return lastSignature;
             boolean batch = invocation.getMethod().getName().equals("recordBatchActionSignature");
             boolean create = invocation.getMethod().getName().equals("recordNonconformanceReviewCreateSignature");
             String action = batch ? invocation.getArgument(4) : create ? "NONCONFORMANCE_REVIEW_CREATE" : "QA_DISPOSITION";
@@ -305,7 +307,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 .setSourceType("PQC_RELEASE")
                 .setSourceId(7001L)
                 .setNonconformanceReason("检验结论需要评审")
-                .setSignaturePassword("create-password"));
+                .setSignaturePassword("  create-password  "));
 
         ArgumentCaptor<MesProEdhrOperationAuditCommand> auditCaptor =
                 ArgumentCaptor.forClass(MesProEdhrOperationAuditCommand.class);
@@ -317,6 +319,8 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         verify(reviewMapper).insert(reviewCaptor.capture());
         assertEquals(8101L, reviewCaptor.getValue().getActiveOrderId());
         assertCreationAudit("1001", "PQC_RELEASE", "7001", "9200", "检验结论需要评审");
+        verify(signatureService).recordNonconformanceReviewCreateSignature(
+                eq(21L), eq(1001L), eq("  create-password  "), any(), any());
     }
 
     @Test
@@ -335,7 +339,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         });
 
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8101L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("  create-password  ").setQaReviewerUserId(21L).setActiveOrderId(8101L)
                         .setNonconformanceReason("完工前发现检验异常"));
 
         assertEquals(1202L, result.getId());
@@ -346,6 +350,8 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         assertEquals("WO-001", result.getWorkOrderCode());
         assertEquals("BATCH-001", result.getBatchCode());
         assertNull(result.getBatchExecutionId());
+        verify(signatureService).recordNonconformanceReviewCreateSignature(
+                eq(21L), eq(1202L), eq("  create-password  "), any(), any());
         verify(workOrderMapper).updateTemporaryFrozenByIds(List.of(3001L), true);
         verifyNoInteractions(batchExecutionMapper);
         verify(operationAuditService).recordInCallerTransaction(argThat(command ->
@@ -364,6 +370,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 .setActiveOrderId(8101L).setSourceType("PQC_SUBMISSION").setSourceId(160L)
                 .setSignaturePassword("create-password").setNonconformanceReason("异常")));
         verify(reviewMapper, never()).insert(any(MesProEdhrNonconformanceReviewDO.class));
+        verifyNoInteractions(signatureService);
     }
 
     @Test
@@ -378,6 +385,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 .setActiveOrderId(8101L).setSourceType("PQC_SUBMISSION").setSourceId(160L)
                 .setSignaturePassword("create-password").setNonconformanceReason("异常")));
         verify(reviewMapper, never()).insert(any(MesProEdhrNonconformanceReviewDO.class));
+        verifyNoInteractions(signatureService);
     }
 
     @Test
@@ -400,9 +408,11 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         when(pqcInspectionTaskMapper.selectBySubmittedEventId(160L)).thenReturn(new MesPqcInspectionTaskDO()
                 .setId(2600L).setSubmittedEventId(160L).setActiveOrderId(8101L).setWorkOrderId(3001L));
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8101L).setSourceType("PQC_SUBMISSION").setSourceId(160L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("  create-password  ").setQaReviewerUserId(21L).setActiveOrderId(8101L).setSourceType("PQC_SUBMISSION").setSourceId(160L)
                         .setNonconformanceReason("完工前发现检验异常"));
 
+        verify(signatureService).recordNonconformanceReviewCreateSignature(
+                eq(21L), eq(1202L), eq("  create-password  "), eq("完工前发现检验异常"), any());
         assertEquals(1202L, result.getId());
         assertEquals("PQC_SUBMISSION", result.getSourceType());
         assertEquals(160L, result.getSourceId());
@@ -1084,7 +1094,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 new MesProWorkOrderDO().setId(3008L).setTemporaryFrozen(false));
         when(workOrderMapper.updateTemporaryFrozenByIds(java.util.List.of(3008L), true)).thenReturn(1);
         stubBatchOrigin(9002L, 8108L);
-        when(signatureService.recordBatchActionSignature(eq(21L), eq(9002L), eq("release-password"),
+        when(signatureService.recordBatchActionSignature(eq(21L), eq(9002L), eq("  release-password  "),
                 eq("末检结果不合格"), eq(MesProBatchRecordExecutionSignatureService.ACTION_NONCONFORMANCE_REJECT),
                 eq("eDHR不合格评审发起"), any())).thenReturn(9202L);
         when(reviewMapper.insert(any(MesProEdhrNonconformanceReviewDO.class))).thenAnswer(invocation -> {
@@ -1096,7 +1106,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 new MesProEdhrBatchExecutionRejectReqVO().setQaReviewerUserId(21L)
                         .setBatchExecutionId(9002L)
                         .setNonconformanceReason("末检结果不合格")
-                        .setSignaturePassword("release-password"));
+                        .setSignaturePassword("  release-password  "));
 
         assertEquals(1202L, result.getId());
         assertEquals("PQC_RELEASE", result.getSourceType());
@@ -1106,7 +1116,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 ArgumentCaptor.forClass(MesProEdhrNonconformanceReviewDO.class);
         verify(reviewMapper).insert(reviewCaptor.capture());
         assertTrue(reviewCaptor.getValue().getRemark().contains("9202"));
-        verify(signatureService).recordBatchActionSignature(eq(21L), eq(9002L), eq("release-password"),
+        verify(signatureService).recordBatchActionSignature(eq(21L), eq(9002L), eq("  release-password  "),
                 eq("末检结果不合格"), eq(MesProBatchRecordExecutionSignatureService.ACTION_NONCONFORMANCE_REJECT),
                 eq("eDHR不合格评审发起"), any());
         verify(batchExecutionMapper).updateById(argThat((MesProEdhrBatchExecutionDO batch) ->
@@ -1316,8 +1326,15 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
 
         service.dispose(disposeRequest(1002L, "void"));
 
+        verify(signatureService).recordQaDispositionSignature(eq(21L), eq(1002L), eq("qa-signature-password"),
+                eq("作废处理"), any());
+        verify(reviewMapper).updateById(argThat((MesProEdhrNonconformanceReviewDO update) ->
+                update.getId().equals(1002L) && "void".equals(update.getDisposition())
+                        && "电子签名#9102".equals(update.getQaSignature()) && update.getVoidedAt() != null
+                        && update.getTraceSnapshotJson().contains("\"signatureId\":9102")));
         verify(workOrderMapper).updateTemporaryFrozenByIds(java.util.List.of(3002L), true);
-        verify(batchExecutionMapper).updateById(any(MesProEdhrBatchExecutionDO.class));
+        verify(batchExecutionMapper).updateById(argThat((MesProEdhrBatchExecutionDO batch) ->
+                batch.getId().equals(9001L) && batch.getStatus().equals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_VOIDED)));
     }
 
     @Test
@@ -1830,7 +1847,147 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         assertReplayHasNoWrites();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(value = {
+            "NULL,NULL,true", "NULL,2026-10-07T08:00:00,false",
+            "2026-10-07T08:00:00,NULL,false", "2026-10-07T08:00:00,2026-10-07T08:00:00,true",
+            "2026-10-07T08:00:00,2026-10-07T08:00:01,false"}, nullValues = "NULL")
+    void reworkReplayRequiresOriginalCompletionTime(String stored, String requested, boolean accepted) {
+        var receipt = prepareClosedReworkForReceiptTest(accepted);
+        lastSignature.setBusinessOccurredAt(stored == null ? null : LocalDateTime.parse(stored));
+        if (accepted) {
+            org.mockito.Mockito.doReturn(receipt).when(auditReceiptMapper)
+                    .selectByIdempotencyKeyForUpdate(122L, reworkReceiptKey());
+        }
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        if (requested != null) request.addHeader(
+                cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.HEADER, requested);
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+
+        if (accepted) assertEquals(1001L, service.dispose(disposeRequest("rework")).getId());
+        else {
+            assertEquals(MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID.getCode(),
+                    assertThrows(ServiceException.class, () -> service.dispose(disposeRequest("rework"))).getCode());
+            verify(activeOrderMapper, never()).selectByReworkReviewId(any());
+            verifyNoInteractions(auditReceiptMapper);
+        }
+        assertReplayHasNoWrites();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"concession_release", "rework", "void"})
+    void qaDispositionPreservesCredentialWhitespace(String disposition) {
+        prepareUnifiedDisposition(disposition, "  qa-signature-password  ");
+        service.dispose(disposeRequest(disposition).setSignaturePassword("  qa-signature-password  "));
+        verify(signatureService).recordQaDispositionSignature(
+                eq(21L), eq(1001L), eq("  qa-signature-password  "), any(), any());
+    }
+
+    @Test
+    void marketRejectionHandoffReusesItsSignatureWithoutAnotherCredential() {
+        var request = prepareMarketRejectionHandoff();
+        var result = service.createFromMarketReleaseRejection(request, 9301L, 9302L);
+        assertEquals(1202L, result.getId());
+        assertEquals("ACTIVE_ORDER", result.getSourceType());
+        assertEquals(8101L, result.getActiveOrderId());
+        assertEquals(9001L, result.getBatchExecutionId());
+        assertEquals("pending_review", result.getReviewStatus());
+        verifyNoInteractions(signatureService);
+        var audit = ArgumentCaptor.forClass(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand.class);
+        verify(unifiedAudit).append(audit.capture());
+        assertEquals("9302", audit.getValue().getSignatureRecordId());
+        verify(workOrderMapper).updateTemporaryFrozenByIds(List.of(3001L), true);
+        verify(operationAuditService).recordInCallerTransaction(argThat(command ->
+                command.getMetadataJson().contains("\"signatureId\":9302")));
+    }
+
+    @Test
+    void ordinaryCreationStillRejectsClosedBatchWithoutMarketDecisionHandoff() {
+        stubSignedAuditClosureCreation(true);
+        batchExecutionMapper.selectByIdForUpdate(9001L)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED);
+        assertThrows(ServiceException.class, () -> service.create(signedAuditClosureRequest()));
+        verify(reviewMapper, never()).insert(any(MesProEdhrNonconformanceReviewDO.class));
+        verifyNoInteractions(signatureService, operationAuditService);
+        verify(workOrderMapper, never()).updateTemporaryFrozenByIds(any(), any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "pending", "application", "batch", "reason", "actor", "signature", "time"})
+    void marketRejectionHandoffRejectsDifferentDecisionBeforeCreatingReview(String mismatch) {
+        var request = prepareMarketRejectionHandoff();
+        var transactions = (cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper)
+                ReflectionTestUtils.getField(service, "releaseTransactionMapper");
+        switch (mismatch) {
+            case "pending" -> transactions.selectByIdForUpdate(9301L).setReleaseStatus("PENDING_APPROVAL");
+            case "application" -> releaseApplicationMapper.selectByReleaseTransactionIdForUpdate(9301L)
+                    .setApplicationStatus("MANAGER_RELEASE_PENDING");
+            case "batch" -> request.setBatchExecutionId(9002L);
+            case "reason" -> request.setNonconformanceReason("another decision");
+            case "actor" -> lastSignature.setActorId(22L);
+            case "signature" -> lastSignature.setActionCode("NONCONFORMANCE_REVIEW_CREATE");
+            case "time" -> {
+                var servlet = new org.springframework.mock.web.MockHttpServletRequest();
+                servlet.addHeader(cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.HEADER,
+                        "2026-10-07T08:00:00");
+                org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                        new org.springframework.web.context.request.ServletRequestAttributes(servlet));
+            }
+            default -> throw new AssertionError(mismatch);
+        }
+        assertThrows(ServiceException.class,
+                () -> service.createFromMarketReleaseRejection(request, 9301L, 9302L));
+        verify(reviewMapper, never()).insert(any(MesProEdhrNonconformanceReviewDO.class));
+        verify(workOrderMapper, never()).updateTemporaryFrozenByIds(any(), any());
+        verifyNoInteractions(signatureService, operationAuditService);
+        verify(unifiedAudit, never()).append(any());
+    }
+
+    private MesProEdhrNonconformanceReviewCreateReqVO prepareMarketRejectionHandoff() {
+        stubSignedAuditClosureCreation(true);
+        batchExecutionMapper.selectByIdForUpdate(9001L)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED);
+        var request = signedAuditClosureRequest().setSignaturePassword(null).setBatchExecutionId(9001L);
+        var transactions = org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper.class);
+        ReflectionTestUtils.setField(service, "releaseTransactionMapper", transactions);
+        var transaction = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO()
+                .setId(9301L).setTenantId(122L).setBatchExecutionId(9001L).setWorkOrderId(3001L)
+                .setReleaseStatus("REJECTED").setRejectedBy(21L).setRejectReason(request.getNonconformanceReason())
+                .setReleaseDecisionId(9401L).setFinalizationPayloadHash("market-rejection-payload");
+        lenient().when(transactions.selectByIdForUpdate(9301L)).thenReturn(transaction);
+        var application = new MesProcessPoolActiveOrderReleaseApplicationDO().setId(7001L)
+                .setActiveOrderId(8101L).setWorkOrderId(3001L).setBatchExecutionId(9001L)
+                .setReleaseTransactionId(9301L).setApplicationStatus("MARKET_RELEASE_REJECTED");
+        application.setTenantId(122L);
+        lenient().when(releaseApplicationMapper.selectByReleaseTransactionIdForUpdate(9301L)).thenReturn(application);
+        String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(9001L, "MARKET_RELEASE_REJECT",
+                null, null, null, null, null, null, null, "EDHR_BATCH", 9001L, "不予上市放行",
+                "MARKET_RELEASE_REJECT", null, null, transaction.getFinalizationPayloadHash(), null);
+        String canonical = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(
+                new cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand(21L, "MES", "MARKET_RELEASE_REJECT",
+                        "MES_BATCH_RECORD", subject, MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject),
+                        request.getNonconformanceReason())).canonicalContentJson();
+        lastSignature = cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO.builder()
+                .id(9302L).moduleCode("MES").actionCode("MARKET_RELEASE_REJECT").subjectType("MES_BATCH_RECORD")
+                .subjectId(subject).subjectVersion(MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject))
+                .actorId(21L).reason(request.getNonconformanceReason()).canonicalContentJson(canonical)
+                .authenticationMethod("SESSION_PLUS_PASSWORD").signedAt(LocalDateTime.of(2026, 10, 7, 8, 59))
+                .contentHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex(canonical))
+                .evidenceHash("fixture-evidence").verificationStatus("VALID").build();
+        lastSignature.setTenantId(122L);
+        lenient().when(signatureRecordMapper.selectById(9302L)).thenAnswer(call -> lastSignature);
+        return request;
+    }
+
     private cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditEventDO prepareClosedReworkForReceiptTest() {
+        return prepareClosedReworkForReceiptTest(true);
+    }
+
+    private cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditEventDO prepareClosedReworkForReceiptTest(
+            boolean reachesCycleLookup) {
         prepareUnifiedDisposition("rework");
         service.dispose(disposeRequest("rework"));
         var receipt = receiptFromLastAppend();
@@ -1839,8 +1996,10 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         var closed = updated.getValue().setActiveOrderId(8101L).setWorkOrderId(3001L)
                 .setSourceType("PQC_RELEASE").setSourceId(7001L);
         when(reviewMapper.selectByIdForUpdate(1001L)).thenReturn(closed);
-        when(activeOrderMapper.selectByReworkReviewId(1001L)).thenReturn(new MesProcessPoolActiveOrderDO()
-                .setId(8201L).setReworkSourceActiveOrderId(8101L).setReworkReviewId(1001L).setWorkOrderId(3001L));
+        if (reachesCycleLookup) {
+            when(activeOrderMapper.selectByReworkReviewId(1001L)).thenReturn(new MesProcessPoolActiveOrderDO()
+                    .setId(8201L).setReworkSourceActiveOrderId(8101L).setReworkReviewId(1001L).setWorkOrderId(3001L));
+        }
         org.mockito.Mockito.clearInvocations(unifiedAudit, reviewMapper, signatureService, workOrderMapper,
                 operationAuditService, activeOrderMapper, releaseApplicationMapper, workTaskMapper, auditReceiptMapper);
         return receipt;
@@ -2270,7 +2429,11 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
     }
 
     private void prepareUnifiedDisposition(String disposition) {
-        stubPendingReview(disposition);
+        prepareUnifiedDisposition(disposition, "qa-signature-password");
+    }
+
+    private void prepareUnifiedDisposition(String disposition, String credential) {
+        stubPendingReview(disposition, true, true, credential);
         lenient().when(workOrderMapper.updateTemporaryFrozenByIds(List.of(3001L), "void".equals(disposition))).thenReturn(1);
         // Return a separate post-write review, so before-state capture cannot rely on a mutated stub.
         org.mockito.Mockito.lenient().doAnswer(invocation -> {
@@ -2315,6 +2478,11 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
     }
 
     private void stubPendingReview(String disposition, boolean successfulSignature, boolean returnsResponse) {
+        stubPendingReview(disposition, successfulSignature, returnsResponse, "qa-signature-password");
+    }
+
+    private void stubPendingReview(String disposition, boolean successfulSignature, boolean returnsResponse,
+            String credential) {
         MesProEdhrNonconformanceReviewDO review = MesProEdhrNonconformanceReviewDO.builder()
                 .id(1001L)
                 .qaReviewerUserId(21L)
@@ -2345,7 +2513,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         when(workOrderMapper.selectByIdForUpdate(3001L)).thenReturn(
                 new MesProWorkOrderDO().setId(3001L).setTemporaryFrozen(true));
         if (successfulSignature) {
-            when(signatureService.recordQaDispositionSignature(eq(21L), eq(1001L), eq("qa-signature-password"),
+            when(signatureService.recordQaDispositionSignature(eq(21L), eq(1001L), eq(credential),
                     eq("void".equals(disposition) ? "作废处理" :
                             "rework".equals(disposition) ? "返工处理" : "让步放行"), any()))
                     .thenReturn(9101L);

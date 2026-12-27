@@ -4,6 +4,10 @@ import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizat
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
+import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
+import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +22,8 @@ public class ShowroomApprovalSignatureService {
 
     private final DccElectronicSignatureAuthorizationService authorizationService;
     private final ElectronicSignatureService signatures;
+    @Resource private GxpAuditService audit;
+    @Resource private ShowroomChangeRequestSignatureMapper signatureRecords;
 
     public ShowroomApprovalSignatureService(DccElectronicSignatureAuthorizationService authorizationService,
                                              ElectronicSignatureService signatures) {
@@ -25,14 +31,17 @@ public class ShowroomApprovalSignatureService {
         this.signatures = signatures;
     }
 
+    /** Returns true only after the unified service accepts an already committed decision as the same request. */
     @Transactional(rollbackFor = Exception.class)
-    public void recordSignedDecision(Long changeRequestId, String approvalStage, String actionType,
+    public boolean recordSignedDecision(Long changeRequestId, String approvalStage, String actionType,
                                      Long actorId, String password, String comment) {
         requireNonNull(changeRequestId, "SHOWROOM_APPROVAL_SIGNATURE_MISSING: change request id is required");
         requireText(approvalStage, "SHOWROOM_APPROVAL_SIGNATURE_MISSING: approval stage is required");
         requireText(actionType, "SHOWROOM_APPROVAL_SIGNATURE_MISSING: action type is required");
         requireNonNull(actorId, "SHOWROOM_APPROVAL_SIGNATURE_MISSING: actor is required");
         requireText(password, "SHOWROOM_APPROVAL_SIGNATURE_PASSWORD_REQUIRED: password is required");
+        // Serialize the receipt lookup and signing with the surrounding workflow transaction.
+        audit.acquireLedgerLock();
         if (!authorizationService.isElectronicSignatureEnabled(actorId)) {
             throw new IllegalStateException(
                     "SHOWROOM_APPROVAL_SIGNATURE_NOT_AUTHORIZED: current user is not authorized for electronic signature");
@@ -41,12 +50,18 @@ public class ShowroomApprovalSignatureService {
             throw new IllegalStateException("SHOWROOM_APPROVAL_SIGNATURE_ACTOR_MISMATCH");
         }
         String key = "SHOWROOM|" + changeRequestId + "|" + approvalStage + "|" + actorId;
+        Long existingId = signatureRecords.selectDecisionForUpdate(TenantContextHolder.getRequiredTenantId(), key);
         var signed = signatures.sign(new ElectronicSignatureCommand(ShowroomSignatureSubjectAdapter.MODULE,
                 actionType, ShowroomSignatureSubjectAdapter.TYPE, changeRequestId.toString(), approvalStage,
                 password, comment == null ? "" : comment.trim(), key, null, null));
         if (signed == null || signed.signatureId() == null || !"VALID".equals(signed.verificationStatus())) {
             throw new IllegalStateException("SHOWROOM_APPROVAL_SIGNATURE_PERSIST_FAILED");
         }
+        if (existingId != null && !existingId.equals(signed.signatureId())) {
+            throw new IllegalStateException("SHOWROOM_APPROVAL_SIGNATURE_RECEIPT_MISMATCH");
+        }
+        // The unified service checks action, opinion and actual completion time before reuse.
+        return existingId != null;
     }
 
     private static void requireNonNull(Object value, String message) {

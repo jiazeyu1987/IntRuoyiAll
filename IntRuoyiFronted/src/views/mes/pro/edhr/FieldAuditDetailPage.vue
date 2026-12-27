@@ -52,21 +52,38 @@
             <div class="edhr-field-audit-detail__summary-item">
               <div class="edhr-field-audit-detail__label">变更时间</div>
               <div class="edhr-field-audit-detail__value">
-                {{ formatEdhrDateTime(detail.auditBatch?.changedAt || detail.signature?.signedAt) }}
+                {{ formatEdhrDateTime(detail.auditBatch?.changedAt) }}
               </div>
             </div>
             <div class="edhr-field-audit-detail__summary-item">
-              <div class="edhr-field-audit-detail__label">签名人</div>
+              <div class="edhr-field-audit-detail__label">{{ isDraft ? '保存人' : '签名人' }}</div>
               <div class="edhr-field-audit-detail__value">
                 {{ detail.signature?.actorName || '--' }}
               </div>
             </div>
             <div class="edhr-field-audit-detail__summary-item">
-              <div class="edhr-field-audit-detail__label">签名结果</div>
+              <div class="edhr-field-audit-detail__label">{{ isDraft ? '保存方式' : '凭据验证' }}</div>
               <div class="edhr-field-audit-detail__value">
-                <el-tag :type="detail.signature?.passwordVerified === true ? 'success' : 'danger'">
-                  {{ detail.signature?.passwordVerified === true ? '已验证' : '未通过' }}
+                <el-tag v-if="isDraft" type="info">草稿会话保存（未电子签名）</el-tag>
+                <el-tag v-else-if="!detail.signature" type="danger">缺少签名证据</el-tag>
+                <el-tag v-else :type="detail.signature.passwordVerified ? 'success' : 'danger'">
+                  {{ credentialLabel }}{{ detail.signature.passwordVerified ? '已验证' : '未通过' }}
                 </el-tag>
+              </div>
+            </div>
+            <div v-if="detail.signature && !isDraft" class="edhr-field-audit-detail__summary-item">
+              <div class="edhr-field-audit-detail__label">签署时间</div>
+              <div class="edhr-field-audit-detail__value">
+                {{ formatEdhrDateTime(detail.signature.signedAt) }}
+              </div>
+            </div>
+            <div
+              v-if="!isDraft && detail.signature?.businessOccurredAt != null"
+              class="edhr-field-audit-detail__summary-item"
+            >
+              <div class="edhr-field-audit-detail__label">实际完成时间</div>
+              <div class="edhr-field-audit-detail__value">
+                {{ formatEdhrDateTime(detail.signature.businessOccurredAt) }}
               </div>
             </div>
             <div class="edhr-field-audit-detail__summary-item">
@@ -194,7 +211,7 @@
                 }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="签名" width="130">
+            <el-table-column :label="isDraft ? '草稿活动' : '签名'" width="130">
               <template #default="{ row }">
                 <div>{{ row.signatureId || '--' }}</div>
                 <div class="edhr-field-audit-detail__muted">{{ FIELD_CHANGE_ACTION_LABEL }}</div>
@@ -210,27 +227,27 @@
           <el-collapse-item title="技术证据" name="technical-evidence">
             <div class="edhr-field-audit-detail__technical-content">
               <div>
-                <div class="edhr-field-audit-detail__technical-title">签名与校验明细</div>
+                <div class="edhr-field-audit-detail__technical-title">
+                  {{ isDraft ? '草稿与校验明细' : '签名与校验明细' }}
+                </div>
                 <el-descriptions :column="2" border>
-                  <el-descriptions-item label="签名编号">
+                  <el-descriptions-item :label="isDraft ? '活动编号' : '签名编号'">
                     {{ detail.signature?.signatureId || '--' }}
                   </el-descriptions-item>
-                  <el-descriptions-item label="签名动作">{{
-                    FIELD_CHANGE_ACTION_LABEL
-                  }}</el-descriptions-item>
-                  <el-descriptions-item label="动作码">{{
-                    FIELD_CHANGE_ACTION_CODE
-                  }}</el-descriptions-item>
-                  <el-descriptions-item label="签名方式">
-                    {{ detail.signature?.signatureMode || '--' }}
+                  <el-descriptions-item label="变更动作">
+                    {{ FIELD_CHANGE_ACTION_LABEL }}
                   </el-descriptions-item>
-                  <el-descriptions-item label="签名人">
+                  <el-descriptions-item label="动作码">{{ FIELD_CHANGE_ACTION_CODE }}</el-descriptions-item>
+                  <el-descriptions-item :label="isDraft ? '保存方式' : '签名方式'">
+                    {{ isDraft ? '草稿会话保存' : credentialLabel }}
+                  </el-descriptions-item>
+                  <el-descriptions-item :label="isDraft ? '保存人' : '签名人'">
                     {{ detail.signature?.actorName || '--' }}
                   </el-descriptions-item>
-                  <el-descriptions-item label="密码验证">
-                    {{ detail.signature?.passwordVerified === true ? '通过' : '未通过' }}
+                  <el-descriptions-item v-if="!isDraft && detail.signature" label="凭据验证">
+                    {{ detail.signature.passwordVerified ? '通过' : '未通过' }}
                   </el-descriptions-item>
-                  <el-descriptions-item label="签名时间">
+                  <el-descriptions-item :label="isDraft ? '保存时间' : '签署时间'">
                     {{ formatEdhrDateTime(detail.signature?.signedAt) }}
                   </el-descriptions-item>
                   <el-descriptions-item label="校验状态">
@@ -281,17 +298,17 @@
                     }}</div>
                   </div>
                   <div class="edhr-field-audit-detail__evidence-item">
-                    <div class="edhr-field-audit-detail__label">签名挑战哈希</div>
+                    <div class="edhr-field-audit-detail__label">
+                      {{ isDraft ? '活动挑战哈希' : '签名挑战哈希' }}
+                    </div>
                     <div class="edhr-field-audit-detail__value">
-                      {{
-                        detail.signature?.signatureChallengeHash ||
-                        detail.auditBatch?.signatureChallengeHash ||
-                        '--'
-                      }}
+                      {{ detail.signature?.signatureChallengeHash || '--' }}
                     </div>
                   </div>
                   <div class="edhr-field-audit-detail__evidence-item">
-                    <div class="edhr-field-audit-detail__label">签名投影哈希</div>
+                    <div class="edhr-field-audit-detail__label">
+                      {{ isDraft ? '活动投影哈希' : '签名投影哈希' }}
+                    </div>
                     <div class="edhr-field-audit-detail__value">
                       {{ detail.auditBatch?.signatureProjectionHash || '--' }}
                     </div>
@@ -344,6 +361,13 @@ const verifyLoading = ref(false)
 const loadError = ref('')
 const verificationError = ref('')
 const detail = ref<EdhrFieldAuditDetailRespVO>()
+const isDraft = computed(() => detail.value?.signature?.signatureMode === 'DRAFT_SESSION')
+const credentialLabel = computed(() => {
+  const mode = detail.value?.signature?.signatureMode
+  if (mode === 'PASSWORD') return '密码'
+  if (mode === 'PIN') return 'PIN 码'
+  return '未识别的凭据'
+})
 const loadedDetailQueryKey = ref('')
 const fieldAuditDetailTechnicalEvidenceNames = ref<string[]>([])
 const FIELD_CHANGE_ACTION_LABEL = '字段变更'

@@ -100,6 +100,7 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
     public static String hashRequest(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command) {
         ObjectNode root = JsonNodeFactory.instance.objectNode();
         root.put("executionId", requireNonNull(command.getExecutionId(), "executionId"));
+        root.put("workTaskId", command.getWorkTaskId());
         putRequired(root, "idempotencyKey", command.getIdempotencyKey());
         putRequired(root, "baseCellValuesHash", command.getBaseCellValuesHash());
         root.put("baseFieldAuditRevision", requireNonNull(command.getBaseFieldAuditRevision(), "baseFieldAuditRevision"));
@@ -121,6 +122,7 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
                                                 Long actorId) {
         ObjectNode root = JsonNodeFactory.instance.objectNode();
         root.put("executionId", requireNonNull(command.getExecutionId(), "executionId"));
+        root.put("workTaskId", command.getWorkTaskId());
         putRequired(root, "idempotencyKey", command.getIdempotencyKey());
         putRequired(root, "baseCellValuesHash", command.getBaseCellValuesHash());
         root.put("baseFieldAuditRevision", requireNonNull(command.getBaseFieldAuditRevision(), "baseFieldAuditRevision"));
@@ -148,13 +150,18 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
         putRequired(root, "signatureMode", projection.getSignatureMode());
         root.put("passwordVerified", Boolean.TRUE.equals(projection.getPasswordVerified()));
         putRequired(root, "signedAt", formatChangedAt(projection.getSignedAt()));
-        putRequiredAllowEmpty(root, "selectedSignedAt", formatOptionalChangedAt(projection.getSelectedSignedAt()));
-        putRequiredAllowEmpty(root, "signatureDisplayAt", formatOptionalChangedAt(projection.getSignatureDisplayAt()));
-        putRequiredAllowEmpty(root, "signatureTimeMode", projection.getSignatureTimeMode());
-        putRequiredAllowEmpty(root, "selectedTimeZone", projection.getSelectedTimeZone());
-        putRequiredAllowEmpty(root, "selectedTimeReason", projection.getSelectedTimeReason());
-        putRequiredAllowEmpty(root, "selectedTimePolicyVersion", projection.getSelectedTimePolicyVersion());
-        putRequiredAllowEmpty(root, "selectedTimeAuditHash", projection.getSelectedTimeAuditHash());
+        if (MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_DRAFT_SESSION.equals(projection.getSignatureMode())) {
+            putRequiredAllowEmpty(root, "selectedSignedAt", formatOptionalChangedAt(projection.getSelectedSignedAt()));
+            putRequiredAllowEmpty(root, "signatureDisplayAt", formatOptionalChangedAt(projection.getSignatureDisplayAt()));
+            putRequiredAllowEmpty(root, "signatureTimeMode", projection.getSignatureTimeMode());
+            putRequiredAllowEmpty(root, "selectedTimeZone", projection.getSelectedTimeZone());
+            putRequiredAllowEmpty(root, "selectedTimeReason", projection.getSelectedTimeReason());
+            putRequiredAllowEmpty(root, "selectedTimePolicyVersion", projection.getSelectedTimePolicyVersion());
+            putRequiredAllowEmpty(root, "selectedTimeAuditHash", projection.getSelectedTimeAuditHash());
+        } else {
+            // 正式签名取统一事实中的两种时间。草稿会话元数据不属于正式签名。
+            putRequiredAllowEmpty(root, "businessOccurredAt", formatOptionalChangedAt(projection.getBusinessOccurredAt()));
+        }
         putRequired(root, "reasonCategory", projection.getReasonCategory());
         putRequired(root, "reasonText", projection.getReasonText());
         root.put("auditBatchId", requireNonNull(projection.getAuditBatchId(), "auditBatchId"));

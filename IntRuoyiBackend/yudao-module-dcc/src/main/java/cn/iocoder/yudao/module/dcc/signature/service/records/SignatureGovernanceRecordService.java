@@ -10,6 +10,10 @@ public interface SignatureGovernanceRecordService {
 
     SignatureGovernanceRecordEvidence getEvidence(String globalId);
 
+    record PdfEntry(Long signatureId, java.util.Map<String, Object> fileFields) {}
+
+    byte[] exportRecordsPdf(java.util.List<PdfEntry> entries);
+
     SignatureGovernanceRecordPdfArtifact exportRecordPdf(String globalId);
 
 }

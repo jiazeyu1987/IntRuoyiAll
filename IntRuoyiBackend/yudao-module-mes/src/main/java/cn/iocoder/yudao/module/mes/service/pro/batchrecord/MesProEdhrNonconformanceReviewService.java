@@ -30,6 +30,10 @@ public interface MesProEdhrNonconformanceReviewService {
 
     MesProEdhrNonconformanceReviewRespVO create(MesProEdhrNonconformanceReviewCreateReqVO reqVO);
 
+    /** Uses the completed market rejection signature inside the same release transaction. */
+    MesProEdhrNonconformanceReviewRespVO createFromMarketReleaseRejection(
+            MesProEdhrNonconformanceReviewCreateReqVO reqVO, Long releaseTransactionId, Long signatureId);
+
     MesProEdhrNonconformanceReviewRespVO assignReviewer(Long id, Long qaReviewerUserId);
 
     List<MesProEdhrNonconformanceReviewActiveOrderRespVO> listActiveOrderCandidates();

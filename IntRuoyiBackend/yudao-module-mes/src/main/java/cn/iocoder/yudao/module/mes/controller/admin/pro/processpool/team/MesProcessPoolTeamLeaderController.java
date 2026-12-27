@@ -1305,6 +1305,7 @@ public class MesProcessPoolTeamLeaderController {
             MesTeamLeaderActiveOrderDetail.InputMaterialDetail material) {
         return new MesTeamLeaderActiveOrderDetailRespVO.InputMaterialDetail()
                 .setSourceMatchWarning(material.getSourceMatchWarning())
+                .setRouteOutputProcessNames(material.getRouteOutputProcessNames())
                 .setMaterialId(material.getMaterialId())
                 .setMaterialCode(material.getMaterialCode())
                 .setMaterialName(material.getMaterialName())

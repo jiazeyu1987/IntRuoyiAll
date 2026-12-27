@@ -1,4 +1,7 @@
 import test from 'node:test'
+import { createSignature } from '../src/components/SignatureCredentialInput/signatureTime.ts'
+import { createSecureUuid } from '../src/utils/uuid.ts'
+import { receiptQuery, beginProductionWrite, finishProductionWrite, isUncertainWrite, batchInterruption } from '../src/views/mes/pro/feedback/frontlineRecovery.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -38,15 +41,20 @@ const extract = (file, names) => {
 }
 const ref = value => ({ value })
 const flush = () => new Promise(setImmediate)
+const errorMessages = {}
+run(read('src/config/axios/errorCode.ts').replace('export default', 'globalThis.errorCode ='), errorMessages)
+run(withoutImports(read('src/utils/errorMessage.ts')).replaceAll('export const ', 'const ') +
+  '\nObject.assign(globalThis, { toChineseErrorMessage, localizeRequestError })', errorMessages)
 const network = (ports = {}) => {
   const notices = [], pending = [], all = []
   const runtime = {
     axios, Error, Promise, Response, console: { log() {}, error() {} },
     config: { result_code: 200, base_url: '/test-only', request_timeout: 30000, default_headers: 'application/json' },
+    authContextRevision: { value: 0 },
     qs: { stringify: () => '' }, getAccessToken: () => '', getRefreshToken: () => '', getTenantId: () => '1', getVisitTenantId: () => '',
     removeToken() {}, setRefreshedToken() {}, deleteUserCache() {},
     ApiEncrypt: { getEncryptHeader: () => 'x-test-encryption' },
-    errorCode: { default: 'business failure' }, useI18n: () => ({ t: key => key }),
+    ...errorMessages, useI18n: () => ({ t: key => key }),
     ElMessage: { error: x => notices.push(x), warning: x => notices.push(x) },
     ElNotification: { error: x => notices.push(x) }, ElMessageBox: { confirm: () => Promise.reject(Error('not authorized in test')) },
     window: { location: { href: '/test', pathname: '/test', search: '' } },
@@ -55,12 +63,15 @@ const network = (ports = {}) => {
   run(withoutImports(read('src/utils/errorMessage.ts')).replace(/export const /g, 'const '), runtime)
   const source = withoutImports(read('src/config/axios/service.ts')).replace(/import\.meta\.env\.VITE_APP_TENANT_ENABLE/g, '"false"')
     .replace(/export const /g, 'const ').replace(/export \{ service \}/, 'globalThis.service = service')
+  run(withoutImports(read('src/utils/serviceAvailability.ts')).replaceAll('export const ', 'const '), runtime)
   run(source, runtime)
   runtime.service.defaults.adapter = config => new Promise((resolve, reject) => {
     const item = {
       config,
       success: data => resolve({ config, data: { code: 200, data }, headers: {}, status: 200, statusText: 'OK', request: {} }),
       unauthorized: () => resolve({ config, data: { code: 401, msg: 'expired access token' }, headers: {}, status: 200, statusText: 'OK', request: {} }),
+      businessFailure: details => resolve({ config, data: { code: 1001, msg: '正式放行失败', details },
+        headers: {}, status: 200, statusText: 'OK', request: {} }),
       fail: kind => {
         if (kind === 'business' || kind === 'business500' || kind === 'business901') resolve({ config, data: { code: kind === 'business901' ? 901 : kind === 'business500' ? 500 : 1001, msg: 'formal business rejection' }, headers: {}, status: 200, statusText: 'OK', request: {} })
         else {
@@ -106,7 +117,7 @@ const handlerHarness = (target = 'center', n = network()) => {
     buildApprovalCenterRouteStateKey: () => key, completeApprovalWrite, getList: async () => true, loadError: ref(''),
     actionLoading: ref(false), actionError: ref(''), actionMode: ref('approve'), actionForm: { password: 'pw', comment: 'reason', rejectReason: 'reason' },
     detail: ref({ id: 11, executionId: 11, processInstanceId: 'bpm1', approvalSnapshotId: 12, approvalSnapshotHash: 'hash', bpmTaskId: 'task1', batchExecutionId: 4, status: 'OPEN', level: 'CRITICAL', canTransferToNcr: true }),
-    workTaskId: ref('11'), actionDialogVisible: ref(true), approvalActionGuard: guard, resolveActionDisabledReason: () => '', buildSignatureTimePayload: () => ({}),
+    workTaskId: ref('11'), actionDialogVisible: ref(true), approvalActionGuard: guard, resolveActionDisabledReason: () => '',
     props: { readonly: false }, selectedCritical: ref([{ id: 11, batchExecutionId: 4 }]), isCriticalOpen: () => true,
     batchNcrLoading: ref(false), batchNcrVisible: ref(true), batchNcrGuard: guard, batchNcrForm: { nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '' },
     ncrCreateLoading: ref(false), ncrCreateVisible: ref(true), ncrCreateGuard: guard, ncrCreateError: ref(''), ncrCreateForm: { nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '', idempotencyKey: 'request1' },
@@ -149,8 +160,86 @@ for(const name of ['frontlineSubmit','submitFrontlinePqcInspection','getFrontlin
 const correctionHarness=(mode='production')=>{const authEffects=[];const h=handlerHarness('center',network({removeToken:()=>authEffects.push('remove'),deleteUserCache:()=>authEffects.push('delete'),ElMessageBox:{confirm:()=>{authEffects.push('confirm');return Promise.resolve()}}})),r=h.runtime;Object.assign(r,{...loadApi('src/api/mes/pro/processpool/frontlineReturnCorrection.ts',h.n.request),computed:f=>({get value(){return f()}}),ref,createSignature:()=>({capture:()=>({})}),props:{mode},checkPermi:()=>true,router:r.router||{currentRoute:{value:{fullPath:'route1'}}},watch:()=>{},onBeforeUnmount:()=>{},onDeactivated:()=>{},defineProps:()=>({mode}),defineEmits:()=>()=>{},defineExpose:()=>{}});let s=read('src/views/mes/pro/feedback/FrontlineReturnCorrectionPanel.vue');s=s.slice(s.indexOf('>',s.indexOf('<script'))+1,s.indexOf('</script>'));s=withoutImports(s)+'\nObject.assign(globalThis,{open,choose,resubmit,resetContext,visible,busy,draft,result,rows,password,errorText,reason,seed:()=>{originalValues="old"}})';r.useApprovalCenterInvalidationStore=()=>r.approvalInvalidation;r.useRouter=()=>r.router;run(s,r);return {...h,authEffects}};
 for(const mode of ['production','pqc'])for(const action of ['open','choose','resubmit'])for(const context of ['current','session','route','close','switch'])for(const kind of ['success','business','http','timeout','unauthorized'])test('actual correction '+mode+'/'+action+'/'+context+'/'+kind,async()=>{const h=correctionHarness(mode),r=h.runtime,row={returnTaskId:'11',eventId:12,activeOrderId:13,rejectedReviewId:14,expectedRevisionId:15},detail={row,...(mode==='production'?{production:{outputQuantity:2,materialDetails:[],lossDetails:[],deviceParameterReadings:[]}}:{pqc:{actualInspectionQuantity:2,scrapQuantity:0,items:[]}})};r.visible.value=true;r.draft.value=detail;r.password.value='pw';r.reason.value='reason';r.seed();const p=r[action](row),item=await h.n.next();if(context==='session')h.change('session');if(context==='route')r.router.currentRoute.value.fullPath='new';if(['close','switch'].includes(context))r.resetContext();if(context!=='current'){r.password.value='new password';r.errorText.value='new error';r.busy.value=true;r.draft.value={newDraft:true}};if(kind==='success')item.success(action==='open'?[row]:action==='choose'?detail:{eventId:12,revisionId:16,changes:[{fieldName:'outputQuantity'}]});else if(kind==='unauthorized')item.unauthorized();else item.fail(kind);await p;if(context!=='current'){assert.equal(r.password.value,'new password');assert.equal(r.errorText.value,'new error');assert.equal(r.busy.value,true);assert.equal(r.draft.value.newDraft,true);assert.deepEqual(h.authEffects,[])}else if(kind!=='success'){assert.ok(r.errorText.value);assert.equal(r.busy.value,false)}assert.equal(h.n.notices.length,0);assert.equal(h.events.length,action==='resubmit'&&kind==='success'&&context!=='session'?1:0)});
 
-const frontlineHarness=(kind)=>{const h=handlerHarness('center',network({ElMessageBox:{confirm:()=>Promise.resolve()}})),r=h.runtime;Object.assign(r,{ProFeedbackApi:feedbackApi(h.n),hasReturnNotification:ref(false),payloadLoading:ref(false),productionSubmitReadPending:ref(false),productionSubmitReceipts:createFormalWriteReceiptState(),submitConfirmationOpen:ref(false),productionSubmitSuccessOpen:ref(false),productionActionInProgress:ref(false),productionSubmitContextKey:()=> 'original-key',productionSubmitGuard:{capture:()=>{const key=r.approvalInvalidation.syncSession().key;const route=r.buildApprovalCenterRouteStateKey();return ()=>r.approvalInvalidation.isCurrent(key)&&route===r.buildApprovalCenterRouteStateKey()}},assertProductionSubmissionReady:()=>[],draft:{fieldValues:{}},buildProductionFieldValues:()=>({}),assertFormalPayloadContext:()=>{},buildFrontlineTemplatePayload:()=>({}),context:{},requestProductionFormalSubmitConfirmation:async()=>true,buildProductionFormalSubmitConfirmation:()=>({}),buildFrontlineFormalSubmitPayload:()=>({processPoolContext:{activeOrderId:13}}),productionSignaturePassword:ref('pw'),productionSubmitReceiptRevision:ref(0),rememberProductionMaterialDeviceDrafts:()=>{},resetProductionSubmissionDraft:()=>{},openProductionSubmitSuccessDialog:()=>h.notices.push('success'),showParameterAuditWarning:()=>{},clearFrontlineError:()=>{},refreshProductionSelectedProcessSubmittedQuantity:async()=>true,showFrontlineError:e=>h.notices.push(String(e)),isInitialHandoffBlocked:ref(false),pqcSubmitResultUncertain:ref(false),pqcSignaturePassword:ref('pw'),pqcSubmitGuard:{capture:()=>{const key=r.approvalInvalidation.syncSession().key;const route=r.buildApprovalCenterRouteStateKey();return ()=>r.approvalInvalidation.isCurrent(key)&&route===r.buildApprovalCenterRouteStateKey()}},assertPqcFormalSubmissionReady:()=>{},assertPqcSignatureAndQuantityReady:()=>{},assertPqcCurrentProcessAllMethodSubmissionReady:()=>{},cloneDeep:x=>structuredClone(x),buildPqcInspectionSubmitPayloads:()=>[{pqcTaskId:14}],pqcMethodKey:(key,p)=>key+':'+p.pqcTaskId,pqcMethodWrites:new Set(),pqcUncertainMethods:new Set(),pqcMethodReceipts:new Map(),pqcActionInProgress:ref(false),recoverPqcSubmitReceiptAfterUncertainError:async()=>false,resetPqcSubmissionDrafts:()=>{}});run(extract('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue',[kind==='production'?'handleProductionFormalSubmit':'handleConfirmPqcSubmit']),r);return h};
-for(const mode of ['production','pqc'])for(const context of ['current','route','session'])for(const kind of ['success','business','http','unauthorized'])test('actual frontline handler wrapper Axios '+mode+'/'+context+'/'+kind,async()=>{const h=frontlineHarness(mode),r=h.runtime,p=r[mode==='production'?'handleProductionFormalSubmit':'handleConfirmPqcSubmit'](),item=await h.n.next();if(context!=='current')h.change(context);if(kind==='success')item.success({pqcEventId:16});else if(kind==='unauthorized')item.unauthorized();else item.fail(kind);await p;assert.equal(h.events.length,kind==='success'&&context!=='session'?1:0);assert.equal(h.n.notices.length,0);if(context!=='current')assert.equal(h.notices.length,0)});
+const frontlineFixtureTime = '2026-10-06T04:05:06'
+const frontlineHarness = kind => {
+  const h = handlerHarness('center', network({ ElMessageBox: { confirm: () => Promise.resolve() } }))
+  const r = h.runtime
+  const guard = { capture: () => {
+    const key = r.approvalInvalidation.syncSession().key
+    const route = r.buildApprovalCenterRouteStateKey()
+    return () => r.approvalInvalidation.isCurrent(key) && route === r.buildApprovalCenterRouteStateKey()
+  } }
+  const storage = new Map()
+  const fields = createSignature()
+  fields.bind(() => ({ signatureBusinessOccurredAt: frontlineFixtureTime }))
+  Object.assign(r, {
+    ProFeedbackApi: feedbackApi(h.n), hasReturnNotification: ref(false), payloadLoading: ref(false),
+    showingProductionReturn: ref(false), returnReadPending: ref(false), productionProcessLoading: ref(false),
+    productionReceiptUncertain: ref(false), productionSubmitReadPending: ref(false),
+    productionSubmitReceipts: createFormalWriteReceiptState(), submitConfirmationOpen: ref(false),
+    productionSubmitSuccessOpen: ref(false), productionActionInProgress: ref(false),
+    productionSubmitContextKey: () => 'original-key', productionSubmitGuard: guard,
+    assertProductionSubmissionReady: () => [], draft: { fieldValues: {} }, buildProductionFieldValues: () => ({}),
+    assertFormalPayloadContext() {}, buildFrontlineTemplatePayload: () => ({}), context: {},
+    requestProductionFormalSubmitConfirmation: async () => fields.capture(),
+    buildProductionFormalSubmitConfirmation: () => ({}),
+    buildFrontlineFormalSubmitPayload: () => ({ processPoolContext: { activeOrderId: 13 },
+      actualEmployeeId: 7, processPoolSubmissionIdempotencyKey: 'test-request' }),
+    productionSignaturePassword: ref('pw'), productionSubmitReceiptRevision: ref(0),
+    quantityDraftId: ref(), quantityDraftMessage: ref(''), productionReceiptKey: () => 'test-receipt',
+    receiptQuery, beginProductionWrite, finishProductionWrite, isUncertainWrite, batchInterruption,
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key) },
+    rememberProductionMaterialDeviceDrafts() {}, resetProductionSubmissionDraft() {},
+    openProductionSubmitSuccessDialog: () => h.notices.push('success'), showParameterAuditWarning() {},
+    clearFrontlineError() {}, refreshProductionSelectedProcessSubmittedQuantity: async () => true,
+    showFrontlineError: error => h.notices.push(String(error)), isInitialHandoffBlocked: ref(false),
+    deviceState: { selectedEmployee: { userId: 7 } }, pqcFields: fields, pqcSubmitResultUncertain: ref(false),
+    pqcRowSignatureTaskId: ref(), pqcBatchSignatureTaskIds: ref([]), pqcBatchSignedCount: ref(0),
+    pqcSignatureDialogVisible: ref(true), nextPqcProcess: ref(), allSwitchablePqcProcessOptions: ref([]),
+    pqcSignaturePassword: ref('pw'), pqcSubmitGuard: guard, assertPqcFormalSubmissionReady() {},
+    assertPqcSignatureAndQuantityReady() {}, assertPqcCurrentProcessAllMethodSubmissionReady() {},
+    assertPqcCurrentProcessInspectionDisplayFieldsReady() {}, cloneDeep: x => structuredClone(x),
+    buildPqcInspectionSubmitPayloads: () => [{ pqcTaskId: 14, activeOrderId: 13, actualEmployeeId: 7 }],
+    pqcMethodKey: (key, p) => key + ':' + p.pqcTaskId, pqcMethodWrites: new Set(),
+    pqcUncertainMethods: new Set(), pqcMethodReceipts: new Map(), pqcActionInProgress: ref(false),
+    savePendingInspectionDrafts: inputs => inputs.map(() => []), recoverPqcSubmitReceiptAfterUncertainError: async () => false,
+    resetPqcSubmissionDrafts() {}, resetPqcBatchSignatureState() {}, syncPqcSubmissionReceipts() {},
+    syncPqcSubmittedInspectionInBackground() {}, cleanupPqcReturnQueryAfterSubmit() {},
+    FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' }
+  })
+  const methods = kind === 'production' ? ['requireProductionReceipt', 'handleProductionFormalSubmit'] : ['handleConfirmPqcSubmit']
+  run(extract('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', methods), r)
+  return h
+}
+for (const mode of ['production', 'pqc']) for (const context of ['current', 'route', 'session'])
+  for (const kind of ['success', 'business', 'http', 'unauthorized']) {
+    test('actual frontline handler wrapper Axios ' + mode + '/' + context + '/' + kind, async () => {
+      const h = frontlineHarness(mode)
+      const promise = h.runtime[mode === 'production' ? 'handleProductionFormalSubmit' : 'handleConfirmPqcSubmit']()
+      const item = await h.n.next().catch(error => {
+        throw new Error([error.message, ...h.notices].join(' / '), { cause: error })
+      })
+      assert.equal(item.config.headers.get('X-Signature-Business-Time'), frontlineFixtureTime)
+      assert.equal(Object.hasOwn(JSON.parse(item.config.data), 'signatureBusinessOccurredAt'), false)
+      if (context !== 'current') h.change(context)
+      if (kind === 'success') item.success(mode === 'production'
+        ? { processPoolEventId: 16, submissionStatus: 'SUBMITTED' }
+        : { pqcTaskId: 14, pqcEventId: 16, signatureId: 17, serverSubmitTime: 100 })
+      else if (kind === 'unauthorized') item.unauthorized()
+      else item.fail(kind)
+      if (mode === 'production' && context === 'current' && kind === 'http') {
+        const lookup = await h.n.next()
+        assert.match(lookup.config.url, /frontline\/submit-receipt$/)
+        assert.equal(JSON.parse(lookup.config.data).processPoolSubmissionIdempotencyKey, 'test-request')
+        lookup.fail('http')
+      }
+      await promise
+      assert.equal(h.events.length, kind === 'success' && context !== 'session' ? 1 : 0)
+      assert.equal(h.n.notices.length, 0)
+      if (context !== 'current') assert.equal(h.notices.length, 0)
+    })
+  }
 
 for (const stale of [false, true]) test(`actual frontlineSubmit refresh await context recheck and queued replay: stale=${stale}`, async () => {
   let finishRefresh, current = true
@@ -324,12 +413,18 @@ const paginationListHarness = () => {
     return [name, expression]
   }))
   let paginationPromise
-  const child = { computed, props: { get page() { return r.queryParams.pageNo }, get limit() { return r.queryParams.pageSize }, get total() { return r.total.value } },
-    saveRememberedPageSize: () => {}, emit: (name, payload) => run(forwarding[name], { $event: payload, $emit: (name, payload) => {
+  assert.match(read('src/views/approval-center/index.vue'), /<UnifiedListTemplate\b[^>]*\bserver-filter\s/)
+  const listTemplate = {
+    props: { serverFilter: true }, localRowsEnabled: vueRef(false), localFilterActive: vueRef(false),
+    emit(name, payload) {
       if (name === 'update:page') r.queryParams.pageNo = payload
       if (name === 'update:limit') r.queryParams.pageSize = payload
       if (name === 'pagination') paginationPromise = r.handlePagination(payload)
-    } }) }
+    }
+  }
+  run(extract('src/components/UnifiedListTemplate/index.vue', Object.values(forwarding)), listTemplate)
+  const child = { computed, props: { get page() { return r.queryParams.pageNo }, get limit() { return r.queryParams.pageSize }, get total() { return r.total.value } },
+    saveRememberedPageSize: () => {}, emit: (name, payload) => listTemplate[forwarding[name]](payload) }
   run(extract('src/components/Pagination/index.vue', ['currentPage', 'pageSize', 'handleCurrentChange', 'handleSizeChange']), child)
   return { ...h, authEffects, user, dispose: () => r.approvalInvalidation.$dispose(),
     page: value => { child.currentPage.value = value; child.handleCurrentChange(value); return paginationPromise },
@@ -371,7 +466,9 @@ for (const change of ['page', 'size', 'queryABA', 'route', 'session'])
           assertPendingList(h)
           settleList(oldItem, oldKind, 'old'); await old; assertPendingList(h)
           if (middle) { settleList(middleItem, oldKind, 'middle'); await middle; assertPendingList(h) }
-          settleList(currentItem, currentKind); await current
+          settleList(currentItem, currentKind)
+          if (currentKind === 'business') await assert.rejects(current, { code: 1001 })
+          else await current
           assert.equal(r.loading.value, false)
           assert.deepEqual(h.authEffects, []); assert.deepEqual(h.n.notices, [])
           if (currentKind === 'success') {
@@ -391,7 +488,9 @@ for (const kind of ['success', 'business']) test('R6 same semantic real Paginati
     const second = h.page(1)
     assert.ok(r.listUiGeneration > firstGeneration, 'new UI owner is independent of shared request owner')
     assert.equal(h.n.all.length, 1); assert.equal(item.config.isRequestContextCurrent(), true)
-    assertPendingList(h); settleList(item, kind); await Promise.all([first, second])
+    assertPendingList(h)
+    settleList(item, kind)
+    await Promise.all([first, kind === 'business' ? assert.rejects(second, { code: 1001 }) : second])
     assert.equal(r.loading.value, false); assert.deepEqual(h.authEffects, []); assert.deepEqual(h.n.notices, [])
     if (kind === 'success') { assert.deepEqual([...r.list.value], ['fresh']); assert.equal(r.loadError.value, ''); assert.deepEqual(h.notices, []) }
     else { assert.equal(r.list.value.length, 0); assert.ok(r.loadError.value); assert.equal(h.notices.length, 1) }
@@ -401,7 +500,8 @@ for (const oldKind of ['success', 'business', 'unauthorized']) test('R6 old Pagi
   const h = paginationListHarness(), r = h.runtime
   try {
     const old = h.page(1), oldItem = await h.n.next(), current = h.page(2), currentItem = await h.n.next()
-    settleList(currentItem, 'business'); await current
+    settleList(currentItem, 'business')
+    await assert.rejects(current, { code: 1001 })
     const error = r.loadError.value, notices = [...h.notices]
     assert.ok(error); assert.equal(r.loading.value, false)
     settleList(oldItem, oldKind, 'old'); await old
@@ -411,7 +511,7 @@ for (const oldKind of ['success', 'business', 'unauthorized']) test('R6 old Pagi
   } finally { h.dispose() }
 })
 
-// R7 additions only. The original 39946-byte test prefix remains intact.
+// R7: exercise approval handlers with the Vue renderer.
 const r7Vue = await import('vue')
 const r7CryptoJS = (await import('crypto-js')).default
 const { createHash: r7CreateHash } = await import('node:crypto')
@@ -442,11 +542,10 @@ const r7Host = () => {
   return { renderer, root: element('root') }
 }
 const r7Body = item => typeof item.config.data === 'string' ? JSON.parse(item.config.data) : item.config.data
-const r7BackendHash = data => {
-  const action = data.rejectReason !== undefined ? 'REJECT' : 'APPROVE'
-  const fields = [action, data.applicationId, data.pqcReleaseWorkTaskId, String(data.expectedVersion), '7',
-    action === 'APPROVE' ? data.approvalOpinion ?? null : data.rejectReason,
-    action === 'APPROVE' ? data.udiControlDocumentNo : null]
+const r7BackendHash = (data, completedAt, actorId = '7') => {
+  const fields = ['APPROVE', data.applicationId, data.pqcReleaseWorkTaskId, String(data.expectedVersion), actorId,
+    data.approvalOpinion ?? null]
+  if (completedAt !== undefined) fields.push(completedAt, 'Asia/Shanghai')
   const hash = r7CreateHash('sha256')
   for (const field of fields) {
     const encoded = field === null ? null : Buffer.from(field, 'utf8'), size = Buffer.alloc(4)
@@ -455,525 +554,23 @@ const r7BackendHash = data => {
   }
   return hash.digest('hex')
 }
-const r7DecisionReceipt = item => {
-  const data = r7Body(item), reject = data.rejectReason !== undefined
-  return {
-    applicationId: data.applicationId, pqcReleaseWorkTaskId: data.pqcReleaseWorkTaskId,
-    decision: reject ? 'REJECT' : 'APPROVE', status: reject ? 'PQC_RELEASE_REJECTED' : 'REPORT_UPLOAD_PENDING',
-    version: data.expectedVersion + 1, decidedBy: '7', decisionIdempotencyKey: data.idempotencyKey,
-    decisionPayloadHash: r7BackendHash(data), udiControlDocumentNo: data.udiControlDocumentNo,
-    rejectReason: data.rejectReason, batchExecutionId: '999',
-    reportUploadTasks: reject ? [] : [1, 2, 3, 4].map(i => ({ nodeType: 'report' + i, batchTaskId: String(100 + i), workTaskId: String(200 + i) }))
-  }
-}
-const r7Harness = (branch, networkPorts = {}, validation = null, sharedNetwork = null) => {
-  const authEffects = [], confirmation = r7Deferred(), ui = [], acceptedEvents = [], publishAttempts = []
-  const n = sharedNetwork || network({
-    removeToken: () => authEffects.push('removeToken'), deleteUserCache: () => authEffects.push('deleteCache'),
-    setRefreshedToken: () => authEffects.push('setToken'),
-    ElMessageBox: { confirm: () => { authEffects.push('confirm'); return confirmation.promise } }, ...networkPorts
-  })
-  const identity = reactive({ tenant: '1', logged: true, user: '7' })
-  const user = reactive({ getUser: { id: '7' } })
-  const storePorts = { computed, ref: vueRef, watch, defineStore, createApprovalInvalidationState,
-    getAccessToken: () => identity.logged ? 'test-only-access' : '', getTenantId: () => identity.tenant,
-    getVisitTenantId: () => '', useUserStore: () => user }
-  setActivePinia(createPinia())
-  run(withoutImports(read('src/store/modules/approvalCenterInvalidation.ts')).replace('export const ', 'const ') +
-    '\nglobalThis.factory = useApprovalCenterInvalidationStore', storePorts)
-  const invalidation = storePorts.factory()
-  const publish = invalidation.publishEdhrSuccess
-  invalidation.publishEdhrSuccess = event => {
-    const previous = invalidation.revision('EDHR', 'TODO')
-    publishAttempts.push(event); publish(event)
-    if (invalidation.revision('EDHR', 'TODO') > previous) acceptedEvents.push(event)
-  }
-  const route = reactive({ fullPath: '/original' }), task = {
-    id: '90071992547409931', taskType: 'PQC_PRODUCTION_RELEASE', businessScopeType: 'PRODUCTION_RELEASE',
-    businessScopeId: '90071992547409932', version: 3, batchExecutionId: '', executionId: '901', sourceExecutionId: '902', routeProcessId: '903'
-  }
-  const pendingReceipt = { applicationId: task.businessScopeId, pqcReleaseWorkTaskId: task.id, status: 'PQC_RELEASE_PENDING', version: 3 }
-  const r = {
-    Error, Object, String, Number, Date, Math, console, Promise, TextEncoder, Uint8Array, DataView,
-    crypto: globalThis.crypto, CryptoJS: r7CryptoJS,
-    ref: vueRef, reactive, watch, computed, onBeforeUnmount: r7Vue.onBeforeUnmount, onDeactivated: r7Vue.onDeactivated,
-    createFormalActionGuard, createFormalWriteReceiptState, approvalInvalidation: invalidation, route,
-    message: { error: x => ui.push(['error', String(x)]), success: x => ui.push(['success', String(x)]), warning: x => ui.push(['warning', String(x)]) },
-    resolveErrorMessage: (error, text) => error?.response?.data?.msg || error?.message || text,
-    loading: vueRef(false), loadError: vueRef(''), list: vueRef([]), total: vueRef(0),
-    activeTab: vueRef('todo'), stats: reactive({ todoCount: 0 }), buildQuery: () => ({ pageNo: 1, pageSize: 10 }), resolveMyPageStatus: () => 'TODO',
-    ...loadApi('src/api/mes/pro/edhr/workTask.ts', n.request),
-    ...loadApi('src/api/mes/pro/edhr/nonconformanceReview.ts', n.request),
-    ...loadApi('src/api/mes/pro/productionRelease/index.ts', n.request),
-    ProFeedbackApi: feedbackApi(n),
-    deviceState: reactive({ selectedActiveOrder: { activeOrderId: 13 }, selectedProcess: { activeOrderId: 13, routeId: 12, routeProcessId: 14, processId: 15 },
-      selectedEmployee: { userId: 7, systemUserId: 7 }, loadingProcesses: false, productionProcessOptions: [], processOptions: [], lastError: undefined }),
-    productionFields: { capture: () => ({}) }, rejectFields: { capture: () => ({}) },
-    payloadLoading: vueRef(false), productionSubmitSuccessOpen: vueRef(false), submitConfirmationOpen: vueRef(false), productionSignaturePassword: vueRef('test-only'),
-    hasReturnNotification: vueRef(false), draft: { fieldValues: {} }, context: {},
-    assertProductionSubmissionReady: () => [], buildProductionFieldValues: () => ({}), assertFormalPayloadContext: () => {},
-    buildFrontlineTemplatePayload: () => ({}), requestProductionFormalSubmitConfirmation: async () => true,
-    buildProductionFormalSubmitConfirmation: () => ({}), buildFrontlineFormalSubmitPayload: () => ({ processPoolContext: { activeOrderId: 13 } }),
-    rememberProductionMaterialDeviceDrafts: () => {}, resetProductionSubmissionDraft: () => {}, showParameterAuditWarning: () => {}, clearFrontlineError: () => {},
-    showFrontlineError: error => ui.push(['error', String(error)]), resolveProductionFormalSubmitConfirmation: () => { r.submitConfirmationOpen.value = false },
-    rejectLoading: vueRef(false), rejectError: vueRef(''), rejectDialogVisible: vueRef(false), selectedRejectBatch: vueRef(null),
-    rejectForm: reactive({ nonconformanceReason: 'formal reason', signaturePassword: '' }), batchListReadGeneration: 0,
-    pqcDecisionDialogVisible: vueRef(false), pqcDecisionLoading: vueRef(false), pqcDecisionSubmitting: vueRef(false),
-    pqcDecisionAction: vueRef('APPROVE'), pqcDecisionTask: vueRef(null), pqcDecisionReceipt: vueRef(null),
-    pqcDecisionBlockers: vueRef([]), pqcDecisionUncertainMessage: vueRef(''), pqcDecisionIdempotencyKey: vueRef(''),
-    pqcDecisionLockedApplicationIds: reactive(new Set()),
-    pqcDecisionForm: reactive({ signaturePassword: '', udiControlDocumentNo: '中文🔬UDI', approvalOpinion: '正式意见🔬', rejectReason: '正式拒绝原因🔬' }),
-    pqcDecisionFormRef: vueRef({ validate: () => validation?.promise ?? Promise.resolve(), clearValidate: () => {} })
-  }
-  const production = 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', board = 'src/views/mes/pro/edhr-work-task/WorkTaskBoardPage.vue'
-  const batch = 'src/views/mes/pro/edhr-batch/BatchExecutionListPage.vue'
-  const batchApi = loadApi('src/api/mes/pro/edhr/batchExecution.ts', n.request)
-  run('Object.assign(globalThis, { EDHR_BATCH_STATUS_VOIDED, EDHR_BATCH_STATUS_ARCHIVED, EDHR_BATCH_STATUS_REJECTED })', batchApi)
-  Object.assign(r, {
-    getEdhrBatchExecutionPage: batchApi.getEdhrBatchExecutionPage,
-    EDHR_BATCH_STATUS_VOIDED: batchApi.EDHR_BATCH_STATUS_VOIDED,
-    EDHR_BATCH_STATUS_ARCHIVED: batchApi.EDHR_BATCH_STATUS_ARCHIVED,
-    EDHR_BATCH_STATUS_REJECTED: batchApi.EDHR_BATCH_STATUS_REJECTED,
-    queryParams: reactive({ pageNo: 1, pageSize: 10, batchExecutionCode: ' test-batch ', workOrderCode: '', batchCode: '', productCode: '', routeCode: '', status: undefined, createTime: [], quickFilter: undefined })
-  })
-  const host = r7Host(), shown = vueRef(true)
-  const component = { name: 'R7RealProductionHandlers', setup() {
-    if (branch.startsWith('production')) {
-      const s = r7Script(production)
-      run(extract(production, ['isFrontlineProductionProcess', 'isFrontlinePqcProcess', 'isSameProcess']), r)
-      run(s.slice(s.indexOf('const productionSubmitContextKey'), s.indexOf('const pqcSubmitContextKey')) +
-        '\nObject.assign(globalThis, { productionSubmitContextKey, productionSubmitGuard, productionSubmitReceipts, productionSubmitReceiptRevision, productionSubmitReadPending, productionSubmitWritePending, productionActionInProgress })', r)
-      run(extract(production, ['refreshProductionSelectedProcessSubmittedQuantity', 'retryProductionSubmitRead', 'handleProductionFormalSubmit', 'openProductionSubmitSuccessDialog']), r)
-    } else if (branch === 'batchReject') {
-      const s = r7Script(batch)
-      run(extract(batch, ['resetRejectForm']), r)
-      run(s.slice(s.indexOf('const rejectContextGuard'), s.indexOf('const handleRejectClick')) +
-        '\nObject.assign(globalThis, { rejectContextGuard, resetRejectContext, openRejectDialog })', r)
-      run(extract(batch, ['submitRejectBatchExecution']), r)
-      run(extract(batch, ['EDHR_BATCH_EXECUTION_TRACE_ONLY_STATUSES', 'normalizeBatchStatusValue', 'isVoidedBatchExecutionStatus', 'isTraceOnlyBatchExecutionStatus', 'isVisibleBatchExecutionRow', 'normalizeBatchExecutionQuery', 'buildQuery', 'batchListReadGeneration', 'loadBatchList', 'getList']), r)
-    } else {
-      const s = r7Script(board)
-      run(extract(board, ['requireJsonLongId', 'requirePositiveVersion', 'createPqcDecisionIdempotencyKey', 'resolvePqcProductionReleaseFailure', 'resolvePqcReleaseStatusLabel']), r)
-      run(s.slice(s.indexOf('let pqcDecisionDialogGeneration'), s.indexOf('let managerReleaseDialogGeneration')) +
-        '\nObject.assign(globalThis, { submitPqcProductionReleaseDecision, resetPqcDecisionDialog, capturePqcDecisionContext, pqcDecisionPayloadHash })', r)
-    }
-    if (branch !== 'batchReject') run(extract(board, ['refreshStats', 'workTaskListSequence', 'getList']), r)
-    return () => r7Vue.h('div')
-  } }
-  // Mount through installed Vue, then KeepAlive deactivation/unmount executes real hooks.
-  const app = host.renderer.createApp({ setup: () => () => r7Vue.h(r7Vue.KeepAlive, null, () => shown.value ? r7Vue.h(component) : null) })
-  app.mount(host.root)
-  let disposed = false
-  const seed = () => {
-    if (branch === 'batchReject') {
-      r.openRejectDialog({ id: 13 }); r.rejectForm.nonconformanceReason = 'formal reason'; r.rejectForm.signaturePassword = 'test-only'
-    } else if (branch.startsWith('pqc')) {
-      r.pqcDecisionTask.value = { ...task }; r.pqcDecisionReceipt.value = { ...pendingReceipt }
-      r.pqcDecisionAction.value = branch === 'pqcReject' ? 'REJECT' : 'APPROVE'
-      r.pqcDecisionDialogVisible.value = true; r.pqcDecisionForm.signaturePassword = 'test-only'
-      r.pqcDecisionForm.udiControlDocumentNo = '中文🔬UDI'; r.pqcDecisionForm.approvalOpinion = '正式意见🔬'; r.pqcDecisionForm.rejectReason = '正式拒绝原因🔬'
-    } else if (branch === 'productionRead') {
-      r.productionSubmitReceipts.complete(r.productionSubmitContextKey(), { finish: () => { ui.push(['read-finished']) } })
-      r.productionSubmitReceiptRevision.value++
-    }
-  }
-  seed()
-  const start = () => branch.startsWith('pqc') ? r.submitPqcProductionReleaseDecision() : branch === 'batchReject' ? r.submitRejectBatchExecution() :
-    branch === 'productionSubmit' ? r.handleProductionFormalSubmit() : r.retryProductionSubmitRead()
-  const setNewState = () => {
-    if (branch.startsWith('production')) { r.deviceState.loadingProcesses = true; r.deviceState.lastError = 'new-error'; r.payloadLoading.value = true; r.productionActionInProgress.value = true }
-    else if (branch === 'batchReject') { r.rejectForm.signaturePassword = 'new-test-only'; r.rejectError.value = 'new-error'; r.rejectLoading.value = true }
-    else { r.pqcDecisionForm.signaturePassword = 'new-test-only'; r.pqcDecisionUncertainMessage.value = 'new-error'; r.pqcDecisionSubmitting.value = true }
-  }
-  const snapshot = () => branch.startsWith('production') ? JSON.stringify([r.deviceState.loadingProcesses, r.deviceState.lastError, r.payloadLoading.value, r.productionActionInProgress.value]) :
-    branch === 'batchReject' ? JSON.stringify([r.rejectForm.signaturePassword, r.rejectError.value, r.rejectLoading.value]) :
-      JSON.stringify([r.pqcDecisionForm.signaturePassword, r.pqcDecisionUncertainMessage.value, r.pqcDecisionSubmitting.value, r.pqcDecisionReceipt.value])
-  const change = async kind => {
-    if (kind === 'route' || kind === 'routeABA') { route.fullPath = '/next'; if (kind === 'routeABA') route.fullPath = '/original' }
-    else if (kind === 'session') { user.getUser.id = '8'; invalidation.syncSession() }
-    else if (kind === 'tenant') { identity.tenant = '2'; invalidation.syncSession() }
-    else if (kind === 'dialog') {
-      if (branch.startsWith('pqc')) { r.pqcDecisionDialogVisible.value = false; seed() }
-      else if (branch === 'batchReject') { r.rejectDialogVisible.value = false; seed() }
-      else { r.deviceState.selectedProcess = { activeOrderId: 13, routeId: 12, routeProcessId: 99, processId: 98 }; r.deviceState.selectedProcess = { activeOrderId: 13, routeId: 12, routeProcessId: 14, processId: 15 } }
-    } else if (kind === 'source' || kind === 'version' || kind === 'action') {
-      if (branch.startsWith('pqc')) {
-        if (kind === 'version') r.pqcDecisionReceipt.value.version++
-        else if (kind === 'action') r.pqcDecisionAction.value = r.pqcDecisionAction.value === 'APPROVE' ? 'REJECT' : 'APPROVE'
-        else r.pqcDecisionTask.value.businessScopeId = '90071992547409933'
-      } else if (branch === 'batchReject') r.selectedRejectBatch.value = { id: 16 }
-      else r.deviceState.selectedActiveOrder.activeOrderId = 16
-    } else if (kind === 'deactivate') { shown.value = false; await r7Vue.nextTick() }
-    else if (kind === 'unmount') { app.unmount(); disposed = true }
-    setNewState()
-  }
-  const success = item => branch.startsWith('pqc') ? r7DecisionReceipt(item) : branch === 'batchReject' ? { id: 44, batchExecutionId: 13, reviewCode: 'formal-review' } :
-    [{ activeOrderId: 13, routeId: 12, routeProcessId: 14, processId: 15, submittedQuantity: 9 }]
-  const drainSuccessReads = async promise => {
-    let done = false, thrown
-    promise.then(() => { done = true }, error => { done = true; thrown = error })
-    for (let i = 0; i < 25 && !done; i++) {
-      await flush()
-      for (const request of n.all) if (!request.r7Answered && request.config.method === 'get') {
-        request.r7Answered = true
-        request.success(request.config.url.includes('stats') ? { todoCount: 0 } : { list: [], total: 0 })
-      }
-    }
-    assert.equal(done, true, 'real handler and its reads must settle')
-    if (thrown) throw thrown
-  }
-  return { n, r, ui, authEffects, confirmation, acceptedEvents, publishAttempts, invalidation, task, pendingReceipt, start, change, snapshot, success, drainSuccessReads,
-    dispose: () => { if (!disposed) { app.unmount(); disposed = true } } }
+const releaseReceipt = (write, actorId = '7', completedAt) => {
+  const data = r7Body(write)
+  return { applicationId: data.applicationId, pqcReleaseWorkTaskId: data.pqcReleaseWorkTaskId,
+    decision: 'APPROVE', status: 'MANAGER_RELEASE_PENDING', reportUploadTasks: [], version: data.expectedVersion + 2,
+    signatureId: '501', decidedBy: actorId, decidedAt: '2026-10-09T08:00:00Z', batchExecutionId: '999',
+    sourceSnapshotHash: 'a'.repeat(64), decisionIdempotencyKey: data.idempotencyKey,
+    decisionPayloadHash: r7BackendHash(data, completedAt, actorId) }
 }
 
-for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReject'])
-  test('R7 original omitted call refuses stale401 ' + branch, async t => {
-    const h = r7Harness(branch); t.after(h.dispose)
-    const p = h.start(), item = await h.n.next(); await h.change('session')
-    item.unauthorized(); await p; h.confirmation.resolve(); await flush()
-    assert.deepEqual(h.authEffects, []); assert.equal(typeof item.config.isRequestContextCurrent, 'function')
-  })
-
-for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReject'])
-  for (const context of ['current', 'route', 'routeABA', 'dialog', 'source', 'version', 'session', 'tenant', 'deactivate', 'unmount'])
-    for (const kind of ['business', 'business500', 'business901', 'http', 'network', 'timeout', 'unauthorized'])
-      test(`R7 real omitted chain ${branch}/${context}/${kind}`, async t => {
-        const h = r7Harness(branch); t.after(h.dispose)
-        const p = h.start(), item = await h.n.next()
-        assert.equal(typeof item.config.isRequestContextCurrent, 'function')
-        if (branch !== 'productionRead') assert.equal(typeof item.config.isSuccessReceiptContextCurrent, 'function')
-        if (context !== 'current') await h.change(context)
-        const state = h.snapshot()
-        if (kind === 'unauthorized') item.unauthorized(); else item.fail(kind)
-        // Current PQC timeout is the only existing read-recovery branch.
-        if (context === 'current' && kind === 'timeout' && branch.startsWith('pqc')) (await h.n.next()).fail('business')
-        await p; h.confirmation.resolve(); await flush()
-        assert.equal(h.acceptedEvents.length, 0)
-        assert.equal(h.n.notices.length, 0, 'local current errors must not duplicate global errors')
-        if (context !== 'current') {
-          assert.equal(h.snapshot(), state); assert.deepEqual(h.authEffects, []); assert.equal(h.ui.length, 0)
-          assert.equal(item.config.isRequestContextCurrent(), false)
-        } else {
-          assert.ok(h.ui.some(x => x[0] === 'error'), 'current formal error remains visible')
-          if (kind === 'unauthorized') assert.deepEqual(h.authEffects, ['confirm', 'deleteCache', 'removeToken'])
-          else assert.deepEqual(h.authEffects, [])
-        }
-      })
-
-for (const branch of ['batchReject', 'pqcApprove', 'pqcReject'])
-  for (const context of ['current', 'route', 'routeABA', 'dialog', 'source', 'version', 'session', 'tenant', 'deactivate', 'unmount'])
-    test(`R7 original formal success once ${branch}/${context}`, async t => {
-      const h = r7Harness(branch); t.after(h.dispose)
-      const p = h.start(), item = await h.n.next(), receipt = h.success(item)
-      if (context !== 'current') await h.change(context)
-      const state = h.snapshot(); item.success(receipt)
-      if (context === 'current') await h.drainSuccessReads(p); else await p
-      const crossSession = context === 'session' || context === 'tenant'
-      assert.equal(h.acceptedEvents.length, crossSession ? 0 : 1)
-      assert.equal(h.invalidation.revision('EDHR', 'TODO'), crossSession ? 0 : 1)
-      assert.equal(h.invalidation.revision('EDHR', 'DONE'), crossSession ? 0 : 1)
-      if (!crossSession) {
-        const event = h.acceptedEvents[0]; h.invalidation.publishEdhrSuccess(event)
-        assert.equal(h.invalidation.revision('EDHR', 'TODO'), 1)
-        assert.equal(event.session.tenantId, '1'); assert.equal(event.session.loginUserId, '7')
-        if (branch.startsWith('pqc')) assert.equal(event.identity.sourceTaskId, h.task.id)
-        else assert.equal(event.identity.businessSourceId, '13')
-      }
-      if (context !== 'current') { assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0) }
-      assert.deepEqual(h.authEffects, [])
-    })
-
-for (const branch of ['pqcApprove', 'pqcReject'])
-  for (const context of ['routeABA', 'dialog', 'source', 'version', 'action', 'session', 'tenant', 'deactivate', 'unmount'])
-    test(`R7 validation cannot dispatch old PQC ${branch}/${context}`, async t => {
-      const validation = r7Deferred(), h = r7Harness(branch, {}, validation); t.after(h.dispose)
-      const p = h.start(); await flush(); await h.change(context); const state = h.snapshot()
-      validation.resolve(); await p
-      assert.equal(h.n.all.length, 0); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0)
-      assert.equal(h.acceptedEvents.length, 0)
-    })
-
-for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReject'])
-  for (const change of ['routeABA', 'dialog', 'session', 'tenant'])
-    test(`R7 delayed current login confirmation becomes obsolete ${branch}/${change}`, async t => {
-      const h = r7Harness(branch); t.after(h.dispose)
-      const p = h.start(), item = await h.n.next(); item.unauthorized(); await p
-      assert.deepEqual(h.authEffects, ['confirm'])
-      await h.change(change); const state = h.snapshot(), before = h.ui.length
-      h.confirmation.resolve(); await flush()
-      assert.deepEqual(h.authEffects, ['confirm']); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before)
-    })
-
-test('R7 sixth API real Batch postwrite loader obsolete401 RED', async t => {
-  const h = r7Harness('batchReject'); t.after(h.dispose)
-  const p = h.start(), write = await h.n.next()
-  write.success(h.success(write))
-  const read = await h.n.next()
-  assert.equal(read.config.method, 'get')
-  assert.ok(read.config.url.endsWith('/page'))
-  assert.equal(read.config.params.batchExecutionCode, 'test-batch')
-  assert.equal(write.config.isRequestContextCurrent(), false, 'closing the old write dialog invalidates its immutable guard')
-  await h.change('session'); const state = h.snapshot(), before = h.ui.length
-  read.unauthorized(); await p; h.confirmation.resolve(); await flush()
-  assert.deepEqual(h.authEffects, [])
-  assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before)
-  assert.equal(h.acceptedEvents.length, 1)
-  assert.equal(h.n.all.length, 2)
-})
-
-const r7SettleReplays = async (h, promises) => {
-  let done = false
-  const settled = Promise.all(promises).then(() => { done = true })
-  for (let i = 0; i < 60 && !done; i++) {
-    await flush()
-    for (const item of h.n.all) if (!item.r7Answered) {
-      item.r7Answered = true
-      item.success(item.config.method === 'post' || item.config.url.includes('/active-order/processes')
-        ? h.success(item) : { list: [], total: 0, todoCount: 0 })
-    }
-  }
-  assert.equal(done, true, 'actual owner/queued handler chains settle without hidden requests')
-  await settled
-}
-
-for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReject'])
-  for (const context of ['current', 'routeABA', 'session', 'tenant', 'deactivate'])
-    for (const outcome of ['success', 'failure'])
-      test(`R7 true refresh owner ${branch}/${context}/${outcome}`, async t => {
-        const refresh = r7Deferred(), effects = []
-        const h = r7Harness(branch, { getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
-          axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => { effects.push('refresh'); return refresh.promise } } })
-        t.after(h.dispose)
-        const p = h.start(), original = await h.n.next(); original.r7Answered = true
-        original.unauthorized(); await flush()
-        assert.deepEqual(effects, ['refresh'])
-        if (context !== 'current') await h.change(context)
-        const state = h.snapshot()
-        if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
-        else refresh.reject(Error('test-only refresh failure'))
-        if (context === 'current' && outcome === 'success') await r7SettleReplays(h, [p]); else await p
-        if (context !== 'current') {
-          assert.equal(h.n.all.length, 1); assert.deepEqual(h.authEffects, [])
-          assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0); assert.equal(h.acceptedEvents.length, 0)
-        } else if (outcome === 'success') {
-          assert.deepEqual(h.authEffects, ['setToken'])
-          assert.equal(h.acceptedEvents.length, branch === 'productionRead' ? 0 : 1)
-          if (branch === 'productionRead') { assert.equal(h.r.deviceState.selectedProcess.submittedQuantity, 9); assert.equal(h.r.productionSubmitReadPending.value, false) }
-          assert.equal(h.n.all.filter(x => x.config.method === original.config.method && x.config.url === original.config.url).length, 2)
-        } else {
-          assert.deepEqual(h.authEffects, ['confirm']); assert.ok(h.ui.some(x => x[0] === 'error'))
-          assert.equal(h.n.all.length, 1); assert.equal(h.acceptedEvents.length, 0)
-          h.confirmation.resolve(); await flush()
-          assert.deepEqual(h.authEffects, ['confirm', 'deleteCache', 'removeToken'])
-        }
-        assert.equal(h.n.notices.length, 0)
-      })
-
-for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReject'])
-  for (const context of ['current', 'bothStale', 'ownerStale', 'queuedStale'])
-    for (const outcome of ['success', 'failure'])
-      test(`R7 true queued refresh ${branch}/${context}/${outcome}`, async t => {
-        const refresh = r7Deferred(), effects = []
-        const owner = r7Harness(branch, { getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
-          axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => { effects.push('refresh'); return refresh.promise } } })
-        const queued = r7Harness(branch, {}, null, owner.n); t.after(owner.dispose); t.after(queued.dispose)
-        const a = owner.start(), first = await owner.n.next(); first.r7Answered = true; first.unauthorized(); await flush()
-        const b = queued.start(), second = await owner.n.next(); second.r7Answered = true; second.unauthorized(); await flush()
-        assert.deepEqual(effects, ['refresh'])
-        if (context === 'bothStale' || context === 'ownerStale') await owner.change('routeABA')
-        if (context === 'bothStale' || context === 'queuedStale') await queued.change('dialog')
-        const ownerState = owner.snapshot(), queuedState = queued.snapshot()
-        if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
-        else refresh.reject(Error('test-only refresh failure'))
-        await r7SettleReplays(owner, [a, b])
-        const staleOwner = context === 'bothStale' || context === 'ownerStale', staleQueued = context === 'bothStale' || context === 'queuedStale'
-        if (staleOwner) { assert.equal(owner.snapshot(), ownerState); assert.equal(owner.ui.length, 0); assert.deepEqual(owner.authEffects, []) }
-        if (staleQueued) { assert.equal(queued.snapshot(), queuedState); assert.equal(queued.ui.length, 0); assert.equal(queued.acceptedEvents.length, 0) }
-        const replays = owner.n.all.filter(x => x.config.method === first.config.method && x.config.url === first.config.url).length - 2
-        assert.equal(replays, Number(!staleOwner && outcome === 'success') + Number(!staleQueued))
-        if (!staleOwner && outcome === 'failure') {
-          assert.deepEqual(owner.authEffects, ['confirm']); owner.confirmation.resolve(); await flush()
-          assert.deepEqual(owner.authEffects, ['confirm', 'deleteCache', 'removeToken'])
-        }
-        assert.equal(owner.n.notices.length, 0)
-      })
-
-for (const branch of ['pqcApprove', 'pqcReject'])
-  for (const mode of ['direct', 'recovery'])
-    for (const mismatch of ['application', 'task', 'action', 'status', 'actor', 'key', 'hash', 'detail', 'reports'])
-      test(`R7 formal PQC identity rejects ${branch}/${mode}/${mismatch}`, async t => {
-        const h = r7Harness(branch); t.after(h.dispose)
-        const p = h.start(), write = await h.n.next(), receipt = h.success(write)
-        if (mismatch === 'application') receipt.applicationId = '90071992547409933'
-        else if (mismatch === 'task') receipt.pqcReleaseWorkTaskId = '90071992547409934'
-        else if (mismatch === 'action') receipt.decision = branch === 'pqcApprove' ? 'REJECT' : 'APPROVE'
-        else if (mismatch === 'status') receipt.status = 'PQC_RELEASE_PENDING'
-        else if (mismatch === 'actor') receipt.decidedBy = '8'
-        else if (mismatch === 'key') receipt.decisionIdempotencyKey = 'different-request'
-        else if (mismatch === 'hash') receipt.decisionPayloadHash = '0'.repeat(64)
-        else if (mismatch === 'detail') { if (branch === 'pqcApprove') receipt.udiControlDocumentNo = 'different-UDI'; else receipt.rejectReason = 'different-reason' }
-        else if (mismatch === 'reports') { if (branch === 'pqcApprove') receipt.reportUploadTasks[0].workTaskId = ''; else receipt.rejectReason = '' }
-        if (mode === 'direct') write.success(receipt)
-        else { write.fail('timeout'); const read = await h.n.next(); assert.equal(read.config.method, 'get'); read.success(receipt) }
-        await p
-        assert.equal(h.acceptedEvents.length, 0); assert.equal(h.invalidation.revision('EDHR', 'TODO'), 0)
-        assert.ok(h.ui.some(x => x[0] === 'error')); assert.equal(h.n.all.length, mode === 'direct' ? 1 : 2)
-        assert.equal(h.n.notices.length, 0)
-      })
-
-for (const branch of ['pqcApprove', 'pqcReject'])
-  for (const context of ['current', 'routeABA', 'dialog', 'action', 'version', 'session', 'tenant', 'deactivate', 'unmount'])
-    test(`R7 timeout recovery proves original formal identity ${branch}/${context}`, async t => {
-      const h = r7Harness(branch); t.after(h.dispose)
-      const p = h.start(), write = await h.n.next(), receipt = h.success(write)
-      write.fail('timeout'); const read = await h.n.next()
-      assert.equal(read.config.method, 'get'); assert.equal(typeof read.config.isRequestContextCurrent, 'function')
-      if (context !== 'current') await h.change(context)
-      const state = h.snapshot(); read.success(receipt)
-      if (context === 'current') await h.drainSuccessReads(p); else await p
-      const crossSession = context === 'session' || context === 'tenant'
-      assert.equal(h.acceptedEvents.length, crossSession ? 0 : 1)
-      assert.equal(h.invalidation.revision('EDHR', 'TODO'), crossSession ? 0 : 1)
-      if (context !== 'current') { assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0) }
-      else { assert.ok(h.ui.some(x => x[0] === 'warning')); assert.equal(h.r.pqcDecisionForm.signaturePassword, '') }
-      assert.deepEqual(h.authEffects, []); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
-    })
-
-test('R7 production confirmed write read failure retry remains read only', async t => {
-  const h = r7Harness('productionSubmit'); t.after(h.dispose)
-  const p = h.start(), write = await h.n.next(); assert.equal(write.config.method, 'post')
-  write.success({ eventId: 71 }); const firstRead = await h.n.next()
-  assert.equal(firstRead.config.method, 'get'); assert.equal(typeof firstRead.config.isRequestContextCurrent, 'function')
-  firstRead.fail('http'); await p
-  assert.equal(h.acceptedEvents.length, 1); assert.equal(h.r.productionSubmitReadPending.value, true)
-  assert.equal(h.r.productionSubmitSuccessOpen.value, false); assert.ok(h.ui.some(x => x[0] === 'error'))
-  await h.r.handleProductionFormalSubmit(); assert.equal(h.n.all.length, 2, 'pending confirmed receipt blocks another write')
-  const retry = h.r.retryProductionSubmitRead(), secondRead = await h.n.next()
-  secondRead.success(h.success(secondRead)); await retry
-  assert.equal(h.r.deviceState.selectedProcess.submittedQuantity, 9)
-  assert.equal(h.r.productionSubmitReadPending.value, false); assert.equal(h.r.productionSubmitSuccessOpen.value, true)
-  assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1); assert.equal(h.acceptedEvents.length, 1)
-  await h.r.retryProductionSubmitRead(); assert.equal(h.n.all.length, 3)
-})
-
-for (const context of ['routeABA', 'dialog', 'session', 'tenant', 'deactivate', 'unmount'])
-  for (const kind of ['success', 'unauthorized', 'http', 'timeout'])
-    test(`R7 production original success quantity read obsolete ${context}/${kind}`, async t => {
-      const h = r7Harness('productionSubmit'); t.after(h.dispose)
-      const p = h.start(), write = await h.n.next(); write.success({ eventId: 72 })
-      const read = await h.n.next(); await h.change(context); const state = h.snapshot()
-      if (kind === 'success') read.success(h.success(read)); else if (kind === 'unauthorized') read.unauthorized(); else read.fail(kind)
-      await p; h.confirmation.resolve(); await flush()
-      assert.equal(h.snapshot(), state); assert.deepEqual(h.authEffects, []); assert.equal(h.ui.length, 0)
-      assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
-    })
-
-const r7StartBatchRefresh = async h => {
-  const promise = h.start(), write = await h.n.next(); write.r7Answered = true
-  write.success(h.success(write))
-  const read = await h.n.next()
-  assert.equal(read.config.method, 'get'); assert.ok(read.config.url.endsWith('/page'))
-  assert.equal(write.config.isRequestContextCurrent(), false)
-  assert.equal(read.config.isRequestContextCurrent(), true)
-  return { promise, write, read }
-}
-
-for (const context of ['current', 'routeABA', 'dialog', 'source', 'session', 'tenant', 'query', 'deactivate', 'unmount'])
-  for (const kind of ['success', 'unauthorized', 'business', 'http', 'timeout'])
-    test(`R7 real Batch refresh context ${context}/${kind}`, async t => {
-      const h = r7Harness('batchReject'); t.after(h.dispose)
-      const { promise, read } = await r7StartBatchRefresh(h)
-      if (context === 'query') h.r.queryParams.batchExecutionCode = 'new-query'
-      else if (context !== 'current') await h.change(context)
-      if (context !== 'current') { h.r.loading.value = true; h.r.loadError.value = 'new-load-error'; h.r.list.value = [{ id: 77 }]; h.r.total.value = 1 }
-      const state = h.snapshot(), listState = JSON.stringify([h.r.list.value, h.r.total.value, h.r.loading.value, h.r.loadError.value]), uiLength = h.ui.length
-      if (kind === 'success') read.success({ list: [{ id: 55, status: 1 }, { id: 56, status: h.r.EDHR_BATCH_STATUS_VOIDED }], total: 2 })
-      else if (kind === 'unauthorized') read.unauthorized(); else read.fail(kind)
-      await promise; h.confirmation.resolve(); await flush()
-      assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
-      assert.equal(h.n.notices.length, 0)
-      if (context !== 'current') {
-        assert.equal(h.snapshot(), state); assert.equal(JSON.stringify([h.r.list.value, h.r.total.value, h.r.loading.value, h.r.loadError.value]), listState)
-        assert.equal(h.ui.length, uiLength); assert.deepEqual(h.authEffects, [])
-      } else if (kind === 'success') {
-        assert.equal(h.r.list.value.length, 1); assert.equal(h.r.list.value[0].id, 55); assert.equal(h.r.total.value, 2)
-        assert.equal(h.r.loading.value, false); assert.equal(h.r.loadError.value, '')
-      } else {
-        assert.ok(h.r.loadError.value); assert.ok(h.ui.some(x => x[0] === 'error')); assert.equal(h.r.loading.value, false)
-      }
-    })
-
-test('R7 real Batch loader newer read owns generation and older401 stays obsolete', async t => {
-  const h = r7Harness('batchReject'); t.after(h.dispose)
-  const { promise, read } = await r7StartBatchRefresh(h)
-  const next = h.r.getList(), fresh = await h.n.next()
-  assert.equal(read.config.isRequestContextCurrent(), false); assert.equal(fresh.config.isRequestContextCurrent(), true)
-  read.unauthorized(); await promise; fresh.success({ list: [{ id: 88, status: 1 }], total: 1 }); await next
-  assert.deepEqual(h.authEffects, []); assert.equal(h.r.list.value[0].id, 88); assert.equal(h.r.loading.value, false)
-  assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.length, 3)
-})
-
-for (const context of ['current', 'routeABA', 'dialog', 'session', 'tenant'])
-  for (const outcome of ['success', 'failure'])
-    test(`R7 real Batch refresh owner ${context}/${outcome}`, async t => {
-      const refresh = r7Deferred()
-      const h = r7Harness('batchReject', { getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
-        axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => refresh.promise } }); t.after(h.dispose)
-      const { promise, read } = await r7StartBatchRefresh(h); read.r7Answered = true; read.unauthorized(); await flush()
-      if (context !== 'current') await h.change(context)
-      const state = h.snapshot(), before = h.ui.length
-      if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
-      else refresh.reject(Error('test-only refresh failure'))
-      if (context === 'current' && outcome === 'success') await r7SettleReplays(h, [promise]); else await promise
-      assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
-      if (context !== 'current') { assert.equal(h.n.all.length, 2); assert.deepEqual(h.authEffects, []); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before) }
-      else if (outcome === 'success') { assert.deepEqual(h.authEffects, ['setToken']); assert.equal(h.r.loadError.value, ''); assert.equal(h.n.all.length, 3) }
-      else { assert.deepEqual(h.authEffects, ['confirm']); assert.ok(h.r.loadError.value); assert.ok(h.ui.some(x => x[0] === 'error')) }
-    })
-
-for (const context of ['current', 'bothStale', 'ownerStale', 'queuedStale'])
-  for (const outcome of ['success', 'failure'])
-    test(`R7 real Batch refresh queued ${context}/${outcome}`, async t => {
-      const refresh = r7Deferred()
-      const owner = r7Harness('batchReject', { getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
-        axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => refresh.promise } })
-      const queued = r7Harness('batchReject', {}, null, owner.n); t.after(owner.dispose); t.after(queued.dispose)
-      const a = await r7StartBatchRefresh(owner); a.read.r7Answered = true; a.read.unauthorized(); await flush()
-      const b = await r7StartBatchRefresh(queued); b.read.r7Answered = true; b.read.unauthorized(); await flush()
-      if (context === 'bothStale' || context === 'ownerStale') await owner.change('session')
-      if (context === 'bothStale' || context === 'queuedStale') await queued.change('dialog')
-      const ownerState = owner.snapshot(), queuedState = queued.snapshot(), ownerUi = owner.ui.length, queuedUi = queued.ui.length
-      if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
-      else refresh.reject(Error('test-only refresh failure'))
-      await r7SettleReplays(owner, [a.promise, b.promise])
-      const staleOwner = context === 'bothStale' || context === 'ownerStale', staleQueued = context === 'bothStale' || context === 'queuedStale'
-      assert.equal(owner.n.all.filter(x => x.config.method === 'get').length, 2 + Number(!staleOwner && outcome === 'success') + Number(!staleQueued))
-      assert.equal(owner.n.all.filter(x => x.config.method === 'post').length, 2)
-      if (staleOwner) { assert.equal(owner.snapshot(), ownerState); assert.equal(owner.ui.length, ownerUi); assert.deepEqual(owner.authEffects, []) }
-      if (staleQueued) { assert.equal(queued.snapshot(), queuedState); assert.equal(queued.ui.length, queuedUi) }
-      assert.equal(owner.acceptedEvents.length, 1); assert.equal(queued.acceptedEvents.length, 1); assert.equal(owner.n.notices.length, 0)
-    })
-
-for (const branch of ['pqcApprove', 'pqcReject'])
-  test(`R7 real PQC read refresh keeps old write guard immutable ${branch}`, async t => {
-    const h = r7Harness(branch); t.after(h.dispose)
-    const p = h.start(), write = await h.n.next(); write.success(h.success(write))
-    const read = await h.n.next()
-    assert.equal(write.config.isRequestContextCurrent(), false); assert.equal(read.config.isRequestContextCurrent(), true)
-    await h.change('dialog'); const state = h.snapshot(), before = h.ui.length
-    read.unauthorized(); await p; h.confirmation.resolve(); await flush()
-    assert.deepEqual(h.authEffects, []); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before)
-    assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.length, 2, 'no stats dispatch after obsolete list read')
-  })
-
-
-// R8: the reachable production-release page, including its real setup/watch/lifecycle.
+// R7–R10 share the active release page setup, watchers and lifecycle.
+const releasePage = 'src/views/mes/pro/production-release/PqcProductionReleasePage.vue'
 // Controlled adapters execute installed Axios; test-only ports never use a network.
-const r8Harness = async (networkPorts = {}, sharedNetwork = null) => {
-  const authEffects = [], confirmation = r7Deferred(), ui = [], acceptedEvents = []
+const r8Harness = async (networkPorts = {}, sharedNetwork = null, completedAt) => {
+  const authEffects = [], ui = [], acceptedEvents = []
   const n = sharedNetwork || network({ removeToken: () => authEffects.push('removeToken'),
     deleteUserCache: () => authEffects.push('deleteCache'), setRefreshedToken: () => authEffects.push('setToken'),
-    ElMessageBox: { confirm: () => { authEffects.push('confirm'); return confirmation.promise } }, ...networkPorts })
+    ...networkPorts })
   const identity = reactive({ tenant: '1', logged: true }), user = reactive({ getUser: { id: '7' }, permissions: ['*:*:*'] })
   const storePorts = { computed, ref: vueRef, watch, defineStore, createApprovalInvalidationState,
     getAccessToken: () => identity.logged ? 'test-only-access' : '', getTenantId: () => identity.tenant,
@@ -988,8 +585,17 @@ const r8Harness = async (networkPorts = {}, sharedNetwork = null) => {
   }
   const route = reactive({ fullPath: '/mes/pqc-production-release', query: {} })
   const api = loadApi('src/api/mes/pro/productionRelease/index.ts', n.request)
-  run('Object.assign(globalThis, { PQC_RELEASE_VIEW_PENDING, PQC_RELEASE_VIEW_RELEASED, PQC_RELEASE_VIEW_CONCESSION_RELEASED, PQC_RELEASE_VIEW_REWORKED, PQC_RELEASE_VIEW_VOIDED })', api)
-  const r = { ...api, Error, Object, String, Number, Date, Math, Promise, TextEncoder, Uint8Array, DataView,
+  run('Object.assign(globalThis, { PQC_RELEASE_VIEW_COMPLETED, PQC_RELEASE_VIEW_PENDING, PQC_RELEASE_VIEW_RELEASED, PQC_RELEASE_VIEW_CONCESSION_RELEASED, PQC_RELEASE_VIEW_REWORKED, PQC_RELEASE_VIEW_VOIDED })', api)
+  const blocked = []
+  const r = { ...api, ...errorMessages, Error, Object, String, Number, Date, Math, Promise, TextEncoder, Uint8Array, DataView,
+    createSecureUuid,
+    useWorkflowInteractionLog: () => ({ blocked: () => blocked.push('blocked') }),
+    preferredOption: (_name, _choices, initial) => initial,
+    createSignature: () => {
+      const session = createSignature()
+      session.bind(() => completedAt === undefined ? {} : { signatureBusinessOccurredAt: completedAt })
+      return session
+    },
     crypto: globalThis.crypto, CryptoJS: r7CryptoJS, console,
     ref: vueRef, reactive, computed, watch, onMounted: r7Vue.onMounted,
     onBeforeUnmount: r7Vue.onBeforeUnmount, onDeactivated: r7Vue.onDeactivated,
@@ -998,18 +604,21 @@ const r8Harness = async (networkPorts = {}, sharedNetwork = null) => {
     useMessage: () => ({ error: x => ui.push(['error', String(x)]), success: x => ui.push(['success', String(x)]), warning: x => ui.push(['warning', String(x)]) }) }
   const host = r7Host(), shown = vueRef(true)
   const component = { name: 'R8ActualPqcReleasePage', setup() {
-    run(withoutImports(r7Script('src/views/mes/pro/production-release/PqcProductionReleasePage.vue')) +
-      '\nObject.assign(globalThis, { openReleaseDialog, resetReleaseDialog, submitRelease, recoverUncertainRelease, releaseRequestScopeKey, loading, loadError, list, total, selectedRow, releaseForm, releaseDialogVisible, releaseSubmitting, releaseError, releaseResult, releaseOutcomeUncertain, releaseRequestStates, activeView, getList })', r)
+    run(withoutImports(r7Script(releasePage)) +
+      '\nObject.assign(globalThis, { openReleaseDialog, resetReleaseDialog, submitRelease, requirePqcReleaseAuthority, recoverUncertainRelease, releaseRequestScopeKey, loading, loadError, list, total, selectedRow, releaseForm, releaseDialogVisible, releaseSubmitting, releaseError, releaseResult, releaseOutcomeUncertain, releaseRequestStates, activeView, getList })', r)
     return () => r7Vue.h('div')
   } }
   const app = host.renderer.createApp({ setup: () => () => r7Vue.h(r7Vue.KeepAlive, null, () => shown.value ? r7Vue.h(component) : null) })
   app.mount(host.root)
   let disposed = false
-  const initial = await n.next(); assert.equal(initial.config.method, 'get'); initial.r8Answered = true
+  const initial = await n.next()
+  assert.equal(initial.config.method, 'get')
+  assert.equal(initial.config.url, '/mes/pro/production-release/pqc/page')
+  initial.initialRead = initial.r7Answered = initial.r8Answered = true
   initial.success({ list: [], total: 0 }); await flush()
   const row = { applicationId: '90071992547409932', pqcReleaseWorkTaskId: '90071992547409931', version: 3, status: 'PQC_RELEASE_PENDING', approvalReady: true }
   const seed = () => { r.openReleaseDialog({ ...row }); r.releaseForm.signaturePassword = 'test-only-signature';
-    r.releaseForm.udiControlDocumentNo = '中文🔬UDI'; r.releaseForm.approvalOpinion = '正式意见🔬' }
+    r.releaseForm.approvalOpinion = '正式意见🔬' }
   seed()
   const snapshot = () => JSON.stringify([r.loading.value, r.loadError.value, r.list.value, r.total.value,
     r.releaseDialogVisible.value, r.releaseSubmitting.value, r.releaseError.value, r.releaseResult.value,
@@ -1037,20 +646,673 @@ const r8Harness = async (networkPorts = {}, sharedNetwork = null) => {
   const begin = async () => {
     const promise = r.submitRelease(), write = await n.next(); write.r8Answered = true
     assert.equal(write.config.method, 'post'); const data = r7Body(write)
-    const receipt = { applicationId: data.applicationId, pqcReleaseWorkTaskId: data.pqcReleaseWorkTaskId,
-      decision: 'APPROVE', status: 'MANAGER_RELEASE_PENDING', reportUploadTasks: [], version: data.expectedVersion + 2,
-      signatureId: '501', decidedBy: '7', decidedAt: '2026-10-09T08:00:00Z', batchExecutionId: '999',
-      sourceSnapshotHash: 'a'.repeat(64), decisionIdempotencyKey: data.idempotencyKey,
-      decisionPayloadHash: r7BackendHash(data), udiControlDocumentNo: data.udiControlDocumentNo }
+    assert.equal(write.config.headers.get('X-Signature-Business-Time'), completedAt)
+    assert.equal(Object.hasOwn(data, 'signatureBusinessOccurredAt'), false)
+    const receipt = releaseReceipt(write, '7', completedAt)
     write.fail('timeout'); const receiptRead = await n.next(); receiptRead.r8Held = true
     assert.equal(receiptRead.config.method, 'get'); assert.equal(receiptRead.config.url, '/mes/pro/production-release/get')
     assert.equal(String(receiptRead.config.params.applicationId), row.applicationId)
     assert.equal(receiptRead.config.isRequestContextCurrent(), true)
     return { promise, write, receiptRead, receipt, scopeKey: r.releaseRequestScopeKey(row) }
   }
-  return { n, r, ui, identity, user, invalidation, authEffects, confirmation, acceptedEvents, row,
+  return { n, r, ui, identity, user, invalidation, authEffects, acceptedEvents, row,
     snapshot, change, begin, settleBackground, dispose: () => { if (!disposed) { app.unmount(); disposed = true } } }
 }
+
+// 页面初始化也走真实请求包装器。后续只统计本次动作产生的请求。
+const actionRequests = h => h.n.all.filter(item => !item.initialRead)
+const r7Release = async (ports, sharedNetwork, completedAt) => {
+  const h = await r8Harness(ports, sharedNetwork, completedAt)
+  return {
+    ...h, start: () => h.r.submitRelease(),
+    success: item => releaseReceipt(item, '7', completedAt),
+    drainSuccessReads: async promise => {
+      const read = await h.n.next()
+      assert.equal(read.config.url, '/mes/pro/production-release/pqc/page')
+      read.success({ list: [], total: 0 })
+      await promise
+    }
+  }
+}
+
+const reviewPage = 'src/views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue'
+const reviewEntry = (activeOrderId, message) => {
+  const entries = []
+  const navigation = { router: { push: entry => entries.push(entry) }, message }
+  run(extract(releasePage, ['hasActiveOrderDetail', 'openNonconformanceReview']), navigation)
+  navigation.openNonconformanceReview({ activeOrderId })
+  return entries
+}
+const r7Harness = async (branch, networkPorts = {}, sharedNetwork = null) => {
+  if (branch === 'pqcApprove') return r7Release(networkPorts, sharedNetwork)
+  const authEffects = [], ui = [], acceptedEvents = []
+  const n = sharedNetwork || network({
+    removeToken: () => authEffects.push('removeToken'), deleteUserCache: () => authEffects.push('deleteCache'),
+    setRefreshedToken: () => authEffects.push('setToken'),
+    ...networkPorts
+  })
+  const identity = reactive({ tenant: '1', logged: true, user: '7' })
+  const user = reactive({ getUser: { id: '7' } })
+  const storePorts = { computed, ref: vueRef, watch, defineStore, createApprovalInvalidationState,
+    getAccessToken: () => identity.logged ? 'test-only-access' : '', getTenantId: () => identity.tenant,
+    getVisitTenantId: () => '', useUserStore: () => user }
+  setActivePinia(createPinia())
+  run(withoutImports(read('src/store/modules/approvalCenterInvalidation.ts')).replace('export const ', 'const ') +
+    '\nglobalThis.factory = useApprovalCenterInvalidationStore', storePorts)
+  const invalidation = storePorts.factory()
+  const publish = invalidation.publishEdhrSuccess
+  invalidation.publishEdhrSuccess = event => {
+    const previous = invalidation.revision('EDHR', 'TODO')
+    publish(event)
+    if (invalidation.revision('EDHR', 'TODO') > previous) acceptedEvents.push(event)
+  }
+  const route = reactive({ fullPath: '/original', query: {} })
+  const storage = new Map(), navigations = []
+  const r = {
+    Error, Object, String, Number, Date, Math, console, Promise, TextEncoder, Uint8Array, DataView,
+    crypto: globalThis.crypto, CryptoJS: r7CryptoJS,
+    ref: vueRef, reactive, watch, computed, onBeforeUnmount: r7Vue.onBeforeUnmount, onDeactivated: r7Vue.onDeactivated,
+    createFormalActionGuard, createFormalWriteReceiptState, approvalInvalidation: invalidation, route,
+    message: { error: x => ui.push(['error', String(x)]), success: x => ui.push(['success', String(x)]), warning: x => ui.push(['warning', String(x)]) },
+    resolveErrorMessage: (error, text) => error?.response?.data?.msg || error?.message || text,
+    loading: vueRef(false), loadError: vueRef(''), list: vueRef([]), total: vueRef(0),
+    ProFeedbackApi: feedbackApi(n),
+    deviceState: reactive({ selectedActiveOrder: { activeOrderId: 13 }, selectedProcess: { activeOrderId: 13, routeId: 12, routeProcessId: 14, processId: 15 },
+      selectedEmployee: { userId: 7, systemUserId: 7 }, loadingProcesses: false, productionProcessOptions: [], processOptions: [], lastError: undefined }),
+    isPqcMode: vueRef(false), showingProductionReturn: vueRef(false), returnReadPending: vueRef(false),
+    productionProcessLoading: vueRef(false), quantityDraftId: vueRef(), quantityDraftMessage: vueRef(''),
+    getTenantId: () => identity.tenant, getVisitTenantId: () => '',
+    receiptQuery, beginProductionWrite, finishProductionWrite, isUncertainWrite,
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key) },
+    buildProductionMaterialDetailsPayload: () => [], selectedEmployeeLabel: vueRef('操作员'),
+    selectedProcessLabel: vueRef('工序'), displayDecimal: String,
+    resolveProductionProgressQuantity: () => 9, productionSubmitSuccessText: vueRef(''),
+    productionFields: { capture: () => ({}) }, rejectFields: { capture: () => ({}) },
+    payloadLoading: vueRef(false), productionSubmitSuccessOpen: vueRef(false), submitConfirmationOpen: vueRef(false), productionSignaturePassword: vueRef('test-only'),
+    hasReturnNotification: vueRef(false), draft: { fieldValues: {} }, context: {},
+    assertProductionSubmissionReady: () => [], buildProductionFieldValues: () => ({}), assertFormalPayloadContext: () => {},
+    buildFrontlineTemplatePayload: () => ({}), requestProductionFormalSubmitConfirmation: async () => ({ signatureBusinessOccurredAt: frontlineFixtureTime }),
+    buildProductionFormalSubmitConfirmation: () => ({}), buildFrontlineFormalSubmitPayload: () => ({ processPoolContext: { activeOrderId: 13 },
+      actualEmployeeId: 7, processPoolSubmissionIdempotencyKey: 'test-request' }),
+    rememberProductionMaterialDeviceDrafts: () => {}, resetProductionSubmissionDraft: () => {}, showParameterAuditWarning: () => {}, clearFrontlineError: () => {},
+    showFrontlineError: error => ui.push(['error', String(error)]), resolveProductionFormalSubmitConfirmation: () => { r.submitConfirmationOpen.value = false },
+    rejectLoading: vueRef(false), rejectError: vueRef(''), rejectDialogVisible: vueRef(false), selectedRejectBatch: vueRef(null),
+    uploadOnly: vueRef(false), userStore: { getUser: user.getUser, permissions: new Set(['mes:pro-edhr-release:approve']) },
+    rejectForm: reactive({ nonconformanceReason: 'formal reason', signaturePassword: '' }),
+  }
+  const reviewApi = loadApi('src/api/mes/pro/edhr/nonconformanceReview.ts', n.request)
+  Object.assign(r, reviewApi)
+  if (branch === 'pqcReview') {
+    const [entry] = reviewEntry(13, r.message)
+    assert.equal(entry.name, 'MesProFeedbackEdhrNonconformanceReview')
+    assert.equal(entry.query.activeOrderId, 13)
+    assert.equal(entry.query.autoCreate, '1')
+    Object.assign(route, entry)
+    run('Object.assign(globalThis, { SOURCE_TYPE_PQC_SUBMISSION, REVIEW_STATUS_PENDING_REVIEW })', reviewApi)
+    Object.assign(r, reviewApi, errorMessages, {
+      defineOptions: () => {}, useRoute: () => route, useMessage: () => r.message,
+      useRouter: () => ({ replace: async next => { navigations.push(next) } }),
+      useApprovalCenterInvalidationStore: () => invalidation, onMounted: r7Vue.onMounted,
+      useUserTableColumns: () => ({}), useTableQuickFilter: () => ({}),
+      hasPermission: permissions => permissions.includes('mes:pro-edhr-nonconformance-review:create'),
+      createSignature: () => {
+        const signature = createSignature()
+        signature.bind(() => ({ signatureBusinessOccurredAt: frontlineFixtureTime }))
+        return signature
+      }
+    })
+    run(read('src/utils/routeQueryId.ts').replaceAll('export const ', 'const '), r)
+  }
+  const production = 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
+  const batch = 'src/views/mes/pro/edhr-batch/BatchExecutionListPage.vue'
+  const batchApi = loadApi('src/api/mes/pro/edhr/batchExecution.ts', n.request)
+  run('Object.assign(globalThis, { EDHR_BATCH_STATUS_VOIDED, EDHR_BATCH_STATUS_ARCHIVED, EDHR_BATCH_STATUS_REJECTED })', batchApi)
+  Object.assign(r, {
+    getEdhrBatchExecutionPage: batchApi.getEdhrBatchExecutionPage,
+    EDHR_BATCH_STATUS_VOIDED: batchApi.EDHR_BATCH_STATUS_VOIDED,
+    EDHR_BATCH_STATUS_ARCHIVED: batchApi.EDHR_BATCH_STATUS_ARCHIVED,
+    EDHR_BATCH_STATUS_REJECTED: batchApi.EDHR_BATCH_STATUS_REJECTED,
+    queryParams: reactive({ pageNo: 1, pageSize: 10, batchExecutionCode: ' test-batch ', workOrderCode: '', batchCode: '', productCode: '', routeCode: '', status: undefined, createTime: [], quickFilter: undefined })
+  })
+  const host = r7Host(), shown = vueRef(true)
+  const component = { name: 'R7RealProductionHandlers', setup() {
+    if (branch.startsWith('production')) {
+      const s = r7Script(production)
+      run(extract(production, ['isFrontlineProductionProcess', 'isFrontlinePqcProcess', 'isSameProcess']), r)
+      run(s.slice(s.indexOf('const productionSubmitContextKey'), s.indexOf('const pqcSubmitContextKey')) +
+        '\nObject.assign(globalThis, { productionSubmitContextKey, productionSubmitGuard, productionSubmitReceipts, productionSubmitReceiptRevision, productionSubmitReadPending, productionSubmitWritePending, productionActionInProgress })', r)
+      run(extract(production, ['requireProductionReceipt', 'refreshProductionSelectedProcessSubmittedQuantity', 'retryProductionSubmitRead', 'handleProductionFormalSubmit', 'openProductionSubmitSuccessDialog']), r)
+    } else if (branch === 'batchReject') {
+      const s = r7Script(batch)
+      run(extract(batch, ['resetRejectForm']), r)
+      run(s.slice(s.indexOf('const rejectContextGuard'), s.indexOf('const handleRejectClick')) +
+        '\nObject.assign(globalThis, { rejectContextGuard, resetRejectContext, openRejectDialog })', r)
+      run(extract(batch, ['submitRejectBatchExecution']), r)
+      run(extract(batch, ['EDHR_BATCH_EXECUTION_TRACE_ONLY_STATUSES', 'normalizeBatchStatusValue', 'isVoidedBatchExecutionStatus', 'isTraceOnlyBatchExecutionStatus', 'isVisibleBatchExecutionRow', 'normalizeBatchExecutionQuery', 'buildQuery', 'batchListReadGeneration', 'batchListRequestsInFlight', 'loadBatchList', 'getList']), r)
+    } else {
+      assert.equal(branch, 'pqcReview')
+      run(withoutImports(r7Script(reviewPage)) +
+        '\nObject.assign(globalThis, { submitCreateReview, closeCreateDialog, createDialogVisible, selectedActiveOrderId, createLoading, errorText, entryForm })', r)
+    }
+    return () => r7Vue.h('div')
+  } }
+  // Mount through installed Vue, then KeepAlive deactivation/unmount executes real hooks.
+  const app = host.renderer.createApp({ setup: () => () => r7Vue.h(r7Vue.KeepAlive, null, () => shown.value ? r7Vue.h(component) : null) })
+  app.mount(host.root)
+  let disposed = false
+  const seed = () => {
+    if (branch === 'batchReject') {
+      r.openRejectDialog({ id: 13 })
+      r.rejectForm.qaReviewerUserId = 7
+      r.rejectForm.nonconformanceReason = 'formal reason'
+      r.rejectForm.signaturePassword = 'test-only'
+    } else if (branch === 'pqcReview') {
+      r.entryForm.qaReviewerUserId = 7
+      r.entryForm.nonconformanceReason = '正式不合格原因🔬'
+      r.entryForm.signaturePassword = 'test-only'
+    } else if (branch === 'productionRead') {
+      r.productionSubmitReceipts.complete(r.productionSubmitContextKey(), { finish: () => { ui.push(['read-finished']) } })
+      r.productionSubmitReceiptRevision.value++
+    }
+  }
+  if (branch === 'pqcReview') {
+    // 自动新建入口使同次挂载的普通列表读取过期，仅加载订单候选项。
+    const initial = await n.next()
+    assert.equal(initial.config.method, 'get')
+    assert.equal(initial.config.url, '/mes/pro/edhr-nonconformance-review/active-order-list')
+    initial.initialRead = initial.r7Answered = true
+    initial.success([{ id: 14 }, { id: 13 }])
+    await flush()
+    assert.equal(r.createDialogVisible.value, true)
+    assert.equal(r.selectedActiveOrderId.value, 13)
+  }
+  seed()
+  const start = () => branch === 'pqcReview' ? r.submitCreateReview() : branch === 'batchReject' ? r.submitRejectBatchExecution() :
+    branch === 'productionSubmit' ? r.handleProductionFormalSubmit() : r.retryProductionSubmitRead()
+  const setNewState = () => {
+    if (branch.startsWith('production')) { r.deviceState.loadingProcesses = true; r.deviceState.lastError = 'new-error'; r.payloadLoading.value = true; r.productionActionInProgress.value = true }
+    else if (branch === 'batchReject') { r.rejectForm.signaturePassword = 'new-test-only'; r.rejectError.value = 'new-error'; r.rejectLoading.value = true }
+    else { r.entryForm.signaturePassword = 'new-test-only'; r.errorText.value = 'new-error'; r.createLoading.value = true }
+  }
+  const snapshot = () => branch.startsWith('production') ? JSON.stringify([r.deviceState.loadingProcesses, r.deviceState.lastError, r.payloadLoading.value, r.productionActionInProgress.value]) :
+    branch === 'batchReject' ? JSON.stringify([r.rejectForm.signaturePassword, r.rejectError.value, r.rejectLoading.value]) :
+      JSON.stringify([r.entryForm, r.createLoading.value, r.createDialogVisible.value, r.errorText.value, navigations])
+  const change = async kind => {
+    if (kind === 'route' || kind === 'routeABA') { route.fullPath = '/next'; if (kind === 'routeABA') route.fullPath = '/original' }
+    else if (kind === 'session') { user.getUser.id = '8'; invalidation.syncSession() }
+    else if (kind === 'tenant') { identity.tenant = '2'; invalidation.syncSession() }
+    else if (kind === 'dialog') {
+      if (branch === 'pqcReview') { r.closeCreateDialog(); r.createDialogVisible.value = true; r.selectedActiveOrderId.value = 13; seed() }
+      else if (branch === 'batchReject') { r.rejectDialogVisible.value = false; seed() }
+      else { r.deviceState.selectedProcess = { activeOrderId: 13, routeId: 12, routeProcessId: 99, processId: 98 }; r.deviceState.selectedProcess = { activeOrderId: 13, routeId: 12, routeProcessId: 14, processId: 15 } }
+    } else if (kind === 'logout') { identity.logged = false; invalidation.syncSession() }
+    else if (kind === 'source') {
+      if (branch === 'pqcReview') { route.fullPath = '/review?activeOrderId=16'; r.selectedActiveOrderId.value = 16 }
+      else if (branch === 'batchReject') r.selectedRejectBatch.value = { id: 16 }
+      else r.deviceState.selectedActiveOrder.activeOrderId = 16
+    } else if (kind === 'deactivate') { shown.value = false; await r7Vue.nextTick() }
+    else if (kind === 'unmount') { app.unmount(); disposed = true }
+    setNewState()
+  }
+  const success = () => branch === 'pqcReview' ? { id: 45, activeOrderId: 13, reviewCode: 'formal-order-review' } : branch === 'batchReject' ? { id: 44, batchExecutionId: 13, reviewCode: 'formal-review' } :
+    [{ activeOrderId: 13, routeId: 12, routeProcessId: 14, processId: 15, submittedQuantity: 9 }]
+  const drainSuccessReads = async promise => {
+    let done = false, thrown
+    promise.then(() => { done = true }, error => { done = true; thrown = error })
+    for (let i = 0; i < 25 && !done; i++) {
+      await flush()
+      for (const request of n.all) if (!request.r7Answered && request.config.method === 'get') {
+        request.r7Answered = true
+        request.success({ list: [], total: 0 })
+      }
+    }
+    assert.equal(done, true, 'real handler and its reads must settle')
+    if (thrown) throw thrown
+  }
+  return { n, r, ui, authEffects, acceptedEvents, invalidation, navigations, start, change, snapshot, success, drainSuccessReads,
+    dispose: () => { if (!disposed) { app.unmount(); disposed = true } } }
+}
+
+const refreshPorts = (refresh, effects) => ({ getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
+  axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => { effects.push('refresh'); return refresh.promise } } })
+const releaseTimes = [['serverTime', undefined], ['businessTime', frontlineFixtureTime]]
+const assertVisibleError = (h, branch) => {
+  if (branch === 'pqcApprove') assert.ok(h.r.releaseError.value)
+  else assert.ok(h.ui.some(x => x[0] === 'error'), 'current formal error remains visible')
+}
+
+for (const activeOrderId of [undefined, 0, '9007199254740993']) {
+  test(`R7 PQC cannot open a review for invalid order ${activeOrderId}`, () => {
+    const errors = []
+    assert.deepEqual(reviewEntry(activeOrderId, { error: text => errors.push(text) }), [])
+    assert.equal(errors.length, 1)
+    assert.match(errors[0], /缺少正式活跃订单来源/)
+  })
+}
+
+for (const [missing, expected] of [
+  ['activeOrderId', /请选择活跃订单/], ['qaReviewerUserId', /请选择QA/],
+  ['nonconformanceReason', /不合格原因/], ['signaturePassword', /签名凭据/]
+]) {
+  test(`R7 PQC review blocks a missing ${missing} before dispatch`, async t => {
+    const h = await r7Harness('pqcReview'); t.after(h.dispose)
+    if (missing === 'activeOrderId') h.r.selectedActiveOrderId.value = undefined
+    else h.r.entryForm[missing] = missing === 'qaReviewerUserId' ? undefined : '   '
+    await h.start()
+    assert.equal(actionRequests(h).length, 0)
+    assert.equal(h.acceptedEvents.length, 0)
+    assert.match(h.ui[0][1], expected)
+  })
+}
+
+// 现行放行页只在读取历史决策时识别驳回回执。驳回不能当作放行成功。
+for (const [field, value] of [
+  ['valid', null], ['rejectReason', ' '], ['status', 'MANAGER_RELEASE_PENDING'],
+  ['applicationId', '3'], ['pqcReleaseWorkTaskId', '4'], ['decidedBy', '0'],
+  ['decidedAt', 'invalid'], ['version', 0], ['batchExecutionId', '0']
+]) {
+  test(`R7 persisted PQC rejection receipt ${field}`, async t => {
+    const h = await r8Harness(); t.after(h.dispose)
+    const receipt = { applicationId: h.row.applicationId, pqcReleaseWorkTaskId: h.row.pqcReleaseWorkTaskId,
+      decision: 'REJECT', status: 'PQC_RELEASE_REJECTED', rejectReason: '正式驳回原因',
+      decidedBy: '7', decidedAt: '2026-10-09T08:00:00Z', version: 4 }
+    if (field === 'valid') assert.equal(h.r.requirePqcReleaseAuthority(receipt, h.row), 'REJECTED')
+    else assert.throws(() => h.r.requirePqcReleaseAuthority({ ...receipt, [field]: value }, h.row), /回执/)
+    assert.equal(actionRequests(h).length, 0)
+    assert.equal(h.acceptedEvents.length, 0)
+  })
+}
+
+for (const outcome of ['NOT_STARTED', 'ROLLED_BACK']) {
+  for (const field of ['valid', 'applicationId', 'workTaskId', 'actorId', 'expectedVersion', 'idempotencyKey', 'payloadHash']) {
+    test(`R7 PQC failed write receipt ${outcome}/${field}`, async t => {
+      const h = await r7Release({}, null, frontlineFixtureTime); t.after(h.dispose)
+      const promise = h.start(), write = await h.n.next(), body = r7Body(write)
+      const rejectedDecision = { applicationId: body.applicationId, workTaskId: body.pqcReleaseWorkTaskId,
+        actorId: '7', expectedVersion: body.expectedVersion, idempotencyKey: body.idempotencyKey,
+        payloadHash: r7BackendHash(body, frontlineFixtureTime), outcome }
+      if (field !== 'valid') rejectedDecision[field] = field === 'expectedVersion' ? 8 : 'other'
+      const blockerType = outcome === 'NOT_STARTED' ? 'SIGNATURE_AUTHENTICATION_FAILED' : 'PQC_RELEASE_LOCK_CONFLICT'
+      write.businessFailure({ rejectedDecision, blockers: [{ blockerType, reason: '操作未生效' }] })
+      await promise
+      assert.equal(h.acceptedEvents.length, 0)
+      assert.equal(actionRequests(h).length, 1)
+      assert.equal(h.r.releaseForm.signaturePassword, '')
+      assert.equal(h.r.releaseOutcomeUncertain.value, field !== 'valid')
+      assert.match(h.r.releaseError.value, field === 'valid' ? /操作未生效/ : /请勿重复提交/)
+      assert.equal(h.r.releaseRequestStates.has(h.r.releaseRequestScopeKey(h.row)), field !== 'valid')
+    })
+  }
+}
+
+for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReview'])
+  test('R7 handler refuses stale 401 ' + branch, async t => {
+    const h = await r7Harness(branch); t.after(h.dispose)
+    const p = h.start(), item = await h.n.next(); await h.change('session')
+    item.unauthorized(); await p; await flush()
+    assert.deepEqual(h.authEffects, []); assert.equal(typeof item.config.isRequestContextCurrent, 'function')
+  })
+
+for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReview'])
+  for (const context of ['current', 'route', 'routeABA', 'dialog', 'source', branch === 'pqcApprove' ? 'version' : 'logout', 'session', 'tenant', 'deactivate', 'unmount'])
+    for (const kind of ['business', 'business500', 'business901', 'http', 'network', 'timeout', 'unauthorized'])
+      test(`R7 handler error ${branch}/${context}/${kind}`, async t => {
+        const h = await r7Harness(branch); t.after(h.dispose)
+        const p = h.start(), item = await h.n.next()
+        assert.equal(typeof item.config.isRequestContextCurrent, 'function')
+        if (branch !== 'productionRead') assert.equal(typeof item.config.isSuccessReceiptContextCurrent, 'function')
+        if (context !== 'current') await h.change(context)
+        const state = h.snapshot()
+        if (kind === 'unauthorized') item.unauthorized(); else item.fail(kind)
+        // Current PQC timeout is the only existing read-recovery branch.
+        if (context === 'current' && kind === 'timeout' && branch === 'pqcApprove') (await h.n.next()).fail('business')
+        await p; await flush()
+        assert.equal(h.acceptedEvents.length, 0)
+        assert.equal(h.n.notices.length, 0, 'local current errors must not duplicate global errors')
+        if (context !== 'current') {
+          assert.equal(h.snapshot(), state); assert.deepEqual(h.authEffects, []); assert.equal(h.ui.length, 0)
+          assert.equal(item.config.isRequestContextCurrent(), false)
+        } else {
+          assertVisibleError(h, branch)
+          if (kind === 'unauthorized') assert.deepEqual(h.authEffects, ['deleteCache', 'removeToken'])
+          else assert.deepEqual(h.authEffects, [])
+        }
+      })
+
+for (const branch of ['batchReject', 'pqcApprove', 'pqcReview'])
+  for (const context of ['current', 'route', 'routeABA', 'dialog', 'source', branch === 'pqcApprove' ? 'version' : 'logout', 'session', 'tenant', 'deactivate', 'unmount'])
+    test(`R7 original formal success once ${branch}/${context}`, async t => {
+      const h = await r7Harness(branch); t.after(h.dispose)
+      const p = h.start(), item = await h.n.next(), receipt = h.success(item)
+      if (context !== 'current') await h.change(context)
+      if (branch === 'pqcReview') {
+        assert.equal(item.config.url, '/mes/pro/edhr-nonconformance-review/create')
+        assert.equal(r7Body(item).activeOrderId, 13)
+        assert.equal(item.config.headers.get('X-Signature-Business-Time'), frontlineFixtureTime)
+        assert.equal(Object.hasOwn(r7Body(item), 'signatureBusinessOccurredAt'), false)
+      }
+      const state = h.snapshot(); item.success(receipt)
+      if (context === 'current') await h.drainSuccessReads(p); else await p
+      const crossSession = ['session', 'tenant', 'logout'].includes(context)
+      assert.equal(h.acceptedEvents.length, crossSession ? 0 : 1)
+      assert.equal(h.invalidation.revision('EDHR', 'TODO'), crossSession ? 0 : 1)
+      assert.equal(h.invalidation.revision('EDHR', 'DONE'), crossSession ? 0 : 1)
+      if (!crossSession) {
+        const event = h.acceptedEvents[0]; h.invalidation.publishEdhrSuccess(event)
+        assert.equal(h.invalidation.revision('EDHR', 'TODO'), 1)
+        assert.equal(event.session.tenantId, '1'); assert.equal(event.session.loginUserId, '7')
+        if (branch === 'pqcApprove') assert.equal(event.identity.sourceTaskId, h.row.pqcReleaseWorkTaskId)
+        else assert.equal(event.identity.businessSourceId, '13')
+      }
+      if (context !== 'current') { assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0) }
+      else if (branch === 'pqcReview') {
+        assert.equal(h.r.createDialogVisible.value, false)
+        assert.equal(h.r.entryForm.signaturePassword, '')
+        assert.equal(JSON.stringify(h.navigations), '[{"query":{}}]')
+      }
+      assert.deepEqual(h.authEffects, [])
+    })
+
+for (const [timing, completedAt] of releaseTimes)
+  for (const context of ['routeABA', 'dialog', 'source', 'version', 'task', 'session', 'tenant', 'deactivate', 'unmount'])
+    test(`R7 context change during signing cannot dispatch PQC ${timing}/${context}`, async t => {
+      const h = await r7Release({}, null, completedAt); t.after(h.dispose)
+      const p = h.start()
+      assert.equal(h.r.releaseSubmitting.value, true)
+      await h.change(context); const state = h.snapshot()
+      await p
+      assert.equal(actionRequests(h).filter(x => x.config.method === 'post').length, 0); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0)
+      assert.equal(h.acceptedEvents.length, 0)
+    })
+
+for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReview'])
+  for (const change of ['routeABA', 'dialog', 'session', 'tenant'])
+    test(`R7 late renewal rejection after context change ${branch}/${change}`, async t => {
+      const refresh = r7Deferred(), effects = []
+      const h = await r7Harness(branch, refreshPorts(refresh, effects)); t.after(h.dispose)
+      const p = h.start(), item = await h.n.next()
+      item.unauthorized(); await flush()
+      assert.deepEqual(effects, ['refresh'])
+      await h.change(change); const state = h.snapshot(), before = h.ui.length
+      refresh.resolve({ data: { code: 401, msg: '刷新令牌已过期' } })
+      await p
+      assert.equal(h.n.all.filter(request => request.config.url === item.config.url).length, 1)
+      assert.equal(h.n.runtime.window.location.href, '/test')
+      assert.deepEqual(h.authEffects, []); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before)
+    })
+
+test('R7 batch list 401 after a confirmed write is ignored for a stale page', async t => {
+  const h = await r7Harness('batchReject'); t.after(h.dispose)
+  const p = h.start(), write = await h.n.next()
+  write.success(h.success(write))
+  const read = await h.n.next()
+  assert.equal(read.config.method, 'get')
+  assert.ok(read.config.url.endsWith('/page'))
+  assert.equal(read.config.params.batchExecutionCode, 'test-batch')
+  assert.equal(write.config.isRequestContextCurrent(), false, 'closing the old write dialog invalidates its immutable guard')
+  await h.change('session'); const state = h.snapshot(), before = h.ui.length
+  read.unauthorized(); await p; await flush()
+  assert.deepEqual(h.authEffects, [])
+  assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before)
+  assert.equal(h.acceptedEvents.length, 1)
+  assert.equal(h.n.all.length, 2)
+})
+
+const assertSharedRefresh = (owner, allStale, outcome) => {
+  const logout = !allStale && outcome === 'failure'
+  assert.deepEqual(owner.authEffects, allStale ? [] : logout ? ['deleteCache', 'removeToken'] : ['setToken'])
+  assert.equal(owner.n.runtime.window.location.href, logout ? '/login?redirect=%2Ftest' : '/test')
+}
+
+const r7SettleReplays = async (h, promises) => {
+  let done = false
+  const settled = Promise.all(promises).then(() => { done = true })
+  for (let i = 0; i < 60 && !done; i++) {
+    await flush()
+    for (const item of h.n.all) if (!item.r7Answered) {
+      item.r7Answered = true
+      item.success(item.config.method === 'post' || item.config.url.includes('/active-order/processes')
+        ? h.success(item) : { list: [], total: 0, todoCount: 0 })
+    }
+  }
+  assert.equal(done, true, 'actual owner/queued handler chains settle without hidden requests')
+  await settled
+}
+
+for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReview'])
+  for (const context of ['current', 'routeABA', 'session', 'tenant', 'deactivate'])
+    for (const outcome of ['success', 'failure'])
+      test(`R7 true refresh owner ${branch}/${context}/${outcome}`, async t => {
+        const refresh = r7Deferred(), effects = []
+        const h = await r7Harness(branch, refreshPorts(refresh, effects))
+        t.after(h.dispose)
+        const p = h.start(), original = await h.n.next(); original.r7Answered = true
+        original.unauthorized(); await flush()
+        assert.deepEqual(effects, ['refresh'])
+        if (context !== 'current') await h.change(context)
+        const state = h.snapshot()
+        if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
+        else refresh.reject(Error('test-only refresh failure'))
+        if (context === 'current' && outcome === 'success') await r7SettleReplays(h, [p]); else await p
+        if (context !== 'current') {
+          assert.equal(actionRequests(h).filter(x => x.config.url === original.config.url).length, 1); assert.deepEqual(h.authEffects, [])
+          assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0); assert.equal(h.acceptedEvents.length, 0)
+        } else if (outcome === 'success') {
+          assert.deepEqual(h.authEffects, ['setToken'])
+          assert.equal(h.acceptedEvents.length, branch === 'productionRead' ? 0 : 1)
+          if (branch === 'productionRead') { assert.equal(h.r.deviceState.selectedProcess.submittedQuantity, 9); assert.equal(h.r.productionSubmitReadPending.value, false) }
+          assert.equal(h.n.all.filter(x => x.config.method === original.config.method && x.config.url === original.config.url).length, 2)
+        } else {
+          assert.equal(h.n.runtime.window.location.href, '/login?redirect=%2Ftest'); assertVisibleError(h, branch)
+          assert.equal(actionRequests(h).length, 1); assert.equal(h.acceptedEvents.length, 0)
+          await flush()
+          assert.deepEqual(h.authEffects, ['deleteCache', 'removeToken'])
+        }
+        assert.equal(h.n.notices.length, 0)
+      })
+
+for (const branch of ['productionRead', 'batchReject', 'pqcApprove', 'pqcReview'])
+  for (const context of ['current', 'bothStale', 'ownerStale', 'queuedStale'])
+    for (const outcome of ['success', 'failure'])
+      test(`R7 true queued refresh ${branch}/${context}/${outcome}`, async t => {
+        const refresh = r7Deferred(), effects = []
+        const owner = await r7Harness(branch, refreshPorts(refresh, effects))
+        const queued = await r7Harness(branch, {}, owner.n); t.after(owner.dispose); t.after(queued.dispose)
+        const a = owner.start(), first = await owner.n.next(); first.r7Answered = true; first.unauthorized(); await flush()
+        const b = queued.start(), second = await owner.n.next(); second.r7Answered = true; second.unauthorized(); await flush()
+        assert.deepEqual(effects, ['refresh'])
+        if (context === 'bothStale' || context === 'ownerStale') await owner.change('routeABA')
+        if (context === 'bothStale' || context === 'queuedStale') await queued.change('dialog')
+        const ownerState = owner.snapshot(), queuedState = queued.snapshot()
+        if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
+        else refresh.reject(Error('test-only refresh failure'))
+        await r7SettleReplays(owner, [a, b])
+        const staleOwner = context === 'bothStale' || context === 'ownerStale', staleQueued = context === 'bothStale' || context === 'queuedStale'
+        if (staleOwner) { assert.equal(owner.snapshot(), ownerState); assert.equal(owner.ui.length, 0) }
+        if (staleQueued) { assert.equal(queued.snapshot(), queuedState); assert.equal(queued.ui.length, 0); assert.equal(queued.acceptedEvents.length, 0) }
+        const replays = owner.n.all.filter(x => x.config.method === first.config.method && x.config.url === first.config.url).length - 2
+        assert.equal(replays, (Number(!staleOwner) + Number(!staleQueued)) * Number(outcome === 'success'))
+        assertSharedRefresh(owner, staleOwner && staleQueued, outcome)
+        assert.equal(owner.n.notices.length, 0)
+      })
+
+for (const [timing, completedAt] of releaseTimes)
+  for (const mode of ['direct', 'recovery'])
+    for (const mismatch of ['application', 'task', 'action', 'status', 'actor', 'key', 'hash', 'signature', 'snapshot', 'version', 'completionTime'])
+      test(`R7 formal PQC identity rejects ${timing}/${mode}/${mismatch}`, async t => {
+        const h = await r7Release({}, null, completedAt); t.after(h.dispose)
+        const p = h.start(), write = await h.n.next(), receipt = h.success(write)
+        if (mismatch === 'application') receipt.applicationId = '90071992547409933'
+        else if (mismatch === 'task') receipt.pqcReleaseWorkTaskId = '90071992547409934'
+        else if (mismatch === 'action') receipt.decision = 'REJECT'
+        else if (mismatch === 'status') receipt.status = 'PQC_RELEASE_PENDING'
+        else if (mismatch === 'actor') receipt.decidedBy = '8'
+        else if (mismatch === 'key') receipt.decisionIdempotencyKey = 'different-request'
+        else if (mismatch === 'hash') receipt.decisionPayloadHash = '0'.repeat(64)
+        else if (mismatch === 'signature') receipt.signatureId = ''
+        else if (mismatch === 'snapshot') receipt.sourceSnapshotHash = ''
+        else if (mismatch === 'version') receipt.version--
+        else if (mismatch === 'completionTime') receipt.decisionPayloadHash =
+          r7BackendHash(r7Body(write), completedAt === undefined ? frontlineFixtureTime : undefined)
+        assert.equal(write.config.headers.get('X-Signature-Business-Time'), completedAt)
+        if (mode === 'direct') write.success(receipt)
+        else { write.fail('timeout'); const read = await h.n.next(); assert.equal(read.config.method, 'get'); read.success(receipt) }
+        await p
+        assert.equal(h.acceptedEvents.length, 0); assert.equal(h.invalidation.revision('EDHR', 'TODO'), 0)
+        assert.ok(h.r.releaseError.value); assert.equal(h.r.releaseOutcomeUncertain.value, true)
+        assert.equal(actionRequests(h).length, mode === 'direct' ? 1 : 2)
+        assert.equal(h.n.notices.length, 0)
+      })
+
+for (const [timing, completedAt] of releaseTimes)
+  for (const context of ['current', 'routeABA', 'dialog', 'task', 'version', 'session', 'tenant', 'deactivate', 'unmount'])
+    test(`R7 timeout recovery proves original formal identity ${timing}/${context}`, async t => {
+      const h = await r7Release({}, null, completedAt); t.after(h.dispose)
+      const p = h.start(), write = await h.n.next(), receipt = h.success(write)
+      write.fail('timeout'); const read = await h.n.next(); read.r8Held = true
+      assert.equal(read.config.method, 'get'); assert.equal(typeof read.config.isRequestContextCurrent, 'function')
+      if (context !== 'current') await h.change(context)
+      const state = h.snapshot(); read.success(receipt)
+      if (context === 'current') await h.drainSuccessReads(p); else await p
+      const crossSession = ['session', 'tenant', 'logout'].includes(context)
+      assert.equal(h.acceptedEvents.length, crossSession ? 0 : 1)
+      assert.equal(h.invalidation.revision('EDHR', 'TODO'), crossSession ? 0 : 1)
+      if (context !== 'current') { assert.equal(h.snapshot(), state); assert.equal(h.ui.length, 0) }
+      else { assert.ok(h.ui.some(x => x[0] === 'warning')); assert.equal(h.r.releaseForm.signaturePassword, '') }
+      assert.deepEqual(h.authEffects, []); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
+    })
+
+test('R7 production confirmed write read failure retry remains read only', async t => {
+  const h = await r7Harness('productionSubmit'); t.after(h.dispose)
+  const p = h.start(), write = await h.n.next(); assert.equal(write.config.method, 'post')
+  write.success({ submissionStatus: 'SUBMITTED', processPoolEventId: 71 }); const firstRead = await h.n.next()
+  assert.equal(firstRead.config.method, 'get'); assert.equal(typeof firstRead.config.isRequestContextCurrent, 'function')
+  firstRead.fail('http'); await p
+  assert.equal(h.acceptedEvents.length, 1); assert.equal(h.r.productionSubmitReadPending.value, true)
+  assert.equal(h.r.productionSubmitSuccessOpen.value, true); assert.ok(h.ui.some(x => x[0] === 'error'))
+  await h.r.handleProductionFormalSubmit(); assert.equal(h.n.all.length, 2, 'pending confirmed receipt blocks another write')
+  const retry = h.r.retryProductionSubmitRead(), secondRead = await h.n.next()
+  secondRead.success(h.success(secondRead)); await retry
+  assert.equal(h.r.deviceState.selectedProcess.submittedQuantity, 9)
+  assert.equal(h.r.productionSubmitReadPending.value, false); assert.equal(h.r.productionSubmitSuccessOpen.value, true)
+  assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1); assert.equal(h.acceptedEvents.length, 1)
+  await h.r.retryProductionSubmitRead(); assert.equal(h.n.all.length, 3)
+})
+
+for (const context of ['routeABA', 'dialog', 'session', 'tenant', 'deactivate', 'unmount'])
+  for (const kind of ['success', 'unauthorized', 'http', 'timeout'])
+    test(`R7 production original success quantity read obsolete ${context}/${kind}`, async t => {
+      const h = await r7Harness('productionSubmit'); t.after(h.dispose)
+      const p = h.start(), write = await h.n.next(); write.success({ submissionStatus: 'SUBMITTED', processPoolEventId: 72 })
+      const read = await h.n.next(); await h.change(context); const state = h.snapshot()
+      if (kind === 'success') read.success(h.success(read)); else if (kind === 'unauthorized') read.unauthorized(); else read.fail(kind)
+      await p; await flush()
+      assert.equal(h.snapshot(), state); assert.deepEqual(h.authEffects, []); assert.equal(h.ui.length, 0)
+      assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
+    })
+
+const r7StartBatchRefresh = async h => {
+  const promise = h.start(), write = await h.n.next(); write.r7Answered = true
+  write.success(h.success(write))
+  const read = await h.n.next()
+  assert.equal(read.config.method, 'get'); assert.ok(read.config.url.endsWith('/page'))
+  assert.equal(write.config.isRequestContextCurrent(), false)
+  assert.equal(read.config.isRequestContextCurrent(), true)
+  return { promise, write, read }
+}
+
+for (const context of ['current', 'routeABA', 'dialog', 'source', 'session', 'tenant', 'query', 'deactivate', 'unmount'])
+  for (const kind of ['success', 'unauthorized', 'business', 'http', 'timeout'])
+    test(`R7 real Batch refresh context ${context}/${kind}`, async t => {
+      const h = await r7Harness('batchReject'); t.after(h.dispose)
+      const { promise, read } = await r7StartBatchRefresh(h)
+      if (context === 'query') h.r.queryParams.batchExecutionCode = 'new-query'
+      else if (context !== 'current') await h.change(context)
+      if (context !== 'current') { h.r.loading.value = true; h.r.loadError.value = 'new-load-error'; h.r.list.value = [{ id: 77 }]; h.r.total.value = 1 }
+      const state = h.snapshot(), listState = JSON.stringify([h.r.list.value, h.r.total.value, h.r.loading.value, h.r.loadError.value]), uiLength = h.ui.length
+      if (kind === 'success') read.success({ list: [{ id: 55, status: 1 }, { id: 56, status: h.r.EDHR_BATCH_STATUS_VOIDED }], total: 2 })
+      else if (kind === 'unauthorized') read.unauthorized(); else read.fail(kind)
+      await promise; await flush()
+      assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
+      assert.equal(h.n.notices.length, 0)
+      if (context !== 'current') {
+        assert.equal(h.snapshot(), state); assert.equal(JSON.stringify([h.r.list.value, h.r.total.value, h.r.loading.value, h.r.loadError.value]), listState)
+        assert.equal(h.ui.length, uiLength); assert.deepEqual(h.authEffects, [])
+      } else if (kind === 'success') {
+        assert.equal(h.r.list.value.length, 1); assert.equal(h.r.list.value[0].id, 55); assert.equal(h.r.total.value, 2)
+        assert.equal(h.r.loading.value, false); assert.equal(h.r.loadError.value, '')
+      } else {
+        assert.ok(h.r.loadError.value); assert.ok(h.ui.some(x => x[0] === 'error')); assert.equal(h.r.loading.value, false)
+      }
+    })
+
+test('R7 real Batch loader newer read owns generation and older401 stays obsolete', async t => {
+  const h = await r7Harness('batchReject'); t.after(h.dispose)
+  const { promise, read } = await r7StartBatchRefresh(h)
+  const next = h.r.getList(), fresh = await h.n.next()
+  assert.equal(read.config.isRequestContextCurrent(), false); assert.equal(fresh.config.isRequestContextCurrent(), true)
+  read.unauthorized(); await promise; fresh.success({ list: [{ id: 88, status: 1 }], total: 1 }); await next
+  assert.deepEqual(h.authEffects, []); assert.equal(h.r.list.value[0].id, 88); assert.equal(h.r.loading.value, false)
+  assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.length, 3)
+})
+
+for (const context of ['current', 'routeABA', 'dialog', 'session', 'tenant'])
+  for (const outcome of ['success', 'failure'])
+    test(`R7 real Batch refresh owner ${context}/${outcome}`, async t => {
+      const refresh = r7Deferred()
+      const h = await r7Harness('batchReject', { getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
+        axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => refresh.promise } }); t.after(h.dispose)
+      const { promise, read } = await r7StartBatchRefresh(h); read.r7Answered = true; read.unauthorized(); await flush()
+      if (context !== 'current') await h.change(context)
+      const state = h.snapshot(), before = h.ui.length
+      if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
+      else refresh.reject(Error('test-only refresh failure'))
+      if (context === 'current' && outcome === 'success') await r7SettleReplays(h, [promise]); else await promise
+      assert.equal(h.acceptedEvents.length, 1); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
+      if (context !== 'current') { assert.equal(h.n.all.length, 2); assert.deepEqual(h.authEffects, []); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before) }
+      else if (outcome === 'success') { assert.deepEqual(h.authEffects, ['setToken']); assert.equal(h.r.loadError.value, ''); assert.equal(h.n.all.length, 3) }
+      else { assert.deepEqual(h.authEffects, ['deleteCache', 'removeToken']); assert.ok(h.r.loadError.value); assert.ok(h.ui.some(x => x[0] === 'error')) }
+    })
+
+for (const context of ['current', 'bothStale', 'ownerStale', 'queuedStale'])
+  for (const outcome of ['success', 'failure'])
+    test(`R7 real Batch refresh queued ${context}/${outcome}`, async t => {
+      const refresh = r7Deferred()
+      const owner = await r7Harness('batchReject', { getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
+        axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => refresh.promise } })
+      const queued = await r7Harness('batchReject', {}, owner.n); t.after(owner.dispose); t.after(queued.dispose)
+      const a = await r7StartBatchRefresh(owner); a.read.r7Answered = true; a.read.unauthorized(); await flush()
+      const b = await r7StartBatchRefresh(queued); b.read.r7Answered = true; b.read.unauthorized(); await flush()
+      if (context === 'bothStale' || context === 'ownerStale') await owner.change('session')
+      if (context === 'bothStale' || context === 'queuedStale') await queued.change('dialog')
+      const ownerState = owner.snapshot(), queuedState = queued.snapshot(), ownerUi = owner.ui.length, queuedUi = queued.ui.length
+      if (outcome === 'success') refresh.resolve({ data: { code: 200, data: { accessToken: 'test-only-new-access', refreshToken: 'test-only-new-refresh' } } })
+      else refresh.reject(Error('test-only refresh failure'))
+      await r7SettleReplays(owner, [a.promise, b.promise])
+      const staleOwner = context === 'bothStale' || context === 'ownerStale', staleQueued = context === 'bothStale' || context === 'queuedStale'
+      assert.equal(owner.n.all.filter(x => x.config.method === 'get').length, 2 + (Number(!staleOwner) + Number(!staleQueued)) * Number(outcome === 'success'))
+      assert.equal(owner.n.all.filter(x => x.config.method === 'post').length, 2)
+      assertSharedRefresh(owner, staleOwner && staleQueued, outcome)
+      if (staleOwner) { assert.equal(owner.snapshot(), ownerState); assert.equal(owner.ui.length, ownerUi) }
+      if (staleQueued) { assert.equal(queued.snapshot(), queuedState); assert.equal(queued.ui.length, queuedUi) }
+      assert.equal(owner.acceptedEvents.length, 1); assert.equal(queued.acceptedEvents.length, 1); assert.equal(owner.n.notices.length, 0)
+    })
+
+for (const [timing, completedAt] of releaseTimes)
+  test(`R7 PQC list and write guards expire together ${timing}`, async t => {
+    const h = await r7Release({}, null, completedAt); t.after(h.dispose)
+    const p = h.start(), write = await h.n.next(); write.success(h.success(write))
+    const read = await h.n.next()
+    read.r8Held = true
+    assert.equal(write.config.isRequestContextCurrent(), true); assert.equal(read.config.isRequestContextCurrent(), true)
+    await h.change('dialog'); const state = h.snapshot(), before = h.ui.length
+    assert.equal(write.config.isRequestContextCurrent(), false); assert.equal(read.config.isRequestContextCurrent(), false)
+    read.unauthorized(); await p; await flush()
+    assert.deepEqual(h.authEffects, []); assert.equal(h.snapshot(), state); assert.equal(h.ui.length, before)
+    assert.equal(h.acceptedEvents.length, 1); assert.equal(actionRequests(h).length, 2, 'obsolete list read cannot dispatch again')
+  })
+
 
 for (const context of ['current', 'route', 'routeABA', 'dialog', 'source', 'task', 'version', 'deactivate', 'unmount', 'session', 'tenant'])
   test(`R8 actual active PQC formal recovery ${context}`, async t => {
@@ -1096,42 +1358,52 @@ for (const context of ['current', 'routeABA', 'dialog', 'source', 'task', 'versi
       if (context !== 'current') await h.change(context)
       const state = h.snapshot(), uiCount = h.ui.length
       if (kind === 'unauthorized') a.receiptRead.unauthorized(); else a.receiptRead.fail(kind)
-      await a.promise; h.confirmation.resolve(); await flush()
+      await a.promise; await flush()
       assert.equal(h.acceptedEvents.length, 0); assert.equal(h.n.notices.length, 0)
       assert.equal(h.r.releaseRequestStates.get(a.scopeKey), 'UNCERTAIN')
       assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
       if (context !== 'current') { assert.equal(h.snapshot(), state); assert.equal(h.ui.length, uiCount); assert.deepEqual(h.authEffects, []) }
-      else { assert.ok(h.r.releaseError.value.includes('正式回执无法证明')); assert.ok(h.r.releaseError.value.includes('写入错误：'))
-        assert.ok(h.r.releaseError.value.includes('回执错误：')); assert.equal(h.r.releaseOutcomeUncertain.value, true)
+      else { assert.ok(h.r.releaseError.value.includes('暂时无法确认生产放行结果')); assert.ok(h.r.releaseError.value.includes('提交请求：'))
+        assert.ok(h.r.releaseError.value.includes('结果查询：')); assert.equal(h.r.releaseOutcomeUncertain.value, true)
+        assert.equal(h.r.releaseForm.signaturePassword, '')
         assert.equal(h.r.releaseSubmitting.value, false)
-        assert.deepEqual(h.authEffects, kind === 'unauthorized' ? ['confirm', 'deleteCache', 'removeToken'] : []) }
+        assert.deepEqual(h.authEffects, kind === 'unauthorized' ? ['deleteCache', 'removeToken'] : []) }
     })
 
-for (const field of ['applicationId', 'pqcReleaseWorkTaskId', 'decision', 'status', 'signatureId', 'batchExecutionId', 'decidedAt', 'sourceSnapshotHash', 'decisionIdempotencyKey', 'decisionPayloadHash', 'decidedBy', 'udiControlDocumentNo'])
+for (const field of ['applicationId', 'pqcReleaseWorkTaskId', 'decision', 'status', 'signatureId', 'batchExecutionId', 'decidedAt', 'sourceSnapshotHash', 'decisionIdempotencyKey', 'decisionPayloadHash', 'decidedBy', 'differentCompletionTime'])
   for (const context of ['current', 'dialog'])
     test(`R8 actual active PQC rejects unmatched recovery ${field}/${context}`, async t => {
       const h = await r8Harness(); t.after(h.dispose); const a = await h.begin()
       if (context !== 'current') await h.change(context)
       const state = h.snapshot(), uiCount = h.ui.length, receipt = { ...a.receipt }
-      receipt[field] = field === 'decisionPayloadHash' ? 'b'.repeat(64) : field === 'sourceSnapshotHash' ? 'wrong-hash' : ['applicationId', 'pqcReleaseWorkTaskId', 'decidedBy'].includes(field) ? '8' : 'wrong'
+      if (field === 'differentCompletionTime') {
+        receipt.decisionPayloadHash = r7BackendHash(r7Body(h.n.all.find(item => item.config.method === 'post')), '2026-10-08T10:00:00')
+      } else {
+        receipt[field] = field === 'decisionPayloadHash' ? 'b'.repeat(64) : field === 'sourceSnapshotHash' ? 'wrong-hash' : ['applicationId', 'pqcReleaseWorkTaskId', 'decidedBy'].includes(field) ? '8' : 'wrong'
+      }
       a.receiptRead.success(receipt); await a.promise
       assert.equal(h.acceptedEvents.length, 0); assert.equal(h.invalidation.revision('EDHR', 'TODO'), 0)
       assert.equal(h.r.releaseRequestStates.get(a.scopeKey), 'UNCERTAIN'); assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
-      if (context === 'current') assert.ok(h.r.releaseError.value.includes('正式回执无法证明'))
+      if (context === 'current') assert.ok(h.r.releaseError.value.includes('暂时无法确认生产放行结果'))
       else { assert.equal(h.snapshot(), state); assert.equal(h.ui.length, uiCount) }
     })
 
 for (const context of ['routeABA', 'dialog', 'session', 'tenant', 'unmount'])
-  test(`R8 actual active PQC delayed login confirmation ${context}`, async t => {
-    const h = await r8Harness(); t.after(h.dispose); const a = await h.begin()
-    a.receiptRead.unauthorized(); await a.promise; assert.deepEqual(h.authEffects, ['confirm'])
+  test(`R8 actual active PQC late receipt renewal rejection ${context}`, async t => {
+    const refresh = r7Deferred(), effects = []
+    const h = await r8Harness(refreshPorts(refresh, effects)); t.after(h.dispose)
+    const a = await h.begin()
+    a.receiptRead.unauthorized(); await flush()
+    assert.deepEqual(effects, ['refresh'])
     await h.change(context); const state = h.snapshot()
-    h.confirmation.resolve(); await flush(); assert.deepEqual(h.authEffects, ['confirm'])
+    refresh.resolve({ data: { code: 401, msg: '刷新令牌已过期' } })
+    await a.promise
+    assert.equal(h.n.all.filter(item => item.config.url === a.receiptRead.config.url).length, 1)
+    assert.equal(h.n.runtime.window.location.href, '/test')
+    assert.deepEqual(h.authEffects, [])
     assert.equal(h.snapshot(), state); assert.equal(h.acceptedEvents.length, 0)
   })
 
-const r8RefreshPorts = (refresh, effects) => ({ getRefreshToken: () => 'test-only-refresh', getAccessToken: () => 'test-only-access',
-  axios: { create: axios.create, defaults: { headers: { common: {} } }, post: () => { effects.push('refresh'); return refresh.promise } } })
 const r8SettleRefresh = async (h, actions) => {
   let settled = 0
   for (const a of actions) a.promise.then(() => { settled++ }, () => { settled++ })
@@ -1157,7 +1429,7 @@ for (const context of ['current', 'dialog', 'session'])
   for (const outcome of ['success', 'failure'])
     test(`R8 actual active PQC recovery refresh owner ${context}/${outcome}`, async t => {
       const refresh = r7Deferred(), refreshEffects = []
-      const h = await r8Harness(r8RefreshPorts(refresh, refreshEffects)); t.after(h.dispose)
+      const h = await r8Harness(refreshPorts(refresh, refreshEffects)); t.after(h.dispose)
       const a = await h.begin(); a.receiptRead.unauthorized(); await flush()
       assert.deepEqual(refreshEffects, ['refresh'])
       if (context !== 'current') await h.change(context)
@@ -1169,14 +1441,14 @@ for (const context of ['current', 'dialog', 'session'])
       assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1)
       if (context !== 'current') { assert.equal(h.snapshot(), state); assert.equal(h.ui.length, uiCount); assert.deepEqual(h.authEffects, []) }
       else if (outcome === 'success') { assert.deepEqual(h.authEffects, ['setToken']); assert.equal(h.r.releaseOutcomeUncertain.value, false) }
-      else { assert.deepEqual(h.authEffects, ['confirm']); assert.ok(h.r.releaseError.value.includes('正式回执无法证明')) }
+      else { assert.deepEqual(h.authEffects, ['deleteCache', 'removeToken']); assert.ok(h.r.releaseError.value.includes('暂时无法确认生产放行结果')) }
     })
 
 for (const context of ['current', 'ownerStale', 'queuedStale', 'bothStale'])
   for (const outcome of ['success', 'failure'])
     test(`R8 actual active PQC recovery refresh queue ${context}/${outcome}`, async t => {
       const refresh = r7Deferred(), refreshEffects = []
-      const owner = await r8Harness(r8RefreshPorts(refresh, refreshEffects)); t.after(owner.dispose)
+      const owner = await r8Harness(refreshPorts(refresh, refreshEffects)); t.after(owner.dispose)
       const a = await owner.begin(); a.receiptRead.unauthorized(); await flush()
       const queued = await r8Harness({}, owner.n); t.after(queued.dispose)
       const b = await queued.begin(); b.receiptRead.unauthorized(); await flush()
@@ -1189,10 +1461,11 @@ for (const context of ['current', 'ownerStale', 'queuedStale', 'bothStale'])
       else refresh.reject(Error('test-only refresh failure'))
       await r8SettleRefresh(owner, [a, b])
       assert.equal(owner.acceptedEvents.length, !ownerStale && outcome === 'success' ? 1 : 0)
-      assert.equal(queued.acceptedEvents.length, queuedStale ? 0 : 1)
+      assert.equal(queued.acceptedEvents.length, !queuedStale && outcome === 'success' ? 1 : 0)
       assert.equal(owner.n.all.filter(x => x.config.method === 'post').length, 2)
       assert.equal(owner.n.notices.length, 0)
-      if (ownerStale) { assert.equal(owner.snapshot(), ownerState); assert.equal(owner.ui.length, ownerUi); assert.deepEqual(owner.authEffects, []) }
+      assertSharedRefresh(owner, ownerStale && queuedStale, outcome)
+      if (ownerStale) { assert.equal(owner.snapshot(), ownerState); assert.equal(owner.ui.length, ownerUi) }
       if (queuedStale) { assert.equal(queued.snapshot(), queuedState); assert.equal(queued.ui.length, queuedUi) }
     })
 
@@ -1205,12 +1478,7 @@ const r9Begin = async (h, path, expectedVersion = 3) => {
   write.r8Answered = true
   assert.equal(write.config.method, 'post')
   assert.equal(write.config.url, '/mes/pro/production-release/pqc/approve')
-  const data = r7Body(write)
-  const receipt = { applicationId: data.applicationId, pqcReleaseWorkTaskId: data.pqcReleaseWorkTaskId,
-    decision: 'APPROVE', status: 'MANAGER_RELEASE_PENDING', reportUploadTasks: [], version: 5,
-    signatureId: '501', decidedBy: '7', decidedAt: '2026-10-09T08:00:00Z', batchExecutionId: '999',
-    sourceSnapshotHash: 'a'.repeat(64), decisionIdempotencyKey: data.idempotencyKey,
-    decisionPayloadHash: r7BackendHash(data), udiControlDocumentNo: data.udiControlDocumentNo }
+  const receipt = releaseReceipt(write)
   return { promise, write, receipt, scopeKey: h.r.releaseRequestScopeKey(h.row) }
 }
 const r9KeyMap = h => {
@@ -1255,12 +1523,12 @@ const r9Settle = async (h, a, path, context, receipt, valid, listFailure = false
     assert.equal(h.r.releaseOutcomeUncertain.value, true)
     assert.equal(h.r.releaseSubmitting.value, false)
     assert.equal(h.r.releaseResult.value, undefined)
-    assert.ok(h.r.releaseError.value.includes(path === 'recovery' ? '正式回执无法证明' : '结果无法确认'))
+    assert.ok(h.r.releaseError.value.includes('暂时无法确认生产放行结果'))
     if (Number.isSafeInteger(receipt.version) && receipt.version > 0 && receipt.version !== 5) assert.ok(h.r.releaseError.value.includes('版本'))
-    if (path === 'direct') assert.equal(h.r.releaseForm.signaturePassword, '')
-    else {
-      assert.ok(h.r.releaseError.value.includes('写入错误：timeout'))
-      assert.ok(h.r.releaseError.value.includes('回执错误：'))
+    assert.equal(h.r.releaseForm.signaturePassword, '')
+    if (path === 'recovery') {
+      assert.ok(h.r.releaseError.value.includes('提交请求：请求超时'))
+      assert.ok(h.r.releaseError.value.includes('结果查询：'))
     }
     assert.equal(h.ui.some(x => x[0] === 'success'), false)
   } else {
@@ -1269,26 +1537,31 @@ const r9Settle = async (h, a, path, context, receipt, valid, listFailure = false
     assert.equal(h.r.releaseSubmitting.value, false)
     if (listFailure) {
       assert.ok(h.r.releaseError.value.includes('生产放行已成功，列表刷新失败'))
-      assert.ok(h.r.loadError.value.includes('formal business rejection'))
+      assert.ok(h.r.loadError.value.length > 0)
+      assert.ok(h.r.releaseError.value.includes(h.r.loadError.value))
     }
   }
   await h.r.submitRelease()
   if (!['session', 'tenant'].includes(context)) {
     h.r.openReleaseDialog({ ...h.row }); h.r.releaseForm.signaturePassword = 'test-only-retry'
-    h.r.releaseForm.udiControlDocumentNo = 'different-new-draft'
+    h.r.releaseForm.approvalOpinion = 'different-new-draft'
     await h.r.submitRelease()
   }
   assert.equal(h.n.all.filter(x => x.config.method === 'post').length, 1, 'same original scope cannot be resubmitted after reopen')
   r9AssertEvents(h, a, valid)
   assert.equal(h.n.notices.length, 0); assert.deepEqual(h.authEffects, [])
 }
-for (const field of ['applicationId', 'pqcReleaseWorkTaskId', 'decision', 'status', 'signatureId', 'batchExecutionId', 'decidedAt', 'sourceSnapshotHash', 'decisionIdempotencyKey', 'decisionPayloadHash', 'decidedBy', 'udiControlDocumentNo'])
+for (const field of ['applicationId', 'pqcReleaseWorkTaskId', 'decision', 'status', 'signatureId', 'batchExecutionId', 'decidedAt', 'sourceSnapshotHash', 'decisionIdempotencyKey', 'decisionPayloadHash', 'decidedBy', 'differentCompletionTime'])
   for (const context of ['current', 'dialog'])
     test(`R9 actual active PQC invalid direct ${field}/${context}`, async t => {
       const h = await r8Harness(); t.after(h.dispose); const a = await r9Begin(h, 'direct')
       if (context !== 'current') await h.change(context)
       const receipt = { ...a.receipt }
-      receipt[field] = field === 'decisionPayloadHash' ? 'b'.repeat(64) : field === 'sourceSnapshotHash' ? 'wrong-hash' : ['applicationId', 'pqcReleaseWorkTaskId', 'decidedBy'].includes(field) ? '8' : 'wrong'
+      if (field === 'differentCompletionTime') {
+        receipt.decisionPayloadHash = r7BackendHash(r7Body(h.n.all.find(item => item.config.method === 'post')), '2026-10-08T10:00:00')
+      } else {
+        receipt[field] = field === 'decisionPayloadHash' ? 'b'.repeat(64) : field === 'sourceSnapshotHash' ? 'wrong-hash' : ['applicationId', 'pqcReleaseWorkTaskId', 'decidedBy'].includes(field) ? '8' : 'wrong'
+      }
       await r9Settle(h, a, 'direct', context, receipt, false)
     })
 const r9VersionCases = [['unchanged', 3], ['only-one-CAS', 4], ['formal-two-CAS', 5], ['later', 6], ['unrelated', 999], ['null', null], ['absent', undefined], ['string', '5'], ['fraction', 4.5], ['max-safe', Number.MAX_SAFE_INTEGER], ['unsafe', Number.MAX_SAFE_INTEGER + 1], ['NaN', NaN]]
@@ -1313,6 +1586,12 @@ for (const context of ['current', 'route', 'routeABA', 'dialog', 'source', 'task
     if (context !== 'current') await h.change(context)
     await r9Settle(h, a, 'direct', context, a.receipt, !['session', 'tenant'].includes(context))
   })
+test('R9 actual active PQC recovery binds the declared date and never resends the signature', async t => {
+  const h = await r8Harness({}, null, '2026-10-07T15:18:21')
+  t.after(h.dispose)
+  const a = await h.begin()
+  await r9Settle(h, a, 'recovery', 'current', a.receipt, true)
+})
 for (const path of ['direct', 'recovery'])
   test(`R9 actual active PQC confirmed ${path} survives list read failure`, async t => {
     const h = await r8Harness(); t.after(h.dispose); const a = await r9Begin(h, path)
@@ -1330,30 +1609,12 @@ for (const path of ['direct', 'recovery'])
   })
 
 // R10: an HTTP 5xx and a page remount cannot release an unresolved write scope.
-const r10BackendHash = (data, actorId) => {
-  const fields = ['APPROVE', data.applicationId, data.pqcReleaseWorkTaskId, String(data.expectedVersion), actorId,
-    data.approvalOpinion ?? null, data.udiControlDocumentNo]
-  const hash = r7CreateHash('sha256')
-  for (const field of fields) {
-    const encoded = field === null ? null : Buffer.from(field, 'utf8'), size = Buffer.alloc(4)
-    size.writeInt32BE(encoded === null ? -1 : encoded.length)
-    hash.update(size); if (encoded) hash.update(encoded)
-  }
-  return hash.digest('hex')
-}
-const r10Receipt = (write, actorId = '7') => {
-  const data = r7Body(write)
-  return { applicationId: data.applicationId, pqcReleaseWorkTaskId: data.pqcReleaseWorkTaskId,
-    decision: 'APPROVE', status: 'MANAGER_RELEASE_PENDING', reportUploadTasks: [], version: data.expectedVersion + 2,
-    signatureId: '501', decidedBy: actorId, decidedAt: '2026-10-09T08:00:00Z', batchExecutionId: '999',
-    sourceSnapshotHash: 'a'.repeat(64), decisionIdempotencyKey: data.idempotencyKey,
-    decisionPayloadHash: r10BackendHash(data, actorId), udiControlDocumentNo: data.udiControlDocumentNo }
-}
+
 const r10MountPage = async h => {
   const runtime = { ...h.r }
   const host = r7Host()
   const component = { name: 'R10RemountedActualPqcReleasePage', setup() {
-    run(withoutImports(r7Script('src/views/mes/pro/production-release/PqcProductionReleasePage.vue')) +
+    run(withoutImports(r7Script(releasePage)) +
       '\nObject.assign(globalThis, { openReleaseDialog, submitRelease, releaseRequestScopeKey, releaseRequestStates, releaseOutcomeUncertain, releaseError, releaseForm })', runtime)
     return () => r7Vue.h('div')
   } }
@@ -1367,7 +1628,6 @@ const r10MountPage = async h => {
 }
 const r10Credentials = runtime => {
   runtime.releaseForm.signaturePassword = 'test-only-signature'
-  runtime.releaseForm.udiControlDocumentNo = '中文🔬UDI'
   runtime.releaseForm.approvalOpinion = '正式意见🔬'
 }
 const r10NextWrite = async h => {
@@ -1413,7 +1673,7 @@ test('R10 actual active PQC HTTP 503 stays uncertain and blocks same-scope retry
     state: after503.state,
     key: after503.key,
     uncertain: after503.uncertain,
-    userMessageIsUncertainAndReadOnly: /(结果无法确认|尚未确认|结果不确定)/.test(after503.message) && /只读/.test(after503.message),
+    userMessageIsUncertainAndReadOnly: /暂时无法确认生产放行结果/.test(after503.message) && /请勿重复提交/.test(after503.message),
     events: after503.events,
     retryPosts: posts.length - 1,
     retryKey: retryBody?.idempotencyKey,
@@ -1447,7 +1707,7 @@ test('R10 actual active PQC remount keeps the original scope until its formal re
     posts[1].fail('business')
     await retryPromise
   } else await retryPromise
-  firstWrite.success(r10Receipt(firstWrite))
+  firstWrite.success(releaseReceipt(firstWrite))
   await firstPromise
   const observed = {
     posts: posts.length,
@@ -1485,10 +1745,10 @@ test('R10 actual active PQC isolates another session from an unresolved original
   const nextPromise = h.r.submitRelease(), nextWrite = await r10NextWrite(h)
   assert.equal(nextWrite.config.method, 'post')
   const nextBody = r7Body(nextWrite)
-  nextWrite.success(r10Receipt(nextWrite, '8'))
+  nextWrite.success(releaseReceipt(nextWrite, '8'))
   await h.settleBackground()
   await nextPromise
-  originalWrite.success(r10Receipt(originalWrite))
+  originalWrite.success(releaseReceipt(originalWrite))
   await originalPromise
   assert.notEqual(originalScope, newScope)
   assert.notEqual(originalBody.idempotencyKey, nextBody.idempotencyKey)

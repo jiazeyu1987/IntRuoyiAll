@@ -95,7 +95,9 @@ const operationHarness=()=>{
     pqcRoundOperationTasks:ref(h.tasks.map(task=>({task}))),
     ProFeedbackApi:{cancelFrontlinePqcPatrolRound:async()=>{},correctFrontlinePqcPatrolRound:async()=>{}},
     refreshPqcRoundProcesses:async()=>{},
-    pqcRoundOperationDialog:ref({close(){}}),message:{success(){}},resolveErrorMessage:e=>e.message
+    pqcRoundVisible:ref(true),pqcRoundCredential:ref(''),
+    pqcRoundFields:{capture(){throw Error('未挂载本次签名')}},
+    message:{success(){}},resolveErrorMessage:e=>e.message
   };
   const functions=extract(['executePqcRoundOperation'],deps);
   return {...deps,...functions};
@@ -143,29 +145,95 @@ test('restoring a cancelled round confirms its original number and selects it wi
 });
 
 test('failed round recovery keeps the confirmation open and reports the backend error',async()=>{
-  const h=operationHarness();let closed=false,refreshed=false;
+  const h=operationHarness();let refreshed=false;
   h.pqcRoundOperation.mode='RESTORE';h.pqcRoundOperation.roundNo=1;
   h.ProFeedbackApi.restoreFrontlinePqcPatrolRound=async()=>{throw Error('放行申请已锁定')};
   h.refreshPqcRoundProcesses=async()=>{refreshed=true};
-  h.pqcRoundOperationDialog.value.close=()=>{closed=true};
   const deps={...h};delete deps.executePqcRoundOperation;
   const {executePqcRoundOperation}=extract(['executePqcRoundOperation'],deps);
   await executePqcRoundOperation();
   assert.match(h.pqcRoundOperation.error,/放行申请已锁定/);
-  assert.equal(closed,false);assert.equal(refreshed,false);
+  assert.equal(h.pqcRoundVisible.value,true);assert.equal(refreshed,false);
   assert.equal(h.pqcPatrolRoundCreating.value,false);
 });
-test('submitted round correction needs only target selection and confirmation',async()=>{
+const correctionHarness=()=>{
   const h=operationHarness(),calls=[];
   h.pqcRoundOperation.mode='SUBMITTED';
-  h.pqcRoundOperationSource.value.task.submittedEventId=77;
-  h.pqcRoundOperationSource.value.task.submittedContentHash='original-hash';
-  h.ProFeedbackApi.correctFrontlinePqcPatrolRound=async body=>calls.push(body);
+  h.pqcRoundOperation.sourceTaskId=101;
+  Object.assign(h.pqcRoundOperationSource.value.task,{
+    submittedEventId:77, submittedContentHash:'original-hash', taskStatus:'SUBMITTED'
+  });
+  h.ProFeedbackApi.correctFrontlinePqcPatrolRound=async (...args)=>calls.push(args);
+  return {h,calls};
+}
+test('submitted correction requires a credential and captures time from its own dialog',async()=>{
+  const {h,calls}=correctionHarness();
+  await h.executePqcRoundOperation();
+  assert.match(h.pqcRoundOperation.error,/签名凭据/);
+  h.pqcRoundCredential.value='012345';
+  await h.executePqcRoundOperation();
+  assert.match(h.pqcRoundOperation.error,/未挂载本次签名/);
+  assert.equal(h.pqcRoundVisible.value,true);
+  assert.equal(calls.length,0);
+
+  const fields={signatureBusinessOccurredAt:'2026-12-23T23:59:58'};
+  h.pqcRoundFields.capture=()=>fields;
   await h.executePqcRoundOperation();
   assert.equal(h.pqcRoundOperation.error,'');
-  assert.deepEqual(calls,[{sourceTaskId:101,targetTaskId:103,expectedSubmittedEventId:77,expectedContentHash:'original-hash'}]);
+  assert.equal(h.pqcRoundVisible.value,false);
+  assert.deepEqual(calls,[[{
+    sourceTaskId:101,targetTaskId:103,expectedSubmittedEventId:77,expectedContentHash:'original-hash',
+    signaturePassword:'012345'
+  },fields]]);
 });
-
+test('a rejected correction stays open, and clearing the selected time omits it on retry',async()=>{
+  const {h,calls}=correctionHarness();
+  h.pqcRoundCredential.value='test-credential';
+  h.pqcRoundFields.capture=()=>({});
+  h.ProFeedbackApi.correctFrontlinePqcPatrolRound=async()=>{throw Error('签名失败')};
+  await h.executePqcRoundOperation();
+  assert.match(h.pqcRoundOperation.error,/签名失败/);
+  assert.equal(h.pqcRoundVisible.value,true);
+  assert.equal(h.pqcPatrolRoundCreating.value,false);
+  h.ProFeedbackApi.correctFrontlinePqcPatrolRound=async (...args)=>calls.push(args);
+  await h.executePqcRoundOperation();
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0][1],{});
+});
+test('a submitted correction cannot overwrite a local draft or consume its signature',async()=>{
+  const {h,calls}=correctionHarness();
+  h.pqcRoundCredential.value='012345';
+  h.pqcTouchedTaskIds.add(103);
+  await h.executePqcRoundOperation();
+  assert.match(h.pqcRoundOperation.error,/禁止覆盖/);
+  assert.equal(h.pqcRoundVisible.value,true);
+  assert.equal(calls.length,0);
+  assert.equal(h.pqcTouchedTaskIds.has(101),true);
+  assert.equal(h.pqcTouchedTaskIds.has(103),true);
+});
+test('a committed correction closes the dialog even when loading the updated order fails',async()=>{
+  const {h,calls}=correctionHarness(),errors=[];
+  h.pqcRoundCredential.value='012345';
+  h.pqcRoundFields.capture=()=>({});
+  const {executePqcRoundOperation,...deps}=h;
+  deps.refreshPqcRoundProcesses=async()=>{throw Error('刷新失败')};
+  deps.showFrontlineError=value=>errors.push(value);
+  await extract(['executePqcRoundOperation'],deps).executePqcRoundOperation();
+  assert.equal(calls.length,1);
+  assert.equal(h.pqcRoundVisible.value,false);
+  assert.equal(h.pqcPatrolRoundCreating.value,false);
+  assert.deepEqual(errors,['调整已保存，请刷新订单后继续：刷新失败']);
+});
+test('correction dialog identity changes when the source record or target changes',()=>{
+  const {h}=correctionHarness();
+  const {pqcRoundContext}=extract(['pqcRoundContext'],{...h,computed});
+  const original=pqcRoundContext.value;
+  h.pqcRoundOperation.targetTaskId=102;
+  const retargeted=pqcRoundContext.value;
+  assert.notEqual(retargeted,original);
+  h.pqcRoundOperationSource.value.task.submittedContentHash='updated-hash';
+  assert.notEqual(pqcRoundContext.value,retargeted);
+});
 
 test('switching inspection items keeps the selected patrol round and its quantity draft',async()=>{
   const h=harness();h.tasks.forEach(task=>task.inspectionItems.push({itemCode:'B'}));

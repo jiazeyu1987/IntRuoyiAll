@@ -76,8 +76,6 @@ public class AuthController {
     private static final String ADMIN_USERNAME = "admin";
     private static final String DCC_ADMIN_MENU_PATH = "controlled-file/admin";
     private static final String DCC_ADMIN_MENU_COMPONENT_NAME = "DccControlledFileAdmin";
-    private static final String PUHUI_SCHEDULE_MENU_PATH = "mes/pro/puhui-schedule";
-    private static final String PUHUI_SCHEDULE_MENU_COMPONENT_NAME = "MesProPuhuiSchedule";
     private static final String FINANCE_INVOICE_VOUCHER_PRINT_ROLE_CODE = "finance_invoice_voucher_print";
     private static final String INVOICE_VOUCHER_PRINT_MENU_PATH = "invoice-voucher-print";
     private static final String INVOICE_VOUCHER_PRINT_MENU_COMPONENT = "erp/finance/invoice-voucher-print/index";
@@ -182,16 +180,12 @@ public class AuthController {
         grantedMenuIds.retainAll(convertSet(permissionMenuList, MenuDO::getId));
         List<MenuDO> menuList = menuService.filterDisableMenus(getEnabledMenuList(
                 expandMenuIdsWithParents(permissionMenuList)));
-        // 自研 SRM 已下线；旧数据库授权也不能再产生已删除页面的入口。
-        permissionMenuList = filterRetiredSrmMenus(permissionMenuList);
-        menuList = filterRetiredSrmMenus(menuList);
+        // 旧授权或缓存不能重新暴露已下线的自研 SRM 和璞慧排产。
+        permissionMenuList = filterRetiredMenus(permissionMenuList);
+        menuList = filterRetiredMenus(menuList);
         if (!TenantAdminBusinessPolicy.isTenantAdmin(roles) && !isAdminUser(user)) {
             permissionMenuList = filterDccAdminMenu(permissionMenuList);
             menuList = filterDccAdminMenu(menuList);
-        }
-        if (!TenantAdminBusinessPolicy.isTenantAdmin(roles) && roles.stream().noneMatch(role -> RoleCodeEnum.PUHUI_SCHEDULE_ADMIN.getCode().equals(role.getCode()))) {
-            permissionMenuList = filterPuhuiScheduleMenu(permissionMenuList);
-            menuList = filterPuhuiScheduleMenu(menuList);
         }
         if (!TenantAdminBusinessPolicy.isTenantAdmin(roles) && roles.stream().noneMatch(role -> FINANCE_INVOICE_VOUCHER_PRINT_ROLE_CODE.equals(role.getCode()))) {
             permissionMenuList = filterInvoiceVoucherPrintMenu(permissionMenuList);
@@ -538,20 +532,6 @@ public class AuthController {
                 || DCC_ADMIN_MENU_COMPONENT_NAME.equals(menu.getComponentName());
     }
 
-    private static List<MenuDO> filterPuhuiScheduleMenu(List<MenuDO> menuList) {
-        return menuList.stream()
-                .filter(menu -> !isPuhuiScheduleMenu(menu))
-                .collect(Collectors.toList());
-    }
-
-    private static boolean isPuhuiScheduleMenu(MenuDO menu) {
-        if (menu == null) {
-            return false;
-        }
-        return PUHUI_SCHEDULE_MENU_PATH.equals(normalizeMenuPath(menu.getPath()))
-                || PUHUI_SCHEDULE_MENU_COMPONENT_NAME.equals(menu.getComponentName());
-    }
-
     private static List<MenuDO> filterInvoiceVoucherPrintMenu(List<MenuDO> menuList) {
         return menuList.stream()
                 .filter(menu -> !isInvoiceVoucherPrintMenu(menu))
@@ -575,13 +555,16 @@ public class AuthController {
         return path.replace("\\", "/").replaceAll("^/+", "").replaceAll("/+$", "");
     }
 
-    private static List<MenuDO> filterRetiredSrmMenus(List<MenuDO> menus) {
+    private static List<MenuDO> filterRetiredMenus(List<MenuDO> menus) {
         Set<Long> retiredIds = menus.stream()
                 .filter(menu -> {
                     String path = normalizeMenuPath(menu.getPath());
                     String component = normalizeMenuPath(menu.getComponent());
                     return "srm".equals(path) || path.startsWith("srm/")
                             || component.startsWith("srm/")
+                            || "mes/pro/puhui-schedule".equals(path)
+                            || "mes/pro/puhui-schedule/index".equals(component)
+                            || "mes:pro-puhui-schedule:query".equals(menu.getPermission())
                             || (menu.getPermission() != null && menu.getPermission().startsWith("srm:"));
                 })
                 .map(MenuDO::getId)

@@ -6,6 +6,13 @@ import cn.iocoder.yudao.module.bpm.approval.service.*;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO;
 import cn.iocoder.yudao.module.signature.service.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import java.time.LocalDateTime;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -84,5 +91,111 @@ class ApprovalCenterReceiptBindingTest {
         assertThrows(IllegalStateException.class,()->ApprovalCenterReceiptService.requireCenterSignatureBinding(row,fact,content));
         when(fact.subjectId()).thenReturn("EDHR_RELEASE:3");row.setPrepareId(UUID.randomUUID().toString());
         assertThrows(IllegalStateException.class,()->ApprovalCenterReceiptService.requireCenterSignatureBinding(row,fact,content));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"2026-12-23T11:12:13", "2026-12-23T11:12:00"})
+    void receiptRebuildsOriginalTimeFromVerifiedFactRegardlessOfCurrentRequest(String completedAt) {
+        var fixture = new TimedReceiptFixture(completedAt);
+        var before = RequestContextHolder.getRequestAttributes();
+        try {
+            RequestContextHolder.resetRequestAttributes();
+            assertDoesNotThrow(fixture::verify);
+            var request = new MockHttpServletRequest();
+            request.addHeader(SignatureBusinessTime.HEADER, "2026-12-24T16:17:18");
+            RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+            assertDoesNotThrow(fixture::verify);
+            when(fixture.fact.businessOccurredAt()).thenReturn(completedAt == null
+                    ? LocalDateTime.parse("2026-12-23T11:12:13") : null);
+            var error = assertThrows(IllegalStateException.class, fixture::verify);
+            assertEquals("APPROVAL_RECEIPT_SIGNATURE_COMMAND_MISMATCH", error.getMessage());
+        } finally { RequestContextHolder.setRequestAttributes(before); }
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"2026-12-23T11:12:13"})
+    void successfulReleaseRetryRequiresOriginalTimeDeclaration(String originalTime) {
+        var before = RequestContextHolder.getRequestAttributes();
+        try {
+            bindTime(originalTime);
+            var identity = new ApprovalIdentity(1L, "EDHR", "EDHR_WORK_TASK", "2", null, "EDHR_RELEASE", "3");
+            var command = new ApprovalTaskReviewCommand().setModuleCode(ApprovalModuleCode.EDHR)
+                    .setSourceTaskType("EDHR_WORK_TASK").setSourceTaskId("2").setResult(ApprovalTaskReviewResult.APPROVE)
+                    .setReason("同意放行").setIdempotencyKey(UUID.randomUUID().toString())
+                    .setPrepareId(UUID.randomUUID().toString()).setExpectedSubjectVersion("EDHR1:version")
+                    .setExpectedContentHash("a".repeat(64)).setContentPolicyVersion("approval-content-v1");
+            var old = new BpmApprovalReviewReceiptDO();
+            old.setIdentityJson(ApprovalCenterReviewFacade.identityJson(identity));
+            old.setRequestHash(ApprovalCenterReviewFacade.requestHash(4L, identity, command));
+            var receipts = mock(ApprovalCenterReceiptService.class);
+            when(receipts.findVerified(4L, command.getIdempotencyKey())).thenReturn(old);
+            var response = new ApprovalDecisionReceipt("receipt", command.getIdempotencyKey(), command.getPrepareId(),
+                    "signature", "b".repeat(64), "APPROVE", "RELEASED", "2026-12-25T09:00:00+08:00");
+            when(receipts.response(old)).thenReturn(response);
+            var prepares = mock(ApprovalReviewPrepareService.class);
+            var authentication = mock(ElectronicSignatureAuthenticationFacade.class);
+            var executor = mock(ApprovalCenterReviewExecutor.class);
+            var facade = new ApprovalCenterReviewFacade(prepares, receipts, authentication, executor);
+
+            assertSame(response, facade.review(4L, command));
+            for (var changed : new String[] {null, "2026-12-23T11:12:13", "2026-12-23T11:12:14"}) {
+                if (Objects.equals(originalTime, changed)) continue;
+                bindTime(changed);
+                var error = assertThrows(IllegalArgumentException.class, () -> facade.review(4L, command));
+                assertEquals("APPROVAL_IDEMPOTENCY_CONFLICT", error.getMessage());
+            }
+            verify(receipts, times(1)).response(old);
+            verifyNoInteractions(prepares, authentication, executor);
+        } finally { RequestContextHolder.setRequestAttributes(before); }
+    }
+
+    private static void bindTime(String time) {
+        var request = new MockHttpServletRequest();
+        if (time != null) request.addHeader(SignatureBusinessTime.HEADER, time);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private static final class TimedReceiptFixture {
+        final BpmApprovalReviewReceiptDO row = new BpmApprovalReviewReceiptDO();
+        final ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact =
+                mock(ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);
+        final com.fasterxml.jackson.databind.JsonNode content = ApprovalContentJson.parse("""
+                {"evidenceFormatVersion":"V2","commandHashVersion":"V2","signatureIdentity":{
+                 "domain":"SYSTEM_USER","signerId":"4","operatorId":"4","tenantId":"1"}}
+                """);
+
+        TimedReceiptFixture(String completedAt) {
+            row.setTenantId(1L); row.setActorId(4L); row.setOperatorId(4L); row.setIdentityDomain("SYSTEM_USER");
+            row.setIdempotencyKey(UUID.randomUUID().toString()); row.setPrepareId(UUID.randomUUID().toString());
+            row.setActionCode("APPROVE"); row.setReason("同意放行"); row.setRequestHash("a".repeat(64));
+            row.setSubjectVersion("EDHR1:" + "b".repeat(64)); row.setPreviewContentHash("c".repeat(64));
+            row.setContentPolicyVersion("approval-content-v1");
+            row.setIdentityJson(ApprovalCenterReviewFacade.identityJson(
+                    new ApprovalIdentity(1L, "EDHR", "EDHR_WORK_TASK", "2", null, "EDHR_RELEASE", "3")));
+            when(fact.tenantId()).thenReturn(1L); when(fact.moduleCode()).thenReturn("BPM");
+            when(fact.subjectType()).thenReturn("BPM_APPROVAL_TASK"); when(fact.subjectId()).thenReturn("EDHR_RELEASE:3");
+            when(fact.actionCode()).thenReturn("APPROVE"); when(fact.reason()).thenReturn(row.getReason());
+            when(fact.idempotencyKey()).thenReturn("AC:" + row.getIdempotencyKey() + ":CENTER");
+            when(fact.taskId()).thenReturn("2");
+            when(fact.businessOccurredAt()).thenReturn(completedAt == null ? null : LocalDateTime.parse(completedAt));
+            var stable = new LinkedHashMap<String, Object>();
+            stable.put("itemCode", "CENTER"); stable.put("centerRequestHash", row.getRequestHash());
+            stable.put("prepareId", row.getPrepareId()); stable.put("contentPolicyVersion", row.getContentPolicyVersion());
+            stable.put("previewContentHash", row.getPreviewContentHash());
+            stable.put("identity", ApprovalContentJson.parse(row.getIdentityJson()));
+            // Use the signing protocol with an explicit original declaration, independently of receipt reconstruction.
+            var command = new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand("BPM", "APPROVE",
+                    "BPM_APPROVAL_TASK", "EDHR_RELEASE:3", row.getSubjectVersion(), null, row.getReason(),
+                    "AC:" + row.getIdempotencyKey() + ":CENTER", completedAt, completedAt == null ? null : "Asia/Shanghai");
+            var request = new cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest(command, null,
+                    null, JsonUtils.parseTree(JsonUtils.toJsonString(stable)), null, null);
+            var signer = new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(1L, "SYSTEM_USER",
+                    4L, 4L, UUID.randomUUID().toString(), 1L, row.getIdempotencyKey());
+            when(fact.commandHash()).thenReturn(ElectronicSignatureV2Protocol.requestHash(request, signer));
+        }
+
+        void verify() { ApprovalCenterReceiptService.requireCenterSignatureBinding(row, fact, content); }
     }
 }

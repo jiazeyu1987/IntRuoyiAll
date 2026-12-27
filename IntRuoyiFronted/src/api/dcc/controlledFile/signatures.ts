@@ -5,6 +5,7 @@ import { config as axiosConfig } from '@/config/axios/config'
 import { getAccessToken, getTenantId, getVisitTenantId } from '@/utils/auth'
 import { downloadByData } from '@/utils/filt'
 import type { TableQuickFilterValue } from '@/hooks/web/useTableQuickFilter'
+import type { SignatureGovernanceEvidenceDetail } from '@/api/signature-governance/records'
 
 export interface DccElectronicSignaturePageReqVO extends PageParam {
   controlledFileId?: number | string
@@ -23,9 +24,11 @@ export interface DccElectronicSignaturePageReqVO extends PageParam {
 
 export interface DccElectronicSignatureVO {
   canReadDetail?: boolean
+  controlledFileDeleted?: boolean
   id: number
   controlledFileId: number
   fileNumber: string
+  fileNumberSnapshot?: string
   fileName: string
   controlledFileStatus?: string
   taskId?: string
@@ -77,34 +80,21 @@ export interface DccElectronicSignatureVO {
   signatureMode?: string
   passwordVerified?: boolean
   comment?: string
-  signedAt?: number
+  signedAt?: string | number
+  businessOccurredAt?: string | number | null
 }
 
-export interface DccSignatureEvidenceRespVO {
+export interface DccSignatureEvidenceRespVO extends DccElectronicSignatureVO {
   signatureId: number
-  payloadVersion: string
-  hashAlgorithm: string
-  keyVersion: string
-  controlledCopyHashStatus: string
-  controlledCopyHash?: string
-  controlledCopyHashShort?: string
-  signatureImageId?: number
-  signatureImageVersionNo?: number
-  signatureImageFileId?: number
-  signatureImageFileUrl?: string
-  signatureImageSha256?: string
-  signatureImageSha256Short?: string
-  signatureImageContentType?: string
-  signatureImageFileSize?: number
-  signatureImageStatusSnapshot?: string
-  signatureImageVerifiedStatus?: string
-  canonicalPayloadFieldOrder: string[]
-  canonicalPayload: string
+  verificationReason?: string
+  canonicalPayloadFieldOrder?: string[]
+  canonicalPayload?: string
   evidenceHash: string
   evidenceHashShort: string
   evidenceStatus: string
   verificationStatus: string
   verifiedAt?: number
+  sealedSignatureVerification?: SignatureGovernanceEvidenceDetail['verification']
 }
 
 export interface DccSignatureVerifyRespVO {

@@ -136,3 +136,26 @@ test('lossy or out-of-range automatic batch identity is rejected without losing 
     assert.ok(reader.state.automaticResultError)
   }
 })
+
+test('个人签收按分发和接收人精确匹配，两种时间与签名姓名不从当前账号或部门回执补写', () => {
+  const { buildControlledDetailDistributionRows: build } = load(
+    'src/views/dcc/controlled-file/detail/controlled-detail-distribution.ts', id => { throw new Error(id) })
+  const file = { id: fileId, distributionStatuses: [{
+    id: 2, departmentId: 4, acknowledgedAt: '2026-12-25T10:00:00',
+    recipients: [{ id: 3, userId: 5 }, { id: 6, userId: 9 }]
+  }] }
+  const signedAt = '2026-12-24T09:30:00'
+  const businessOccurredAt = '2026-12-23T17:00:00'
+  const signed = { ...row(), acknowledgedAt: signedAt, signedAt, businessOccurredAt,
+    signerNameSnapshot: '原签名人', signatureId: '12' }
+  const [matched, other] = build(file, [signed])
+  assert.equal(matched.userName, '原签名人')
+  assert.equal(matched.signedAt, signedAt)
+  assert.equal(matched.businessOccurredAt, businessOccurredAt)
+  assert.equal(other.signedAt, undefined)
+  assert.equal(other.businessOccurredAt, undefined)
+  const [independent] = build({ id: fileId }, [{ ...signed, signerNameSnapshot: undefined }])
+  assert.equal(independent.signedAt, signedAt)
+  assert.equal(independent.businessOccurredAt, businessOccurredAt)
+  assert.equal(independent.userName, undefined)
+})

@@ -82,6 +82,91 @@ import static org.mockito.Mockito.when;
 
 class MesFrontlinePqcSubmissionConcurrencyTest {
 
+    @org.junit.jupiter.api.AfterEach
+    void clearSignatureRequest() {
+        org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void replayRequiresTheOriginalCompletionTimeForSingleTaskAndWholeProcess(boolean process) {
+        var fixture = new Fixture();
+        if (process) fixture.jdbc.update("INSERT INTO pqc_task(id, status) VALUES (?, 'PENDING')", TASK_ID + 1);
+        signatureTime(null);
+        var first = process ? fixture.submitProcess("合格")
+                : List.of(fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).result());
+        var replay = process ? fixture.submitProcess("合格")
+                : List.of(fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).result());
+        assertEquals(first, replay);
+        signatureTime("2026-08-14T10:20:00");
+        if (process) org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class, () -> fixture.submitProcess("合格"));
+        else assertEquals(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT.getCode(),
+                fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).error().getCode());
+        assertEquals(1, fixture.count("pqc_signature"));
+        assertEquals(process ? 2 : 1, fixture.count("pqc_event"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,SIGNER", "true,SIGNER", "false,SOURCE", "true,SOURCE", "false,INTEGRITY", "true,INTEGRITY"})
+    void replayRejectsUnrelatedOrUnverifiedStoredSignatureForSingleTaskAndWholeProcess(boolean process, String defect) {
+        var fixture = new Fixture();
+        if (process) fixture.jdbc.update("INSERT INTO pqc_task(id, status) VALUES (?, 'PENDING')", TASK_ID + 1);
+        if (process) fixture.submitProcess("合格");
+        else assertNull(fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).error());
+        org.mockito.Mockito.clearInvocations(fixture.gxpAuditService);
+        if ("SIGNER".equals(defect)) {
+            fixture.jdbc.update("UPDATE pqc_signature SET actual_employee_id=?", EMPLOYEE_B);
+        } else if ("SOURCE".equals(defect)) {
+            String subject = fixture.jdbc.queryForObject("SELECT subject FROM pqc_signature", String.class);
+            String[] parts = new String(java.util.Base64.getUrlDecoder().decode(subject), java.nio.charset.StandardCharsets.UTF_8).split("\n", -1);
+            parts[10] = "999999";
+            String unrelated = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    String.join("\n", parts).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            fixture.jdbc.update("UPDATE pqc_signature SET subject=?", unrelated);
+        } else {
+            org.mockito.Mockito.doThrow(new IllegalStateException("签名核验失败"))
+                    .when(fixture.verifiedSignatureFacts).requireVerifiedFact(anyLong());
+        }
+        if ("INTEGRITY".equals(defect)) {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> {
+                if (process) fixture.submitProcess("合格");
+                else fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格"));
+            });
+        } else if (process) org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class, () -> fixture.submitProcess("合格"));
+        else assertEquals(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT.getCode(),
+                fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).error().getCode());
+        assertEquals(1, fixture.count("pqc_signature"));
+        assertEquals(process ? 2 : 1, fixture.count("pqc_event"));
+        org.mockito.Mockito.verify(fixture.gxpAuditService, org.mockito.Mockito.never()).append(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void replayRejectsChangedOrClearedCompletionTimeForSingleTaskAndWholeProcess(boolean process) {
+        var fixture = new Fixture();
+        if (process) fixture.jdbc.update("INSERT INTO pqc_task(id, status) VALUES (?, 'PENDING')", TASK_ID + 1);
+        signatureTime("2026-08-14T10:20:00");
+        var first = process ? fixture.submitProcess("合格")
+                : List.of(fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).result());
+        assertEquals(first, process ? fixture.submitProcess("合格")
+                : List.of(fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).result()));
+        for (String changed : new String[] {null, "2026-08-14T10:21:00"}) {
+            signatureTime(changed);
+            if (process) org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class, () -> fixture.submitProcess("合格"));
+            else assertEquals(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT.getCode(),
+                    fixture.submitSequential(fixture.command(EMPLOYEE_A, "合格")).error().getCode());
+        }
+        assertEquals(1, fixture.count("pqc_signature"));
+        assertEquals(process ? 2 : 1, fixture.count("pqc_event"));
+    }
+
+    private static void signatureTime(String value) {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        if (value != null) request.addHeader("X-Signature-Business-Time", value);
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+    }
+
     private static final long LOGIN_USER_ID = 100L;
     private static final long EMPLOYEE_A = 101L;
     private static final long EMPLOYEE_B = 102L;
@@ -266,6 +351,8 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
         private final AdminUserApi adminUserApi = mock(AdminUserApi.class);
         private final MesProBatchRecordExecutionSignatureService signatureService =
                 mock(MesProBatchRecordExecutionSignatureService.class);
+        private final cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts =
+                mock(cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.class);
 
         private Fixture() {
             JdbcDataSource dataSource = new JdbcDataSource();
@@ -334,10 +421,10 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                             .build(),
                     invocation.getArgument(0, Long.class)));
             when(signatureService.recordPqcSubmitSignature(anyLong(), anyLong(), anyString(), anyString()))
-                    .thenAnswer(invocation -> insertSignature(invocation.getArgument(0)));
+                    .thenAnswer(invocation -> insertSignature(invocation.getArgument(0), invocation.getArgument(1), null));
             when(signatureService.recordPqcProcessSignature(anyLong(), anyString(), any()))
                     .thenAnswer(call -> new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult(
-                            insertSignature(call.getArgument(0)), "VALID", SUBMIT_TIME, null, null, null, null, null, null));
+                            insertSignature(call.getArgument(0), null, call.getArgument(2)), "VALID", SUBMIT_TIME, null, null, null, null, null, null, null));
             when(eventService.createPqcInspectionEvent(any(MesProcessPoolCreatePqcInspectionReqDTO.class)))
                     .thenAnswer(invocation -> insertEventAndRecord(invocation.getArgument(0)));
             when(eventMapper.selectById(anyLong())).thenAnswer(invocation -> selectEvent(invocation.getArgument(0)));
@@ -382,8 +469,10 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
             when(workOrders.selectByIdForUpdate(WORK_ORDER_ID)).thenAnswer(ignored -> {
                 firstPqcLockAttempt.countDown();
                 lockRow("work_order", WORK_ORDER_ID);
-                return cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
+                var order = cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
                         .id(WORK_ORDER_ID).status(1).build();
+                order.setTenantId(1L);
+                return order;
             });
             service = new MesFrontlinePqcContextServiceImpl(activeOrderMapper, eventMapper,
                     processSnapshotMapper,
@@ -396,6 +485,8 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                      eventService, recordMapper, signatureService,
                      mock(MesProEdhrNonconformanceReviewService.class),
                      gxpAuditService);
+            when(verifiedSignatureFacts.requireVerifiedFact(anyLong())).thenAnswer(call -> signatureFact(call.getArgument(0)));
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "verifiedSignatureFacts", verifiedSignatureFacts);
             org.springframework.test.util.ReflectionTestUtils.setField(service, "roundReleaseStateService",
                     mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService.class));
             var handoff = mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class);
@@ -492,7 +583,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                     "actual_quantity INT, submitted_content_hash CHAR(64), submitted_event_id BIGINT, " +
                     "sampling_plan CLOB, item_plan CLOB DEFAULT '{\"QA-001\":1}', planned_quantity INT DEFAULT 1)");
             jdbc.execute("CREATE TABLE pqc_signature (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
-                    "actual_employee_id BIGINT NOT NULL)");
+                    "actual_employee_id BIGINT NOT NULL, subject CLOB NOT NULL, business_time TIMESTAMP)");
             jdbc.execute("CREATE TABLE pqc_detail (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
                     "task_id BIGINT NOT NULL, item_code VARCHAR(64) NOT NULL, measured_value VARCHAR(128) NOT NULL, " +
                     "judgement VARCHAR(32) NOT NULL)");
@@ -516,7 +607,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
             return jdbc.queryForObject("SELECT status, actual_quantity, submitted_content_hash, submitted_event_id, " +
                             "sampling_plan, item_plan, planned_quantity " +
                             "FROM pqc_task WHERE id = ? FOR UPDATE",
-                    (rs, rowNum) -> MesPqcInspectionTaskDO.builder().id(taskId)
+                    (rs, rowNum) -> withTenant(MesPqcInspectionTaskDO.builder().id(taskId)
                             .activeOrderId(ACTIVE_ORDER_ID).workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID)
                             .routeVersionId(ROUTE_VERSION_ID).qaProcessId(QA_PROCESS_ID)
                             .qaItemCode("").inspectionItemPlanJson(rs.getString(6)).inspectionSamplingPlanJson(rs.getString(5))
@@ -524,7 +615,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                             .inspectionRuleKey("FIRST").businessDate(BUSINESS_DATE).shiftCode("FIRST").roundNo(1)
                             .plannedInspectionQuantity(rs.getInt(7)).actualInspectionQuantity((Integer) rs.getObject(2))
                             .taskStatus(rs.getString(1)).submittedContentHash(rs.getString(3))
-                            .submittedEventId((Long) rs.getObject(4)).build(), taskId);
+                            .submittedEventId((Long) rs.getObject(4)).build()), taskId);
         }
 
         private int updateSubmittedIfPending(Long taskId, Integer actualQuantity, String contentHash,
@@ -536,9 +627,52 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
             return updated;
         }
 
-        private Long insertSignature(Long actualEmployeeId) {
-            return insertAndReturnKey("INSERT INTO pqc_signature(actual_employee_id) VALUES (?)",
-                    statement -> statement.setLong(1, actualEmployeeId));
+        private static MesPqcInspectionTaskDO withTenant(MesPqcInspectionTaskDO task) {
+            task.setTenantId(1L);
+            return task;
+        }
+
+        private Long insertSignature(Long actualEmployeeId, Long taskId,
+                cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcProcessSignatureContext scope) {
+            String subject = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter
+                    .encodeSubjectId(0L, "PQC_SUBMIT", null, null, null, null, null, null, null,
+                            scope == null ? "MES_PQC_INSPECTION_TASK" : cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcProcessSignatureContext.SOURCE_TYPE,
+                            scope == null ? taskId : scope.qaProcessId(), "PQC检验", "PQC_SUBMIT", null, null,
+                            scope == null ? null : scope.digest(), null);
+            LocalDateTime occurred = cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.fromRequest(SUBMIT_TIME);
+            return insertAndReturnKey("INSERT INTO pqc_signature(actual_employee_id,subject,business_time) VALUES (?,?,?)",
+                    statement -> {
+                        statement.setLong(1, actualEmployeeId);
+                        statement.setString(2, subject);
+                        statement.setTimestamp(3, occurred == null ? null : Timestamp.valueOf(occurred));
+                    });
+        }
+
+        // The verified-fact port is a test boundary. Stored business time and subject are still read back from H2.
+        private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact signatureFact(Long id) {
+            return jdbc.queryForObject("SELECT actual_employee_id,subject,business_time FROM pqc_signature WHERE id=?", (rs, row) -> {
+                Long actor = rs.getLong(1);
+                String subject = rs.getString(2);
+                var occurred = rs.getTimestamp(3);
+                var fact = mock(cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);
+                when(fact.id()).thenReturn(id);
+                when(fact.tenantId()).thenReturn(1L);
+                when(fact.actorId()).thenReturn(actor);
+                when(fact.moduleCode()).thenReturn("MES");
+                when(fact.actionCode()).thenReturn("PQC_SUBMIT");
+                when(fact.subjectType()).thenReturn("MES_BATCH_RECORD");
+                when(fact.subjectId()).thenReturn(subject);
+                when(fact.subjectVersion()).thenReturn(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject));
+                when(fact.reason()).thenReturn("PQC检验");
+                when(fact.authenticationMethod()).thenReturn("SESSION_PLUS_PASSWORD");
+                when(fact.businessOccurredAt()).thenReturn(occurred == null ? null : occurred.toLocalDateTime());
+                when(fact.canonicalContentJson()).thenReturn(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter.canonicalBusinessContent(subject, "PQC_SUBMIT", "PQC检验"));
+                when(fact.verification()).thenReturn(new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO(
+                        id,"VALID","content","content","evidence","evidence","SHA-256","v1",
+                        "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT","CONSISTENT","CONSISTENT","SERVER_CLOCK","NOT_BOUND",
+                        "CONSISTENT",List.of(),SUBMIT_TIME,"V1"));
+                return fact;
+            }, id);
         }
 
         private Long insertEventAndRecord(MesProcessPoolCreatePqcInspectionReqDTO request) {

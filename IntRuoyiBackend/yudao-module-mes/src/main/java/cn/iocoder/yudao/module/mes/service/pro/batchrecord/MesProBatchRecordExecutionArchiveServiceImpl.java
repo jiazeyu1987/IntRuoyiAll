@@ -32,6 +32,8 @@ import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -113,10 +115,14 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProEdhrPermissionGateService permissionGateService;
+    @Resource
+    private PlatformTransactionManager transactionManager;
 
     @Override
     public MesProBatchRecordExecutionArchiveRespVO generateExecutionArchive(
             MesProBatchRecordExecutionArchiveGenerateReqVO reqVO) {
+        MesProBatchRecordExecutionSignatureService.rejectUserSelectedSignatureTime(
+                buildSignatureTimeCommand(reqVO.getSignatureTime()));
         String artifactType = normalizeArtifactType(reqVO.getArtifactType());
         MesProBatchRecordExecutionDO execution = validateClosedExecution(reqVO.getExecutionId());
         requireExecutionArchiveAbility(execution, "ARCHIVE",
@@ -151,17 +157,43 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         MesProBatchRecordExecutionArchiveRenderer renderer = requireRendererWithFailureEvent(archive, actorId, artifactType);
         MesProBatchRecordExecutionArchiveRenderResult renderResult = renderArchive(archive, renderer, sourceData, actorId, now);
         StorageRetentionEvidence retentionEvidence = persistArchiveFile(archive, actorId, renderResult);
-        requireStorageRetentionEvidenceGate(archive, actorId, retentionEvidence);
-        Long fileId = retentionEvidence.getFileId();
-        Long sealSignatureId;
+        requireStorageRetentionEvidenceGate(archive, actorId, retentionEvidence, renderResult.getSha256());
         try {
-            sealSignatureId = recordSealSignature(archive, actorId, reqVO.getSealPassword(), reqVO.getComment(),
-                    reqVO.getSignatureTime());
-        } catch (RuntimeException ex) {
-            deleteCreatedArchiveFile(fileId, ex);
-            throw ex;
+            // Upload is external. Commit the signature, its binding, the seal and its audit together.
+            return new TransactionTemplate(transactionManager).execute(status ->
+                    sealArchive(archive, actorId, sourceData, reqVO, renderResult, retentionEvidence));
+        } catch (RuntimeException failure) {
+            // Only a still-generating row can fail. Do not delete a file if the commit outcome is unknown.
+            try {
+                markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
+            } catch (RuntimeException recordingFailure) {
+                recordingFailure.addSuppressed(failure);
+                throw recordingFailure;
+            }
+            deleteCreatedArchiveFile(retentionEvidence.getFileId(), failure);
+            throw failure;
         }
+    }
 
+    private MesProBatchRecordExecutionArchiveRespVO sealArchive(
+            MesProBatchRecordExecutionArchiveDO archive, Long actorId, SourceData sourceData,
+            MesProBatchRecordExecutionArchiveGenerateReqVO reqVO,
+            MesProBatchRecordExecutionArchiveRenderResult renderResult, StorageRetentionEvidence retentionEvidence) {
+        var execution = executionMapper.selectByIdForUpdate(archive.getExecutionId());
+        if (execution == null || Boolean.TRUE.equals(execution.getDeleted())
+                || !Objects.equals(execution.getStatus(), sourceData.execution.getStatus())
+                || !Objects.equals(execution.getClosedAt(), sourceData.execution.getClosedAt())
+                || !Objects.equals(execution.getProcessInstanceId(), sourceData.execution.getProcessInstanceId())
+                || !Objects.equals(execution.getFieldAuditRevision(), sourceData.fieldAuditRevision)
+                || !Objects.equals(execution.getFieldAuditHeadHash(), sourceData.fieldAuditHeadHash)
+                || !Objects.equals(execution.getCellValuesHash(), sourceData.cellValuesHash)
+                || !Objects.equals(execution.getExecutionSnapshotJson(), sourceData.execution.getExecutionSnapshotJson())) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_SOURCE_CHANGED_REGENERATE_REQUIRED);
+        }
+        Long fileId = retentionEvidence.getFileId();
+        String storageRetentionMetadata = storageRetentionMetadataJson(retentionEvidence, renderResult.getSha256());
+        Long sealSignatureId = recordSealSignature(archive, renderResult.getSha256(), reqVO.getSealPassword(),
+                reqVO.getComment());
         archive.setArchiveStatus(ARCHIVE_STATUS_SEALED)
                 .setFileId(fileId)
                 .setFileName(renderResult.getFileName())
@@ -175,18 +207,16 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 .setSealedBy(actorId)
                 .setSealedAt(LocalDateTime.now())
                 .setFailureReason(null);
-        archiveMapper.updateById(archive);
-        String storageRetentionMetadata = storageRetentionMetadataJson(retentionEvidence, renderResult.getSha256());
-        if (StrUtil.isBlank(storageRetentionMetadata)) {
-            markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
-            throw exception(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
-        }
+        finishGeneratingArchive(archive);
         recordEvent(archive.getId(), execution.getId(), EVENT_GENERATE_SUCCESS, actorId,
                 "archive generated: fileId=" + fileId + ", sha256=" + renderResult.getSha256(),
                 storageRetentionMetadata);
         recordEvent(archive.getId(), execution.getId(), EVENT_ARCHIVE_SEAL, actorId,
                 "archive sealed: sealSignatureId=" + sealSignatureId, null);
         MesProBatchRecordExecutionArchiveRespVO result = toRespVO(archive, Boolean.TRUE);
+        if (!Objects.equals(result.getAttachmentManifestHeadHash(), sourceData.attachmentManifestHeadHash)) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID);
+        }
         recordOperationAudit("ARCHIVE", "生成电子批记录归档", archive, "SUCCESS",
                 sourceData.executionSnapshotHash, renderResult.getSha256(), storageRetentionMetadata);
         return result;
@@ -501,7 +531,9 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 .generatedAt(generatedAt)
                 .remark(StrUtil.blankToDefault(StrUtil.trim(comment), null))
                 .build();
-        archiveMapper.insert(archive);
+        if (archiveMapper.insert(archive) != 1 || archive.getId() == null || archive.getId() <= 0) {
+            throw new IllegalStateException("归档生成记录写入失败");
+        }
         return archive;
     }
 
@@ -540,7 +572,9 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             return renderResult;
         } catch (Exception ex) {
             markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_RENDER_FAILED);
-            throw exception(PRO_BATCH_RECORD_ARCHIVE_RENDER_FAILED);
+            var failure = exception(PRO_BATCH_RECORD_ARCHIVE_RENDER_FAILED);
+            failure.initCause(ex);
+            throw failure;
         }
     }
 
@@ -563,6 +597,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                     renderResult.getContent(), renderResult.getFileName(), ARCHIVE_DIRECTORY,
                     renderResult.getContentType(), uploadPolicy);
         } catch (ServiceException ex) {
+            markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
             throw ex;
         } catch (Exception ex) {
             log.warn("[persistArchiveFile][archiveId({}) executionId({}) eDHR protected archive storage failed]",
@@ -573,37 +608,32 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     }
 
     private void requireStorageRetentionEvidenceGate(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
-                                                     StorageRetentionEvidence evidence) {
-        if (!isStorageRetentionEvidenceComplete(evidence)) {
+                                                     StorageRetentionEvidence evidence, String fileSha256) {
+        if (!isStorageRetentionEvidenceComplete(evidence) || !fileSha256.equals(evidence.getChecksumSha256())) {
             markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
             throw exception(PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
         }
     }
 
-    private Long recordSealSignature(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
-                                     String sealPassword, String comment,
-                                     MesProBatchRecordExecutionSignatureTimeReqVO signatureTime) {
+    private Long recordSealSignature(MesProBatchRecordExecutionArchiveDO archive, String fileSha256,
+                                     String sealPassword, String comment) {
+        var subject = MesExecutionSignatureSubject.archive(archive, fileSha256);
+        Long signatureId;
         try {
-            MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
-                    buildSignatureTimeCommand(signatureTime);
-            Long signatureId = signatureTimeCommand == null
-                    ? signatureService.recordArchiveSealSignature(archive.getExecutionId(), sealPassword, comment)
-                    : signatureService.recordArchiveSealSignature(archive.getExecutionId(), sealPassword, comment,
-                            signatureTimeCommand);
-            if (signatureId == null) {
-                markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
-                throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
-            }
-            signatureService.bindSignatureFieldAuditEvidence(signatureId, archive.getExecutionId(),
-                    archive.getFieldAuditRevision(), archive.getFieldAuditHeadHash(), archive.getCellValuesHash());
-            return signatureId;
+            signatureId = signatureService.recordExecutionSignature(subject, sealPassword, comment);
         } catch (ServiceException ex) {
-            markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
-            throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
-        } catch (Exception ex) {
-            markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
+            throw ex;
+        } catch (RuntimeException ex) {
+            var failure = exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
+            failure.initCause(ex);
+            throw failure;
+        }
+        if (signatureId == null || signatureId <= 0) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
         }
+        signatureService.bindSignatureFieldAuditEvidence(signatureId, archive.getExecutionId(),
+                archive.getFieldAuditRevision(), archive.getFieldAuditHeadHash(), archive.getCellValuesHash());
+        return signatureId;
     }
 
     private MesProBatchRecordExecutionSignatureTimeCommand buildSignatureTimeCommand(
@@ -852,7 +882,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
 
     private boolean isStorageRetentionEvidenceComplete(StorageRetentionEvidence evidence) {
         return evidence != null
-                && evidence.getFileId() != null
+                && evidence.getFileId() != null && evidence.getFileId() > 0
                 && StrUtil.isNotBlank(evidence.getBucket())
                 && (StrUtil.isNotBlank(evidence.getPath()) || StrUtil.isNotBlank(evidence.getKey()))
                 && StrUtil.isNotBlank(evidence.getObjectVersionId())
@@ -881,16 +911,27 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
 
     private void markArchiveFailedAndRecordEvent(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
                                                  ErrorCode errorCode) {
-        archive.setArchiveStatus(ARCHIVE_STATUS_FAILED)
-                .setFailureReason(failureMessage(errorCode));
-        archiveMapper.updateById(archive);
-        recordEvent(archive.getId(), archive.getExecutionId(), EVENT_GENERATE_FAILED, actorId,
-                failureMessage(errorCode), null);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            // The in-memory instance can still contain rolled-back signature and file IDs.
+            finishGeneratingArchive(MesProBatchRecordExecutionArchiveDO.builder()
+                    .id(archive.getId()).archiveStatus(ARCHIVE_STATUS_FAILED)
+                    .failureReason(failureMessage(errorCode)).build());
+            recordEvent(archive.getId(), archive.getExecutionId(), EVENT_GENERATE_FAILED, actorId,
+                    failureMessage(errorCode), null);
+        });
+    }
+
+    private void finishGeneratingArchive(MesProBatchRecordExecutionArchiveDO update) {
+        if (archiveMapper.update(update, new LambdaQueryWrapperX<MesProBatchRecordExecutionArchiveDO>()
+                .eq(MesProBatchRecordExecutionArchiveDO::getId, update.getId())
+                .eq(MesProBatchRecordExecutionArchiveDO::getArchiveStatus, ARCHIVE_STATUS_GENERATING)) != 1) {
+            throw new IllegalStateException("归档状态已变化，请刷新并核对封存结果");
+        }
     }
 
     private void recordEvent(Long archiveId, Long executionId, String eventType, Long actorId,
                              String message, String metadataJson) {
-        archiveEventMapper.insert(MesProBatchRecordExecutionArchiveEventDO.builder()
+        if (archiveEventMapper.insert(MesProBatchRecordExecutionArchiveEventDO.builder()
                 .archiveId(archiveId)
                 .executionId(executionId)
                 .eventType(eventType)
@@ -898,7 +939,9 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 .eventTime(LocalDateTime.now())
                 .message(message)
                 .metadataJson(metadataJson)
-                .build());
+                .build()) != 1) {
+            throw new IllegalStateException("归档事件写入失败");
+        }
     }
 
     private String sourceHashFromJson(String json) {
@@ -935,7 +978,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 + "|fieldAuditHeadHash=" + value(signature.getFieldAuditHeadHash())
                 + "|cellValuesHash=" + value(signature.getCellValuesHash())
                 + "|signedAt=" + value(signature.getSignedAt())
-                + "|selectedSignedAt=" + value(signature.getSelectedSignedAt())
+                + "|businessOccurredAt=" + value(signature.getBusinessOccurredAt())
                 + "|signatureDisplayAt=" + value(signature.getSignatureDisplayAt())
                 + "|signatureTimeMode=" + value(signature.getSignatureTimeMode())
                 + "|selectedTimeZone=" + value(signature.getSelectedTimeZone())
@@ -958,7 +1001,7 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                                       MesProBatchRecordExecutionArchiveDO archive,
                                       String resultStatus, String beforeSummaryHash,
                                       String afterSummaryHash, String metadataJson) {
-        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+        operationAuditService.recordInCallerTransaction(new MesProEdhrOperationAuditCommand()
                 .setRequestId("EDHR-AUD-" + java.util.UUID.randomUUID())
                 .setObjectType("EXECUTION_ARCHIVE")
                 .setObjectId(String.valueOf(archive.getId()))

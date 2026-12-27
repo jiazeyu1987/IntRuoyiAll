@@ -298,7 +298,7 @@ class MesPqcCorrectionMysqlTransactionTest {
         DccElectronicSignatureAuthorizationService authorization = mock(DccElectronicSignatureAuthorizationService.class);
         when(authorization.isElectronicSignatureEnabled(actor)).thenReturn(true);
         var adapter = new MesBatchRecordSignatureSubjectAdapter();
-        ElectronicSignatureServiceImpl signatureTarget = new ElectronicSignatureServiceImpl();
+        ElectronicSignatureServiceImpl signatureTarget = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         inject(signatureTarget, "adminUserApi", reauthentication);
         inject(signatureTarget, "signatureRecordMapper", mapper(ElectronicSignatureRecordMapper.class));
         inject(signatureTarget, "subjectAdapters", List.of(adapter));

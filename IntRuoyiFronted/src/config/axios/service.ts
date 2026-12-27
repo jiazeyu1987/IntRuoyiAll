@@ -6,6 +6,7 @@ import { ElMessage, ElNotification } from 'element-plus'
 import qs from 'qs'
 import { config } from '@/config/axios/config'
 import {
+  authContextRevision,
   getAccessToken,
   getRefreshToken,
   getTenantId,
@@ -28,11 +29,12 @@ const ignoreMsgs = [
 ]
 // 路由初始化期间的认证处理标记
 export const isRelogin = { show: false }
-// Axios 无感知刷新令牌，参考 https://www.dashingdog.cn/article/11 与 https://segmentfault.com/a/1190000020210980 实现
-// 请求队列
-let requestList: Array<{ replay: () => void; reject: (error: unknown) => void }> = []
-// 是否正在刷新中
-let isRefreshToken = false
+// 同一登录和租户下共享刷新结果。页面是否仍有效由每个请求独立判断。
+let activeRefresh: {
+  isCurrent: () => boolean
+  requests: RequestCustomConfig[]
+  result: Promise<void>
+} | undefined
 // 请求白名单，无须 token 的接口
 const whiteList: string[] = ['/login', '/refresh-token']
 
@@ -48,6 +50,7 @@ type RequestCustomConfig = InternalAxiosRequestConfig & {
   isSuccessReceiptContextCurrent?: () => boolean
   returnOriginalResponse?: boolean
   skipAuthRefreshReplay?: boolean
+  authRevision?: number
 }
 
 const assertRequestContextCurrent = (config?: RequestCustomConfig) => {
@@ -129,8 +132,11 @@ const logTransportFailure = (error: AxiosError) => {
 
 // request拦截器
 service.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    assertRequestContextCurrent(config as RequestCustomConfig)
+  (config: RequestCustomConfig) => {
+    assertRequestContextCurrent(config)
+    // 首次发送时记录登录和租户的版本，重发前仍须属于原会话。
+    if (config.authRevision === undefined) config.authRevision = authContextRevision.value
+    else assertAuthRevision(config)
     diagnosticRequestStartedAt.set(config, Date.now())
     const headers = config.headers as RequestCustomHeaders
     // 是否需要设置 token；命中白名单的接口（如 /login）不带 token
@@ -261,77 +267,12 @@ service.interceptors.response.use(
       if (config.skipAuthRefreshReplay) {
         return Promise.reject(createApiError(String(rawMsg), code, data))
       }
-      // 如果未认证，并且未进行刷新令牌，说明可能是访问令牌过期了
-      if (!isRefreshToken) {
-        // 1. 如果获取不到刷新令牌，则只能执行登出操作
-        if (!getRefreshToken()) {
-          return handleAuthorized(config)
-        }
-        isRefreshToken = true
-        const refreshCredential = getRefreshToken()
-        const refreshTenant = getTenantId()
-        const assertRefreshContextCurrent = () => {
-          assertRequestContextCurrent(config)
-          if (getRefreshToken() !== refreshCredential || getTenantId() !== refreshTenant) {
-            throw createApiError('登录信息已变化，请在当前页面重新操作', 'REQUEST_CONTEXT_EXPIRED', null)
-          }
-        }
-        // 2. 进行刷新访问令牌
-        try {
-          const refreshTokenRes = await refreshToken()
-          assertRefreshContextCurrent()
-          const refreshTokenPayload = refreshTokenRes.data
-          const refreshCode = refreshTokenPayload?.code ?? result_code
-          if (refreshCode !== 0 && refreshCode !== 200) {
-            throw createApiError(
-              refreshTokenPayload?.msg || refreshTokenPayload?.message || t('sys.api.timeoutMessage'),
-              refreshCode,
-              refreshTokenPayload
-            )
-          }
-          if (!refreshTokenPayload?.data?.accessToken || !refreshTokenPayload?.data?.refreshToken) {
-            throw createApiError(t('sys.api.timeoutMessage'), refreshCode, refreshTokenPayload)
-          }
-          // 2.1 刷新成功，则回放队列的请求 + 当前请求
-          setRefreshedToken(refreshTokenPayload.data)
-          ;(config.headers as RequestCustomHeaders).Authorization = 'Bearer ' + getAccessToken()
-          requestList.forEach((request) => request.replay())
-          requestList = []
-          assertRequestContextCurrent(config)
-          if ((config.headers as RequestCustomHeaders)?.isEncrypt) {
-            ;(config.headers as RequestCustomHeaders).isEncrypted = true
-          }
-          return service(config)
-        } catch (e) {
-          // 刷新失败时所有等待请求都明确失败，不再回放旧凭证。
-          const queued = requestList
-          requestList = []
-          queued.forEach((request) => request.reject(e))
-          assertRefreshContextCurrent()
-          if (isServiceUnavailable(e)) {
-            if (!ignoreErrorMessage) ElMessage.error('服务暂时不可用，登录信息已保留，请稍后重试。')
-            return Promise.reject(e)
-          }
-          return handleAuthorized(config)
-        } finally {
-          requestList = []
-          isRefreshToken = false
-        }
-      } else {
-        // 添加到队列，等待刷新获取到新的令牌
-        return new Promise((resolve, reject) => {
-          requestList.push({ reject, replay: () => {
-            try {
-              assertRequestContextCurrent(config)
-            } catch (error) {
-              reject(error)
-              return
-            }
-            ;(config.headers as RequestCustomHeaders).Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义token 请根据实际情况自行修改
-            resolve(service(config))
-          } })
-        })
-      }
+      await refreshForRequest(config)
+      assertRequestContextCurrent(config)
+      const headers = config.headers as RequestCustomHeaders
+      headers.Authorization = 'Bearer ' + getAccessToken()
+      if (headers.isEncrypt) headers.isEncrypted = true
+      return service(config)
     } else if (code === 500) {
       if (!ignoreErrorMessage) {
         if (isModuleDisabledReminder(msg)) {
@@ -381,10 +322,76 @@ service.interceptors.response.use(
   }
 )
 
-const refreshToken = async () => {
-  axios.defaults.headers.common['tenant-id'] = getTenantId()
-  return await axios.post(base_url + '/system/auth/refresh-token?refreshToken=' + getRefreshToken(), null, { timeout: request_timeout })
+const assertAuthRevision = (config: RequestCustomConfig) => {
+  if (config.authRevision !== authContextRevision.value) {
+    throw createApiError('登录信息已变化，请在当前页面重新操作', 'REQUEST_CONTEXT_EXPIRED', null)
+  }
 }
+
+const refreshForRequest = (config: RequestCustomConfig) => {
+  assertAuthRevision(config)
+  const credential = getRefreshToken()
+  if (!credential) return handleAuthorized(config)
+  if (activeRefresh?.isCurrent()) {
+    activeRefresh.requests.push(config)
+    return activeRefresh.result
+  }
+  const revision = config.authRevision
+  const tenant = getTenantId()
+  const visitTenant = getVisitTenantId()
+  const requests = [config]
+  const isCurrent = () =>
+    authContextRevision.value === revision &&
+    getRefreshToken() === credential &&
+    getTenantId() === tenant &&
+    getVisitTenantId() === visitTenant
+  const getLiveRequest = () => {
+    const live = requests.find((request) => !request.isRequestContextCurrent || request.isRequestContextCurrent())
+    if (!isCurrent() || !live) {
+      throw createApiError('登录信息或页面已变化，请在当前页面重新操作', 'REQUEST_CONTEXT_EXPIRED', null)
+    }
+    return live
+  }
+  const result = renewSession(getLiveRequest).finally(() => {
+    if (activeRefresh?.requests === requests) activeRefresh = undefined
+  })
+  activeRefresh = { isCurrent, requests, result }
+  // 只由发起方处理一次提示或退出。其余等待者收到刷新错误原有的业务码。
+  return result.catch((error) => {
+    const live = getLiveRequest()
+    if (isServiceUnavailable(error)) {
+      if (!live.ignoreErrorMessage) ElMessage.error('服务暂时不可用，登录信息已保留，请稍后重试。')
+      throw error
+    }
+    return handleAuthorized(live)
+  })
+}
+
+const renewSession = async (assertCurrent: () => void) => {
+  const { t } = useI18n()
+  const refreshTokenRes = await refreshToken()
+  assertCurrent()
+  const refreshTokenPayload = refreshTokenRes.data
+  const refreshCode = refreshTokenPayload?.code ?? result_code
+  if (refreshCode !== 0 && refreshCode !== 200) {
+    throw createApiError(
+      refreshTokenPayload?.msg || refreshTokenPayload?.message || t('sys.api.timeoutMessage'),
+      refreshCode,
+      refreshTokenPayload
+    )
+  }
+  if (!refreshTokenPayload?.data?.accessToken || !refreshTokenPayload?.data?.refreshToken) {
+    throw createApiError(t('sys.api.timeoutMessage'), refreshCode, refreshTokenPayload)
+  }
+  setRefreshedToken(refreshTokenPayload.data)
+}
+
+const refreshToken = () =>
+  axios.post(base_url + '/system/auth/refresh-token?refreshToken=' + getRefreshToken(), null, {
+    headers: { 'tenant-id': getTenantId() },
+    timeout: request_timeout
+  })
+
 const handleAuthorized = (config?: RequestCustomConfig) => {
   assertRequestContextCurrent(config)
   const { t } = useI18n()

@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import org.junit.jupiter.api.*;
+import static cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.DISTRIBUTE;
 import org.mockito.*;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -38,11 +39,9 @@ class DccDistributionRecipientProjectionTest extends BaseMockitoUnitTest {
         var file=DccControlledFileDO.builder().id(42L).categoryId(15L).dccProjectCodeId(31L).versionNo("B/1").status("ACTIVE")
                 .controlledTime(signedAt).activatedTime(signedAt).distributedTime(signedAt).build();file.setTenantId(1L);
         lenient().when(controlledFileMapper.selectById(42L)).thenReturn(file);
-        lenient().when(permissionApi.hasAnyRoles(99L,"doc_control")).thenReturn(true);
-        lenient().when(permissionApi.hasAnyPermissions(99L,"dcc:controlled-file:distribute")).thenReturn(true);
         lenient().when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0));
         lenient().when(projects.listReadableProjectIds(99L)).thenReturn(List.of(31L));
-        lenient().when(permissionSupport.hasCategoryPermission(any(),any(),any())).thenReturn(true);
+        lenient().when(permissionSupport.hasFilePermission(file, 99L, DISTRIBUTE)).thenReturn(true);
         lenient().when(distributionMapper.selectListByControlledFileId(42L)).thenReturn(List.of(DccControlledFileDistributionDO.builder()
                 .id(51L).controlledFileId(42L).departmentId(61L).distributionMedium("PUBLIC_FOLDER").status("PENDING").build()));
         recipient=DccControlledFileDistributionRecipientDO.builder().id(71L).distributionId(51L).userId(123L).messageJobId(81L).build();
@@ -66,16 +65,18 @@ class DccDistributionRecipientProjectionTest extends BaseMockitoUnitTest {
         recipient.setAcknowledgedAt(signedAt);
         when(signatureMapper.selectActionSignature(42L,"DISTRIBUTION:51:71",123L,"DISTRIBUTION_ACK"))
                 .thenReturn(DccControlledFileSignatureDO.builder().id(101L).controlledFileId(42L).versionNo("B/1").actorId(123L)
-                        .taskId("DISTRIBUTION:51:71").actionType("DISTRIBUTION_ACK").signedAt(signedAt)
+                        .taskId("DISTRIBUTION:51:71").actionType("DISTRIBUTION_ACK").signedAt(signedAt).businessOccurredAt(signedAt.minusDays(1))
                         .actorNicknameSnapshot("实际签名人").actorDeptNameSnapshot("签名时部门").build());
         var row=project().get(0);assertEquals(101L,row.getSignatureId());assertEquals(signedAt,row.getSignedAt());
+        assertEquals(signedAt.minusDays(1),row.getBusinessOccurredAt());
         assertEquals("实际签名人",row.getSignerNameSnapshot());
     }
     @Test void acknowledgedWithoutFormalSignatureIsAnExplicitFailure() {
-        recipient.setAcknowledgedAt(signedAt);assertThrows(Exception.class,this::project);
+        recipient.setAcknowledgedAt(signedAt);assertThrows(IllegalStateException.class,this::project);
     }
-    @Test void menuPermissionDoesNotReplaceDocumentControlRole() {
-        when(permissionApi.hasAnyRoles(99L,"doc_control")).thenReturn(false);assertThrows(Exception.class,this::project);
+    @Test void missingFileDistributionPermissionBlocksReceipts() {
+        when(permissionSupport.hasFilePermission(any(), eq(99L), eq(DISTRIBUTE))).thenReturn(false);
+        assertThrows(IllegalArgumentException.class, this::project);
         verifyNoInteractions(distributionMapper,distributionRecipientMapper);
     }
     @Test void receivingDepartmentNameComesFromDistributionWithoutRewritingSendOrSignatureFacts() throws Exception {

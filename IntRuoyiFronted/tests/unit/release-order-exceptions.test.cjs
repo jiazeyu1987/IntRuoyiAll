@@ -142,7 +142,7 @@ test('已签资料、检查项、不予放行和撤回弹窗不显示清单，�
   assert.match(trace.template.content, /v-if="signedDossierError"/)
   assert.match(trace.template.content, /v-if="actionError"/)
   assert.match(trace.template.content, /label="失败原因"/)
-  assert.match(negative.template.content, /v-if="error"[\s\S]*<SignatureCredentialInput[\s\S]*@click="submit"/)
+  assert.match(negative.template.content, /:confirm-action="submit"[\s\S]*v-if="error"[\s\S]*<template #footer[\s\S]*@click="confirm"/)
   assert.match(pqc.template.content, /@click="openNonconformanceReview\(row\)"/)
   assert.match(market.template.content, /<MarketReleaseNegativeDecision/)
 })
@@ -172,7 +172,7 @@ function pqcDialog(read, readPage = async () => ({ list: [row], total: 1 }), sig
     'detailRequestSequence', 'listRequestSequence', 'listReturnState', 'selectReleaseForApproval'], {
     route, userStore: { permissions: new Set(['*:*:*']) }, clearOrderDetail() {}, releaseRequestStates: new Map(),
     navigatePqcReleaseSelection: () => false, PQC_RELEASE_VIEW_PENDING: 'PENDING', getPqcProductionRelease: read,
-    PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', getPqcProductionReleasePage: readPage, ...signing
+    PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', getPqcProductionReleasePage: readPage, releaseFields: { capture: () => ({}) }, ...signing
   })
 }
 
@@ -213,10 +213,10 @@ test('PQC 已处理页显示待放行总数，不把待放行订单混入列表'
 })
 
 test('生产放行确认弹窗不显示异常清单，保留错误提示、签名和放行按钮', async () => {
-  const dialog = pqc.template.content.match(/<Dialog\b[^>]*data-pqc-production-release-dialog[\s\S]*?<\/Dialog>/)[0]
+  const dialog = pqc.template.content.match(/<ElectronicSignatureDialog\b[^>]*data-pqc-production-release-dialog[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
   assert.match(dialog, /\stitle="确认生产放行"/)
   assert.doesNotMatch(dialog, /仅流程签署|ReleaseOrderExceptions|orderExceptions|完工异常清单/)
-  assert.match(dialog, /v-if="releaseError"[\s\S]*<SignatureCredentialInput[\s\S]*@click="submitRelease"/)
+  assert.match(dialog, /:confirm-action="submitRelease"[\s\S]*v-if="releaseError"[\s\S]*<template #footer[\s\S]*@click="confirm"/)
   const action = dialog.match(/data-pqc-production-release-confirm[^>]*>([\s\S]*?)<\/el-button>/)[1]
   const render = signatureFlow => renderToString(vue.createSSRApp({
     template: '<button>' + action + '</button>',
@@ -226,6 +226,16 @@ test('生产放行确认弹窗不显示异常清单，保留错误提示、签�
   assert.doesNotMatch(signing, /确认放行/)
   assert.match(signing, /确认流程签名/)
   assert.match(await render(undefined), /确认放行/)
+})
+
+test('生产放行完成时保留订单号和批次号，回执只写下一步', () => {
+  const dialog = pqc.template.content.match(/<ElectronicSignatureDialog\b[^>]*data-pqc-production-release-dialog[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
+  assert.match(dialog, /label="订单号"[\s\S]*?selectedRow\.workOrderCode/)
+  assert.match(dialog, /label="批次号"[\s\S]*?selectedRow\.batchCode/)
+  const result = dialog.match(/<el-result v-if="releaseResult"[\s\S]*?<\/el-result>/)[0]
+  assert.match(result, /title="生产放行完成"/)
+  assert.match(result, /已提交上市放行。/)
+  assert.doesNotMatch(result, /批次执行|batchExecutionId|申请编号|applicationId/)
 })
 
 test('PQC 每次打开都核对申请和任务，不把异常清单传入签名弹窗，不自动签名', async () => {
@@ -275,7 +285,7 @@ function marketDialog(read, signing = {}) {
     'releaseContext', 'releasePreview', 'marketRehearsal', 'releaseContextLoading', 'releaseLoading', 'releaseCompletedReadOnly',
     'releaseTransactionMissing', 'selectedReleaseBatch', 'releaseAccessError',
     'releaseNegativeBusy', 'list', 'submitRelease'], {
-    releaseNegativeUncertain: vue.ref(false), ...signing,
+    releaseNegativeUncertain: vue.ref(false), releaseFields: { capture: () => ({}) }, ...signing,
     createSecureUuid: require('node:crypto').randomUUID, getEdhrRelease: async id => ({ ...context, ...await read(id) }),
     getEdhrReleasePage: async () => ({ list: [context] }),
     getApprovalReviewPreview: async () => require('../helpers/market-release-preview.cjs')(context, 'p')
@@ -283,11 +293,11 @@ function marketDialog(read, signing = {}) {
 }
 
 test('上市放行确认弹窗不显示异常清单，保留错误提示、签名和放行按钮', async () => {
-  const dialog = market.template.content.match(/<Dialog\b[^>]*title="上市放行确认"[\s\S]*?<\/Dialog>/)[0]
+  const dialog = market.template.content.match(/<ElectronicSignatureDialog\b[^>]*title="上市放行确认"[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
   const title = dialog.match(/<h2>.*?<\/h2>/)[0]
   assert.doesNotMatch(dialog, /ReleaseOrderExceptions|orderExceptions|完工异常清单/)
-  assert.match(dialog, /v-if="releaseAccessError \|\| releaseError"[\s\S]*<SignatureCredentialInput[\s\S]*@click="submitRelease"/)
-  const action = dialog.match(/@click="submitRelease"[^>]*>([\s\S]*?)<\/el-button>/)[1]
+  assert.match(dialog, /:confirm-action="submitRelease"[\s\S]*v-if="releaseAccessError \|\| releaseError"[\s\S]*<template #footer[\s\S]*@click="confirm"/)
+  const action = dialog.match(/@click="confirm"[^>]*>([\s\S]*?)<\/el-button>/)[1]
   const render = marketRehearsal => renderToString(vue.createSSRApp({
     template: title + '<button>' + action + '</button>',
     setup: () => ({ marketRehearsal })

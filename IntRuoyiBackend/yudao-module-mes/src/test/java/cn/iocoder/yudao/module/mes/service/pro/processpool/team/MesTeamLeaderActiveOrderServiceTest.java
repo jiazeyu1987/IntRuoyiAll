@@ -2311,6 +2311,164 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(orderProcessCompletionMapper, never()).updateById(any(MesProcessPoolOrderProcessCompletionDO.class));
     }
 
+    private record GroupedOutputRuleFixture(MesProcessPoolActiveOrderProcessSnapshotDO frozen,
+                                             MesProRouteVersionDO published, JSONObject route, JSONObject rule) {}
+
+    private GroupedOutputRuleFixture stubOrderListOutputRule(boolean single, int otherQuantity) {
+        var frozen = stubOutputRuleChange(existingActiveOrder(8101L, "ACTIVE", 7), otherQuantity, "ALL");
+        var ids = single ? List.of(501L) : List.of(501L, 502L);
+        var factors = single ? Map.of("501", 1) : Map.of("501", 1, "502", 1);
+        if (single) {
+            var original = JSON.parseObject(frozen.getProductionConfigSnapshotJson());
+            original.put("outputMaterialIds", ids);
+            original.put("outputMaterialQuantityFactors", factors);
+            String json = original.toJSONString();
+            frozen.setProductionConfigSnapshotJson(json).setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(json));
+            when(processPoolEventMapper.selectProductionSubmitsByIdsForUpdate(List.of(401L))).thenReturn(List.of(
+                    MesProProcessPoolEventDO.builder().id(401L).eventType("PRODUCTION_SUBMIT").workOrderId(9001L)
+                            .routeId(922119L).routeProcessId(1001L).processId(6001L).reportOutputQuantity(new BigDecimal("200"))
+                            .rawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":200}]}").build()));
+        }
+        var route = JSON.parseObject(activeRouteSnapshotJson(1));
+        var rule = route.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+        rule.put("outputMaterialIds", ids);
+        rule.put("outputMaterialQuantityFactors", factors);
+        rule.put("outputMaterialGroups", JSON.parseArray("[{\"mode\":\"ORDER_LIST\",\"materialIds\":" + JSON.toJSONString(ids) + "}]"));
+        var published = activeRouteVersion(JSON.toJSONString(route,
+                com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue)).setId(449L);
+        when(routeVersionMapper.selectActiveByRouteIdForUpdate(922119L)).thenReturn(published);
+        lenient().when(simulationMaterialListMapper.selectListByWorkOrderId(9001L)).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(9001L).sourceBillNo("BOM-1")
+                        .childMaterialId(501L).childMaterialCode("30").requiredQuantity(new BigDecimal("200")).build()));
+        lenient().when(itemMapper.selectListByIds(ids)).thenReturn(ids.stream().map(id ->
+                MesMdItemDO.builder().id(id).code(id.equals(501L) ? "30" : "40").build()).toList());
+        return new GroupedOutputRuleFixture(frozen, published, route, rule);
+    }
+
+    private MesProcessPoolOrderProcessCompletionDO stubApprovedOutputRuleRecalculation() {
+        when(submissionReviewMapper.selectListByIdsForUpdate(List.of(402L))).thenReturn(List.of(
+                MesProcessPoolSubmissionReviewDO.builder().id(402L).eventId(401L).leaderType("PRODUCTION")
+                        .reviewStatus("APPROVED").reviewedAt(LocalDateTime.now()).reviewSignatureId(410L)
+                        .reviewSignatureUserId(3001L).reviewSignatureSnapshotJson("{}").build()));
+        var completion = MesProcessPoolOrderProcessCompletionDO.builder().id(450L).confirmedQuantity(BigDecimal.ZERO)
+                .completionStatus("IN_PROGRESS").build();
+        when(orderProcessCompletionMapper.selectByWorkOrderAndProcessForUpdate(9001L, 1001L, 6001L)).thenReturn(completion);
+        when(orderProcessCompletionMapper.updateById(completion)).thenReturn(1);
+        when(processSnapshotMapper.updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class))).thenReturn(1);
+        when(activeOrderMapper.advanceOutputRuleVersion(8101L, 7)).thenReturn(1);
+        return completion;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void recalculateOrderListGroupsPreservesSignedReportsAndRepairsApprovedCompletion(boolean single) {
+        var fixture = stubOrderListOutputRule(single, 0);
+        var before = JSON.parseObject(fixture.frozen().getProductionConfigSnapshotJson());
+        var completion = stubApprovedOutputRuleRecalculation();
+        assertEquals(1, service.recalculateOutputRules(3001L, 8101L, 7));
+        var config = JSON.parseObject(fixture.frozen().getProductionConfigSnapshotJson());
+        assertEquals(List.of(501L), config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
+        assertEquals(448L, config.getLong("materialGroupVersionId"));
+        assertEquals(449L, config.getLong("outputRuleSourceVersionId"));
+        assertEquals(448L, fixture.frozen().getRouteVersionId());
+        assertEquals(1001L, config.getLong("routeProcessId"));
+        assertEquals(before.get("inputMaterialIds"), config.get("inputMaterialIds"));
+        assertEquals(before.get("optionalSetting"), config.get("optionalSetting"));
+        var decision = config.getJSONObject("materialGroupSelections").getJSONObject("448:1001:outputMaterialGroups:0");
+        assertEquals("30", decision.getString("code"));
+        assertEquals(List.of("BOM-1"), decision.getJSONArray("bills").toJavaList(String.class));
+        cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups.validateSnapshot(config, fixture.frozen());
+        assertEquals(0, new BigDecimal("200").compareTo(completion.getConfirmedQuantity()));
+        assertEquals("COMPLETED", completion.getCompletionStatus());
+        assertEquals("[401]", completion.getSourceEventIdsJson());
+        assertEquals("[403]", completion.getSourceAllocationIdsJson());
+        verify(processSnapshotMapper, never()).deleteByActiveOrderId(anyLong());
+        verify(processPoolEventMapper, never()).updateById(any(MesProProcessPoolEventDO.class));
+        verify(reportAllocationMapper, never()).updateById(any(MesProcessPoolReportAllocationDO.class));
+    }
+
+    @Test
+    void recalculateOrderListGroupsRejectsNonzeroUnselectedHistoryBeforeWriting() {
+        stubOrderListOutputRule(false, 1);
+        var ex = assertThrows(ServiceException.class, () -> service.recalculateOutputRules(3001L, 8101L, 7));
+        assertTrue(ex.getMessage().contains("非本单规格"));
+        verify(processSnapshotMapper, never()).updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class));
+        verify(orderProcessCompletionMapper, never()).updateById(any(MesProcessPoolOrderProcessCompletionDO.class));
+    }
+
+    @Test
+    void recalculateOrderListOutputsRetainsExistingInputSelectionAndProductionSettings() {
+        var fixture = stubOrderListOutputRule(false, 0);
+        var original = JSON.parseObject(fixture.frozen().getProductionConfigSnapshotJson());
+        original.put("inputMaterialIds", List.of(901L));
+        original.put("inputMaterialGroups", JSON.parseArray("[{\"mode\":\"ANY\",\"materialIds\":[901,902]}]"));
+        original.put("inputGroupMaterialCodes", Map.of("901", "M901", "902", "M902"));
+        original.put("materialGroupVersionId", 448L);
+        original.put("materialGroupWorkOrderId", 9001L);
+        original.put("materialGroupSelections", JSON.parseObject("{\"448:1001:inputMaterialGroups:0\":{\"materialId\":901}}"));
+        original.put("deviceSelectionGroups", JSON.parseArray("[{\"groupKey\":\"signed-device\"}]"));
+        original.put("parameterRules", JSON.parseArray("[{\"parameterCode\":\"signed-parameter\"}]"));
+        String before = original.toJSONString();
+        fixture.frozen().setProductionConfigSnapshotJson(before)
+                .setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(before));
+        stubApprovedOutputRuleRecalculation();
+        assertEquals(1, service.recalculateOutputRules(3001L, 8101L, 7));
+        var after = JSON.parseObject(fixture.frozen().getProductionConfigSnapshotJson());
+        for (String key : List.of("inputMaterialIds", "inputMaterialGroups", "inputGroupMaterialCodes", "deviceSelectionGroups", "parameterRules")) {
+            assertEquals(JSON.parseObject(before).get(key), after.get(key));
+        }
+        assertEquals(901L, after.getJSONObject("materialGroupSelections").getJSONObject("448:1001:inputMaterialGroups:0").getLong("materialId"));
+        cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups.validateSnapshot(after, fixture.frozen());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CANDIDATES", "FACTORS", "MANUAL", "HASH", "VERSION", "FROZEN_GROUP"})
+    void recalculateOrderListGroupsRejectsChangesBeyondOrderListSelection(String change) {
+        var fixture = stubOrderListOutputRule(false, 0);
+        switch (change) {
+            case "CANDIDATES" -> {
+                fixture.rule().put("outputMaterialIds", List.of(501L));
+                fixture.rule().put("outputMaterialQuantityFactors", Map.of("501", 1));
+                fixture.rule().getJSONArray("outputMaterialGroups").getJSONObject(0).put("materialIds", List.of(501L));
+            }
+            case "FACTORS" -> fixture.rule().put("outputMaterialQuantityFactors", Map.of("501", 2, "502", 1));
+            case "MANUAL" -> fixture.rule().getJSONArray("outputMaterialGroups").getJSONObject(0).put("mode", "ANY");
+            case "HASH" -> fixture.frozen().setProductionConfigSnapshotSha256("invalid");
+            case "VERSION" -> fixture.frozen().setRouteVersionId(449L);
+            case "FROZEN_GROUP" -> {
+                var original = JSON.parseObject(fixture.frozen().getProductionConfigSnapshotJson());
+                original.put("outputMaterialGroups", JSON.parseArray("[{\"mode\":\"ALL\",\"materialIds\":[501,502]}]"));
+                original.put("outputGroupMaterialCodes", Map.of("501", "30", "502", "40"));
+                original.put("materialGroupVersionId", 448L);
+                original.put("materialGroupWorkOrderId", 9001L);
+                original.put("materialGroupSelections", new JSONObject());
+                String json = original.toJSONString();
+                fixture.frozen().setProductionConfigSnapshotJson(json)
+                        .setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(json));
+            }
+        }
+        fixture.published().setRouteSnapshotJson(JSON.toJSONString(fixture.route(),
+                com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue));
+        assertThrows(ServiceException.class, () -> service.recalculateOutputRules(3001L, 8101L, 7));
+        verify(processSnapshotMapper, never()).updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class));
+        verify(activeOrderMapper, never()).advanceOutputRuleVersion(anyLong(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void repeatedOrderListRecalculationKeepsTheFrozenSelectionWithoutReadingNewErpRows() {
+        var fixture = stubOrderListOutputRule(false, 0);
+        stubApprovedOutputRuleRecalculation();
+        assertEquals(1, service.recalculateOutputRules(3001L, 8101L, 7));
+        var order = existingActiveOrder(8101L, "ACTIVE", 8);
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
+        String frozen = fixture.frozen().getProductionConfigSnapshotJson();
+        assertEquals(0, service.recalculateOutputRules(3001L, 8101L, 8));
+        assertEquals(frozen, fixture.frozen().getProductionConfigSnapshotJson());
+        verify(simulationMaterialListMapper).selectListByWorkOrderId(9001L);
+        verify(processSnapshotMapper).updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class));
+        verify(activeOrderMapper, never()).advanceOutputRuleVersion(8101L, 8);
+    }
+
     @Test
     void recalculateOutputRulesRejectsForeignOrderAndStaleVersion() {
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(existingActiveOrder(8101L, "ACTIVE", 7));

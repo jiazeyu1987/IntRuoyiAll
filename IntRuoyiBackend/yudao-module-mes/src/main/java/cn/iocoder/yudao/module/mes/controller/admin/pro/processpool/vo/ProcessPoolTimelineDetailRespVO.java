@@ -27,6 +27,7 @@ public class ProcessPoolTimelineDetailRespVO extends ProcessPoolTimelineEventRes
     public static class PqcProcessSubmission {
         private Long id;
         private LocalDateTime submittedAt;
+        private LocalDateTime initialSubmittedAt;
         private String actualEmployeeUserName;
         private String inspectionType;
         private Integer roundNo;

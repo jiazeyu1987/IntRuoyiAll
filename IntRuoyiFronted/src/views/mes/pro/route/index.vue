@@ -255,6 +255,15 @@
               <el-button
                 link
                 type="primary"
+                v-if="scope.row.activeRouteVersionId && checkPermi(['mes:qc-template:query'])"
+                @click="mappingDialog?.open(scope.row.id, scope.row.name)"
+                v-hasPermi="['mes:pro-route:update']"
+              >
+                检验关联
+              </el-button>
+              <el-button
+                link
+                type="primary"
                 @click="openCopyRouteDialog(scope.row)"
                 v-hasPermi="['mes:pro-route:create']"
               >
@@ -340,6 +349,7 @@
       </el-button>
     </template>
   </Dialog>
+  <RoutePqcMapping ref="mappingDialog" />
   <Dialog v-model="routeVersionDialogVisible" title="工艺路线版本" width="920px">
     <div v-loading="routeVersionLoading" class="route-version-workspace__body">
       <el-alert
@@ -457,6 +467,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import RouteProjectSelect from './RouteProjectSelect.vue'
+import RoutePqcMapping from './RoutePqcMapping.vue'
 import RouteTreePanel from './RouteTreePanel.vue'
 import { submitRouteVersionWithTreeReview } from './routeTreePublish'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -501,6 +512,7 @@ const RouteWorkbookExcelImportForm = defineAsyncComponent(
   () => import('./RouteWorkbookExcelImportForm.vue')
 )
 
+const mappingDialog = ref<InstanceType<typeof RoutePqcMapping>>()
 const message = useMessage() // 消息弹窗
 const { t } = useI18n() // 国际化
 const route = useRoute()

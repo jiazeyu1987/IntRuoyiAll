@@ -87,10 +87,11 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
                     new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(parent+1).setParentId(parent).setLeaderUserId(99L).setStatus(0),
                     new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(parent+2).setParentId(parent+1).setLeaderUserId(100L).setStatus(0));
         });
-        when(signatureService.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any()))
+        when(signatureService.signAssignment(any(),any(),any(),any(),any(),any(),any()))
                 .thenReturn(DccUnifiedSignatureResult.builder().signatureId(7L).evidenceStatus("VALID")
                         .evidenceHash("signature-domain-hmac").signedAt(LocalDateTime.of(2026,10,11,12,0)).build());
-        when(signatureMapper.selectActionSignature(10L,"task-51",99L,"ASSIGN")).thenReturn(DccControlledFileSignatureDO.builder()
+        when(signatureMapper.selectActionSignature(10L,"task-51",99L,"ASSIGN")).thenAnswer(ignore -> DccControlledFileSignatureDO.builder()
+                .assignmentPayloadHash(row.getAssignmentPayloadHash())
                 .id(7L).controlledFileId(10L).taskId("task-51").actorId(99L).processInstanceId("round-1")
                 .signedAt(LocalDateTime.of(2026,10,11,12,0)).evidenceStatus("VALID").evidenceHash("signature-domain-hmac").build());
         when(relationStageService.prepare(any(),any(),any(),any(),any(),anyString(),isNull(),anyString())).thenAnswer(call->{
@@ -112,8 +113,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     void assignmentOpinionIsOptionalAndStillRecordsSignedAssignmentFacts(String opinion) {
         var request=request(100L);request.setReason(opinion);
         service.assign(99L,10L,request);
-        verify(signatureService).verifyPasswordAndCreateWorkflowSignature(eq(99L),eq(10L),eq("task-51"),eq("round-1"),
-                eq("MATRIX_REVIEW"),eq("ASSIGN"),eq("password"),argThat(reason->reason.contains("部门=51，会签人=100")));
+        verify(signatureService).signAssignment(eq(99L),eq(10L),eq("task-51"),eq("round-1"),eq("password"),anyString(),
+                argThat(facts -> facts.departmentId().equals(51L) && facts.assignees().get(0).userId().equals(100L)));
         verify(taskService).setAssignee("task-51","100");
         verify(bpmTaskService,never()).approveTask(any(),any());
         verify(relationStageService).prepare(any(),any(),any(),any(),any(),anyString(),isNull(),eq("会签指派：部门=51"));
@@ -121,8 +122,10 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
 
     @Test void selfAssignmentHasIndependentSignatureAndDoesNotCompleteSignoff() {
         service.assign(99L,10L,request(99L));
-        verify(signatureService).verifyPasswordAndCreateWorkflowSignature(eq(99L),eq(10L),eq("task-51"),eq("round-1"),eq("MATRIX_REVIEW"),eq("ASSIGN"),
-                eq("password"),argThat(reason -> reason.contains("部门=51，会签人=99，指派载荷=")));
+        verify(signatureService).signAssignment(eq(99L),eq(10L),eq("task-51"),eq("round-1"),
+                eq("password"),anyString(),
+                argThat(facts -> facts.departmentId().equals(51L) && facts.assignees().get(0).userId().equals(99L)
+                        && facts.assignmentPayloadHash().length() == 64));
         verify(taskService).setAssignee("task-51","99");
         verify(bpmTaskService,never()).approveTask(any(),any());
         assertThrows(RuntimeException.class,()->service.requireAssigned(99L,10L,task));
@@ -198,7 +201,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         verifyNoInteractions(signatureService,taskService);
     }
     @Test void signatureFailureAndLostWriteNeverChangeTaskAssignee() {
-        when(signatureService.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any()))
+        when(signatureService.signAssignment(any(),any(),any(),any(),any(),any(),any()))
                 .thenThrow(new IllegalStateException("signature failed"));
         assertThrows(IllegalStateException.class,()->service.assign(99L,10L,request(99L)));
         verify(snapshotMapper,never()).updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class));
@@ -215,7 +218,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
                 .setDeptId(53L).setNickname("无岗位会签人").setPostIds(java.util.Set.of()));
         service.assign(99L,10L,request(100L));
         verify(readinessService).requireReadyTaskParticipants("MATRIX_REVIEW",java.util.List.of(100L));
-        verify(signatureService).verifyPasswordAndCreateWorkflowSignature(eq(99L),eq(10L),eq("task-51"),eq("round-1"),eq("MATRIX_REVIEW"),eq("ASSIGN"),any(),any());
+        verify(signatureService).signAssignment(eq(99L),eq(10L),eq("task-51"),eq("round-1"),any(),any(),any());
         verify(taskService).setAssignee("task-51","100");
     }
     @Test void directoryResponseForAnotherAccountCannotReplaceTheSelectedAssignee() {
@@ -240,7 +243,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         request.setRelationArrangements(java.util.List.of(arrangement));
         service.assign(99L,10L,request);
         var order=inOrder(signatureService,snapshotMapper,remediationService,taskService);
-        order.verify(signatureService).verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),eq("round-1"),any(),eq("ASSIGN"),any(),any());
+        order.verify(signatureService).signAssignment(any(),any(),any(),eq("round-1"),any(),any(),any());
         order.verify(snapshotMapper).updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class));
         order.verify(remediationService).saveArrangements(99L,10L,"round-1",java.util.List.of(arrangement),"指派本人");
         order.verify(taskService).setAssignee("task-51","100");
@@ -319,8 +322,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     void obsoleteAssignmentSignsAndReassignsWithoutRemediation(String key) {
         currentDefinition(key);
         service.assign(99L,10L,request(99L));
-        verify(signatureService).verifyPasswordAndCreateWorkflowSignature(eq(99L),eq(10L),eq("task-51"),eq("round-1"),
-                eq("MATRIX_REVIEW"),eq("ASSIGN"),eq("password"),anyString());
+        verify(signatureService).signAssignment(eq(99L),eq(10L),eq("task-51"),eq("round-1"),eq("password"),anyString(),any());
         verify(taskService).setAssignee("task-51","99");verifyNoInteractions(remediationService);
     }
 
@@ -502,7 +504,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     }
 
     @Test void assignmentSignatureWithoutAuthoritativeTimeCannotPersistOrReassign() {
-        when(signatureService.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any()))
+        when(signatureService.signAssignment(any(),any(),any(),any(),any(),any(),any()))
                 .thenReturn(DccUnifiedSignatureResult.builder().signatureId(7L).evidenceStatus("VALID").build());
         assertThrows(RuntimeException.class,()->service.assign(99L,10L,request(99L)));
         verify(snapshotMapper,never()).updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class));
@@ -514,8 +516,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         service.assign(99L,10L,command);
         var order=inOrder(relationStageService,signatureService,snapshotMapper,taskService);
         order.verify(relationStageService).prepare(eq(99L),eq(10L),any(),eq(java.util.List.of(9007199254740993L)),any(),anyString(),isNull(),anyString());
-        order.verify(signatureService).verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),
-                argThat(reason->reason.contains("dccRelationPayloadHash=")));
+        order.verify(signatureService).signAssignment(any(),any(),any(),any(),any(),any(),
+                argThat(facts -> facts.relationPayloadHash().length() == 64));
         order.verify(relationStageService).freeze(any(),argThat(signature->Long.valueOf(7L).equals(signature.signatureId())
                 && LocalDateTime.of(2026,10,11,12,0).equals(signature.signedAt()) && "signature-domain-hmac".equals(signature.evidenceHash())));
         order.verify(snapshotMapper).updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class));
@@ -533,7 +535,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         var dataSource=new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:w05_stage_"+java.util.UUID.randomUUID()+";DB_CLOSE_DELAY=-1","sa","");
         var jdbc=new org.springframework.jdbc.core.JdbcTemplate(dataSource);
         for(var table:java.util.List.of("signatures","stages","assignments","tasks")) jdbc.execute("CREATE TABLE "+table+"(id BIGINT)");
-        when(signatureService.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any())).thenAnswer(call->{
+        when(signatureService.signAssignment(any(),any(),any(),any(),any(),any(),any())).thenAnswer(call->{
             jdbc.update("INSERT INTO signatures VALUES(7)");
             return DccUnifiedSignatureResult.builder().signatureId(7L).evidenceStatus("VALID").evidenceHash("signature-domain-hmac")
                     .signedAt(LocalDateTime.of(2026,10,11,12,0)).build();

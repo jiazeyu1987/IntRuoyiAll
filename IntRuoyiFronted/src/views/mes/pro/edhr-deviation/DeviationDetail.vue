@@ -238,6 +238,7 @@
             <el-alert v-if="detail.canTransferToNcr === false" class="mt-8px" type="warning" :closable="false" :title="detail.transferToNcrBlockedReason" />
           </div>
           <el-divider />
+          <el-alert v-if="signatureOpinionError" type="error" :closable="false" :title="signatureOpinionError" class="mb-12px" />
           <el-alert v-if="handlingError" type="error" :closable="false" :title="handlingError">
             <el-button size="default" link type="primary" @click="loadHandling">重试</el-button>
           </el-alert>
@@ -373,7 +374,13 @@
                   <template #default="scope"><span data-deviation-signature-actor-name>{{ resolveUserName(scope.row.actorId) }}</span></template>
                 </el-table-column>
                 <el-table-column prop="meaningLabel" label="签名含义" min-width="140" />
-                <el-table-column label="服务器签名时间" min-width="220"><template #default="scope">{{ formatTime(scope.row.signedAt) }} {{ scope.row.timeZone ? `(${scope.row.timeZone})` : '' }}</template></el-table-column>
+                <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span v-if="row.reason?.trim()" class="signature-opinion">{{ row.reason }}</span><span v-else>签名证据中未提供意见</span></template></el-table-column>
+                <el-table-column label="签名时间（北京时间）" min-width="220">
+                  <template #default="{ row }">
+                    <div v-if="row.businessOccurredAt != null">完成 {{ signatureRecordSignedAt(row.businessOccurredAt, false) }}</div>
+                    <div>签署 {{ signatureRecordSignedAt(row.signedAt, false) }}</div>
+                  </template>
+                </el-table-column>
               </el-table>
             </div>
             <el-divider v-if="handling.signatureHistory?.length" />
@@ -384,7 +391,13 @@
                 <el-table-column label="签名人" min-width="150"><template #default="scope">{{ resolveUserName(scope.row.actorId) }}</template></el-table-column>
                 <el-table-column prop="validityStatus" label="有效性" width="150"><template #default="{ row }">{{ row.validityStatus === 'CURRENT_VALID' ? '当前有效' : row.validityStatus === 'SUPERSEDED_INVALID' ? '已被替代，失效' : row.validityStatus }}</template></el-table-column>
                 <el-table-column prop="meaningLabel" label="签名含义" min-width="140" />
-                <el-table-column label="签署时间" min-width="220"><template #default="scope">{{ formatTime(scope.row.signedAt) }} {{ scope.row.timeZone ? `(${scope.row.timeZone})` : '' }}</template></el-table-column>
+                <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span v-if="row.reason?.trim()" class="signature-opinion">{{ row.reason }}</span><span v-else>签名证据中未提供意见</span></template></el-table-column>
+                <el-table-column label="签名时间（北京时间）" min-width="220">
+                  <template #default="{ row }">
+                    <div v-if="row.businessOccurredAt != null">完成 {{ signatureRecordSignedAt(row.businessOccurredAt, false) }}</div>
+                    <div>签署 {{ signatureRecordSignedAt(row.signedAt, false) }}</div>
+                  </template>
+                </el-table-column>
               </el-table>
             </div>
             <el-divider v-if="handling.revisionHistory?.length" />
@@ -420,15 +433,25 @@
         </div>
       </Teleport>
     </template>
-    <el-dialog v-model="signVisible" title="电子签名" width="480px" append-to-body>
-      <el-form :model="signForm" label-width="100px">
+    <ElectronicSignatureDialog v-model="signVisible" title="电子签名" width="480px"
+      v-model:credential="signForm.password"
+      :signature="signFields"
+      :confirm-action="signHandling"
+      :loading="signing"
+    >
+      <el-form :model="signForm" label-width="100px" :disabled="signing">
         <el-form-item label="签名节点"><el-select v-model="signForm.node"><el-option v-for="node in mySignNodes" :key="node" :label="nodeLabels[node]" :value="node" /></el-select></el-form-item>
-        <el-form-item label="密码"><SignatureCredentialInput :signature="signFields" v-if="signVisible" v-model="signForm.password" /></el-form-item>
         <el-form-item label="签名意见"><el-input v-model="signForm.comment" type="textarea" /></el-form-item>
       </el-form>
-      <template #footer><el-button size="default" @click="signVisible = false">取消</el-button><el-button size="default" :loading="signing" @click="signHandling">确认签名</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="ncrCreateVisible" title="发起不合格审批" width="520px" destroy-on-close append-to-body>
+      <p>签名意见保存在电子签名证据中。办理与验证中填写的验证意见保存在处理记录中。</p>
+      <template #footer="{ confirm, pending }"><el-button :disabled="pending" size="default" @click="signVisible = false">取消</el-button><el-button size="default" :loading="signing" @click="confirm">确认签名</el-button></template>
+    </ElectronicSignatureDialog>
+    <ElectronicSignatureDialog v-model="ncrCreateVisible" title="发起不合格审批" width="520px"
+      v-model:credential="ncrCreateForm.signaturePassword"
+      :signature="ncrFields"
+      :confirm-action="submitNcrCreate"
+      :loading="ncrCreateLoading"
+    >
       <el-alert v-if="ncrCreateError" :title="ncrCreateError" type="error" :closable="false" show-icon class="mb-12px" />
       <el-form :model="ncrCreateForm" label-width="110px">
         <el-form-item label="QA评审责任人" required><QaReviewerSelect v-model="ncrCreateForm.qaReviewerUserId" placeholder="请选择具备QA处置权限的责任人" /></el-form-item>
@@ -438,15 +461,12 @@
         <el-form-item label="备注">
           <el-input v-model="ncrCreateForm.remark" type="textarea" :rows="2" maxlength="500" />
         </el-form-item>
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="ncrFields" v-if="ncrCreateVisible" v-model="ncrCreateForm.signaturePassword" />
-        </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button size="default" @click="ncrCreateVisible = false">取消</el-button>
-        <el-button size="default" :loading="ncrCreateLoading" @click="submitNcrCreate">签名并发起</el-button>
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" size="default" @click="ncrCreateVisible = false">取消</el-button>
+        <el-button size="default" :loading="ncrCreateLoading" @click="confirm">签名并发起</el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
   </div>
 </template>
 
@@ -457,8 +477,9 @@ import DeviationCorrectivePanel from './components/DeviationCorrectivePanel.vue'
 import DeviationResponsibilityRecovery from './components/DeviationResponsibilityRecovery.vue'
 import DeviationReviewerSelect from './components/DeviationReviewerSelect.vue'
 import DeviationReviewReturn from './components/DeviationReviewReturn.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import QaReviewerSelect from '@/views/mes/pro/edhr-nonconformance/QaReviewerSelect.vue'
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'
@@ -495,6 +516,7 @@ const ncrReviewDetail = ref<EdhrNonconformanceReviewRespVO>()
 const ncrSignatureEvidence = ref<{ signatureId: number; actionType: string; signedAt: string; aggregateHash: string }>()
 const error = ref('')
 const handlingError = ref('')
+const signatureOpinionError = ref('')
 const ncrReviewError = ref('')
 const ncrSignatureEvidenceError = ref('')
 const handlingLoading = ref(false)
@@ -739,7 +761,7 @@ const submitNcrCreate = async () => {
   const current = detail.value
   let isCurrent = ncrCreateGuard.capture()
   const nonconformanceReason = ncrCreateForm.nonconformanceReason.trim()
-  const signaturePassword = ncrCreateForm.signaturePassword.trim()
+  const signaturePassword = ncrCreateForm.signaturePassword
   if (!current || current.status !== 'OPEN' || current.level !== 'CRITICAL' || (!current.batchExecutionId && !current.activeOrderId)) {
     ncrCreateError.value = '当前偏差不满足发起不合格审批条件，请刷新后重试'
     return
@@ -752,7 +774,7 @@ const submitNcrCreate = async () => {
     ncrCreateError.value = '请选择QA评审责任人'
     return
   }
-  if (!nonconformanceReason || !signaturePassword) {
+  if (!nonconformanceReason || !signaturePassword.trim()) {
     ncrCreateError.value = '不合格原因和签名凭据不能为空'
     return
   }
@@ -831,9 +853,10 @@ const loadHandling = async () => {
   handlingLoading.value = true
   handlingError.value = ''
   try {
-    const record = await getDeviationHandling(id, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
+    const record: DeviationHandlingRespVO | undefined = await getDeviationHandling(id, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
     if (!isCurrent()) return
     applyHandling(record)
+    return record
   } catch {
     if (!isCurrent()) return
     resetHandling()
@@ -972,17 +995,31 @@ const signHandling = async () => {
   const id = props.id
   const sequence = loadSequence
   const reviewed = handling.value!
+  const submitted = { ...signForm, comment: signForm.comment.trim() }
   signing.value = true
   try {
-    await signDeviationHandling({ deviationId: id, ...signFields.capture(), ...signForm, expectedContentVersion: reviewed.contentVersion!, expectedContentHash: reviewed.contentHash! })
+    const signatureId = await signDeviationHandling({ deviationId: id, ...signFields.capture(), ...submitted, expectedContentVersion: reviewed.contentVersion!, expectedContentHash: reviewed.contentHash! })
     if (id !== props.id || sequence !== loadSequence) return
     signVisible.value = false
-    await loadHandling()
+    signatureOpinionError.value = ''
+    const signedHandling = await loadHandling()
+    if (id !== props.id || sequence !== loadSequence) return
+    if (!signedHandling) {
+      signatureOpinionError.value = `签名 ${signatureId} 已完成，但签名证据回读失败。请刷新核对，勿重复签署。`
+      return
+    }
+    const evidence = [...(signedHandling.signatureEvidence || []), ...(signedHandling.signatureHistory || [])]
+      .filter(row => String(row.id) === String(signatureId))
+    if (submitted.comment && (!evidence.length || evidence.some(row => row.node !== submitted.node || row.reason !== submitted.comment))) {
+      signatureOpinionError.value = `签名 ${signatureId} 已完成，但回读的签名意见与本次填写内容不一致。请保留签名编号并联系管理员核对，勿重复签署。`
+      return
+    }
     ElMessage.success('电子签名已记录')
-  } catch (error: any) {
-    if (id === props.id && sequence === loadSequence) ElMessage.error(error?.response?.data?.msg || error?.message || '电子签名失败，请重试')
   } finally {
-    if (id === props.id && sequence === loadSequence) signing.value = false
+    if (id === props.id && sequence === loadSequence) {
+      signForm.password = ''
+      signing.value = false
+    }
   }
 }
 const closeHandling = async () => {
@@ -1037,6 +1074,7 @@ const load = async () => {
   loading.value = true
   error.value = ''
   handlingError.value = ''
+  signatureOpinionError.value = ''
   try {
     const record = await getDeviation(id, { ignoreErrorMessage: true, isRequestContextCurrent: () => approvalInvalidation.isCurrent(sessionKey) && routeKey === router.currentRoute.value.fullPath && id === props.id && sequence === loadSequence })
     if (!approvalInvalidation.isCurrent(sessionKey) || routeKey !== router.currentRoute.value.fullPath || id !== props.id || sequence !== loadSequence) return
@@ -1055,6 +1093,10 @@ watch(() => props.id, () => {
 </script>
 
 <style scoped>
+.signature-opinion {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .handling-card__actions {
   display: flex;
   flex-wrap: wrap;

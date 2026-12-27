@@ -37,11 +37,11 @@ class MesPqcDailyInspectionTest {
         var tasks = new ArrayList<>(List.of(task(1, "FIRST"), task(2, "PATROL"), task(3, "FINAL"),
                 task(4, "FIRST").setQaProcessId(11L)));
         var split = new MesPqcDailyInspection(8L, 1L, first, null, first.plusDays(1), 5000L, true, first, 5000L)
-                .plan(tasks, sampling);
+                .plan(tasks, sampling, 10000L);
         assertEquals(2, split.updates().size());
         assertEquals(2, split.additions().size());
         assertEquals(5, split.additions().get(0).getPlannedInspectionQuantity());
-        assertEquals(5000L, MesPqcInspectionItemPlan.requireSampling(split.additions().get(1)).get("A").totalQuantity());
+        assertEquals(10000L, MesPqcInspectionItemPlan.requireSampling(split.additions().get(1)).get("A").totalQuantity());
         var second = split.additions();
         for (int i = 0; i < second.size(); i++) {
             second.get(i).setId(11L + i).setTaskStatus("CONFIRMED").setActualInspectionQuantity(99)
@@ -49,10 +49,10 @@ class MesPqcDailyInspectionTest {
         }
         tasks.addAll(second);
         var next = new MesPqcDailyInspection(8L, 11L, first.plusDays(1), 5000L, first.plusDays(2), 1200L,
-                true, null, null).plan(tasks, sampling);
+                true, null, null).plan(tasks, sampling, 10000L);
         assertTrue(next.updates().isEmpty());
         assertEquals(2, next.additions().size());
-        assertEquals(32, next.additions().get(1).getPlannedInspectionQuantity());
+        assertEquals(split.additions().get(1).getPlannedInspectionQuantity(), next.additions().get(1).getPlannedInspectionQuantity());
         for (var t : next.additions()) {
             assertEquals("PENDING", t.getTaskStatus());
             assertEquals(0, t.getActualInspectionQuantity());
@@ -68,7 +68,7 @@ class MesPqcDailyInspectionTest {
                 .setPlanRegulationVersionId(3L).setPlanQaProcessId(11L).setPlanRouteVersionId(91L);
         var patrol = task(2, "PATROL").setRegulationVersionId(3L).setQaProcessId(11L).setRouteVersionId(91L);
         var next = new MesPqcDailyInspection(8L, 1L, first, null, first.plusDays(1), 5000L,
-                true, null, null).plan(List.of(signed, patrol), sampling);
+                true, null, null).plan(List.of(signed, patrol), sampling, 10000L);
         assertTrue(next.updates().isEmpty());
         assertEquals(2, next.additions().size());
         for (var added : next.additions()) {
@@ -81,11 +81,11 @@ class MesPqcDailyInspectionTest {
     }
 
     @Test
-    void increasingTheDayTotalReplacesAnInsufficientPatrolDraft() {
+    void increasingTheOrderTotalReplacesAnInsufficientPatrolDraft() {
         var source = task(2, "PATROL").setDailyProductionQuantity(10000L)
                 .setDraftInspectionItemQuantityJson("{\"A\":125}");
         var edit = new MesPqcDailyInspection(8L, 2L, first, 10000L, first, 100000L, false, null, null);
-        var updated = edit.plan(List.of(source), sampling).updates().get(0);
+        var updated = edit.plan(List.of(source), sampling, 100000L).updates().get(0);
         assertTrue(updated.getPlannedInspectionQuantity() > 125);
         assertEquals("{}", updated.getDraftInspectionItemQuantityJson());
     }
@@ -94,13 +94,13 @@ class MesPqcDailyInspectionTest {
     void sameDayUsesOneTotalAndRejectsDuplicateStaleOrSignedEdits() {
         var source = task(1, "FIRST").setDailyProductionQuantity(2500L);
         var edit = new MesPqcDailyInspection(8L, 1L, first, 2500L, first, 5000L, false, null, null);
-        var saved = edit.plan(List.of(source), sampling);
+        var saved = edit.plan(List.of(source), sampling, 10000L);
         assertTrue(saved.additions().isEmpty());
         assertEquals(5000L, saved.updates().get(0).getDailyProductionQuantity());
         assertThrows(ServiceException.class, () -> new MesPqcDailyInspection(8L, 1L, first, 2500L, first, 5000L,
-                true, null, null).plan(List.of(source), sampling));
-        assertThrows(ServiceException.class, () -> edit.plan(List.of(source.setDailyProductionQuantity(5000L)), sampling));
+                true, null, null).plan(List.of(source), sampling, 10000L));
+        assertThrows(ServiceException.class, () -> edit.plan(List.of(source.setDailyProductionQuantity(5000L)), sampling, 10000L));
         source.setDailyProductionQuantity(2500L).setTaskStatus("SUBMITTED");
-        assertThrows(ServiceException.class, () -> edit.plan(List.of(source), sampling));
+        assertThrows(ServiceException.class, () -> edit.plan(List.of(source), sampling, 10000L));
     }
 }

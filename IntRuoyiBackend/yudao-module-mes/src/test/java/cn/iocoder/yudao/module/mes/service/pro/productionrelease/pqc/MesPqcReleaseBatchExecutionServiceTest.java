@@ -749,6 +749,48 @@ class MesPqcReleaseBatchExecutionServiceTest {
     }
 
     @Test
+    void signedDecisionReplayChecksOptionalTimeAndDoesNotSignAgain() {
+        var command = approveCommand("pqc-time-replay");
+        String[] identity = {"APPROVE", String.valueOf(APPLICATION_ID), String.valueOf(PQC_WORK_TASK_ID),
+                String.valueOf(VERSION), String.valueOf(PQC_USER_ID), null};
+        var http = new org.springframework.mock.web.MockHttpServletRequest();
+        var previous = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        try {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(http));
+            String time = "2026-01-01T08:00:00";
+            for (String original : new String[]{null, time}) {
+                var stored = new MesPqcProductionReleaseDecisionResult().setApplicationId(APPLICATION_ID)
+                        .setPqcReleaseWorkTaskId(PQC_WORK_TASK_ID).setDecision("APPROVE").setDecidedBy(PQC_USER_ID)
+                        .setStatus(MesReleaseFlowStatus.REPORT_UPLOAD_PENDING).setBatchExecutionId(BATCH_EXECUTION_ID)
+                        .setDecisionIdempotencyKey(command.getIdempotencyKey())
+                        .setDecisionPayloadHash(original == null ? MesReleaseFlowIdempotency.payloadHash(identity)
+                                : MesReleaseFlowIdempotency.payloadHash(identity[0], identity[1], identity[2],
+                                        identity[3], identity[4], identity[5], original, "Asia/Shanghai"));
+                when(applicationMapper.selectByIdForUpdate(APPLICATION_ID)).thenReturn(application()
+                        .setApplicationStatus(MesReleaseFlowStatus.REPORT_UPLOAD_PENDING)
+                        .setVersion(2).setDossierSummaryJson(JSON.toJSONString(stored)));
+                for (String requested : new String[]{null, time, "2026-01-01T08:00:01"}) {
+                    http.removeHeader("X-Signature-Business-Time");
+                    if (requested != null) http.addHeader("X-Signature-Business-Time", requested);
+                    if (java.util.Objects.equals(original, requested)) {
+                        assertEquals(BATCH_EXECUTION_ID, service.approve(PQC_USER_ID, command).getBatchExecutionId());
+                    } else {
+                        var failure = assertThrows(MesReleaseFlowBlockerException.class,
+                                () -> service.approve(PQC_USER_ID, command));
+                        assertEquals(MesReleaseFlowBlockerType.IDEMPOTENCY_PAYLOAD_CONFLICT,
+                                failure.getFailure().getBlockers().get(0).getBlockerType());
+                    }
+                }
+            }
+            org.mockito.Mockito.verifyNoInteractions(ReflectionTestUtils.getField(service, "authenticatedSignatures"));
+            verify(batchExecutionPort, never()).openOrCreate(any());
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    @Test
     void sameIdempotencyKeyAndPayloadReturnsStoredDecisionReceipt() {
         MesPqcProductionReleaseApproveCommand command = approveCommand("pqc-approve-replay");
         String payloadHash = MesReleaseFlowIdempotency.payloadHash(

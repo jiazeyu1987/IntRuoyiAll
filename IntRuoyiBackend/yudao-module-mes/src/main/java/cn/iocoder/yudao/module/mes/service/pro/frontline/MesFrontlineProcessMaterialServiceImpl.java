@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.mes.service.pro.frontline;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOutputMaterialProgressCalculator;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteOutputFactors;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionSnapshotResolver;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
@@ -42,18 +44,21 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
     private final MesProRouteVersionMapper routeVersionMapper;
     private final MesProWorkOrderMapper workOrderMapper;
     private final MesMdItemMapper itemMapper;
+    private final MesProRouteVersionSnapshotResolver routeSnapshotResolver;
 
     public MesFrontlineProcessMaterialServiceImpl(
             ActiveOrderSnapshotResolver activeOrderSnapshotResolver,
             MesProcessPoolActiveOrderProcessSnapshotMapper processSnapshotMapper,
             MesProRouteVersionMapper routeVersionMapper,
             MesProWorkOrderMapper workOrderMapper,
-            MesMdItemMapper itemMapper) {
+            MesMdItemMapper itemMapper,
+            MesProRouteVersionSnapshotResolver routeSnapshotResolver) {
         this.activeOrderSnapshotResolver = activeOrderSnapshotResolver;
         this.processSnapshotMapper = processSnapshotMapper;
         this.routeVersionMapper = routeVersionMapper;
         this.workOrderMapper = workOrderMapper;
         this.itemMapper = itemMapper;
+        this.routeSnapshotResolver = routeSnapshotResolver;
     }
 
     @Override
@@ -90,8 +95,13 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         List<Long> effectiveOutputs = parseFrozenConfigMaterialIds(config.get("outputMaterialIds"), "输出");
         List<Long> effectiveInputs = parseFrozenConfigMaterialIds(config.get("inputMaterialIds"), "输入");
         MesRouteMaterialGroups.validateSnapshot(config, frozenProcess);
+        boolean recalculatedGroups = config.getBooleanValue("outputRuleRecalculated")
+                && config.get(MesRouteMaterialGroups.OUTPUT) != null;
+        Object expectedOutputGroups = recalculatedGroups
+                ? requireRecalculatedOutputGroups(activeOrder, frozenProcess, materialIds, config, effectiveOutputs)
+                : materialIds.outputGroups();
         if (!Objects.equals(materialIds.inputGroups(), config.get(MesRouteMaterialGroups.INPUT))
-                || !Objects.equals(materialIds.outputGroups(), config.get(MesRouteMaterialGroups.OUTPUT))
+                || !Objects.equals(expectedOutputGroups, config.get(MesRouteMaterialGroups.OUTPUT))
                 || !MesRouteMaterialGroups.candidates(config, MesRouteMaterialGroups.INPUT, effectiveInputs)
                 .equals(new LinkedHashSet<>(materialIds.inputIds()))
                 || !MesOutputCompletionRule.candidates(config, effectiveOutputs)
@@ -100,11 +110,16 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         }
         List<Long> allIds = new ArrayList<>(effectiveInputs);
         allIds.addAll(effectiveOutputs);
-        Map<Long, MesMdItemDO> items = requireMaterialMasters(allIds);
+        List<Long> masterIds = new ArrayList<>(allIds);
+        if (recalculatedGroups) {
+            masterIds = new ArrayList<>(new LinkedHashSet<>(masterIds));
+            for (Long id : materialIds.outputIds()) if (!masterIds.contains(id)) masterIds.add(id);
+        }
+        Map<Long, MesMdItemDO> items = requireMaterialMasters(masterIds);
         for (String key : List.of(MesRouteMaterialGroups.INPUT_CODES, MesRouteMaterialGroups.OUTPUT_CODES)) {
             JSONObject codes = config.getJSONObject(key);
             if (codes == null) continue;
-            for (Long id : allIds) {
+            for (Long id : masterIds) {
                 String code = codes.getString(id.toString());
                 if (code != null && !code.equals(items.get(id).getCode())) throw invalid("物料编码与冻结记录不一致：" + code);
             }
@@ -148,6 +163,77 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
             return result.stream().map(m -> selection.withEvidence(m, hash)).toList();
         }
         return List.copyOf(result);
+    }
+
+    /** 输入仍归属锁定版本，重算输出只消费已记录的发布版本和选料依据，不随当前清单漂移。 */
+    private Object requireRecalculatedOutputGroups(ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrder,
+            MesProcessPoolActiveOrderProcessSnapshotDO frozen, FrozenMaterialIds original,
+            JSONObject config, List<Long> effectiveOutputs) {
+        Long sourceId = config.getLong("outputRuleSourceVersionId");
+        if (sourceId == null || sourceId <= 0 || original.config() == null || original.outputGroups() != null
+                || !MesOutputCompletionRule.ALL.equals(MesOutputCompletionRule.mode(original.config()))) {
+            throw invalid("重算产出缺少有效的原始规则或来源版本");
+        }
+        var locked = routeSnapshotResolver.resolveVersion(activeOrder.routeVersionId());
+        var source = routeSnapshotResolver.resolveVersion(sourceId);
+        if (!Objects.equals(activeOrder.routeId(), locked.routeId())
+                || !Objects.equals(activeOrder.routeId(), source.routeId())) {
+            throw invalid("重算产出来源版本与锁定路线不一致");
+        }
+        Long lockedNode = requireUniqueProcessNode(locked.routeSnapshotJson(), frozen.getProcessId());
+        Long sourceNode = requireUniqueProcessNode(source.routeSnapshotJson(), frozen.getProcessId());
+        if (!Objects.equals(lockedNode, frozen.publishedNodeId())) {
+            throw invalid("重算产出的原始工序与锁定版本不一致");
+        }
+        MesProRouteVersionDO sourceVersion = MesProRouteVersionDO.builder().id(sourceId)
+                .routeId(source.routeId()).routeSnapshotJson(source.routeSnapshotJson()).build();
+        FrozenMaterialIds published = parseFrozenMaterialIds(activeOrder, sourceVersion, sourceNode);
+        if (published.config() == null) throw invalid("重算产出来源版本缺少工序物料配置");
+        MesRouteMaterialGroups.validateRoute(published.config());
+        var groups = MesRouteMaterialGroups.read(published.config(), MesRouteMaterialGroups.OUTPUT);
+        if (groups == null || groups.stream().noneMatch(group -> "ORDER_LIST".equals(group.getMode()))
+                || groups.stream().anyMatch(group -> !Set.of("ALL", "ORDER_LIST").contains(group.getMode()))
+                || !Objects.equals(published.outputGroups(), config.get(MesRouteMaterialGroups.OUTPUT))
+                || !new LinkedHashSet<>(original.outputIds()).equals(new LinkedHashSet<>(published.outputIds()))) {
+            throw invalid("重算产出分组或候选物料与来源版本不一致");
+        }
+        JSONObject oldFactors = MesRouteOutputFactors.requireForFreeze(original.config(), frozen.getProcessNameSnapshot());
+        JSONObject sourceFactors = MesRouteOutputFactors.requireForFreeze(published.config(), frozen.getProcessNameSnapshot());
+        JSONObject frozenFactors = config.getJSONObject("outputMaterialQuantityFactors");
+        if (frozenFactors == null || !oldFactors.keySet().equals(sourceFactors.keySet())
+                || !frozenFactors.keySet().equals(effectiveOutputs.stream().map(String::valueOf)
+                .collect(java.util.stream.Collectors.toSet()))) {
+            throw invalid("重算产出系数与原始规则或来源版本不一致");
+        }
+        for (String id : oldFactors.keySet()) {
+            if (oldFactors.getBigDecimal(id).compareTo(sourceFactors.getBigDecimal(id)) != 0
+                    || frozenFactors.containsKey(id) && (frozenFactors.getBigDecimal(id) == null
+                    || sourceFactors.getBigDecimal(id).compareTo(frozenFactors.getBigDecimal(id)) != 0)) {
+                throw invalid("重算产出系数与原始规则或来源版本不一致");
+            }
+        }
+        JSONObject selections = config.getJSONObject("materialGroupSelections");
+        for (int index = 0; index < groups.size(); index++) {
+            if (!"ORDER_LIST".equals(groups.get(index).getMode())) continue;
+            String key = frozen.getRouteVersionId() + ":" + frozen.publishedNodeId() + ":"
+                    + MesRouteMaterialGroups.OUTPUT + ":" + index;
+            JSONObject decision = selections.getJSONObject(key);
+            JSONArray bills = decision.getJSONArray("bills");
+            if (bills == null || bills.isEmpty() || bills.stream().anyMatch(bill -> !(bill instanceof String text)
+                    || text.isBlank()) || new LinkedHashSet<>(bills).size() != bills.size()) {
+                throw invalid("重算产出缺少有效的冻结用料清单单号");
+            }
+        }
+        return published.outputGroups();
+    }
+
+    private Long requireUniqueProcessNode(String snapshotJson, Long processId) {
+        JSONArray nodes = JSON.parseObject(snapshotJson).getJSONObject("configSnapshots")
+                .getJSONObject("flowGraph").getJSONArray("nodes");
+        List<JSONObject> matches = nodes.stream().map(node -> (JSONObject) node)
+                .filter(node -> Objects.equals(processId, node.getLong("processId"))).toList();
+        if (matches.size() != 1) throw invalid("重算产出的新旧版本无法唯一对应工序");
+        return matches.get(0).getLong("routeProcessId");
     }
 
     private MesProcessPoolActiveOrderProcessSnapshotDO requireIdentity(
@@ -225,7 +311,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         }
         return new FrozenMaterialIds(inputIds, outputIds,
                 matched == null ? null : matched.get(MesRouteMaterialGroups.INPUT),
-                matched == null ? null : matched.get(MesRouteMaterialGroups.OUTPUT));
+                matched == null ? null : matched.get(MesRouteMaterialGroups.OUTPUT), matched);
     }
 
     private List<Long> parseRoleMaterialIds(Object rawMaterialIds, String roleName) {
@@ -351,6 +437,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         return exception(PRO_FRONTLINE_PROCESS_MATERIAL_INVALID, detail);
     }
 
-    private record FrozenMaterialIds(List<Long> inputIds, List<Long> outputIds, Object inputGroups, Object outputGroups) {
+    private record FrozenMaterialIds(List<Long> inputIds, List<Long> outputIds, Object inputGroups, Object outputGroups,
+                                     JSONObject config) {
     }
 }

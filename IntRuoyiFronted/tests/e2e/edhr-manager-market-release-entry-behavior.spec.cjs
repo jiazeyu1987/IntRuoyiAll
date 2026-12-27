@@ -202,7 +202,7 @@ function releaseHarness(rows, overrides = {}) {
   const writes = [], queries = [], navigation = [], invalidations = []
   const sessionKey = 'ordinary-test-tenant-session'
   const context = {
-    marketRehearsal: vue.ref(),
+    marketRehearsal: vue.ref(), releaseFields: { capture: () => ({}) },
     selectedReleaseBatch: vue.ref(), releaseContext: vue.ref(), releasePreview: vue.ref(), releaseCompletedReadOnly: vue.ref(false), releaseTransactionMissing: vue.ref(false), releaseError: vue.ref(''), releaseAccessError: vue.ref(''),
     releaseResultUncertain: vue.ref(false), uncertainPrepareId: vue.ref(), confirmedMarketReceipt: vue.ref(),
     releaseForm: vue.reactive({ password: '', reason: '', idempotencyKey: '' }), releaseDialogVisible: vue.ref(false), releaseContextLoading: vue.ref(false), releaseLoading: vue.ref(false),
@@ -252,7 +252,8 @@ test('market-release dialog binds its close guard and disables cancel during sig
 
 test('market-release dialog automatically prepares signing content without a re-preview button', () => {
   assert.doesNotMatch(descriptor.template.content, /重新预览|refreshReleasePreview/)
-  assert.match(descriptor.template.content, /@click="submitRelease"/)
+  assert.match(dialog, /:confirm-action="submitRelease"/)
+  assert.match(dialog, /@click="confirm"/)
 })
 
 test('formal dialog signs the exact task and preview content after collecting the opinion', async () => {
@@ -272,7 +273,7 @@ test('formal dialog signs the exact task and preview content after collecting th
   assert.equal(h.writes.length, 1, '已关闭的成功对话框不得重复批准')
 })
 
-const dialog = descriptor.template.content.match(/<Dialog [^>]*title="上市放行确认"[\s\S]*?<\/Dialog>/)[0]
+const dialog = descriptor.template.content.match(/<ElectronicSignatureDialog [^>]*title="上市放行确认"[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
 const summary = dialog.match(/<dl [^>]*aria-label="上市放行对象"[\s\S]*?<\/dl>/)[0]
 function targetText(h) {
   const container = makeNode('root')
@@ -283,7 +284,7 @@ function targetText(h) {
 }
 
 for (const entry of ['待办', '行内']) {
-  test(`${entry}：签名前显示正式工单号和批号，提交同一任务与预览`, async () => {
+  test(`${entry}：签名前显示正式订单号和批次号，提交同一任务与预览`, async () => {
     const h = releaseHarness([formalContext()])
     if (entry === '待办') {
       Object.assign(h.context.route.query, { workOrderCode: '错误单号', batchCode: '错误批号' })
@@ -293,8 +294,9 @@ for (const entry of ['待办', '行内']) {
       await h.openReleaseDialog(ownedBatch())
       assert.equal(h.queries[0].batchExecutionCode, 'EDHR-OWNED-1225')
     }
-    assert.ok(dialog.indexOf(summary) < dialog.indexOf('<SignatureCredentialInput'))
-    assert.equal(targetText(h), '工单号WO-12批号LOT-1225')
+    assert.match(dialog, /v-model:credential="releaseForm.password"/)
+    assert.doesNotMatch(summary, /申请编号|工单号|<dt>批号<\/dt>/)
+    assert.equal(targetText(h), '订单号WO-12批次号LOT-1225')
     assert.equal(h.writes.length, 0)
     h.context.releaseForm.password = 'test-only-password'
     await h.submitRelease()
@@ -317,7 +319,7 @@ test('不以行数据兜底：签署快照缺失、损坏或身份不符时不�
     }
     const h = releaseHarness([formalContext()], { getApprovalReviewPreview: async () => preview })
     await h.openMarketReleaseFromRoute()
-    assert.match(h.context.releaseError.value, /缺少工单号或批号|不一致|无法解析/)
+    assert.match(h.context.releaseError.value, /缺少订单号或批次号|不一致|无法解析/)
     assert.equal(targetText(h), '')
     h.context.releaseForm.password = 'test-only-password'
     await h.submitRelease()
@@ -363,7 +365,7 @@ test('待办预览晚于行内新单返回时，旧预览不能覆盖新单或�
   h.context.releaseForm.password = 'test-only-password'
   old.resolve(marketPreview(formalContext()))
   await pending
-  assert.equal(targetText(h), '工单号WO-13批号LOT-1226')
+  assert.equal(targetText(h), '订单号WO-13批次号LOT-1226')
   await h.submitRelease()
   assert.deepEqual(h.writes.map(w => [w.sourceTaskId, w.prepareId]), [['2736', 'prepared-2736']])
 })
@@ -385,7 +387,7 @@ test('已签请求返回前切换对象：清除旧凭据，旧回执只确认�
   await signing
   assert.equal(h.invalidations[0].sourceTaskId, '2735')
   assert.equal(h.context.releaseDialogVisible.value, true)
-  assert.equal(targetText(h), '工单号WO-13批号LOT-1226')
+  assert.equal(targetText(h), '订单号WO-13批次号LOT-1226')
   assert.equal(h.navigation.length, 0)
 })
 

@@ -1,5 +1,6 @@
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import type { OwnReturnDetail } from '../processpool/frontlineReturnCorrection'
 import { restoreReturnedPqcProcesses } from './pqcReturnedSubmission'
 import type { DeviceParameterValueType } from '@/api/mes/pro/processpool/teamLeader'
@@ -15,7 +16,6 @@ import type {
   EdhrBatchRequiredPolicy,
   EdhrRecordCategory,
   EdhrRouteId,
-  EdhrSignatureTimeReqVO,
   EdhrValidationProfile
 } from '../edhr/batchExecution'
 
@@ -305,6 +305,8 @@ export interface FrontlinePqcTaskSummaryVO {
 }
 
 export interface FrontlinePqcProcessVO {
+  productionDays?: { date: string; quantity: number; evidence: string }[]
+  productionProblem?: string
   batchRangeName?: string
   routeId: number
   routeCode?: string
@@ -338,6 +340,7 @@ export interface FrontlinePqcReviewHistoryVO {
   reviewerName?: string
   reviewSignatureName: string
   reviewSignedAt: string | number
+  reviewBusinessOccurredAt?: string | number | null
   reviewRound: number
   revisionId?: number
 }
@@ -357,6 +360,7 @@ export interface PqcDailyInspectionRequest {
 export interface FrontlinePqcTaskOptionVO {
   dailyProductionQuantity?: number | null
   productionTimeWarning?: boolean
+  productionNotice?: string
   inspectionGroupNo: number
   pqcTaskId: number
   routeProcessId?: number | null
@@ -374,6 +378,8 @@ export interface FrontlinePqcTaskOptionVO {
   currentReviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED'
   returnedSubmission?: OwnReturnDetail
   inspectionTotal?: number
+  reportedDailyQuantity?: number
+  productionEvidence?: string
   quantitySourceEventId?: number
   submittedDate?: string
   submittedByName?: string
@@ -545,6 +551,8 @@ export interface FrontlinePqcItemResultSubmitReqVO {
 
 export interface FrontlinePqcInspectionSubmitReqVO {
   inspectionTotal?: number
+  reportedDailyQuantity?: number
+  productionEvidence?: string
   quantitySourceEventId?: number
   activeOrderId: number
   pqcTaskId: number
@@ -1217,21 +1225,19 @@ export interface ProFeedbackEdhrSaveDraftReqVO {
   remark?: string
 }
 
-export interface ProFeedbackEdhrSubmitReqVO {
+export interface ProFeedbackEdhrSubmitReqVO extends SignatureFields {
   id: number
   workTaskId: EdhrRouteId
   password: string
   comment?: string
-  signatureTime?: EdhrSignatureTimeReqVO
   reviewAssigneeSelections?: ProFeedbackEdhrReviewAssigneeSelectionVO[]
 }
 
-export interface ProFeedbackEdhrFormReviewSignReqVO {
+export interface ProFeedbackEdhrFormReviewSignReqVO extends SignatureFields {
   executionId: number
   workTaskId: EdhrRouteId
   password: string
   comment?: string
-  signatureTime?: EdhrSignatureTimeReqVO
 }
 
 export interface ProFeedbackEdhrFormReviewSignRespVO {
@@ -1272,7 +1278,7 @@ export const ProFeedbackApi = {
     request.post<ProFrontlineFeedbackSubmitRespVO | null>({
       url: '/mes/pro/feedback/frontline/submit-receipt', data, ignoreErrorMessage: true, isRequestContextCurrent
     }),
-  frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+  frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { signatureFields?: SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<ProFrontlineFeedbackSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/submit`,
       // Allow the formal transaction and its acknowledgement to finish; never auto-retry.
@@ -1431,8 +1437,12 @@ export const ProFeedbackApi = {
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/restore', data, ignoreErrorMessage: true }),
   correctFrontlinePqcPatrolRound: async (data: {
     sourceTaskId: number; targetTaskId: number; expectedSubmittedEventId: number;
-    expectedContentHash: string
-  }) => request.post<number>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/correct', data, ignoreErrorMessage: true }),
+    expectedContentHash: string; signaturePassword: string
+  }, signatureFields: SignatureFields) =>
+    request.post<number>({
+      url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/correct',
+      data, signatureFields, ignoreErrorMessage: true
+    }),
   // 获取 PQC 活跃订单对应 QA 规程工序
   getPqcProcesses: async (activeOrderId: number, actualEmployeeId?: number) => {
     const processes = await request.get<FrontlinePqcProcessResponseVO[]>({
@@ -1497,7 +1507,7 @@ export const ProFeedbackApi = {
     })
   },
   // PQC 检验提交到工序池
-  submitFrontlinePqcInspection: async (data: FrontlinePqcInspectionSubmitReqVO, options?: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+  submitFrontlinePqcInspection: async (data: FrontlinePqcInspectionSubmitReqVO, options?: { signatureFields?: SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<FrontlinePqcInspectionSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/device-account/pqc/submit`,
       signatureFields: options?.signatureFields,
@@ -1510,7 +1520,7 @@ export const ProFeedbackApi = {
   },
   submitFrontlinePqcProcess: async (
     data: FrontlinePqcInspectionSubmitReqVO[],
-    options: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
+    options: { signatureFields?: SignatureFields; isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
   ) => request.post<FrontlinePqcInspectionSubmitRespVO[]>({
     url: '/mes/pro/feedback/frontline/device-account/pqc/submit-process',
     timeout: 180000,

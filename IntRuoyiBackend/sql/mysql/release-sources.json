@@ -1357,7 +1357,14 @@
     "20261224_dcc_registration_certificate_upload_draft.sql",
     "20261225_mes_pqc_order_specification.sql",
     "20261225_dcc_registration_certificate_application_withdrawal.sql",
-    "20261225_mes_pqc_daily_production_quantity.sql"
+    "20261225_mes_pqc_daily_production_quantity.sql",
+    "20261225_unified_signature_projections.sql",
+    "20261226_dcc_registration_certificate_rejection_opinion.sql",
+    "20261226_mes_signature_personnel_snapshot.sql",
+    "20261226_mes_record_change_signature_trace.sql",
+    "20261227_mes_pqc_production_mapping.sql",
+    "20261212_mes_feedback_approval_event.sql",
+    "20261212_mes_puhui_schedule_retire.sql"
   ],
   "migrationScopes": [
     {

@@ -11,6 +11,7 @@ DELETE FROM "showroom_product_cover_batch_task";
 DELETE FROM "showroom_image_prompt_version";
 DELETE FROM "showroom_field_assignment";
 DELETE FROM "showroom_change_request_item";
+DELETE FROM "system_electronic_signature";
 DELETE FROM "showroom_change_request";
 DELETE FROM "showroom_product_revision_relation";
 DELETE FROM "showroom_version_bundle";

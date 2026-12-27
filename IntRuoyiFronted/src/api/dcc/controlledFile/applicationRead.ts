@@ -279,6 +279,7 @@ export interface ControlledFileApplicationEvidence {
     actionType?: string | null
     actorDeptNameSnapshot?: string | null
     signedAt?: string | number | readonly number[] | null
+    businessOccurredAt?: string | number | readonly number[] | null
   }>
 }
 interface SelectorRow {

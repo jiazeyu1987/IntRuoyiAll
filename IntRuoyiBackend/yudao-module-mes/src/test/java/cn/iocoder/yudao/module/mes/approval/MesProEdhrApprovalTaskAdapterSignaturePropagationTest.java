@@ -91,7 +91,7 @@ class MesProEdhrApprovalTaskAdapterSignaturePropagationTest {
                 .sha256("a".repeat(64)).contentType("image/png").fileSize(100L)
                 .imageStatus("ACTIVE").verifiedStatus("VALID").build());
         var kernel = mock(ElectronicSignatureService.class);
-        when(kernel.sign(any())).thenReturn(new ElectronicSignatureResult(81L, "VALID", LocalDateTime.now(),
+        when(kernel.sign(any())).thenReturn(new ElectronicSignatureResult(81L, "VALID", LocalDateTime.now(), null,
                 "clock", "version", "contentHash", "a".repeat(64), "SHA-256", "system-local-v1"));
         // Use the production adapter and center; only auth/image/kernel/terminal release ports are doubles.
         var center = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of(adapter)), permissions,
@@ -107,7 +107,8 @@ class MesProEdhrApprovalTaskAdapterSignaturePropagationTest {
         order.verify(releaseService).preflightApprovalCenterReview(188L, 177L);
         order.verify(images).requireActiveSnapshot(188L);
         order.verify(kernel).sign(signed.capture());
-        order.verify(images).markReferenced(91L);
+        // The unified image provider owns the reference now. The approval adapter must not count it twice.
+        verify(images, org.mockito.Mockito.never()).markReferenced(org.mockito.ArgumentMatchers.anyLong());
         order.verify(releaseService).approve(released.capture());
         var command = signed.getValue();
         var snapshot = new BpmApprovalSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(188L,

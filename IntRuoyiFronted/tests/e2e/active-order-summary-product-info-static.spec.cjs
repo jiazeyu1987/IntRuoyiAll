@@ -29,12 +29,12 @@ assert.match(
 )
 assert.match(
   component,
-  /<th>报工总数量<\/th>[\s\S]*?<td data-active-order-summary-process-reported-quantity>[\s\S]*?pair\.left\?\.submittedQuantityText[\s\S]*?<\/td>/,
+  /<th>报工总数量（支）<\/th>[\s\S]*?<td data-active-order-summary-process-reported-quantity>[\s\S]*?pair\.left\?\.submittedQuantityText[\s\S]*?<\/td>/,
   '总表左侧工序必须显示该工序报工总数量。'
 )
 assert.match(
   component,
-  /<th>报工总数量<\/th>[\s\S]*?<td data-active-order-summary-process-reported-quantity>[\s\S]*?pair\.right\?\.submittedQuantityText[\s\S]*?<\/td>/,
+  /<th>报工总数量（支）<\/th>[\s\S]*?<td data-active-order-summary-process-reported-quantity>[\s\S]*?pair\.right\?\.submittedQuantityText[\s\S]*?<\/td>/,
   '总表右侧工序必须显示该工序报工总数量。'
 )
 assert.match(

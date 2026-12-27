@@ -211,6 +211,147 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         assertEquals(9001L,original.getSignatureId());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"0,91", "12,92"})
+    void profileOwnerSignsReturnedCorrectionBoundToThePersistedReviewAndRevision(long baseline, long rejectedReviewId) {
+        var original = returnedProfileEvent(3001L, 3001L, rejectedReviewId);
+        String before = original.getRawPayload();
+        var guard = (MesCorrectionBaselineGuard) ReflectionTestUtils.getField(service, "baselineGuard");
+        when(guard.currentRevisionId(176L)).thenReturn(baseline);
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        when(signatureService.recordFieldChangeSignature(any())).thenReturn(newSignature());
+        when(revisionService.updateProductionReportRecord(any())).thenReturn(701L);
+        when(fragmentMapper.updateById(any(MesProProcessPoolQuantityFragmentDO.class))).thenReturn(1);
+        var request = command().setExpectedRejectedReviewId(rejectedReviewId).setExpectedRevisionId(baseline)
+                .setExpectedPayloadHash(MesCorrectionBaselineGuard.payloadHash(before));
+
+        assertEquals(701L, service.correct(request));
+
+        var corrected = ArgumentCaptor.forClass(MesProcessPoolEventRevisionUpdateReqBO.class);
+        verify(revisionService).updateProductionReportRecord(corrected.capture());
+        var revision = corrected.getValue();
+        var after = JsonUtils.parseTree(revision.getAfterPayload());
+        assertEquals(3001L, revision.getModifiedByUserId());
+        assertEquals(3001L, revision.getRevisionSignatureUserId());
+        assertEquals(9102L, revision.getRevisionSignatureId());
+        assertEquals(rejectedReviewId, after.path("supersededReviewId").longValue());
+        assertEquals("MES_EMPLOYEE_PROFILE", after.path("signatureIdentityDomain").asText());
+        assertFalse(after.has("productionCorrectionSignerId"));
+        assertFalse(after.has("productionCorrectionOperatorId"));
+        assertEquals(964L, original.getActualEmployeeId());
+        assertEquals(964L, original.getSignatureUserId());
+        assertEquals(9001L, original.getSignatureId());
+        var signed = ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldAuditSignatureCommand.class);
+        verify(signatureService).recordFieldChangeSignature(signed.capture());
+        assertEquals(MesCorrectionBaselineGuard.challenge(176L, baseline, before,
+                revision.getAfterPayload(), request.getChangeReason()), signed.getValue().getSignatureChallengeHash());
+        assertEquals("PRODUCTION_REPORT_CORRECTION", signed.getValue().getReasonCategory());
+        var handoff = (cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService)
+                ReflectionTestUtils.getField(service, "handoffService");
+        verify(handoff).completeProfileLeaderCorrection(176L, rejectedReviewId, 701L, 3001L);
+        verify(handoff, never()).completeProductionLeaderReturnCorrection(any(), any(), any(), any());
+        verify(signatureService, never()).recordProductionReturnCorrectionSignature(any(), any());
+        org.mockito.Mockito.verifyNoInteractions(scopeService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"3002,3001", "3001,3002"})
+    void profileReturnRequiresBothTheResponsibleLeaderAndTheOriginalRejectingLeader(long owner, long rejectingLeader) {
+        var original = returnedProfileEvent(owner, rejectingLeader, 91L);
+        String before = original.getRawPayload();
+
+        assertThrows(ServiceException.class, () -> service.correct(command().setExpectedRejectedReviewId(91L)));
+
+        assertProfileReturnHasNoBusinessWrites();
+        org.mockito.Mockito.verifyNoInteractions(signatureService, fragmentMapper);
+        assertEquals(before, original.getRawPayload());
+    }
+
+    @Test
+    void returnedRequestCannotBecomeOrdinaryCorrectionAfterReviewHasChanged() {
+        var original = event();
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(original);
+        assertThrows(ServiceException.class, () -> service.correct(command().setExpectedRejectedReviewId(91L)));
+        assertProfileReturnHasNoBusinessWrites();
+        org.mockito.Mockito.verifyNoInteractions(signatureService, fragmentMapper);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(longs = {90L})
+    void profileReturnRejectsMissingOrEarlierReviewBeforeSignature(Long expectedReview) {
+        var original = profileEventWithReview(3001L, 91L);
+        String before = original.getRawPayload();
+        assertThrows(ServiceException.class, () -> service.correct(command().setExpectedRejectedReviewId(expectedReview)));
+        assertProfileReturnHasNoBusinessWrites();
+        org.mockito.Mockito.verifyNoInteractions(signatureService, fragmentMapper);
+        assertEquals(before, original.getRawPayload());
+    }
+
+    @Test
+    void profileReturnCannotUseTheOriginalProfileIdAsTheNewCorrectionSigner() {
+        var original = returnedProfileEvent(3001L, 3001L, 91L);
+        String before = original.getRawPayload();
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        when(signatureService.recordFieldChangeSignature(any())).thenReturn(newSignature().setActorId(964L));
+
+        assertThrows(ServiceException.class, () -> service.correct(command().setExpectedRejectedReviewId(91L)));
+
+        assertProfileReturnHasNoBusinessWrites();
+        verify(fragmentMapper, never()).updateById(any(MesProProcessPoolQuantityFragmentDO.class));
+        assertEquals(before, original.getRawPayload());
+    }
+
+    @Test
+    void profileOwnerSignatureFailureLeavesTheOriginalReturnUncompleted() {
+        var original = returnedProfileEvent(3001L, 3001L, 91L);
+        String before = original.getRawPayload();
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        org.mockito.Mockito.doThrow(new IllegalStateException("签名凭据核验失败"))
+                .when(signatureService).recordFieldChangeSignature(any());
+
+        assertThrows(IllegalStateException.class, () -> service.correct(command().setExpectedRejectedReviewId(91L)));
+
+        assertProfileReturnHasNoBusinessWrites();
+        verify(fragmentMapper, never()).updateById(any(MesProProcessPoolQuantityFragmentDO.class));
+        assertEquals(before, original.getRawPayload());
+    }
+
+    // Original signature ownership and handoff task processing are boundary doubles in these service tests.
+    private MesProProcessPoolEventDO returnedProfileEvent(long owner, long rejectingLeader, long rejectedReviewId) {
+        var original = profileEventWithReview(rejectingLeader, rejectedReviewId);
+        var owners = (cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver)
+                ReflectionTestUtils.getField(service, "handoffOwners");
+        org.mockito.Mockito.doReturn(new cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver
+                .SubmissionIdentity("MES_EMPLOYEE_PROFILE", 964L, 1L)).when(owners).submissionIdentity(original);
+        when(owners.profileProductionLeader(original)).thenReturn(owner);
+        return original;
+    }
+
+    private MesProProcessPoolEventDO profileEventWithReview(long rejectingLeader, long rejectedReviewId) {
+        var original = event();
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(original.getRawPayload());
+        payload.put("signatureIdentityDomain", "MES_EMPLOYEE_PROFILE");
+        original.setRawPayload(payload.toString());
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(original);
+        var reviews = (cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper)
+                ReflectionTestUtils.getField(service, "submissionReviews");
+        when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO.builder()
+                        .id(rejectedReviewId).eventId(176L).leaderUserId(rejectingLeader)
+                        .leaderType("PRODUCTION").reviewStatus("REJECTED").build());
+        return original;
+    }
+
+    private void assertProfileReturnHasNoBusinessWrites() {
+        org.mockito.Mockito.verifyNoInteractions(revisionService, reportManagementSummaryService,
+                ReflectionTestUtils.getField(service, "handoffService"));
+        verify(eventMapper, never()).updateById(any(MesProProcessPoolEventDO.class));
+        verify(feedbackMapper, never()).updateCorrectedProductionReport(any(), any(), any(), any(), any(), any(), any());
+        verify(feedbackMaterialMapper, never()).updateCorrectedMaterialFact(any(), any(), any(), any(), any(), any());
+        verify((GxpAuditService) ReflectionTestUtils.getField(service, "gxpAuditService"), never()).append(any());
+    }
+
     @Test
     void rejectedOwnContextFailsBeforeAnyBusinessWriteOrSignature() {
         var own=org.mockito.Mockito.mock(MesFrontlineReturnCorrectionService.class);
@@ -854,8 +995,11 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         verify(revisionService, never()).updateProductionReportRecord(any());
     }
 
-    @Test
-    void ownReturnCorrectsBothMaterialAndAggregateParameterCopiesWithOneSignedDiff() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {0L, 12L})
+    void ownReturnCorrectsBothMaterialAndAggregateParameterCopiesWithOneSignedDiff(long baselineRevisionId) {
+        when(((MesCorrectionBaselineGuard) ReflectionTestUtils.getField(service, "baselineGuard"))
+                .currentRevisionId(176L)).thenReturn(baselineRevisionId);
         var original = eventWithDuplicateParameterCopies(false);
         String originalPayload = original.getRawPayload();
         var rejected = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO
@@ -910,7 +1054,7 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         assertEquals(revision.getAfterPayload(), original.getRawPayload(), "Current reader must expose the signed correction");
         var signed = ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldAuditSignatureCommand.class);
         verify(signatureService).recordFieldChangeSignature(signed.capture());
-        assertEquals(MesCorrectionBaselineGuard.challenge(176L, originalPayload, revision.getAfterPayload(), request.getChangeReason()),
+        assertEquals(MesCorrectionBaselineGuard.challenge(176L, baselineRevisionId, originalPayload, revision.getAfterPayload(), request.getChangeReason()),
                 signed.getValue().getSignatureChallengeHash());
         verify(fragmentMapper, never()).updateById(any(MesProProcessPoolQuantityFragmentDO.class));
         org.mockito.Mockito.verifyNoInteractions(scopeService);
@@ -951,7 +1095,7 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         assertEquals(JsonUtils.parseTree(revision.getAfterPayload()), JsonUtils.parseTree(persistedJson[0]));
         var signed = ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldAuditSignatureCommand.class);
         verify(signatureService).recordFieldChangeSignature(signed.capture());
-        String challenge = MesCorrectionBaselineGuard.challenge(176L, beforePayload, persistedJson[0], request.getChangeReason());
+        String challenge = MesCorrectionBaselineGuard.challenge(176L, 0L, beforePayload, persistedJson[0], request.getChangeReason());
         assertEquals(challenge, signed.getValue().getSignatureChallengeHash());
         var audit = (GxpAuditService) ReflectionTestUtils.getField(service, "gxpAuditService");
         var command = ArgumentCaptor.forClass(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand.class);

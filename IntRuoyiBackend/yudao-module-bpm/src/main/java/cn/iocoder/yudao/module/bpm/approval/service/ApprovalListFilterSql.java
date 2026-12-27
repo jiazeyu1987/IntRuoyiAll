@@ -1,7 +1,10 @@
 package cn.iocoder.yudao.module.bpm.approval.service;
 
 import cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.normalizedText;
 import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.text;
 import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.textCollection;
 
@@ -24,16 +27,19 @@ public final class ApprovalListFilterSql {
                 : value(facts,"reviewer");
         String nodeSub = edhrReadView ? "'正式决定人见审核人列'" : "CASE WHEN " + reviewer
                 + "<>'--' THEN CONCAT('审核人：'," + reviewer + ") ELSE " + value(facts,"nodeStatus") + " END";
-        String summary = join(value(facts,"title"), value(facts,"identifier"), taskLabel,
+        // join already converts each part to non-null text. Keep one flat CONCAT so the tenant
+        // interceptor does not have to parse nested CASTs of the entire provider summary.
+        var summaryParts = new ArrayList<>(List.of(value(facts,"title"), value(facts,"identifier"), taskLabel,
                 recorded(value(facts,"sourceStatus")),recorded(value(facts,"businessStatus")),decisionLabel,
                 recorded(value(facts,"decisionSourceStatus")),recorded(value(facts,"remark")),
-                value(facts,"sourceRemark"),value(facts,"terminationReason"));
-        if (facts.containsKey("extraSummary")) summary = join(summary,value(facts,"extraSummary"));
+                value(facts,"sourceRemark"),value(facts,"terminationReason")));
+        if (facts.containsKey("extraSummary")) summaryParts.add(value(facts,"extraSummary"));
+        Field summary = normalizedText("LOWER(TRIM(" + join(summaryParts.toArray(String[]::new)) + "))");
         return Map.of(
                 "source",text("CONCAT("+value(facts,"moduleLabel")+",' ',"+value(facts,"sourceLabel")+")"),
                 "capabilities",textCollection(capabilityDisplay(value(facts,"capabilities"),value(facts,"requiresSignature")),
-                        "SELECT displayed_capability FROM (SELECT CASE afc.capability WHEN 'AUDIT' THEN '审计' WHEN 'EVIDENCE_LEDGER' THEN '证据账本' WHEN 'NOTIFICATION' THEN '通知' WHEN 'REMINDER' THEN '催办' WHEN 'SIGNATURE_AUTHORIZATION' THEN '签名授权' WHEN 'TIMELINE' THEN '轨迹' END displayed_capability FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0 UNION ALL SELECT '签名' displayed_capability WHERE "+value(facts,"requiresSignature")+"=TRUE UNION ALL SELECT afc.capability FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0) afcv","afcv.displayed_capability"),
-                "keyword",text(summary),"businessSummary",text(summary),"applicant",text(applicant),
+                        "SELECT displayed_capability FROM (SELECT CASE afc.capability WHEN 'AUDIT' THEN '审计' WHEN 'EVIDENCE_LEDGER' THEN '证据账本' WHEN 'NOTIFICATION' THEN '通知' WHEN 'REMINDER' THEN '催办' WHEN 'SIGNATURE_AUTHORIZATION' THEN '签名授权' WHEN 'TIMELINE' THEN '轨迹' END displayed_capability FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0 UNION ALL SELECT '签名' displayed_capability WHERE "+value(facts,"requiresSignature")+"=TRUE UNION ALL SELECT afc.capability FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0) afcv WHERE afcv.displayed_capability IS NOT NULL","afcv.displayed_capability"),
+                "keyword",summary,"businessSummary",summary,"applicant",text(applicant),
                 "node",text(join(value(facts,"nodeName"),nodeSub)),"reviewer",text(reviewer),
                 "approvalResult",textCollection(join(decisionLabel,recorded(value(facts,"decisionSourceStatus")),
                         "CASE " + value(facts,"result") + " WHEN 'APPROVE' THEN '通过' WHEN 'REJECT' THEN '驳回' ELSE '' END"),

@@ -172,8 +172,19 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
                 .sourceTaskId(String.valueOf(id)).businessKey(String.valueOf(id)).nodeCode(node).build();
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalFactMapper approvalFacts;
+
+    private java.util.List<cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalFactMapper.Fact> facts(Long id) {
+        return approvalFacts.selectFacts(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(), id);
+    }
+
     private ApprovalTaskSummary toSummary(MesProFeedbackDO feedback) {
         Long feedbackId = requireFeedbackId(feedback);
+        var history = facts(feedbackId);
+        var reviews = history.stream().filter(f -> !"SUBMITTED".equals(f.getAction())).toList();
+        var lastReview = reviews.isEmpty() ? null : reviews.get(reviews.size() - 1);
+        var firstSubmit = history.stream().filter(f -> "SUBMITTED".equals(f.getAction())).findFirst().orElse(null);
         Map<String, String> detailQuery = new LinkedHashMap<>();
         detailQuery.put("feedbackId", String.valueOf(feedbackId));
         return ApprovalTaskSummary.builder()
@@ -184,17 +195,19 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
                 .businessKey(String.valueOf(feedbackId))
                 .businessTitle("生产报工 " + requireText(feedback.getCode(), "MES_FEEDBACK_CODE_REQUIRED"))
                 .businessCode(feedback.getCode())
-                .businessStatus(resolveStatusName(feedback.getStatus()))
+                .businessStatus(Objects.equals(feedback.getStatus(), MesProFeedbackStatusEnum.PREPARE.getStatus())
+                        && lastReview != null && "REJECT".equals(lastReview.getAction())
+                        ? "已驳回，待修改重提" : resolveStatusName(feedback.getStatus()))
                 .businessDeleted(Boolean.FALSE)
                 .currentNodeCode(resolveCurrentNodeCode(feedback.getStatus()))
                 .currentNodeName(resolveCurrentNodeName(feedback.getStatus()))
                 .initiatorUserId(feedback.getFeedbackUserId())
                 .assigneeUserId(resolveAssigneeUserId(feedback))
-                .initiatedAt(feedback.getCreateTime())
-                .taskCreatedAt(feedback.getCreateTime())
-                .taskCompletedAt(resolveCompletedAt(feedback))
-                .approvalResult(resolveApprovalResult(feedback))
-                .approvalRemark(resolveApprovalRemark(feedback))
+                .initiatedAt(firstSubmit == null ? null : firstSubmit.getActedAt())
+                .taskCreatedAt(firstSubmit == null ? null : firstSubmit.getActedAt())
+                .taskCompletedAt(lastReview == null ? null : lastReview.getActedAt())
+                .approvalResult(lastReview == null ? null : ApprovalTaskReviewResult.valueOf(lastReview.getAction()))
+                .approvalRemark(lastReview == null ? null : lastReview.getReason())
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute(DETAIL_ROUTE)
                 .detailQuery(detailQuery)
@@ -206,59 +219,32 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
     private List<ApprovalTaskTimelineEntry> buildTimeline(MesProFeedbackDO feedback) {
         Long feedbackId = requireFeedbackId(feedback);
         List<ApprovalTaskTimelineEntry> entries = new ArrayList<>();
-        entries.add(ApprovalTaskTimelineEntry.builder()
-                .id("MES_FEEDBACK:" + feedbackId + ":SUBMITTED")
-                .moduleCode(ApprovalModuleCode.MES_FEEDBACK)
-                .sourceTaskType(SOURCE_TASK_TYPE)
-                .sourceTaskId(String.valueOf(feedbackId))
-                .businessKey(String.valueOf(feedbackId))
-                .nodeCode("SUBMITTED")
-                .nodeName("提交报工审批")
-                .action("SUBMITTED")
-                .actionLabel("提交报工审批")
-                .actorUserId(feedback.getFeedbackUserId())
-                .actedAt(feedback.getCreateTime())
-                .status("DONE")
-                .evidenceType("MES_PRO_FEEDBACK")
-                .domainReferenceId("mes_pro_feedback:" + feedbackId)
-                .build());
-        if (Objects.equals(feedback.getStatus(), MesProFeedbackStatusEnum.APPROVING.getStatus())) {
+        for (var fact : facts(feedbackId)) {
+            String label = switch (fact.getAction()) {
+                case "SUBMITTED" -> "提交报工审批";
+                case "APPROVE" -> "审批通过";
+                case "REJECT" -> "审批驳回";
+                default -> throw new IllegalStateException("未知报工审批事件: " + fact.getAction());
+            };
             entries.add(ApprovalTaskTimelineEntry.builder()
-                    .id("MES_FEEDBACK:" + feedbackId + ":APPROVAL:PENDING")
-                    .moduleCode(ApprovalModuleCode.MES_FEEDBACK)
-                    .sourceTaskType(SOURCE_TASK_TYPE)
-                    .sourceTaskId(String.valueOf(feedbackId))
-                    .businessKey(String.valueOf(feedbackId))
-                    .nodeCode("APPROVING")
-                    .nodeName("报工审批")
-                    .action("PENDING")
-                    .actionLabel("待审批")
-                    .actorUserId(feedback.getApproveUserId())
-                    .actedAt(feedback.getUpdateTime())
-                    .status("PENDING")
-                    .evidenceType("MES_PRO_FEEDBACK_APPROVAL")
-                    .domainReferenceId("mes_pro_feedback:" + feedbackId)
-                    .build());
-            return entries;
+                    .id("MES_FEEDBACK:" + feedbackId + ":" + fact.getEvidence())
+                    .moduleCode(ApprovalModuleCode.MES_FEEDBACK).sourceTaskType(SOURCE_TASK_TYPE)
+                    .sourceTaskId(String.valueOf(feedbackId)).businessKey(String.valueOf(feedbackId))
+                    .nodeCode(fact.getAction()).nodeName(label).action(fact.getAction()).actionLabel(label)
+                    .actorUserId(fact.getActorId()).actedAt(fact.getActedAt()).comment(fact.getReason())
+                    .status("DONE").evidenceType("MES_FEEDBACK_APPROVAL_FACT")
+                    .domainReferenceId(fact.getEvidence()).build());
         }
-        ApprovalTaskReviewResult approvalResult = resolveApprovalResult(feedback);
-        if (approvalResult != null) {
+        if (entries.isEmpty() || Objects.equals(feedback.getStatus(), MesProFeedbackStatusEnum.APPROVING.getStatus())) {
             entries.add(ApprovalTaskTimelineEntry.builder()
-                    .id("MES_FEEDBACK:" + feedbackId + ":" + resolveApprovalTimelineAction(approvalResult))
-                    .moduleCode(ApprovalModuleCode.MES_FEEDBACK)
-                    .sourceTaskType(SOURCE_TASK_TYPE)
-                    .sourceTaskId(String.valueOf(feedbackId))
-                    .businessKey(String.valueOf(feedbackId))
-                    .nodeCode(resolveCurrentNodeCode(feedback.getStatus()))
-                    .nodeName("报工审批")
-                    .action(resolveApprovalTimelineAction(approvalResult))
-                    .actionLabel(resolveApprovalTimelineLabel(approvalResult))
-                    .actorUserId(feedback.getApproveUserId())
-                    .actedAt(resolveCompletedAt(feedback))
-                    .status(resolveStatusName(feedback.getStatus()))
-                    .evidenceType("MES_PRO_FEEDBACK_APPROVAL")
-                    .domainReferenceId("mes_pro_feedback:" + feedbackId)
-                    .build());
+                    .id("MES_FEEDBACK:" + feedbackId + ":CURRENT_STATUS")
+                    .moduleCode(ApprovalModuleCode.MES_FEEDBACK).sourceTaskType(SOURCE_TASK_TYPE)
+                    .sourceTaskId(String.valueOf(feedbackId)).businessKey(String.valueOf(feedbackId))
+                    .nodeCode("CURRENT_STATUS").nodeName("当前报工状态")
+                    .action("CURRENT_STATUS").actionLabel(resolveStatusName(feedback.getStatus()))
+                    .comment("此项仅展示当前状态，不代表一次历史操作；未记录的历史处理人和时间不作推断。")
+                    .status("CURRENT_STATUS").evidenceType("MES_PRO_FEEDBACK")
+                    .domainReferenceId("mes_pro_feedback:" + feedbackId).build());
         }
         return entries;
     }
@@ -271,11 +257,11 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
         assertReviewAccess(context, feedback);
         formalReviewProjection.assertLegacyOperationAllowed(feedbackId);
         if (context.getResult() == ApprovalTaskReviewResult.APPROVE) {
-            feedbackService.approveFeedback(feedbackId);
+            feedbackService.approveFeedback(feedbackId, context.getSignatureEvidenceHash());
             return;
         }
         if (context.getResult() == ApprovalTaskReviewResult.REJECT) {
-            feedbackService.rejectFeedback(feedbackId, context.getReason());
+            feedbackService.rejectFeedback(feedbackId, context.getReason(), context.getSignatureEvidenceHash());
             return;
         }
         throw new IllegalArgumentException("APPROVAL_REVIEW_RESULT_UNSUPPORTED: " + context.getResult());
@@ -289,13 +275,14 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
         return feedback;
     }
 
-    private static void assertTimelineAccess(ApprovalTaskTimelineQueryContext context, MesProFeedbackDO feedback) {
+    private void assertTimelineAccess(ApprovalTaskTimelineQueryContext context, MesProFeedbackDO feedback) {
         if (context.isGlobalView()) {
             return;
         }
         Long loginUserId = context.getLoginUserId();
         if (Objects.equals(loginUserId, feedback.getFeedbackUserId())
-                || Objects.equals(loginUserId, feedback.getApproveUserId())) {
+                || Objects.equals(loginUserId, feedback.getApproveUserId())
+                || facts(feedback.getId()).stream().anyMatch(fact -> Objects.equals(loginUserId, fact.getActorId()))) {
             return;
         }
         throw new IllegalStateException("MES_FEEDBACK_TIMELINE_ACCESS_DENIED: " + requireFeedbackId(feedback));
@@ -390,40 +377,6 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
     private static Set<String> resolveAvailableActions(Integer status) {
         return Objects.equals(status, MesProFeedbackStatusEnum.APPROVING.getStatus())
                 ? REVIEW_ACTIONS : PROCESS_ACTIONS;
-    }
-
-    private static LocalDateTime resolveCompletedAt(MesProFeedbackDO feedback) {
-        if (resolveApprovalResult(feedback) != null) {
-            return feedback.getUpdateTime();
-        }
-        return null;
-    }
-
-    private static boolean isRejectedFeedback(MesProFeedbackDO feedback) {
-        return Objects.equals(feedback.getStatus(), MesProFeedbackStatusEnum.PREPARE.getStatus())
-                && feedback.getApproveUserId() != null
-                && (hasText(feedback.getRemark()) || isUpdatedAfterCreation(feedback));
-    }
-
-    private static ApprovalTaskReviewResult resolveApprovalResult(MesProFeedbackDO feedback) {
-        if (APPROVED_DONE_STATUSES.contains(feedback.getStatus())) {
-            return ApprovalTaskReviewResult.APPROVE;
-        }
-        return isRejectedFeedback(feedback) ? ApprovalTaskReviewResult.REJECT : null;
-    }
-
-    private static String resolveApprovalRemark(MesProFeedbackDO feedback) {
-        return isRejectedFeedback(feedback) && hasText(feedback.getRemark()) ? feedback.getRemark().trim() : null;
-    }
-
-    private static boolean hasText(String value) {
-        return value != null && !value.isBlank();
-    }
-
-    private static boolean isUpdatedAfterCreation(MesProFeedbackDO feedback) {
-        return feedback.getCreateTime() != null
-                && feedback.getUpdateTime() != null
-                && feedback.getUpdateTime().isAfter(feedback.getCreateTime());
     }
 
     private static String resolveApprovalTimelineAction(ApprovalTaskReviewResult result) {

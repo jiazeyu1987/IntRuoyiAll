@@ -19,13 +19,19 @@
   </template>
   <el-button v-if="uncertain" link type="warning" :loading="loading" @click="verifyLatest">核对最新状态</el-button>
   <el-alert v-if="uncertain && error" :title="error" type="warning" :closable="false" />
-  <Dialog
+  <ElectronicSignatureDialog
     v-model="visible"
     :title="action === 'reject' ? '不予上市放行并转交QA' : '撤回上市放行申请'"
     width="580px"
     :before-close="beforeClose"
     :close-on-click-modal="false"
     :close-on-press-escape="false"
+    v-model:credential="password"
+    :signature="signatureFields"
+    :confirm-action="submit"
+    :loading="submitting"
+    :blocked="uncertain || loading || !receipt || !reason.trim() || (action === 'reject' && (!qaReviewerUserId || !password))"
+    :signing="action === 'reject'"
   >
     <div v-loading="loading">
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -46,13 +52,10 @@
           <el-form-item label="QA评审责任人" required
             ><QaReviewerSelect v-model="qaReviewerUserId" placeholder="请选择具备QA处置权限的责任人"
           /></el-form-item>
-          <el-form-item label="签名凭据" required
-            ><SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password"
-          /></el-form-item>
         </template>
       </el-form>
     </div>
-    <template #footer>
+    <template #footer="{ confirm }">
       <el-button :disabled="submitting" @click="visible = false">取消</el-button>
       <el-button
         type="danger"
@@ -64,14 +67,14 @@
           !reason.trim() ||
           (action === 'reject' && (!qaReviewerUserId || !password))
         "
-        @click="submit"
+        @click="confirm"
         >{{ action === 'reject' ? '签名确认不予放行' : '确认撤回' }}</el-button
       >
     </template>
-  </Dialog>
+  </ElectronicSignatureDialog>
 </template>
 <script setup lang="ts">
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { generateUUID } from '@/utils'

@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderDetailReadMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 
 import static cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderExecutionOperationFacts.fact;
 
@@ -25,7 +27,8 @@ final class MesRejectedProductionOperationFacts {
 
     static List<MesTeamLeaderActiveOrderDetail.OperationFact> read(MesProcessPoolActiveOrderDO order,
             List<MesTeamLeaderActiveOrderDetailReadDO> rows, MesProcessPoolActiveOrderDetailReadMapper details,
-            MesProcessPoolSubmissionReviewMapper reviews, MesProProcessPoolEventRevisionMapper revisions) {
+            MesProcessPoolSubmissionReviewMapper reviews, MesProProcessPoolEventRevisionMapper revisions,
+            MesCorrectionSignatureEvidenceReader corrections, Function<MesProcessPoolSubmissionReviewDO, String> reviewName) {
         var facts = new ArrayList<MesTeamLeaderActiveOrderDetail.OperationFact>();
         var events = details.selectRejectedProductionTrace(order.getTenantId(), order.getId(),
                 order.getWorkOrderId(), order.getRouteId());
@@ -58,8 +61,10 @@ final class MesRejectedProductionOperationFacts {
             for (var review : history) {
                 boolean rejected = "REJECTED".equals(review.getReviewStatus());
                 require(rejected || "APPROVED".equals(review.getReviewStatus()));
+                String action = review.withdrawsProductionApproval() ? "撤回生产报工批准："
+                        : rejected ? "驳回生产记录：" : "复核生产记录：";
                 facts.add(fact("SUBMISSION_REVIEW", review.getId(), "PRODUCTION_REVIEW",
-                        (rejected ? "驳回生产记录：" : "复核生产记录：") + name, review.getLeaderUserId(), null,
+                        action + name, review.getLeaderUserId(), null,
                         review.getReviewedAt(), review.getReviewStatus())
                         .setReviewOpinion(rejected ? review.getReviewRemark() : null));
             }
@@ -70,8 +75,25 @@ final class MesRejectedProductionOperationFacts {
                         && process.getProcessId().equals(change.getProcessId()));
                 if (change != changes.get(0)) payload(change.getBeforePayload(), process);
                 var after = payload(change.getAfterPayload(), process);
+                var signed = corrections.read(event, change);
+                String actor = signed.signerName();
+                String action = "补正生产记录：" + name + quantities(after);
+                if (!Objects.equals(change.getModifiedByUserId(), change.getRevisionSignatureUserId())) {
+                    // The employee signed on the leader's terminal. Resolve the operator from that exact
+                    // returned round, never from today's directory or the employee's signature.
+                    require(cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionReturnCorrectionIdentity
+                            .matches(event, change));
+                    Long returnedId = after.get("supersededReviewId").longValue();
+                    var returned = history.stream().filter(r -> returnedId.equals(r.getId())
+                            && "REJECTED".equals(r.getReviewStatus())
+                            && change.getModifiedByUserId().equals(r.getLeaderUserId())
+                            && !r.getReviewedAt().isAfter(change.getServerRevisionTime())).toList();
+                    require(returned.size() == 1);
+                    actor = reviewName.apply(returned.get(0));
+                    action += "（签署人：" + signed.signerName() + "）";
+                }
                 facts.add(fact("PROCESS_POOL_EVENT_REVISION", change.getId(), "PRODUCTION_CORRECTION",
-                        "补正生产记录：" + name + quantities(after), change.getModifiedByUserId(), null,
+                        action, change.getModifiedByUserId(), actor,
                         change.getServerRevisionTime(), "SUCCESS").setReviewOpinion(change.getChangeReason()));
             }
         }

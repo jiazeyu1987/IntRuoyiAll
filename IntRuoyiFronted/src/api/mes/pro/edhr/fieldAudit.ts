@@ -1,5 +1,6 @@
 import request from '@/config/axios'
-import type { EdhrRouteId, EdhrSignatureTimeReqVO } from './batchExecution'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
+import type { EdhrRouteId } from './batchExecution'
 
 export type EdhrFieldAuditSignatureAction = 'FIELD_CHANGE'
 
@@ -113,10 +114,9 @@ export interface EdhrFieldAttachmentChangeReqVO {
 
 export interface EdhrFieldAuditSignatureReqVO {
   password: string
-  signatureTime?: EdhrSignatureTimeReqVO
 }
 
-export interface EdhrFieldChangeSaveReqVO {
+export interface EdhrFieldChangeSaveReqVO extends SignatureFields {
   executionId: EdhrRouteId
   workTaskId: EdhrRouteId
   fillCarrier?: string
@@ -145,18 +145,11 @@ export interface EdhrFieldChangeSaveRespVO {
 
 export interface EdhrFieldAuditSignatureVO {
   signatureId: number
-  signatureMode: 'PASSWORD'
+  signatureMode: 'PASSWORD' | 'PIN' | 'DRAFT_SESSION'
   actorId: number
   actorName: string
-  actorNickname?: string
   signedAt: string
-  selectedSignedAt?: string
-  signatureDisplayAt?: string
-  signatureTimeMode?: string
-  selectedTimeZone?: string
-  selectedTimeReason?: string
-  selectedTimePolicyVersion?: string
-  selectedTimeAuditHash?: string
+  businessOccurredAt?: string
   passwordVerified: boolean
   signatureChallengeHash: string
   fieldAuditRevision: number

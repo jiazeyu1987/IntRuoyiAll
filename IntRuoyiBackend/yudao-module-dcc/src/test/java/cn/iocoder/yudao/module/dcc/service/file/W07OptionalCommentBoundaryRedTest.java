@@ -53,7 +53,7 @@ public class W07OptionalCommentBoundaryRedTest {
     @Test void kernelWhitespaceReceiptReasonMustReachActualReauthenticationBoundary(){probeKernel("  ");}
     private void probeKernel(String comment) {
         TenantContextHolder.setTenantId(1L);
-        var actual=new ElectronicSignatureServiceImpl();
+        var actual=new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         var users=mock(AdminUserApi.class);
         doThrow(new AuthenticationReached()).when(users).reauthenticateForSignature(99L,"nonempty-test-credential");
         ReflectionTestUtils.setField(actual,"adminUserApi",users);
@@ -71,7 +71,7 @@ public class W07OptionalCommentBoundaryRedTest {
     }
     @Test void kernelOtherActionReasonRemainsRequired() {
         TenantContextHolder.setTenantId(1L);
-        var actual=new ElectronicSignatureServiceImpl();var users=mock(AdminUserApi.class);
+        var actual=new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());var users=mock(AdminUserApi.class);
         ReflectionTestUtils.setField(actual,"adminUserApi",users);
         ReflectionTestUtils.setField(actual,"gxpAuditService",mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class));
         ReflectionTestUtils.setField(actual,"subjectAdapters",List.of(new DccControlledFileSignatureSubjectAdapter()));

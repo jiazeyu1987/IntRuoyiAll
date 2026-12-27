@@ -998,7 +998,14 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .map(item -> item.getWorkOrderId())
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> activeScheduleTaskIds = taskScheduleExtMapper.selectListByScheduleOrderIds(
+                        activeScheduleOrders.stream().map(MesProScheduleOrderDO::getId).toList()).stream()
+                .map(MesProTaskScheduleExtDO::getTaskId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
         List<MesProTaskDO> activeTasksBeforeEnd = tasksBeforeEnd.stream()
+                .filter(task -> activeScheduleTaskIds.contains(task.getId()))
+                .filter(task -> !ObjUtil.equal(task.getStatus(), cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum.CANCELED.getStatus()))
                 .filter(task -> task.getWorkOrderId() != null && activeWorkOrderIds.contains(task.getWorkOrderId()))
                 .toList();
         if (activeTasksBeforeEnd.isEmpty()) {

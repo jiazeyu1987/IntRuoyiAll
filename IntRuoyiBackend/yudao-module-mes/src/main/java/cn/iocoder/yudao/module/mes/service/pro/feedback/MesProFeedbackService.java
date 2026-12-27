@@ -111,6 +111,8 @@ public interface MesProFeedbackService {
      */
     void rejectFeedback(Long id, String reason);
 
+    void rejectFeedback(Long id, String reason, String signatureEvidenceHash);
+
     /**
      * 审批通过报工单，执行生产入库流程
      *
@@ -131,6 +133,8 @@ public interface MesProFeedbackService {
      * @return true=已完成, false=待检验（需等质检回调）
      */
     boolean approveFeedback(Long id);
+
+    boolean approveFeedback(Long id, String signatureEvidenceHash);
 
     /**
      * IPQC 完成后回调：完成报工单并更新任务/工单进度

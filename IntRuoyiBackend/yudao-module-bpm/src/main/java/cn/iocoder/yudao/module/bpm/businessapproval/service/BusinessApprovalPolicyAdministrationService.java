@@ -133,7 +133,7 @@ public class BusinessApprovalPolicyAdministrationService {
                     BusinessApprovalErrorCode.BUSINESS_APPROVAL_SIGNATURE_PASSWORD_REQUIRED,
                     "Electronic signature password is required for business approval policy switch");
         }
-        String signaturePassword = StrUtil.trim(reqVO.getSignaturePassword());
+        String signaturePassword = reqVO.getSignaturePassword();
         String processDefinitionKey = resolveSwitchProcessDefinitionKey(sourcePolicy, targetMode);
         executorRegistry.requirePolicyExecutor(sourcePolicy.getEffectExecutorCode(), formEffectExecutors.orderedStream().toList());
         sourcePolicy.setStatus(BusinessApprovalPolicy.STATUS_DISABLED);

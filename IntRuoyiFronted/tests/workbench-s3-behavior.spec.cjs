@@ -488,8 +488,8 @@ test('actual Axios response interceptor rejects S3 401 without authentication re
  const createApiError=Function(...Object.keys(errorMessages),'return '+compile('const value='+creator+';').replace(/const value = /,'').replace(/;\s*$/,''))(...Object.values(errorMessages))
  let refreshes=0,replays=0
  const deps={...errorMessages,ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
-  createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),isRefreshToken:false,getTenantId:()=>1,getRefreshToken:()=> 'refresh',refreshToken:async()=>{refreshes++;return {data:{code:0,data:{accessToken:'a',refreshToken:'r'}}}},
-  setRefreshedToken(){},getAccessToken:()=> 'a',requestList:[],service:()=>{replays++},handleAuthorized:()=>{throw new Error('unexpected relogin')}}
+  createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),getRefreshToken:()=> 'refresh',
+  refreshForRequest:async()=>{refreshes++},getAccessToken:()=> 'a',service:()=>{replays++},handleAuthorized:()=>{throw new Error('unexpected relogin')}}
  const handler=Function(...Object.keys(deps),compile('const callback='+callback+';')+';return callback;')(...Object.values(deps))
  await assert.rejects(handler({data:{code:401,msg:'登录过期'},headers:{},config:{skipAuthRefreshReplay:true,ignoreErrorMessage:true}}),e=>e.code===401)
  await assert.rejects(handler({data:{code:401,msg:'登录过期'},headers:{},config:{skipAuthRefreshReplay:true,isRequestContextCurrent:()=>false}}),{code:'REQUEST_CONTEXT_EXPIRED'})
@@ -559,6 +559,26 @@ test('module Long bounds/canonical values and unsafe formal response identities 
   await assert.rejects(module.exports.navigateToEdhrWorkTask({push:async r=>routes.push(r)},{id:'6',taskType:'FILL',batchExecutionId:'8',batchTaskId:'7'},'https://example.test'),/精确标识/)
   assert.equal(routes.length,0)
  }
+})
+
+test('returning to the cached workbench refreshes rows and badge once without a browser focus event',async()=>{
+ const f=fixture()
+ try {
+  f.hooks.mount();f.hooks.activate();await tick()
+  const pageReads=()=>f.requests.filter(r=>r.url.endsWith('/page')).length
+  assert.equal(pageReads(),1)
+  assert.equal(f.page.todoRows.value.length,1)
+  assert.equal(f.badge.todoTotal,3)
+  f.hooks.deactivate()
+  f.setTransport(async(r,next)=>{
+   const data=await next(r)
+   return r.url.endsWith('/page')?{...data,rows:[],filteredTotal:0,businessTotal:2}:data
+  })
+  f.hooks.activate();await tick()
+  assert.equal(pageReads(),2)
+  assert.equal(f.page.todoRows.value.length,0)
+  assert.equal(f.badge.todoTotal,2)
+ } finally {f.hooks.unmount();f.scope.stop()}
 })
 
 test('actual Menu/store focus and visibility refresh without page; page takes sole listener ownership',async()=>{

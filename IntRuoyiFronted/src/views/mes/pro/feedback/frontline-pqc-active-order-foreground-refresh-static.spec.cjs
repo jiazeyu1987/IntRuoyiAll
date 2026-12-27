@@ -11,8 +11,8 @@ assert.match(
 )
 assert.match(
   source,
-  /refreshPqcActiveOrdersAndEnsureSelection[\s\S]*loadFrontlinePqcActiveOrders\(deviceState, isCurrent\)[\s\S]*!deviceState\.selectedActiveOrder[\s\S]*handleSelectActiveOrder\(initialActiveOrder\)/,
-  'PQC focused refresh must reload active orders and select the first order when nothing is selected.'
+  /refreshPqcActiveOrdersAndEnsureSelection[\s\S]*loadFrontlinePqcActiveOrders\(deviceState, isCurrent\)[\s\S]*allowInitialSelection && !deviceState\.selectedActiveOrder[\s\S]*readLastSelectedPqcActiveOrderId\(currentLoginUserId\.value\)[\s\S]*!order\.readBlocked[\s\S]*handleSelectActiveOrder\(lastSelectedActiveOrder\)/,
+  'PQC focused refresh must reload active orders and restore only the last accessible order on initial selection.'
 )
 assert.match(
   source,
@@ -39,5 +39,8 @@ assert.match(
   /window\.removeEventListener\('focus',\s*handlePqcForegroundRefresh\)/,
   'PQC page must remove the focus listener on unmount.'
 )
+
+assert.match(source, /refreshPqcActiveOrdersAndEnsureSelection[\s\S]*getPqcProcesses\(orderId,[\s\S]*deviceState\.processOptions = processes[\s\S]*syncPqcReportedProduction\(selected, refreshed\)/,
+  'Returning to the order must refresh the current production figures and signed task notice')
 
 console.log('PASS: frontline PQC refreshes active orders when the page returns to foreground')

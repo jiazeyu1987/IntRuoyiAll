@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.showroom.workflow;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -26,6 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import({ShowroomPersistentContentService.class, ShowroomPersistentWorkflowService.class})
 class ShowroomWorkflowApprovalTest extends BaseDbUnitTest {
+    @Resource private ShowroomChangeRequestSignatureMapper signatures;
+
+    @org.junit.jupiter.api.BeforeEach void attachTenant() { TenantContextHolder.setTenantId(122L); }
+    @org.junit.jupiter.api.AfterEach void clearTenant() { TenantContextHolder.clear(); }
 
     @Resource
     private ShowroomPersistentContentService contentService;
@@ -77,7 +83,7 @@ class ShowroomWorkflowApprovalTest extends BaseDbUnitTest {
 
         workflowService.attachProcessInstance(submitted.changeRequestId(), "pi-showroom-001");
         ShowroomPersistentWorkflowService restartedService = new ShowroomPersistentWorkflowService(
-                changeRequestMapper, changeRequestItemMapper, null, versionAuditMapper, contentService);
+                changeRequestMapper, changeRequestItemMapper, signatures, versionAuditMapper, contentService);
         ShowroomChangeRequest reloaded = restartedService.getChangeRequest(submitted.changeRequestId());
 
         assertEquals("pi-showroom-001", reloaded.processInstanceId());

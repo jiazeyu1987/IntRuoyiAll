@@ -17,18 +17,24 @@ assert.notEqual(resultEnd, -1, 'Missing production release success result close 
 const successResult = page.slice(resultStart, resultEnd)
 
 assert.match(successResult, /title="生产放行完成"/)
-assert.match(successResult, /data-pqc-production-release-batch-execution-id/)
+assert.match(successResult, /data-pqc-production-release-success>已提交上市放行。/)
+assert.doesNotMatch(successResult, /批次执行|batchExecutionId/)
 assert.doesNotMatch(successResult, /data-pqc-production-release-report-task-list/)
 assert.doesNotMatch(successResult, /releaseResult\.reportUploadTasks/)
 assert.doesNotMatch(successResult, /报告任务|工作待办|<el-table-column[^>]*label="状态"/)
 assert.doesNotMatch(successResult, /openBatchRecord\(releaseResult\.batchExecutionId\)/)
 assert.doesNotMatch(successResult, />\s*查看批记录\s*</)
 
-assert.match(
-  api,
-  /reportUploadTasks:\s*MesProductionReleaseReportUploadTaskRespVO\[\]/,
-  'The API response contract must keep reportUploadTasks for formal release compatibility'
-)
+const receipt = api.match(/export interface MesPqcProductionReleaseDecisionRespVO\s*\{([\s\S]*?)\n\}/)
+assert.ok(receipt, 'Missing formal PQC release receipt')
+assert.doesNotMatch(receipt[1], /\breportUploadTasks\b/)
+assert.match(receipt[1], /status:\s*MesProductionReleaseApplicationStatus/)
+assert.match(receipt[1], /signatureId\?:\s*string/)
+assert.match(receipt[1], /version:\s*number/)
+assert.match(page, /requirePqcReleaseAuthority\(result, request\) !== 'APPROVED'/)
+assert.match(page, /result\.decisionIdempotencyKey !== request\.idempotencyKey/)
+assert.match(page, /result\.decisionPayloadHash !== request\.payloadHash/)
+assert.match(page, /result\.version !== decisionVersion/)
 
 assert.doesNotMatch(page, /openBatchRecord\(row\.batchExecutionId\)/)
 

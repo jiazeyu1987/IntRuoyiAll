@@ -11,14 +11,15 @@ const { outputText } = ts.transpileModule(script.slice(script.indexOf('const pro
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
 })
 
-function setup(getPqcProductionProgress) {
+function setup(getPqcProductionProgress, width = ref(1366), height = ref(768)) {
   const context = {
     ref, computed, onBeforeUnmount() {},
+    useWindowSize: () => ({ width, height }), useResizeObserver() {},
     defineProps: () => ({ order: { activeOrderId: 37, productionProgressPercent: 22.5 } }),
     ProFeedbackApi: { getPqcProductionProgress }
   }
   return new Function(...Object.keys(context),
-    outputText + '\nreturn { load, cancel, rows, error, loading, percent, ratio }')(...Object.values(context))
+    outputText + '\nreturn { load, cancel, rows, error, loading, percent, ratio, columns }')(...Object.values(context))
 }
 
 test('the picker shows the reported percentage and loads only the opened order on demand', async () => {
@@ -27,14 +28,28 @@ test('the picker shows the reported percentage and loads only the opened order o
   const state = setup(async id => { requests.push(id); return rows })
   assert.equal(state.percent.value, 22.5)
   assert.deepEqual(requests, [])
-  assert.match(source, /@before-enter="load"/)
-  assert.match(source, /@before-leave="cancel"/)
+  assert.match(source, /@before-show="load"/)
+  assert.match(source, /@before-hide="cancel"/)
   await state.load()
   assert.deepEqual(requests, [37])
   assert.deepEqual(state.rows.value, rows)
   assert.equal(state.ratio(rows[0]), 61.5)
   assert.equal(state.ratio({ submittedQuantity: 99999, targetQuantity: 100000 }), 99.9)
   assert.equal(state.ratio({ submittedQuantity: 205, targetQuantity: 200 }), 100)
+})
+
+test('all processes remain in route order when the viewport needs multiple columns', async () => {
+  const width = ref(1366)
+  const height = ref(768)
+  const rows = Array.from({ length: 15 }, (_, i) => ({ routeProcessId: i + 1 }))
+  const state = setup(async () => rows, width, height)
+  await state.load()
+  assert.deepEqual(state.columns.value, [rows])
+  height.value = 450
+  assert.deepEqual(state.columns.value.map(column => column.length), [8, 7])
+  assert.deepEqual(state.columns.value.flat(), rows)
+  width.value = 400
+  assert.deepEqual(state.columns.value, [rows])
 })
 
 test('reopening the popover discards late results and surfaces load errors', async () => {

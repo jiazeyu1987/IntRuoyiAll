@@ -33,7 +33,7 @@ public interface DccControlledFileTemporaryFileMapper extends BaseMapperX<DccCon
                        AND output_file_id = #{storageFileId}
                     UNION ALL
                     SELECT id
-                      FROM dcc_controlled_file_signature
+                      FROM dcc_file_signature_fact
                      WHERE deleted = 0
                        AND tenant_id = #{tenantId}
                        AND (source_file_id = #{storageFileId}

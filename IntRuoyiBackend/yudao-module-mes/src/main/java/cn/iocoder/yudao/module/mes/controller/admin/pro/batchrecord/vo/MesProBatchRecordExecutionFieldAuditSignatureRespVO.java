@@ -15,6 +15,7 @@ public class MesProBatchRecordExecutionFieldAuditSignatureRespVO {
     private Long actorId;
     private String actorName;
     private LocalDateTime signedAt;
+    private LocalDateTime businessOccurredAt;
     private Boolean passwordVerified;
     private String signatureChallengeHash;
     private Long fieldAuditRevision;

@@ -4,18 +4,10 @@ const path = require('node:path')
 const { test } = require('node:test')
 const ts = require('typescript')
 const vue = require('vue')
+const bindSignature = require('../helpers/load-signature-session.cjs')
+const { displayDecimal, requireDisplay } = require('../helpers/decimalDisplay.cjs')
+const { vDecimalDisplay } = requireDisplay('@/directives/decimalDisplay')
 const { parse, compileTemplate } = require('vue/compiler-sfc')
-const { displayDecimal } = require('../helpers/decimalDisplay.cjs')
-const signatureTime = {}
-Function('exports', ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
-  '../../src/components/SignatureCredentialInput/signatureTime.ts'), 'utf8'), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
-}).outputText)(signatureTime)
-function createSignature() {
-  const session = signatureTime.createSignature()
-  session.bind(() => signatureTime.signatureTimeFields({ value: '', validity: { valid: true } }, signatureTime.beijingNow()))
-  return session
-}
 const filename = path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineReturnCorrectionPanel.vue')
 const descriptor = parse(fs.readFileSync(filename, 'utf8')).descriptor
 const feedbackDir = path.dirname(filename)
@@ -50,7 +42,7 @@ function harness(mode = 'production', permissions = ['mes:pro-feedback:query']) 
   let save = async request => { writes.push(request); return { eventId: 176, revisionId: 701,
     changes: [{ fieldName: '次数', beforeValue: '2', afterValue: '3' }] } }
   const context = { ...vue, defineProps: () => ({ mode, resolveProgress }), defineEmits: () => (...args) => emits.push(args),
-    createSignature, displayDecimal,
+    createSignature: () => bindSignature({}), displayDecimal,
     useApprovalCenterInvalidationStore: () => approvalInvalidation,
     useRouter: () => ({ currentRoute: vue.ref({ fullPath: '/test/frontline/' + mode }) }),
     onBeforeUnmount() {}, onDeactivated() {},
@@ -217,14 +209,15 @@ test('班长与本人退回：原物料含零产出都显示红框，不再出�
       const materials = hasMaterials ? outputs.map(item => ({ ...item, name: names[item.materialId].name })) : []
       const fields = { outputQuantity: 5, materials, materialDetails: materials }
       const app = vue.createSSRApp({ render, setup: () => ({
-        displayDecimal,
         draft: own ? { production: fields, row } : fields, product: '球囊扩张压力泵', quantity: '122',
         contextForDraft: { productName: '球囊扩张压力泵' }, outputQuantityRejected: true,
+        displayDecimal,
         materialProgress: hasMaterials ? resolveProgress(materials, factors) : undefined,
         materialLabel: id => names[id].name
       }) })
       app.component('Icon', () => null)
       app.component('MaterialCodeLink', () => null)
+      app.directive('decimal-display', vDecimalDisplay)
       const html = await renderToString(app)
       if (hasMaterials) {
         assert.doesNotMatch(html, /球囊扩张压力泵|产品名称|请核对报工数量/)
@@ -340,7 +333,7 @@ test('班长整改：撤销恢复原物料，签名差异与实际重提使用�
   const writes = []
   const emitted = []
   const deps = { ...vue, ...report, defineProps: () => props, defineEmits: () => name => emitted.push(name), onBeforeUnmount() {},
-    createSignature, displayDecimal,
+    createSignature: () => bindSignature({}), displayDecimal,
     useApprovalCenterInvalidationStore: () => ({ captureHandoffSourceSuccess: () => ({ session: {} }),
       isCurrent: () => true, publishEdhrSuccess() {} }),
     handoffNavigationContext: async () => ({ current: true, processable: true, profileLeaderCorrection: true, task }),

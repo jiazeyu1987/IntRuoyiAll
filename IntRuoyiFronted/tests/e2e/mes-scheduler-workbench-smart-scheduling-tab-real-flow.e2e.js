@@ -20,7 +20,6 @@ const expectedVisibleChildren = [
   { id: 5550, name: '报工', path: '/mes/pro/feedback', permission: 'mes:pro-feedback:query' },
   { id: 5262, name: '排程日历', path: '/mes/pro/schedule-calendar', permission: 'mes:pro-task:query' },
   { id: 5540, name: '生产排产', path: '/mes/pro/task', permission: 'mes:pro-task:query' },
-  { id: 900104, name: '璞慧排产', path: '/mes/pro/puhui-schedule', permission: 'mes:pro-puhui-schedule:query' }
 ]
 
 function assertPrerequisites() {

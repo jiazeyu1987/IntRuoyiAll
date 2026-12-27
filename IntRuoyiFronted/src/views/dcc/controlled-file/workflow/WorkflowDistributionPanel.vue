@@ -29,7 +29,14 @@
         <el-table-column label="实际发送时间"><template #default="{ row }">{{ formatDateTimeValue(row.sentAt, '未发送') }}</template></el-table-column>
         <el-table-column label="打开时间"><template #default="{ row }">{{ formatDateTimeValue(row.readAt, '未记录打开') }}</template></el-table-column>
         <el-table-column label="签收状态"><template #default="{ row }">{{ row.acknowledgedAt ? '已签' : '未签' }}</template></el-table-column>
-        <el-table-column label="实际签名时间"><template #default="{ row }">{{ formatDateTimeValue(row.signedAt, '未签') }}</template></el-table-column>
+        <el-table-column label="签收时间" min-width="210">
+          <template #default="{ row }">
+            <span v-if="row.signedAt == null">未签</span>
+            <template v-else>
+              <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line">{{ line }}</div>
+            </template>
+          </template>
+        </el-table-column>
         <el-table-column label="签名人"><template #default="{ row }">{{ row.signerNameSnapshot || '未签' }}</template></el-table-column>
         <el-table-column label="完成时间"><template #default="{ row }">{{ formatDateTimeValue(row.distributionCompletedAt, '未完成') }}</template></el-table-column>
         <el-table-column prop="errorMessage" label="发送失败原因">
@@ -40,6 +47,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import type { WorkflowId, WorkflowDistributionScope, WorkflowRecipientOption } from './workflow-actions'

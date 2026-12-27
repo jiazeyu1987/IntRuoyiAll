@@ -30,7 +30,7 @@ function harness({ failPublish = false, failRefresh = false } = {}) {
     ]),
     commonRegulationBindingLoading: ref(false), commonRegulationBindingLoadError: ref(''),
     commonRegulationVersionOptionsLoading: ref(false), commonRegulationVersionOptionsLoadError: ref(''),
-    qaPublishBlockers: ref([]), qaRegulationPublishing: ref(false),
+    qaPublishBlockers: ref([]), qaMissingFields: ref([]), qaRegulationPublishing: ref(false),
     qaRegulationSaving: ref(false), qaConfigurationExists: ref(false), selectedQaRegulationVersionId: ref(),
     qaCurrentPublishedVersion: ref(null), qaRegulationProjectStatusByDccId: ref(new Map()),
     qaCurrentConfigurationLoading: ref(false), qaCurrentConfigurationLoadError: ref(''),
@@ -157,6 +157,18 @@ test('canceling publication sends no publish request and releases the lock', asy
   await h.runQaPublishPrecheck()
   assert.equal(h.calls.length, 0)
   assert.equal(h.context.qaRegulationPublishing.value, false)
+})
+
+test('draft feedback retains server missing fields and adds local inspection type coverage', async () => {
+  const h = harness()
+  const saveDraft = h.context.QcTemplateApi.saveQaRegulationDraft
+  h.context.QcTemplateApi.saveQaRegulationDraft = async payload => ({ ...await saveDraft(payload),
+    missingFields: [{ field: 'inspectionTool' }] })
+  h.context.qaMissingFields.value = [
+    { field: 'inspectionTool' }, { field: 'inspectionTypeCoverage.PATROL' }
+  ]
+  await h.previewQaRegulationDraft()
+  assert.match(h.messages[0], /还有 2 项待补/)
 })
 
 test('repeated publish clicks share one pending confirmation and one request', async () => {

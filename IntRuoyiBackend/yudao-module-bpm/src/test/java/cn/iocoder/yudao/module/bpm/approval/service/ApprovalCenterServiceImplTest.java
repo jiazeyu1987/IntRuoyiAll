@@ -366,7 +366,7 @@ class ApprovalCenterServiceImplTest {
 
     @ParameterizedTest
     @MethodSource("blankApprovalReasons")
-    void reviewTaskAllowsBlankApprovalOpinionThroughSignatureAndProvider(
+    void reviewTaskAllowsBlankApprovalOpinionAndPreservesExactCredentialThroughSignatureAndProvider(
             ApprovalTaskReviewResult result, String reason) {
         AtomicReference<ApprovalTaskReviewContext> captured = new AtomicReference<>();
         var provider = reviewProvider(ApprovalModuleCode.MES_FEEDBACK, user -> true, captured::set);
@@ -377,10 +377,11 @@ class ApprovalCenterServiceImplTest {
 
         service.reviewTask(100L, new ApprovalTaskReviewCommand().setModuleCode(ApprovalModuleCode.MES_FEEDBACK)
                 .setSourceTaskType("MES_PRO_FEEDBACK").setSourceTaskId("9001").setResult(result)
-                .setReason(reason).setSignaturePassword("secret"));
+                .setReason(reason).setSignaturePassword(" unit-only "));
 
         verify(signatureRecordService).recordReviewSignature(captured.get());
         assertEquals("", captured.get().getReason());
+        assertEquals(" unit-only ", captured.get().getSignaturePassword());
     }
 
     @Test
@@ -532,7 +533,7 @@ class ApprovalCenterServiceImplTest {
                 .imageId(9101L).versionNo(2).fileId(8101L).fileUrl("/signature/test.png")
                 .sha256("image-hash").contentType("image/png").fileSize(2048L)
                 .imageStatus("ACTIVE").verifiedStatus("VALID").build());
-        when(kernel.sign(any())).thenReturn(new ElectronicSignatureResult(810004L, "VALID", LocalDateTime.now(),
+        when(kernel.sign(any())).thenReturn(new ElectronicSignatureResult(810004L, "VALID", LocalDateTime.now(), null,
                 "SERVER_CLOCK:now", "version", "contentHash", "evidenceHash", "SHA-256", "system-local-v1"));
         ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of(provider)),
                 permissionApi, adminUserApi, new ApprovalSignatureRecordServiceImpl(kernel, images));
@@ -554,7 +555,7 @@ class ApprovalCenterServiceImplTest {
         }
         ordered.verify(images).requireActiveSnapshot(100L);
         ordered.verify(kernel).sign(signatureCommand.capture());
-        ordered.verify(images).markReferenced(9101L);
+        verify(images, never()).markReferenced(9101L); // Only the unified kernel marks the captured image.
         ordered.verify(provider).review(providerCommand.capture());
         assertEquals(normalizedReason, signatureCommand.getValue().reason());
         assertEquals(normalizedReason, providerCommand.getValue().getReason());

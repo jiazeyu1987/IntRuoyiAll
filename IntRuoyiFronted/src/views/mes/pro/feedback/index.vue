@@ -31,6 +31,7 @@
     >
       <template #actions>
         <div class="feedback-filter-action-relocation">
+          <el-button @click="openImportHistory">导入记录</el-button>
           <el-button
             type="primary"
             plain
@@ -71,6 +72,23 @@
           >
             <el-table-column v-if="isFeedbackColumnVisible('workOrderCode')" label="生产订单" prop="workOrderCode" min-width="170" v-bind="sortColumnAttrs('workOrderCode')" />
             <el-table-column v-if="isFeedbackColumnVisible('batchCode')" label="工单批次" prop="batchCode" min-width="140" v-bind="sortColumnAttrs('batchCode')" />
+            <el-table-column v-if="isFeedbackColumnVisible('id')" prop="id" label="报工记录ID" width="120" />
+            <el-table-column v-if="isFeedbackColumnVisible('code')" prop="code" label="报工单号" width="170" />
+            <el-table-column v-if="isFeedbackColumnVisible('status')" prop="status" label="状态" width="120">
+              <template #default="scope">
+                <DictTag :type="DICT_TYPE.MES_PRO_FEEDBACK_STATUS" :value="scope.row.status" />
+              </template>
+            </el-table-column>
+            <el-table-column label="明细 / 导入记录" width="210">
+              <template #default="scope">
+                <el-button link type="primary" @click="openFeedbackDetail(scope.row.id)">明细</el-button>
+                <el-button v-if="scope.row.sourceImportRecordId" link type="primary"
+                  @click="resumeImportRecord(scope.row.sourceImportRecordId)">
+                  {{ scope.row.status === MesProFeedbackStatusEnum.PREPARE && canUpdateImportRecord ? '继续确认' : '查看来源' }}
+                </el-button>
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
             <el-table-column
               v-if="isFeedbackColumnVisible('excelProductCode')"
               label="产品代码"
@@ -188,6 +206,11 @@
   </ContentWrap>
 
   <ContentWrap v-else>
+    <el-button class="mb-12px" @click="returnToFeedbackList">返回报工列表</el-button>
+    <el-alert class="mb-12px" type="info" :closable="false"
+      :title="currentImportRecordIds.length
+        ? `本次确认范围：已选 ${currentImportRecordIds.length} 条导入记录及其全部关联草稿；不包含同文件的其他记录。`
+        : '正在浏览历史导入记录。请选择一条记录继续处理，不需要重复上传文件。'" />
     <div class="feedback-import-batch-summary mb-12px">
 
       <div class="feedback-import-batch-summary__metrics">
@@ -386,7 +409,7 @@
                 v-model="scope.row.feedbackUserId"
                 placeholder="请选择报工人"
               />
-              <span v-else class="text-[#909399]">本批跳过</span>
+              <span v-else>{{ scope.row.feedbackUserNickname || scope.row.feedbackUserName || scope.row.feedbackUserId || "—" }}</span>
             </template>
           </el-table-column>
           <el-table-column label="报工时间" min-width="210">
@@ -399,7 +422,7 @@
                 placeholder="请选择报工时间"
                 class="!w-1/1"
               />
-              <span v-else class="text-[#909399]">本批跳过</span>
+              <span v-else>{{ formatImportAttributionTime(scope.row.feedbackTime) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="当前审批人" min-width="180">
@@ -409,7 +432,7 @@
                 v-model="scope.row.approveUserId"
                 placeholder="请选择当前审批人"
               />
-              <span v-else class="text-[#909399]">本批跳过</span>
+              <span v-else>{{ scope.row.approveUserNickname || scope.row.approverName || scope.row.approveUserId || "—" }}</span>
             </template>
           </el-table-column>
           <el-table-column label="备注" min-width="220">
@@ -420,11 +443,13 @@
                 placeholder="请输入备注"
                 clearable
               />
-              <span v-else class="text-[#909399]">确认报工时将跳过</span>
+              <span v-else>{{ scope.row.remark || "—" }}</span>
             </template>
           </el-table-column>
           <el-table-column label="操作" align="center" width="240" fixed="right">
             <template #default="scope">
+              <el-button v-if="!currentImportRecordIds.length" link type="primary"
+                @click="resumeImportRecord(scope.row.id)">选择并继续</el-button>
               <el-button
                 v-if="scope.row.attributionStatus === 'PENDING'"
                 v-hasPermi="['mes:pro-feedback:update']"
@@ -460,6 +485,22 @@
     </UnifiedListTemplate>
   </ContentWrap>
 
+  <el-dialog v-model="feedbackDetailVisible" title="报工明细" width="720px">
+    <el-descriptions v-if="feedbackDetail" :column="2" border>
+      <el-descriptions-item label="记录ID">{{ feedbackDetail.id }}</el-descriptions-item>
+      <el-descriptions-item label="报工单号">{{ feedbackDetail.code }}</el-descriptions-item>
+      <el-descriptions-item label="状态"><DictTag :type="DICT_TYPE.MES_PRO_FEEDBACK_STATUS" :value="feedbackDetail.status" /></el-descriptions-item>
+      <el-descriptions-item label="报工数量">{{ feedbackDetail.feedbackQuantity }}</el-descriptions-item>
+      <el-descriptions-item label="报工人">{{ feedbackDetail.feedbackUserNickname || feedbackDetail.feedbackUserId || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="配置审批人">{{ feedbackDetail.approveUserNickname || feedbackDetail.approveUserId || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="报工时间">{{ formatDateTimeValue(feedbackDetail.feedbackTime, '—') }}</el-descriptions-item>
+      <el-descriptions-item label="生产工单">{{ feedbackDetail.workOrderCode || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="工序">{{ feedbackDetail.processName || feedbackDetail.processCode || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="来源记录ID">{{ feedbackDetail.sourceImportRecordId || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="来源文件">{{ feedbackDetail.sourceImportFileName || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="备注">{{ feedbackDetail.remark || '—' }}</el-descriptions-item>
+    </el-descriptions>
+  </el-dialog>
   <component
     :is="thirdPartyImportFormComponent"
     v-if="thirdPartyImportFormComponent"
@@ -578,6 +619,9 @@ const emitDirectWorkReportScheduleOrderRefresh = (result: ThirdPartyFeedbackImpo
 const feedbackDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'workOrderCode', label: '生产订单', width: 170 },
   { key: 'batchCode', label: '工单批次', width: 140 },
+  { key: 'id', label: '报工记录ID', width: 120 },
+  { key: 'code', label: '报工单号', width: 170 },
+  { key: 'status', label: '状态', width: 120 },
   { key: 'excelProductCode', label: '产品代码', width: 170 },
   { key: 'excelProductName', label: '产品名称', width: 260 },
   { key: 'excelProcessCode', label: '工序编码', width: 110 },
@@ -634,6 +678,34 @@ const resolveFeedbackEmployeeName = (row: ProFeedbackVO) =>
 const resolveFeedbackDisplayTime = (row: ProFeedbackVO) => row.excelFeedbackTime ?? row.feedbackTime
 
 const activeTab = ref<'feedback' | 'import-record'>('feedback')
+const feedbackDetailVisible = ref(false)
+const feedbackDetail = ref<ProFeedbackVO>()
+const openFeedbackDetail = async (id: number) => {
+  feedbackDetailVisible.value = false
+  feedbackDetail.value = undefined
+  const detail = await ProFeedbackApi.getFeedback(id)
+  if (!detail) throw new Error('报工记录不存在或已删除，请刷新列表')
+  feedbackDetail.value = detail
+  feedbackDetailVisible.value = true
+}
+const returnToFeedbackList = async () => {
+  activeTab.value = 'feedback'
+  await getList()
+}
+const openImportHistory = async () => {
+  currentImportRecordIds.value = []
+  importRecordDraftMap.value = {}
+  Object.assign(importQueryParams, resetImportQueryState(), { pageNo: 1, listFilters: undefined })
+  activeTab.value = 'import-record'
+  await getImportRecordList()
+}
+const resumeImportRecord = async (importRecordId: number) => {
+  currentImportRecordIds.value = [importRecordId]
+  importRecordDraftMap.value = {}
+  Object.assign(importQueryParams, resetImportQueryState(), { pageNo: 1, listFilters: undefined })
+  activeTab.value = 'import-record'
+  await getImportRecordList()
+}
 const loading = ref(true)
 const list = ref<ProFeedbackVO[]>([])
 const total = ref(0)
@@ -1029,7 +1101,7 @@ const handleExport = async () => {
     await message.exportConfirm()
     exportLoading.value = true
     const data = await ProFeedbackApi.exportFeedback(buildFeedbackPageParams())
-    download.excel(data, '生产报工.xls')
+    download.excel(data, '生产报工.xlsx')
   } finally {
     exportLoading.value = false
   }
@@ -1063,7 +1135,9 @@ const isImportRecordConfirmable = (row: ProFeedbackImportRecordVO) =>
   row.attributionStatus === 'ATTRIBUTED' && !isImportRecordSkippedExternalOtherOrder(row)
 
 const isImportRecordEditable = (row: ProFeedbackImportRecordVO) =>
-  canUpdateImportRecord && isImportRecordConfirmable(row)
+  canUpdateImportRecord && currentImportRecordIds.value.includes(row.id) &&
+  isImportRecordConfirmable(row) && row.generatedFeedbackDraft === true &&
+  row.linkedFeedbackStatus === MesProFeedbackStatusEnum.PREPARE
 
 const describeImportRecord = (row: ProFeedbackImportRecordVO) =>
   `#${row.id}(${row.workOrderCode || '-'} / ${row.processName || row.processCode || '-'})`
@@ -1177,7 +1251,7 @@ const handleConfirmBatch = async () => {
     return
   }
   try {
-    await message.confirm('确认提交当前导入批次内全部真实工序草稿？提交后将统一进入审批中。')
+    await message.confirm(`确认提交已选 ${currentImportRecordIds.value.length} 条导入记录关联的全部真实工序草稿？提交后将统一进入审批中。`)
     confirmBatchLoading.value = true
     await ProFeedbackApi.confirmImportRecordBatch(payload)
     await getImportRecordList()

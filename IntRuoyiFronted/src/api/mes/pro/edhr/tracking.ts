@@ -10,6 +10,7 @@ export type EdhrTrackingEventType =
   | 'REVIEW_APPROVE'
   | 'APPROVE'
   | 'REJECT'
+  | 'RECORD_CHANGE_REQUEST'
   | 'ARCHIVE_SEAL'
 
 export interface EdhrTrackingPageReqVO extends PageParam {
@@ -54,6 +55,7 @@ export type EdhrTrackingEvidenceCategory =
   | 'ORDINARY_FILL_SIGNATURE'
   | 'RELEASE_REVIEW_APPROVAL'
   | 'HISTORICAL_FORM_REVIEW_APPROVAL'
+  | 'RECORD_CHANGE_REQUEST'
   | 'ARCHIVE_SEAL'
   | 'TECHNICAL_TRACE'
 
@@ -61,7 +63,7 @@ export interface EdhrTrackingEventVO {
   eventId: number
   executionId: number
   eventType: EdhrTrackingEventType
-  actionType?: 'FORM_REVIEW' | 'SUBMIT' | 'REVIEW_APPROVE' | 'APPROVE' | 'REJECT' | 'ARCHIVE_SEAL'
+  actionType?: 'RECORD_CHANGE_REQUEST' | 'FORM_REVIEW' | 'SUBMIT' | 'REVIEW_APPROVE' | 'APPROVE' | 'REJECT' | 'ARCHIVE_SEAL'
   evidenceCategory?: EdhrTrackingEvidenceCategory
   evidenceCategoryName?: string
   processInstanceId?: string

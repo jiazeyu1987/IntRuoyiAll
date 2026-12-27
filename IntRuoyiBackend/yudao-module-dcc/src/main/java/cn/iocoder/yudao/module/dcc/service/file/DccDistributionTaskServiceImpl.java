@@ -156,6 +156,7 @@ public class DccDistributionTaskServiceImpl implements DccDistributionTaskServic
                             || !Objects.equals(signature.getSignedAt(), recipient.getAcknowledgedAt()))
                         throw new IllegalStateException("签收记录缺少精确版本的正式签名或时间不一致");
                     row.setSignatureId(signature.getId()); row.setSignedAt(signature.getSignedAt());
+                    row.setBusinessOccurredAt(signature.getBusinessOccurredAt());
                     row.setSignerNameSnapshot(signature.getActorNicknameSnapshot());
                     row.setSignerDepartmentNameSnapshot(signature.getActorDeptNameSnapshot());
                 }

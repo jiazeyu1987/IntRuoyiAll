@@ -72,7 +72,7 @@ const emit = defineEmits<{ change: [groups: RouteMaterialGroup[] | undefined] }>
 const hints = {
   ALL: '本组每种物料都必需。',
   ANY: '组长加入订单时，必须从本组选择一种物料。',
-  ORDER_LIST: '仅当生产用料清单中本组恰有一种物料应发量大于零时才可加入。',
+  ORDER_LIST: '可配置一种或多种候选物料。正式生产用料清单须按编码精确匹配其中一种，且应发量大于零，否则不能加入订单。',
   MODEL: '工单规格型号须与本组一项完整匹配，不能重复。'
 }
 const unassigned = computed(() => props.options

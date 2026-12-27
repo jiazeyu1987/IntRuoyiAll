@@ -10,6 +10,8 @@ export interface ControlledApprovalRow {
   details: string[]
   actor: string
   time?: string | number | readonly number[] | null
+  businessOccurredAt?: string | number | readonly number[] | null
+  signedAt?: string | number | readonly number[] | null
   result: string
   comment?: string | null
   signature: string
@@ -71,8 +73,10 @@ export const buildControlledApprovalRows = (
       item: independent ? signatureItem(summary) : /^[A-Z][A-Z0-9_]+$/.test(approvalNodeLabel(row))
         ? stageNames[row.stageCode] || '审批环节名称未记录' : approvalNodeLabel(row), details,
       actor: row.actorNicknameSnapshot || row.actorUsernameSnapshot || summary?.actorNicknameSnapshot
-        || summary?.actorUsernameSnapshot || (row.actorId == null ? '' : userNames.get(Number(row.actorId))) || '办理人未记录',
+        || summary?.actorUsernameSnapshot || '办理人未记录',
       time: row.occurredAt,
+      signedAt: row.signature?.signedAt,
+      businessOccurredAt: row.signature?.businessOccurredAt,
       result: independent ? recordedResult(summary?.taskActionResult) : recordedResult(row.result, row.actionType === 'TASK_COMPLETED'),
       comment: row.comment,
       signature: row.signatureId == null ? '—' : approvalSignatureStatus(row.signatureEvidenceStatus || row.signature?.evidenceStatus)
@@ -83,7 +87,8 @@ export const buildControlledApprovalRows = (
       && row.taskId === signature.taskId && row.bpmRound === signature.processInstanceId)) continue
     if (otherSignatureActions.has(signature.actionType || '')) continue
     rows.push({ key: `standalone:${signature.id}`, item: signatureItem(signature), details: [],
-      actor: signature.actorNicknameSnapshot || signature.actorUsernameSnapshot || userNames.get(signature.actorId) || '签名人未记录',
+      actor: signature.actorNicknameSnapshot || signature.actorUsernameSnapshot || '签名人未记录',
+      signedAt: signature.signedAt, businessOccurredAt: signature.businessOccurredAt,
       time: signature.signedAt, result: recordedResult(signature.taskActionResult), comment: signature.comment,
       signature: approvalSignatureStatus(signature.evidenceStatus) })
   }

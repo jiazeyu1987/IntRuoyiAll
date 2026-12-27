@@ -23,249 +23,97 @@
         AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceType')) = 'EDHR_DEVIATION'
     </sql>
 
-    <sql id="signatureSources">
-            SELECT
-                CONVERT(CONCAT('FILE-', sig.id) USING utf8mb4) AS global_id,
-                CONVERT('FILE' USING utf8mb4) AS source_code,
-                CONVERT('文件' USING utf8mb4) AS source_label,
-                CONVERT('dcc_controlled_file_signature' USING utf8mb4) AS source_table,
-                sig.id AS source_record_id,
-                sig.controlled_file_id AS business_record_id,
-                CONVERT(COALESCE(file.file_number, CAST(sig.controlled_file_id AS CHAR)) USING utf8mb4) AS business_record_code,
-                CONVERT(COALESCE(file.title, file.file_name, CONCAT('文件ID ', sig.controlled_file_id)) USING utf8mb4) AS business_record_name,
-                sig.actor_id AS signer_user_id,
-                CONVERT(COALESCE(sig.actor_nickname_snapshot, sig.actor_username_snapshot, CAST(sig.actor_id AS CHAR)) USING utf8mb4) AS signer_name,
-                CONVERT(sig.actor_username_snapshot USING utf8mb4) AS actor_username_snapshot,
-                CONVERT(sig.actor_nickname_snapshot USING utf8mb4) AS actor_nickname_snapshot,
-                CONVERT(sig.actor_dept_name_snapshot USING utf8mb4) AS actor_dept_name_snapshot,
-                CONVERT(sig.actor_post_names_snapshot USING utf8mb4) AS actor_post_names_snapshot,
-                CONVERT(sig.actor_role_names_snapshot USING utf8mb4) AS actor_role_names_snapshot,
-                CONVERT(sig.action_type USING utf8mb4) AS action_code,
-                CONVERT(COALESCE(sig.meaning_label, sig.action_type) USING utf8mb4) AS action_label,
-                CONVERT(sig.meaning_code USING utf8mb4) AS meaning_code,
-                CONVERT(sig.meaning_label USING utf8mb4) AS meaning_label,
-                CONVERT(sig.comment USING utf8mb4) AS comment,
-                sig.signed_at AS signed_at,
-                NULL AS business_occurred_at,
-                CONVERT(sig.evidence_hash USING utf8mb4) AS evidence_hash,
-                CONVERT(sig.evidence_status USING utf8mb4) AS evidence_status,
-                sig.signature_image_id AS signature_image_id,
-                sig.signature_image_version_no AS signature_image_version_no,
-                sig.signature_image_file_id AS signature_image_file_id,
-                CONVERT(sig.signature_image_file_url USING utf8mb4) AS signature_image_file_url,
-                CONVERT(sig.signature_image_sha256 USING utf8mb4) AS signature_image_sha256,
-                CONVERT(sig.signature_image_content_type USING utf8mb4) AS signature_image_content_type,
-                sig.signature_image_file_size AS signature_image_file_size,
-                CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
-                CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
-                CONVERT('DccControlledFileDetail' USING utf8mb4) AS detail_route_name,
-                CONVERT(CONCAT('/dcc/controlled-file/detail/', sig.controlled_file_id,
-                    '?viewer=1&amp;from=signature-governance') USING utf8mb4) AS detail_path
-            FROM dcc_controlled_file_signature sig
-            LEFT JOIN dcc_controlled_file file
-              ON file.id = sig.controlled_file_id
-             AND file.deleted = b'0'
-            WHERE sig.deleted = b'0'
-              AND NOT EXISTS (
-                  SELECT 1 FROM system_electronic_signature signed_file
-                   WHERE signed_file.tenant_id = sig.tenant_id AND signed_file.deleted = b'0'
-                     AND signed_file.module_code = 'DCC' AND signed_file.subject_type = 'DCC_CONTROLLED_FILE'
-                     AND signed_file.actor_id = sig.actor_id AND signed_file.action_code = sig.action_type
-                     AND JSON_UNQUOTE(JSON_EXTRACT(signed_file.canonical_content_json, '$.controlledFileId')) = CAST(sig.controlled_file_id AS CHAR)
-                     AND JSON_UNQUOTE(JSON_EXTRACT(signed_file.canonical_content_json, '$.signatureImage.state')) = 'CAPTURED'
-                     AND sig.evidence_hash = CASE WHEN signed_file.node_code = 'DELAYED_EFFECTIVE_CONFIRM'
-                         THEN JSON_UNQUOTE(JSON_EXTRACT(signed_file.canonical_content_json, '$.derivedSignatureEvidence.evidenceHash'))
-                         ELSE JSON_UNQUOTE(JSON_EXTRACT(signed_file.canonical_content_json, '$.legacyEvidenceHash')) END
-              )
-            UNION ALL
-            SELECT
-                CONVERT(CONCAT('BATCH_RECORD-', sig.id) USING utf8mb4) AS global_id,
-                CONVERT('BATCH_RECORD' USING utf8mb4) AS source_code,
-                CONVERT('批记录' USING utf8mb4) AS source_label,
-                CONVERT('mes_pro_batch_record_execution_signature' USING utf8mb4) AS source_table,
-                sig.id AS source_record_id,
-                sig.execution_id AS business_record_id,
-                CONVERT(COALESCE(execution.execution_code, CAST(sig.execution_id AS CHAR)) USING utf8mb4) AS business_record_code,
-                CONVERT(COALESCE(execution.template_name, execution.work_order_code, execution.batch_code,
-                         CONCAT('批记录执行ID ', sig.execution_id)) USING utf8mb4) AS business_record_name,
-                sig.actor_id AS signer_user_id,
-                CONVERT(COALESCE(sig.actor_name, sig.actor_nickname_snapshot, sig.actor_username_snapshot,
-                         CAST(sig.actor_id AS CHAR)) USING utf8mb4) AS signer_name,
-                CONVERT(sig.actor_username_snapshot USING utf8mb4) AS actor_username_snapshot,
-                CONVERT(sig.actor_nickname_snapshot USING utf8mb4) AS actor_nickname_snapshot,
-                CONVERT(sig.actor_dept_name_snapshot USING utf8mb4) AS actor_dept_name_snapshot,
-                CONVERT(sig.actor_post_names_snapshot USING utf8mb4) AS actor_post_names_snapshot,
-                CONVERT(sig.actor_role_names_snapshot USING utf8mb4) AS actor_role_names_snapshot,
-                CONVERT(sig.action_type USING utf8mb4) AS action_code,
-                CONVERT(COALESCE(sig.approval_result, sig.action_type) USING utf8mb4) AS action_label,
-                CONVERT(sig.approval_result USING utf8mb4) AS meaning_code,
-                CONVERT(COALESCE(sig.approval_result, sig.reason, sig.action_type) USING utf8mb4) AS meaning_label,
-                CONVERT(COALESCE(sig.comment, sig.reason) USING utf8mb4) AS comment,
-                sig.signed_at AS signed_at,
-                NULL AS business_occurred_at,
-                CONVERT(COALESCE(sig.signature_challenge_hash, sig.field_audit_head_hash, sig.cell_values_hash,
-                         execution.cell_values_hash, execution.domain_trace_hash) USING utf8mb4) AS evidence_hash,
-                CONVERT(COALESCE(sig.snapshot_status, execution.domain_trace_status) USING utf8mb4) AS evidence_status,
-                NULL AS signature_image_id,
-                NULL AS signature_image_version_no,
-                NULL AS signature_image_file_id,
-                CONVERT(NULL USING utf8mb4) AS signature_image_file_url,
-                CONVERT(NULL USING utf8mb4) AS signature_image_sha256,
-                CONVERT(NULL USING utf8mb4) AS signature_image_content_type,
-                NULL AS signature_image_file_size,
-                CONVERT(NULL USING utf8mb4) AS signature_image_status_snapshot,
-                CONVERT(NULL USING utf8mb4) AS signature_image_verified_status,
-                CONVERT('MesProFeedbackEdhrSignatures' USING utf8mb4) AS detail_route_name,
-                CONVERT(CONCAT('/mes/pro/feedback/edhr-signatures?executionId=', sig.execution_id) USING utf8mb4) AS detail_path
-            FROM mes_pro_batch_record_execution_signature sig
-            LEFT JOIN mes_pro_batch_record_execution execution
-              ON execution.id = sig.execution_id
-             AND execution.deleted = b'0'
-            WHERE sig.deleted = b'0'
-            UNION ALL
-            SELECT
-                CONVERT(CONCAT('SHOWROOM-', sig.id) USING utf8mb4) AS global_id,
-                CONVERT('SHOWROOM' USING utf8mb4) AS source_code,
-                CONVERT('展厅' USING utf8mb4) AS source_label,
-                CONVERT('showroom_change_request_signature' USING utf8mb4) AS source_table,
-                sig.id AS source_record_id,
-                sig.change_request_id AS business_record_id,
-                CONVERT(CONCAT('SHOWROOM-', sig.change_request_id) USING utf8mb4) AS business_record_code,
-                CONVERT(CONCAT_WS(' / ', request.module_code, request.request_type, request.status) USING utf8mb4) AS business_record_name,
-                sig.actor_id AS signer_user_id,
-                CONVERT(CAST(sig.actor_id AS CHAR) USING utf8mb4) AS signer_name,
-                CONVERT(NULL USING utf8mb4) AS actor_username_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_nickname_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_dept_name_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_post_names_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_role_names_snapshot,
-                CONVERT(sig.action_type USING utf8mb4) AS action_code,
-                CONVERT(sig.action_type USING utf8mb4) AS action_label,
-                CONVERT(sig.approval_stage USING utf8mb4) AS meaning_code,
-                CONVERT(sig.approval_stage USING utf8mb4) AS meaning_label,
-                CONVERT(sig.comment USING utf8mb4) AS comment,
-                sig.signed_at AS signed_at,
-                sig.business_occurred_at AS business_occurred_at,
-                CONVERT(NULL USING utf8mb4) AS evidence_hash,
-                CONVERT(NULL USING utf8mb4) AS evidence_status,
-                NULL AS signature_image_id,
-                NULL AS signature_image_version_no,
-                NULL AS signature_image_file_id,
-                CONVERT(NULL USING utf8mb4) AS signature_image_file_url,
-                CONVERT(NULL USING utf8mb4) AS signature_image_sha256,
-                CONVERT(NULL USING utf8mb4) AS signature_image_content_type,
-                NULL AS signature_image_file_size,
-                CONVERT(NULL USING utf8mb4) AS signature_image_status_snapshot,
-                CONVERT(NULL USING utf8mb4) AS signature_image_verified_status,
-                CONVERT('ShowroomChangeRequestDetail' USING utf8mb4) AS detail_route_name,
-                CONVERT(CONCAT('/showroom/change-request/detail?id=', sig.change_request_id) USING utf8mb4) AS detail_path
-            FROM showroom_change_request_signature sig
-            LEFT JOIN showroom_change_request request
-              ON request.id = sig.change_request_id
-             AND request.deleted = b'0'
-            WHERE sig.deleted = b'0'
-            UNION ALL
-            SELECT
-                CONVERT(CONCAT(sig.module_code, '-', sig.id) USING utf8mb4) AS global_id,
-                CONVERT(sig.module_code USING utf8mb4) AS source_code,
-                CONVERT(CASE
-                    WHEN sig.module_code = 'BPM' THEN 'BPM审批'
-                    WHEN sig.module_code = 'MES_FEEDBACK' THEN '报工审批'
-                    ELSE sig.module_code
-                END USING utf8mb4) AS source_label,
-                CONVERT('bpm_approval_signature_record' USING utf8mb4) AS source_table,
-                sig.id AS source_record_id,
-                CASE
-                    WHEN sig.module_code = 'MES_FEEDBACK'
-                     AND sig.source_task_id REGEXP '^[0-9]+$'
-                    THEN CAST(sig.source_task_id AS UNSIGNED)
-                    ELSE NULL
-                END AS business_record_id,
-                CONVERT(COALESCE(sig.business_key, sig.process_instance_id, sig.source_task_id,
-                         CONCAT(sig.module_code, '-', sig.id)) USING utf8mb4) AS business_record_code,
-                CONVERT(CASE
-                    WHEN sig.module_code = 'BPM' THEN CONCAT('BPM审批 ', COALESCE(sig.process_instance_id, sig.source_task_id, sig.business_key, sig.id))
-                    WHEN sig.module_code = 'MES_FEEDBACK' THEN CONCAT('生产报工审批 ', COALESCE(sig.source_task_id, sig.business_key, sig.id))
-                    ELSE CONCAT(sig.module_code, ' 审批')
-                END USING utf8mb4) AS business_record_name,
-                sig.signer_user_id AS signer_user_id,
-                CONVERT(COALESCE(sys_user.nickname, CAST(sig.signer_user_id AS CHAR)) USING utf8mb4) AS signer_name,
-                CONVERT(NULL USING utf8mb4) AS actor_username_snapshot,
-                CONVERT(sys_user.nickname USING utf8mb4) AS actor_nickname_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_dept_name_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_post_names_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_role_names_snapshot,
-                CONVERT(sig.review_result USING utf8mb4) AS action_code,
-                CONVERT(CASE
-                    WHEN sig.review_result = 'APPROVE' THEN '审批通过'
-                    WHEN sig.review_result = 'REJECT' THEN '审批驳回'
-                    ELSE sig.review_result
-                END USING utf8mb4) AS action_label,
-                CONVERT(sig.review_result USING utf8mb4) AS meaning_code,
-                CONVERT(CASE
-                    WHEN sig.password_verified = b'1' THEN '电子签名密码已验证'
-                    ELSE '电子签名密码未验证'
-                END USING utf8mb4) AS meaning_label,
-                CONVERT(sig.reason USING utf8mb4) AS comment,
-                sig.signed_at AS signed_at,
-                NULL AS business_occurred_at,
-                CONVERT(NULL USING utf8mb4) AS evidence_hash,
-                CONVERT(CASE
-                    WHEN sig.password_verified = b'1' THEN 'PASSWORD_VERIFIED'
-                    ELSE 'PASSWORD_NOT_VERIFIED'
-                END USING utf8mb4) AS evidence_status,
-                sig.signature_image_id AS signature_image_id,
-                sig.signature_image_version_no AS signature_image_version_no,
-                sig.signature_image_file_id AS signature_image_file_id,
-                CONVERT(sig.signature_image_file_url USING utf8mb4) AS signature_image_file_url,
-                CONVERT(sig.signature_image_sha256 USING utf8mb4) AS signature_image_sha256,
-                CONVERT(sig.signature_image_content_type USING utf8mb4) AS signature_image_content_type,
-                sig.signature_image_file_size AS signature_image_file_size,
-                CONVERT(sig.signature_image_status_snapshot USING utf8mb4) AS signature_image_status_snapshot,
-                CONVERT(sig.signature_image_verified_status USING utf8mb4) AS signature_image_verified_status,
-                CONVERT(CASE
-                    WHEN sig.module_code = 'BPM' THEN 'BpmProcessInstanceDetail'
-                    WHEN sig.module_code = 'MES_FEEDBACK' THEN 'MesProFeedback'
-                    ELSE NULL
-                END USING utf8mb4) AS detail_route_name,
-                CONVERT(CASE
-                    WHEN sig.module_code = 'BPM' THEN CONCAT('/bpm/process-instance/detail?id=', sig.process_instance_id, '&amp;taskId=', sig.source_task_id)
-                    WHEN sig.module_code = 'MES_FEEDBACK' THEN CONCAT('/mes/pro/feedback?feedbackId=', sig.source_task_id)
-                    ELSE NULL
-                END USING utf8mb4) AS detail_path
-            FROM bpm_approval_signature_record sig
-            LEFT JOIN system_users sys_user
-              ON sys_user.id = sig.signer_user_id
-             AND sys_user.deleted = b'0'
-            WHERE sig.deleted = b'0'
-            UNION ALL
+    <sql id="batchRecordSubject">
+        sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD'
+        AND sig.action_code IN ('SUBMIT','FORM_REVIEW','FIELD_CHANGE','REVIEW_APPROVE','APPROVE','REJECT','ARCHIVE_SEAL','RECORD_CHANGE_REQUEST')
+        AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')) REGEXP '^[1-9][0-9]*$'
+    </sql>
+
+    <sql id="mesCorrectionSubject">
+        sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD'
+        AND sig.action_code IN ('FIELD_CHANGE', 'PQC_PATROL_ROUND_CORRECTION')
+        AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')) = '0'
+    </sql>
+
+    <sql id="workOrderAbnormalSubject">
+        sig.module_code = 'MES_WORK_ORDER' AND sig.subject_type = 'WORK_ORDER_ABNORMAL'
+        AND sig.action_code = 'CLOSE_WORK_ORDER_ABNORMAL'
+    </sql>
+
+    <sql id="releaseRehearsalSubject">
+        sig.module_code = 'MES' AND sig.subject_type = 'MES_RELEASE_REHEARSAL'
+        AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.rehearsalOnly')) = 'true'
+    </sql>
+
+    <sql id="signatureFacts">
             SELECT
                 CONVERT(CONCAT('UNIFIED-', sig.id) USING utf8mb4) AS global_id,
-                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN 'FILE' ELSE sig.module_code END USING utf8mb4) AS source_code,
-                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN '文件' WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN '展厅' WHEN sig.module_code = 'MES' THEN '生产签名' WHEN sig.module_code = 'BPM' THEN '审批' ELSE '统一签名' END USING utf8mb4) AS source_label,
+                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN 'FILE'
+                    WHEN <include refid="batchRecordSubject" /> THEN 'BATCH_RECORD' ELSE sig.module_code END USING utf8mb4) AS source_code,
+                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN '文件' WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN '展厅'
+                    WHEN <include refid="batchRecordSubject" /> THEN '批记录'
+                    WHEN sig.module_code = 'MES_WORK_ORDER' THEN '工单异常'
+                    WHEN sig.module_code = 'MES' THEN '生产签名' WHEN sig.module_code = 'BPM' THEN '审批' ELSE '统一签名' END USING utf8mb4) AS source_label,
                 CONVERT('system_electronic_signature' USING utf8mb4) AS source_table,
                 sig.id AS source_record_id,
                 CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.controlledFileId')), 'null') AS UNSIGNED) WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN CAST(sig.subject_id AS UNSIGNED) WHEN <include refid="nonconformanceReviewSubject" /> THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null') AS UNSIGNED)
                     WHEN <include refid="linkedMesSubject" /> THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null') AS UNSIGNED)
+                    WHEN <include refid="workOrderAbnormalSubject" />
+                        THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.abnormalId')), 'null') AS UNSIGNED)
+                    WHEN <include refid="releaseRehearsalSubject" /> THEN CAST(sig.subject_id AS UNSIGNED)
                     WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.identity.ownerCode')), 'null') = 'EDHR' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null') REGEXP '^[1-9][0-9]*$' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.workTask.batchExecutionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null') AS UNSIGNED) WHEN sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null') AS UNSIGNED) ELSE NULL END AS business_record_id,
-                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN doc.file_number WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN CONCAT('SHOWROOM-', sig.subject_id) WHEN <include refid="nonconformanceReviewSubject" /> THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null')
+                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.derivedSignatureEvidence.fileNumberSnapshot')), 'null') WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN CONCAT('SHOWROOM-', sig.subject_id) WHEN <include refid="nonconformanceReviewSubject" /> THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null')
                     WHEN <include refid="linkedMesSubject" /> THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null')
+                    WHEN <include refid="batchRecordSubject" /> THEN batch_execution.execution_code
+                    <!-- 零执行编号的现场更正只签署变更摘要，编码后的签署对象不是业务编号。 -->
+                    WHEN <include refid="mesCorrectionSubject" /> THEN NULL
+                    WHEN <include refid="workOrderAbnormalSubject" /> THEN NULL
+                    WHEN <include refid="releaseRehearsalSubject" />
+                        THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.application.workOrderCode')), 'null')
                     WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.identity.ownerCode')), 'null') = 'EDHR' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.release.batch.batchCode')), 'null') WHEN sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null') WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' THEN NULL ELSE sig.subject_id END USING utf8mb4) AS business_record_code,
-                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN doc.title WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN CONCAT_WS(' / ', JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.moduleCode')), JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.requestType'))) WHEN <include refid="nonconformanceReviewSubject" /> THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')), 'null')
-                    WHEN <include refid="linkedMesSubject" /> THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')), 'null')
+                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.derivedSignatureEvidence.fileTitleSnapshot')), 'null') WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN CONCAT_WS(' / ', JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.moduleCode')), JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.requestType'))) WHEN <include refid="nonconformanceReviewSubject" /> THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')), 'null')
+                    WHEN <include refid="linkedMesSubject" /> THEN
+                        CASE
+                            WHEN sig.action_code = 'PRODUCTION_SUBMIT'
+                                AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceType')) = 'MES_PRODUCTION_SUBMISSION'
+                                THEN '生产报工'
+                            WHEN sig.action_code = 'TEAM_LEADER_REVIEW'
+                                AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceType')) = 'PROCESS_POOL_EVENT'
+                                AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalResult')) IN ('APPROVED','REJECTED')
+                                THEN CASE JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalResult'))
+                                    WHEN 'APPROVED' THEN '更正后组长复核通过'
+                                    WHEN 'REJECTED' THEN '更正后组长复核驳回' END
+                            ELSE NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')), 'null')
+                        END
+                    WHEN <include refid="mesCorrectionSubject" />
+                        THEN CASE WHEN sig.action_code = 'FIELD_CHANGE' THEN '现场记录更正' ELSE '巡检轮次更正' END
+                    WHEN <include refid="workOrderAbnormalSubject" /> THEN '工单异常处置'
+                    WHEN <include refid="releaseRehearsalSubject" /> THEN sig.meaning_label
                     WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.identity.ownerCode')), 'null') = 'EDHR' THEN 'eDHR上市放行' WHEN sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')), 'null') WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' THEN COALESCE(NULLIF(CONCAT_WS(' · ', NULLIF(approval_process.NAME_, ''), NULLIF(approval_task.NAME_, '')), ''), '审批任务（未记录业务名称）') ELSE sig.subject_type END USING utf8mb4) AS business_record_name,
                 sig.actor_id AS signer_user_id,
+                JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.signatureIdentity.domain')) AS signer_domain,
                 CONVERT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.signatureIdentity.displayName')), 'null') USING utf8mb4) AS signer_name,
-                CONVERT(NULL USING utf8mb4) AS actor_username_snapshot,
+                CONVERT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.fileSigner.signerUsername')), 'null') USING utf8mb4) AS actor_username_snapshot,
                 CONVERT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.signatureIdentity.displayName')), 'null') USING utf8mb4) AS actor_nickname_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_dept_name_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_post_names_snapshot,
-                CONVERT(NULL USING utf8mb4) AS actor_role_names_snapshot,
+                CONVERT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.fileSigner.signerDeptName')), 'null') USING utf8mb4) AS actor_dept_name_snapshot,
+                CONVERT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.fileSigner.signerPostNames')), 'null') USING utf8mb4) AS actor_post_names_snapshot,
+                CONVERT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.fileSigner.signerRoleNames')), 'null') USING utf8mb4) AS actor_role_names_snapshot,
                 CONVERT(sig.action_code USING utf8mb4) AS action_code,
                 CONVERT(sig.meaning_label USING utf8mb4) AS action_label,
-                CONVERT(sig.meaning_code USING utf8mb4) AS meaning_code,
-                CONVERT(sig.meaning_label USING utf8mb4) AS meaning_label,
-                CONVERT(sig.reason USING utf8mb4) AS comment,
+                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE'
+                    THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.meaningCode')), 'null')
+                    ELSE sig.meaning_code END USING utf8mb4) AS meaning_code,
+                CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE'
+                    THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.fileSigner.meaningLabel')), 'null')
+                    ELSE sig.meaning_label END USING utf8mb4) AS meaning_label,
+                CONVERT(CASE
+                    WHEN sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD'
+                        AND sig.action_code IN ('APPROVE', 'REVIEW_APPROVE', 'PQC_RELEASE')
+                        AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.opinionSource')) = 'SYSTEM'
+                        THEN NULL
+                    WHEN <include refid="releaseRehearsalSubject" />
+                        THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalOpinion')), '')
+                    ELSE sig.reason END USING utf8mb4) AS comment,
                 sig.signed_at AS signed_at,
                 sig.business_occurred_at AS business_occurred_at,
                 CONVERT(sig.evidence_hash USING utf8mb4) AS evidence_hash,
@@ -281,14 +129,16 @@
                 CONVERT(CASE WHEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.signatureImage.state')), 'null') = 'CAPTURED' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.signatureImage.snapshot.verifiedStatus')), 'null') ELSE NULL END USING utf8mb4) AS signature_image_verified_status,
                 CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN 'DccControlledFileDetail' WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN 'ShowroomChangeRequestDetail' WHEN <include refid="nonconformanceReviewSubject" /> THEN 'MesProFeedbackEdhrNonconformanceReview'
                     WHEN <include refid="deviationSubject" /> THEN 'MesProEdhrDeviationResponsibilityDetail'
-                    WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.identity.ownerCode')), 'null') = 'EDHR' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null') REGEXP '^[1-9][0-9]*$' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.workTask.batchExecutionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN 'MesProEdhrBatchExecutionActiveOrderDetail' WHEN sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD' AND sig.action_code IN ('SUBMIT','FORM_REVIEW','FIELD_CHANGE','REVIEW_APPROVE','APPROVE','REJECT','ARCHIVE_SEAL') AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN 'MesProFeedbackEdhrSignatures' ELSE NULL END USING utf8mb4) AS detail_route_name,
+                    WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.identity.ownerCode')), 'null') = 'EDHR' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null') REGEXP '^[1-9][0-9]*$' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.workTask.batchExecutionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN 'MesProEdhrBatchExecutionActiveOrderDetail' WHEN <include refid="batchRecordSubject" /> THEN 'MesProFeedbackEdhrSignatures' ELSE NULL END USING utf8mb4) AS detail_route_name,
                 CONVERT(CASE WHEN sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE' THEN CONCAT('/dcc/controlled-file/detail/', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.controlledFileId')), 'null'), '?viewer=1&amp;from=signature-governance') WHEN sig.module_code = 'SHOWROOM' AND sig.subject_type = 'SHOWROOM_CHANGE_REQUEST' THEN CONCAT('/showroom/change-request/detail?id=', sig.subject_id) WHEN <include refid="nonconformanceReviewSubject" /> THEN CONCAT('/mes/pro/feedback/edhr-nonconformance-review?reviewId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null'), '&amp;from=signature-governance')
                     WHEN <include refid="deviationSubject" /> THEN CONCAT('/mes/pro/feedback/edhr-deviation/detail?deviationId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null'))
-                    WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.identity.ownerCode')), 'null') = 'EDHR' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null') REGEXP '^[1-9][0-9]*$' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.workTask.batchExecutionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN CONCAT('/mes/pro/feedback/edhr-batch-execution/active-order-detail?activeOrderId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null'), '&amp;batchExecutionId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.workTask.batchExecutionId')), 'null')) WHEN sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD' AND sig.action_code IN ('SUBMIT','FORM_REVIEW','FIELD_CHANGE','REVIEW_APPROVE','APPROVE','REJECT','ARCHIVE_SEAL') AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN CONCAT('/mes/pro/feedback/edhr-signatures?executionId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null')) ELSE NULL END USING utf8mb4) AS detail_path
+                    WHEN sig.module_code = 'BPM' AND sig.subject_type = 'BPM_APPROVAL_TASK' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.identity.ownerCode')), 'null') = 'EDHR' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null') REGEXP '^[1-9][0-9]*$' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.workTask.batchExecutionId')), 'null') REGEXP '^[1-9][0-9]*$' THEN CONCAT('/mes/pro/feedback/edhr-batch-execution/active-order-detail?activeOrderId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.finalization.origin.activeOrderId')), 'null'), '&amp;batchExecutionId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalContent.workTask.batchExecutionId')), 'null')) WHEN <include refid="batchRecordSubject" /> THEN CONCAT('/mes/pro/feedback/edhr-signatures?executionId=', NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId')), 'null')) ELSE NULL END USING utf8mb4) AS detail_path
             FROM system_electronic_signature sig
-            LEFT JOIN dcc_controlled_file doc ON sig.module_code = 'DCC' AND sig.subject_type = 'DCC_CONTROLLED_FILE'
-              AND doc.tenant_id = sig.tenant_id AND doc.deleted = b'0'
-              AND doc.id = CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.controlledFileId')), 'null') AS UNSIGNED)
+            <!-- 正式表单签名只按明确执行身份读取业务编号。缺少同租户有效执行时保留签名行，不以内部 ID 代替编号。 -->
+            LEFT JOIN mes_pro_batch_record_execution batch_execution
+              ON <include refid="batchRecordSubject" />
+             AND batch_execution.tenant_id = sig.tenant_id AND batch_execution.deleted = b'0'
+             AND CAST(batch_execution.id AS CHAR) = JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.executionId'))
             <!-- 只按签名快照中的明确流程/任务身份读取名称；不把subject_id或businessKey当业务编号。
                  租户与字节级身份同时匹配，签名原文及存储记录保持不变。 -->
             LEFT JOIN ACT_HI_PROCINST approval_process
@@ -305,129 +155,130 @@
     <select id="selectSignatureRecordPage"
             resultType="cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO">
         SELECT
-            merged.global_id,
-            merged.source_code,
-            merged.source_label,
-            merged.source_table,
-            merged.source_record_id,
-            merged.business_record_id,
-            merged.business_record_code,
-            merged.business_record_name,
-            merged.signer_user_id,
-            merged.signer_name,
-            merged.actor_username_snapshot,
-            merged.actor_nickname_snapshot,
-            merged.actor_dept_name_snapshot,
-            merged.actor_post_names_snapshot,
-            merged.actor_role_names_snapshot,
-            merged.action_code,
-            merged.action_label,
-            merged.meaning_code,
-            merged.meaning_label,
-            merged.comment,
-            merged.signed_at,
-            merged.business_occurred_at,
-            merged.evidence_hash,
-            merged.evidence_status,
-            merged.signature_image_id,
-            merged.signature_image_version_no,
-            merged.signature_image_file_id,
-            merged.signature_image_file_url,
-            merged.signature_image_sha256,
-            merged.signature_image_content_type,
-            merged.signature_image_file_size,
-            merged.signature_image_status_snapshot,
-            merged.signature_image_verified_status,
-            merged.detail_route_name,
-            merged.detail_path
+            fact.global_id,
+            fact.source_code,
+            fact.source_label,
+            fact.source_table,
+            fact.source_record_id,
+            fact.business_record_id,
+            fact.business_record_code,
+            fact.business_record_name,
+            fact.signer_user_id,
+            fact.signer_name,
+            fact.actor_username_snapshot,
+            fact.actor_nickname_snapshot,
+            fact.actor_dept_name_snapshot,
+            fact.actor_post_names_snapshot,
+            fact.actor_role_names_snapshot,
+            fact.action_code,
+            fact.action_label,
+            fact.meaning_code,
+            fact.meaning_label,
+            fact.comment,
+            fact.signed_at,
+            fact.business_occurred_at,
+            fact.evidence_hash,
+            fact.evidence_status,
+            fact.signature_image_id,
+            fact.signature_image_version_no,
+            fact.signature_image_file_id,
+            fact.signature_image_file_url,
+            fact.signature_image_sha256,
+            fact.signature_image_content_type,
+            fact.signature_image_file_size,
+            fact.signature_image_status_snapshot,
+            fact.signature_image_verified_status,
+            fact.detail_route_name,
+            fact.detail_path
         FROM (
-            <include refid="signatureSources" />
-        ) merged
+            <include refid="signatureFacts" />
+        ) fact
         <where>
             <if test="reqVO.sourceCodes != null and reqVO.sourceCodes.size() > 0">
-                AND merged.source_code IN
+                AND fact.source_code IN
                 <foreach collection="reqVO.sourceCodes" item="sourceCode" open="(" separator="," close=")">
                     #{sourceCode}
                 </foreach>
             </if>
             <if test="reqVO.keyword != null and reqVO.keyword != ''">
                 AND (
-                    merged.global_id LIKE CONCAT('%', #{reqVO.keyword}, '%')
-                    OR merged.business_record_code LIKE CONCAT('%', #{reqVO.keyword}, '%')
-                    OR merged.business_record_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                    fact.global_id LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                    OR fact.business_record_code LIKE CONCAT('%', #{reqVO.keyword}, '%')
+                    OR fact.business_record_name LIKE CONCAT('%', #{reqVO.keyword}, '%')
                 )
             </if>
             <if test="reqVO.signatureId != null and reqVO.signatureId != ''">
-                AND merged.source_record_id = CAST(#{reqVO.signatureId} AS UNSIGNED)
+                AND fact.source_record_id = CAST(#{reqVO.signatureId} AS UNSIGNED)
             </if>
             <if test="reqVO.signerUserId != null">
-                AND merged.signer_user_id = #{reqVO.signerUserId}
+                AND fact.signer_domain = 'SYSTEM_USER' AND fact.signer_user_id = #{reqVO.signerUserId}
             </if>
             <if test="reqVO.signerKeyword != null and reqVO.signerKeyword != ''">
                 AND (
-                    merged.signer_name LIKE CONCAT('%', #{reqVO.signerKeyword}, '%')
-                    OR merged.actor_username_snapshot LIKE CONCAT('%', #{reqVO.signerKeyword}, '%')
-                    OR merged.actor_nickname_snapshot LIKE CONCAT('%', #{reqVO.signerKeyword}, '%')
+                    fact.signer_name LIKE CONCAT('%', #{reqVO.signerKeyword}, '%')
+                    OR fact.actor_username_snapshot LIKE CONCAT('%', #{reqVO.signerKeyword}, '%')
+                    OR fact.actor_nickname_snapshot LIKE CONCAT('%', #{reqVO.signerKeyword}, '%')
                 )
             </if>
             <if test="reqVO.actionCode != null and reqVO.actionCode != ''">
-                AND merged.action_code = #{reqVO.actionCode}
+                AND fact.action_code = #{reqVO.actionCode}
             </if>
             <if test="reqVO.evidenceHash != null and reqVO.evidenceHash != ''">
-                AND merged.evidence_hash LIKE CONCAT('%', #{reqVO.evidenceHash}, '%')
+                AND fact.evidence_hash LIKE CONCAT('%', #{reqVO.evidenceHash}, '%')
             </if>
             <if test="reqVO.signedAt != null and reqVO.signedAt.length == 2">
-                AND merged.signed_at BETWEEN #{reqVO.signedAt[0]} AND #{reqVO.signedAt[1]}
+                AND fact.signed_at &gt;= #{reqVO.signedAt[0]}
+                AND fact.signed_at &lt; DATE_ADD(#{reqVO.signedAt[1]}, INTERVAL 1 SECOND)
             </if>
             <if test="reqVO.businessOccurredAt != null and reqVO.businessOccurredAt.length == 2">
-                AND merged.business_occurred_at BETWEEN #{reqVO.businessOccurredAt[0]} AND #{reqVO.businessOccurredAt[1]}
+                AND fact.business_occurred_at BETWEEN #{reqVO.businessOccurredAt[0]} AND #{reqVO.businessOccurredAt[1]}
             </if>
         </where>
-        ORDER BY merged.signed_at DESC, merged.source_record_id DESC
+        ORDER BY fact.signed_at DESC, fact.source_record_id DESC
     </select>
 
     <select id="selectSignatureRecordByGlobalId"
             resultType="cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO">
         SELECT
-            merged.global_id,
-            merged.source_code,
-            merged.source_label,
-            merged.source_table,
-            merged.source_record_id,
-            merged.business_record_id,
-            merged.business_record_code,
-            merged.business_record_name,
-            merged.signer_user_id,
-            merged.signer_name,
-            merged.actor_username_snapshot,
-            merged.actor_nickname_snapshot,
-            merged.actor_dept_name_snapshot,
-            merged.actor_post_names_snapshot,
-            merged.actor_role_names_snapshot,
-            merged.action_code,
-            merged.action_label,
-            merged.meaning_code,
-            merged.meaning_label,
-            merged.comment,
-            merged.signed_at,
-            merged.business_occurred_at,
-            merged.evidence_hash,
-            merged.evidence_status,
-            merged.signature_image_id,
-            merged.signature_image_version_no,
-            merged.signature_image_file_id,
-            merged.signature_image_file_url,
-            merged.signature_image_sha256,
-            merged.signature_image_content_type,
-            merged.signature_image_file_size,
-            merged.signature_image_status_snapshot,
-            merged.signature_image_verified_status,
-            merged.detail_route_name,
-            merged.detail_path
+            fact.global_id,
+            fact.source_code,
+            fact.source_label,
+            fact.source_table,
+            fact.source_record_id,
+            fact.business_record_id,
+            fact.business_record_code,
+            fact.business_record_name,
+            fact.signer_user_id,
+            fact.signer_name,
+            fact.actor_username_snapshot,
+            fact.actor_nickname_snapshot,
+            fact.actor_dept_name_snapshot,
+            fact.actor_post_names_snapshot,
+            fact.actor_role_names_snapshot,
+            fact.action_code,
+            fact.action_label,
+            fact.meaning_code,
+            fact.meaning_label,
+            fact.comment,
+            fact.signed_at,
+            fact.business_occurred_at,
+            fact.evidence_hash,
+            fact.evidence_status,
+            fact.signature_image_id,
+            fact.signature_image_version_no,
+            fact.signature_image_file_id,
+            fact.signature_image_file_url,
+            fact.signature_image_sha256,
+            fact.signature_image_content_type,
+            fact.signature_image_file_size,
+            fact.signature_image_status_snapshot,
+            fact.signature_image_verified_status,
+            fact.detail_route_name,
+            fact.detail_path
         FROM (
-            <include refid="signatureSources" />
-        ) merged
-        WHERE merged.global_id = #{globalId}
+            <include refid="signatureFacts" />
+        ) fact
+        WHERE fact.global_id = #{globalId}
         LIMIT 1
     </select>
 

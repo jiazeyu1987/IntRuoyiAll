@@ -70,5 +70,8 @@ public class DccControlledFileSignatureExportSummaryRespVO {
 
         @Schema(description = "签名时间")
         private LocalDateTime signedAt;
+
+        @Schema(description = "实际完成时间（北京时间），签名人可选")
+        private LocalDateTime businessOccurredAt;
     }
 }

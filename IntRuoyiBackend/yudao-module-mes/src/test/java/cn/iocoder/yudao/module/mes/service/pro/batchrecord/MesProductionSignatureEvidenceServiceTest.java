@@ -89,7 +89,21 @@ class MesProductionSignatureEvidenceServiceTest {
         clearInvocations(signatures, audits, events);
         assertTrue(service.isValidForEvent(event));
         verifyNoInteractions(signatures, audits);
+        verify(projections).selectSimulationActivity(1101L);
+        verify(projections, never()).selectById(any());
         verify(events, never()).updateById(any(MesProProcessPoolEventDO.class));
+    }
+
+    @Test void formalEvidenceWithTheSameIdCannotReplaceMissingSimulationActivity() {
+        simulationFixture();
+        when(projections.selectSimulationActivity(1101L)).thenReturn(null);
+        when(projections.selectById(1101L)).thenReturn(profileProjection());
+        stubUnified(CONTEXT, 2101L);
+        clearInvocations(signatures, audits);
+        assertThrows(ServiceException.class, () -> service.isValidForEvent(event));
+        verify(projections).selectSimulationActivity(1101L);
+        verify(projections, never()).selectById(any());
+        verifyNoInteractions(signatures, audits);
     }
 
     @Test void formalPayloadMayExplicitlyDisableSimulationWithoutChangingFormalValidation() {
@@ -181,7 +195,9 @@ class MesProductionSignatureEvidenceServiceTest {
 
     @Test void nonFormalSimulationSignatureCannotAuthenticateAFormalSubmission() {
         simulationFixture();
+        clearInvocations(projections);
         assertThrows(ServiceException.class, () -> service.snapshotForSubmission(2101L, 1101L, CONTEXT));
+        verifyNoInteractions(projections);
     }
 
     private MesProBatchRecordExecutionSignatureDO simulationFixture() {
@@ -209,7 +225,7 @@ class MesProductionSignatureEvidenceServiceTest {
                 .reviewSourceType("MES_ACTIVE_ORDER_SIMULATION").reviewSourceId(10L)
                 .reviewSourceName(sourceName).comment(sourceName).actorUsernameSnapshot("TEST-2101")
                 .actorNicknameSnapshot("模拟员工").signaturePurpose("一线生产报工提交").build();
-        when(projections.selectById(1101L)).thenReturn(projection); when(signatures.getById(1101L)).thenReturn(null);
+        when(projections.selectSimulationActivity(1101L)).thenReturn(projection); when(signatures.getById(1101L)).thenReturn(null);
         return projection;
     }
 
@@ -378,7 +394,7 @@ class MesProductionSignatureEvidenceServiceTest {
                 "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD", evidence.contentHash(), evidence.evidenceHash(), evidence.algorithm(),
                 evidence.keyVersion(), evidence.policyVersion(), evidence.verificationStatus(), evidence.processInstanceId(),
                 evidence.taskId(), evidence.nodeCode(), evidence.nodeOrder(), content.toJSONString(), evidence.beforeContentJson(),
-                evidence.afterContentJson(), evidence.fieldDiffJson(), "临时员工", evidence.timeZone());
+                evidence.afterContentJson(), evidence.fieldDiffJson(), "临时员工", evidence.timeZone(), evidence.businessOccurredAt(), evidence.evidenceFormatVersion());
         when(signatures.getById(1101L)).thenReturn(profile);
         signatureAudit = signatureAudit(profile);
         productionAudit.setPerformedByJson(JsonUtils.toJsonString(Map.of("actorId", 2101L, "actorType", "MES_EMPLOYEE_PROFILE")));
@@ -396,6 +412,8 @@ class MesProductionSignatureEvidenceServiceTest {
     }
 
     @Test void numericCollisionInLegacyTableDoesNotChangeUnifiedAuthority() {
+        when(projections.selectSimulationActivity(1101L)).thenReturn(MesProBatchRecordExecutionSignatureDO.builder()
+                .id(1101L).signatureMode("SIMULATION_SESSION").passwordVerified(false).build());
         String snapshot = service.snapshotForSubmission(2101L, 1101L, CONTEXT);
         assertEquals("UNIFIED_SYSTEM_USER", JsonUtils.parseObject(snapshot, Map.class).get("authority"));
         verifyNoInteractions(projections);
@@ -495,7 +513,7 @@ class MesProductionSignatureEvidenceServiceTest {
                 evidence.contentHash(), evidence.evidenceHash(), evidence.algorithm(), evidence.keyVersion(),
                 evidence.policyVersion(), evidence.verificationStatus(), evidence.processInstanceId(), evidence.taskId(),
                 evidence.nodeCode(), evidence.nodeOrder(), canonical, evidence.beforeContentJson(), evidence.afterContentJson(),
-                evidence.fieldDiffJson(), evidence.actorDisplayName(), evidence.timeZone());
+                evidence.fieldDiffJson(), evidence.actorDisplayName(), evidence.timeZone(), evidence.businessOccurredAt(), evidence.evidenceFormatVersion());
     }
 
     private static GxpAuditEventDO profileAudit(MesProBatchRecordExecutionSignatureDO projection) {

@@ -871,8 +871,11 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `meaning_label` VARCHAR(128) NULL,
   `signature_mode` VARCHAR(32) NOT NULL,
   `password_verified` TINYINT NOT NULL DEFAULT 0,
-  `comment` VARCHAR(500) NULL,
+  `comment` VARCHAR(4000) NULL,
   `signed_at` TIMESTAMP(6) NULL,
+  business_occurred_at TIMESTAMP NULL,
+  assignment_payload_hash VARCHAR(64) NULL,
+  relation_payload_hash VARCHAR(64) NULL,
   `selected_effective_time` TIMESTAMP(6) NULL,
   `attribute_round` INT NULL,
   `source_file_id` BIGINT NULL,
@@ -905,6 +908,9 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 );
+
+-- H2 fixtures populate the backing table. Production reads these facts from the unified signature view.
+CREATE VIEW IF NOT EXISTS dcc_file_signature_fact AS SELECT * FROM dcc_controlled_file_signature;
 
 CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_failure_audit` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
@@ -2709,7 +2715,7 @@ CREATE TABLE IF NOT EXISTS `dcc_registration_certificate_access_request` (
   `completed_at` DATETIME NULL,
   `withdrawn_at` DATETIME NULL,
   `withdraw_reason` VARCHAR(512) NULL,
-  `reject_reason` VARCHAR(512) NULL,
+  `reject_reason` VARCHAR(1000) NULL,
   `detail_json` VARCHAR(8000) NOT NULL,
   `creator` VARCHAR(64) DEFAULT '',
   `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

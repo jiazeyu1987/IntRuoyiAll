@@ -340,6 +340,37 @@ class MesTeamLeaderSubmissionReviewServiceTest {
     }
 
     @Test
+    void pqcReviewReplayRequiresSignedReceiptWithSameTimeAndZone() {
+        var review = existingApprovedReview();
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event());
+        when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(review);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        try {
+            request.addHeader("X-Signature-Business-Time", "2026-01-01T08:00:00");
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(request));
+            String signed = "{\"businessOccurredAt\":\"2026-01-01T08:00:00\",\"businessTimeZone\":\"Asia/Shanghai\"}";
+            review.setReviewSignatureSnapshotJson(signed);
+            assertEquals(7004L, service.reviewSubmission(displayed(reviewReq())));
+            for (String stored : new String[]{null, "{}", signed.replace("Asia/Shanghai", "UTC"),
+                    signed.replace("08:00:00", "08:00:01")}) {
+                review.setReviewSignatureSnapshotJson(stored);
+                assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            }
+            review.setReviewSignatureSnapshotJson(signed);
+            request.removeHeader("X-Signature-Business-Time");
+            assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            review.setReviewSignatureSnapshotJson("{}").setReviewSignatureId(null);
+            assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+            org.mockito.Mockito.verifyNoInteractions(signatureService, processInspectionAggregationService);
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(attributes);
+        }
+    }
+
+    @Test
     void shouldReviewSignedCorrectionAfterRejectedPqcWithoutDeletingOldReview() {
         MesProProcessPoolEventDO corrected = event().setRawPayload(
                 "{\"outputQuantity\":11,\"supersededReviewId\":7000}");
@@ -780,6 +811,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         return MesProcessPoolSubmissionReviewDO.builder().reviewRound(0)
                 .id(7004L)
                 .eventId(1001L)
+                .reviewSignatureId(9101L).reviewSignatureUserId(3001L).reviewSignatureSnapshotJson("{}")
                 .leaderUserId(3001L)
                 .leaderType(MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC)
                 .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED)

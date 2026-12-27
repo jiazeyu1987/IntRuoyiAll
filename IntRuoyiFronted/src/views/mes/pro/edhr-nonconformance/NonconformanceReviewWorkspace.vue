@@ -88,12 +88,6 @@
               <el-input :model-value="opinion" type="textarea" :rows="5" resize="vertical" placeholder="请输入评审意见" data-edhr-ncr-review-opinion @update:model-value="emit('update:opinion', $event)" />
             </el-form-item>
           </section>
-          <section class="ncr-workspace__card">
-            <h3>电子签名</h3>
-            <el-form-item label-width="0" required :error="errors.signature">
-              <SignatureCredentialInput :key="review.id" :signature="signatureSession" :model-value="signature" :disabled="busy" role="group" aria-label="电子签名" data-edhr-ncr-signature-password @update:model-value="emit('update:signature', $event)" />
-            </el-form-item>
-          </section>
         </el-form>
 
         <template v-else>
@@ -118,11 +112,27 @@
     <footer class="ncr-workspace__footer">
       <span class="ncr-workspace__hint" role="status">{{ uploadingCount ? `正在上传 ${uploadingCount} 份材料，请稍候` : editable ? '请核对评审材料与意见，并使用本人凭据签名。' : '当前评审仅供查看。' }}</span>
       <div v-if="editable" class="ncr-workspace__actions">
-        <el-button type="primary" :disabled="busy || uploadingCount > 0" :loading="submitting" data-edhr-ncr-concession-release @click="emit('dispose', DISPOSITION_CONCESSION_RELEASE)">让步放行</el-button>
-        <el-button type="warning" plain :disabled="busy || uploadingCount > 0" @click="emit('dispose', DISPOSITION_REWORK)">返工</el-button>
-        <el-button type="danger" plain :disabled="busy || uploadingCount > 0" @click="emit('dispose', DISPOSITION_VOID)">作废</el-button>
+        <el-button type="primary" :disabled="busy || uploadingCount > 0" :loading="submitting" data-edhr-ncr-concession-release @click="chooseDisposition(DISPOSITION_CONCESSION_RELEASE)">让步放行</el-button>
+        <el-button type="warning" plain :disabled="busy || uploadingCount > 0" @click="chooseDisposition(DISPOSITION_REWORK)">返工</el-button>
+        <el-button type="danger" plain :disabled="busy || uploadingCount > 0" @click="chooseDisposition(DISPOSITION_VOID)">作废</el-button>
       </div>
     </footer>
+    <ElectronicSignatureDialog
+      v-if="editable"
+      v-model="signatureOpen"
+      :title="signatureTitle"
+      :context-key="review.id"
+      :signature="signatureSession"
+      :credential="signature"
+      :input-attrs="{ 'data-edhr-ncr-signature-password': true }"
+      :field-error="errors.signature || errors.opinion"
+      :confirm-action="confirmDisposition"
+      :loading="busy"
+      :blocked="uploadingCount > 0"
+      @update:credential="emit('update:signature', $event)"
+    >
+      <p>{{ opinion }}</p>
+    </ElectronicSignatureDialog>
     <Dialog v-model="previewVisible" :title="previewTitle" width="1120px" destroy-on-close>
       <ProtectedPdfViewer v-if="previewSource" :preview-source="previewSource" :title="previewTitle" />
     </Dialog>
@@ -136,7 +146,7 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildMesEdhrNonconformanceReviewMaterialPreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import QaReviewerSelect from './QaReviewerSelect.vue'
 import { DISPOSITION_CONCESSION_RELEASE, DISPOSITION_REWORK, DISPOSITION_VOID, REVIEW_STATUS_PENDING_REVIEW, type EdhrNonconformanceReviewDisposition, type EdhrNonconformanceReviewRespVO } from '@/api/mes/pro/edhr/nonconformanceReview'
 import type { ReviewUploadAttempt, ReviewValidationErrors, ReviewWorkspaceMaterial } from './reviewWorkspace'
@@ -174,6 +184,17 @@ const emit = defineEmits<{
   'update:signature': [value: string]
   'update:reviewerId': [value: string | number | undefined]
 }>()
+const signatureOpen = ref(false)
+const dispositionChoice = ref<EdhrNonconformanceReviewDisposition>()
+const signatureTitle = computed(() => dispositionChoice.value === DISPOSITION_CONCESSION_RELEASE
+  ? '确认让步放行' : dispositionChoice.value === DISPOSITION_REWORK ? '确认返工' : '确认作废')
+const chooseDisposition = (choice: EdhrNonconformanceReviewDisposition) => {
+  dispositionChoice.value = choice
+  signatureOpen.value = true
+}
+const confirmDisposition = () => {
+  if (dispositionChoice.value !== undefined) emit('dispose', dispositionChoice.value)
+}
 const previewVisible = ref(false)
 const previewTitle = ref('评审材料预览')
 const previewSource = ref<OnlineFilePreviewSource | null>(null)
@@ -187,6 +208,7 @@ const previewMaterial = (material: ReviewWorkspaceMaterial) => {
   previewVisible.value = true
 }
 watch(() => props.review.id, () => {
+  signatureOpen.value = false
   previewVisible.value = false
   previewSource.value = null
 })

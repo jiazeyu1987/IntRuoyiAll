@@ -2,8 +2,6 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
-import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
@@ -17,11 +15,9 @@ import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
-import org.mockito.MockedStatic;
 import org.mockito.Mock;
 
 import java.time.LocalDateTime;
@@ -31,23 +27,18 @@ import java.util.Set;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_DISABLED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_APPROVER_POST_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_LOCKED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_REASON_REQUIRED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_TASK_PASSWORD_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING;
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -58,17 +49,17 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L,"审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
+        when(signatureEvidenceService.prepareSigningIntent(any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
         var timestamp=LocalDateTime.now();
         for (ElectronicSignatureResult invalid:java.util.Arrays.asList(null,
-                new ElectronicSignatureResult(null,"VALID",timestamp,"clock","version","content","hash","SHA-256","key"),
-                new ElectronicSignatureResult(1L,"INVALID",timestamp,"clock","version","content","hash","SHA-256","key"))) {
+                new ElectronicSignatureResult(null,"VALID",timestamp, null,"clock","version","content","hash","SHA-256","key"),
+                new ElectronicSignatureResult(1L,"INVALID",timestamp, null,"clock","version","content","hash","SHA-256","key"))) {
             when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class))).thenReturn(invalid);
             assertServiceException(()->signatureVerificationService.verifyPasswordAndCreateSignature(99L,900L,"task-1",
                     "MATRIX_REVIEW","APPROVE","secret","同意"),CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
         }
-        verify(signatureMapper,never()).insert(any(DccControlledFileSignatureDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
         verify(signatureImageService,never()).markReferenced(any());
     }
 
@@ -77,25 +68,40 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L,"审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7001L,LocalDateTime.now().withNano(0)));
-        var result=signatureVerificationService.verifyPasswordAndCreateSignature(99L,900L,"task-assign",
-                "MATRIX_REVIEW","ASSIGN","secret","指派本人");
+        when(signatureEvidenceService.prepareSigningIntent(any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7001L,LocalDateTime.now().withNano(0)));
+        var facts = assignmentFacts();
+        var result=signatureVerificationService.signAssignment(99L,900L,"task-assign",
+                "assignment-round", "secret","指派本人", facts);
         assertEquals("MATRIX_REVIEW_ASSIGN",result.getMeaningCode());
         var evidence=ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService).createEvidence(evidence.capture());
+        verify(signatureEvidenceService).prepareSigningIntent(evidence.capture());
         assertEquals("ASSIGNED",evidence.getValue().getTaskActionResult());
-        var record=ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
-        verify(signatureMapper).insert(record.capture());
-        assertEquals("ASSIGN",record.getValue().getActionType());
+        assertEquals("assignment-round", evidence.getValue().getProcessInstanceId());
+        assertEquals(facts, evidence.getValue().getAssignment());
+        var record = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
+        verify(electronicSignatureService).sign(record.capture());
+        assertEquals("ASSIGN", record.getValue().actionCode());
+        assertTrue(new String(java.util.Base64.getUrlDecoder().decode(record.getValue().subjectId()),
+                java.nio.charset.StandardCharsets.UTF_8).startsWith("v4-workflow\nassignment-round\n"));
+        assertEquals(7001L, result.getSignatureId());
+    }
+
+    @Test
+    void genericAssignmentWithoutFormalFactsIsRejectedBeforeCreatingEvidence() {
+        assertServiceException(() -> signatureVerificationService.verifyPasswordAndCreateSignature(
+                99L, 900L, "task-assign", "MATRIX_REVIEW", "ASSIGN", "secret", "指派本人"),
+                CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        org.mockito.Mockito.verifyNoInteractions(signatureEvidenceService, electronicSignatureService,
+                signatureQueryService, adminUserService);
     }
 
     @Mock
     private AdminUserService adminUserService;
     @Mock
-    private DccControlledFileSignatureMapper signatureMapper;
+    private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService signatureQueryService;
+    private DccControlledFileSignatureEvidenceCreateReq intent;
     @Mock
     private DccElectronicSignatureAuthorizationService electronicSignatureAuthorizationService;
     @Mock
@@ -118,12 +124,28 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     @InjectMocks
     private DccSignatureVerificationServiceImpl signatureVerificationService;
 
-    @BeforeEach
-    void stubSignatureProjectionInsert() {
-        lenient().when(signatureMapper.insert(any(DccControlledFileSignatureDO.class))).thenAnswer(invocation -> {
-            DccControlledFileSignatureDO record = invocation.getArgument(0);
-            record.setId(8801L);
-            return 1;
+    private DccControlledFileSignatureEvidence prepareIntent(DccControlledFileSignatureEvidenceCreateReq request) {
+        intent = request;
+        var prepared = signatureEvidence();
+        if (request.getProcessInstanceId() != null) {
+            prepared.setProcessInstanceId(request.getProcessInstanceId());
+            prepared.setEvidencePayloadVersion("v4-workflow");
+        }
+        prepared.setCanonicalPayload(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(request));
+        prepared.setEvidenceHash("");
+        return prepared;
+    }
+
+    private void expectSignature(ElectronicSignatureResult result) {
+        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class))).thenAnswer(call -> {
+            var evidence = signatureEvidence();
+            if (intent.getProcessInstanceId() != null) {
+                evidence.setProcessInstanceId(intent.getProcessInstanceId());
+                evidence.setEvidencePayloadVersion("v4-workflow");
+            }
+            var row = DccSignatureInspectionFixture.readback(call.getArgument(0), result, intent, evidence);
+            when(signatureQueryService.getById(result.signatureId())).thenReturn(row);
+            return result;
         });
     }
 
@@ -137,18 +159,17 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
         LocalDateTime unifiedSignedAt = LocalDateTime.of(2026, 9, 8, 10, 30, 0);
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7001L, unifiedSignedAt));
+        expectSignature(unifiedSignatureResult(7001L, unifiedSignedAt));
 
         DccUnifiedSignatureResult result = signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-1",
                 "MATRIX_REVIEW", "APPROVE", "secret", "looks good");
 
         ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
+        verify(signatureEvidenceService).prepareSigningIntent(evidenceCaptor.capture());
         assertEquals(1L, evidenceCaptor.getValue().getTenantId());
         assertEquals(900L, evidenceCaptor.getValue().getControlledFileId());
         assertEquals("task-1", evidenceCaptor.getValue().getTaskId());
@@ -178,7 +199,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("secret", commandCaptor.getValue().credential());
         assertEquals("looks good", commandCaptor.getValue().reason());
         assertTrue(commandCaptor.getValue().idempotencyKey().startsWith("DCC|99|900|task-1|MATRIX_REVIEW|APPROVE|MATRIX_REVIEW_APPROVE|901|A.1|"));
-        assertEquals(8801L, result.getSignatureId());
+        assertEquals(7001L, result.getSignatureId());
         assertEquals(900L, result.getControlledFileId());
         assertEquals(901L, result.getRevisionId());
         assertEquals("A.1", result.getVersionNo());
@@ -186,21 +207,10 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("NOT_APPLICABLE", result.getControlledCopyHashStatus());
         assertEquals("VALID", result.getEvidenceStatus());
         assertEquals("6f2c91ab03d4aabb", result.getEvidenceHash());
-        verify(signatureImageService).markReferenced(501L);
-        ArgumentCaptor<DccControlledFileSignatureDO> signatureCaptor =
-                ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
-        verify(signatureMapper).insert(signatureCaptor.capture());
-        assertEquals(signatureCaptor.getValue().getSignedAt(), result.getSignedAt());
-        assertEquals(900L, signatureCaptor.getValue().getControlledFileId());
-        assertEquals(901L, signatureCaptor.getValue().getRevisionId());
-        assertEquals("task-1", signatureCaptor.getValue().getTaskId());
-        assertEquals(99L, signatureCaptor.getValue().getActorId());
-        assertEquals("APPROVE", signatureCaptor.getValue().getActionType());
-        assertEquals("MATRIX_REVIEW_APPROVE", signatureCaptor.getValue().getMeaningCode());
-        assertEquals("VALID", signatureCaptor.getValue().getEvidenceStatus());
-        assertEquals("6f2c91ab03d4aabb", signatureCaptor.getValue().getEvidenceHash());
-        assertEquals("HMAC_SHA256", signatureCaptor.getValue().getEvidenceHashAlgorithm());
-        assertEquals("dcc-signature-2026-05", signatureCaptor.getValue().getEvidenceKeyVersion());
+        assertEquals(unifiedSignedAt, result.getSignedAt());
+        assertNull(evidenceCaptor.getValue().getSignedAt());
+        verify(signatureQueryService).getById(7001L);
+        verify(signatureImageService, never()).markReferenced(any());
     }
 
     @Test
@@ -210,18 +220,17 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         stubActorSnapshot(true);
         org.mockito.Mockito.reset(roleService);
         when(permissionService.getUserRoleIdListByUserId(99L)).thenReturn(Set.of());
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
         LocalDateTime unifiedSignedAt = LocalDateTime.of(2026, 9, 8, 10, 30, 0);
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7001L, unifiedSignedAt));
+        expectSignature(unifiedSignatureResult(7001L, unifiedSignedAt));
 
         DccUnifiedSignatureResult result = signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-1",
                 "MATRIX_REVIEW", "APPROVE", "secret", "looks good");
 
         ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
+        verify(signatureEvidenceService).prepareSigningIntent(evidenceCaptor.capture());
         assertEquals(1L, evidenceCaptor.getValue().getTenantId());
         assertEquals(900L, evidenceCaptor.getValue().getControlledFileId());
         assertEquals("task-1", evidenceCaptor.getValue().getTaskId());
@@ -251,7 +260,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("secret", commandCaptor.getValue().credential());
         assertEquals("looks good", commandCaptor.getValue().reason());
         assertTrue(commandCaptor.getValue().idempotencyKey().startsWith("DCC|99|900|task-1|MATRIX_REVIEW|APPROVE|MATRIX_REVIEW_APPROVE|901|A.1|"));
-        assertEquals(8801L, result.getSignatureId());
+        assertEquals(7001L, result.getSignatureId());
         assertEquals(900L, result.getControlledFileId());
         assertEquals(901L, result.getRevisionId());
         assertEquals("A.1", result.getVersionNo());
@@ -259,21 +268,10 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("NOT_APPLICABLE", result.getControlledCopyHashStatus());
         assertEquals("VALID", result.getEvidenceStatus());
         assertEquals("6f2c91ab03d4aabb", result.getEvidenceHash());
-        verify(signatureImageService).markReferenced(501L);
-        ArgumentCaptor<DccControlledFileSignatureDO> signatureCaptor =
-                ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
-        verify(signatureMapper).insert(signatureCaptor.capture());
-        assertEquals(signatureCaptor.getValue().getSignedAt(), result.getSignedAt());
-        assertEquals(900L, signatureCaptor.getValue().getControlledFileId());
-        assertEquals(901L, signatureCaptor.getValue().getRevisionId());
-        assertEquals("task-1", signatureCaptor.getValue().getTaskId());
-        assertEquals(99L, signatureCaptor.getValue().getActorId());
-        assertEquals("APPROVE", signatureCaptor.getValue().getActionType());
-        assertEquals("MATRIX_REVIEW_APPROVE", signatureCaptor.getValue().getMeaningCode());
-        assertEquals("VALID", signatureCaptor.getValue().getEvidenceStatus());
-        assertEquals("6f2c91ab03d4aabb", signatureCaptor.getValue().getEvidenceHash());
-        assertEquals("HMAC_SHA256", signatureCaptor.getValue().getEvidenceHashAlgorithm());
-        assertEquals("dcc-signature-2026-05", signatureCaptor.getValue().getEvidenceKeyVersion());
+        assertEquals(unifiedSignedAt, result.getSignedAt());
+        assertNull(evidenceCaptor.getValue().getSignedAt());
+        verify(signatureQueryService).getById(7001L);
+        verify(signatureImageService, never()).markReferenced(any());
     }
 
     @Test
@@ -281,10 +279,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L,"审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7001L,LocalDateTime.now().withNano(0)));
+        when(signatureEvidenceService.prepareSigningIntent(any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7001L,LocalDateTime.now().withNano(0)));
         for(String comment:new String[]{null,"","   "}) {
             var result=signatureVerificationService.verifyPasswordAndCreateSignature(99L,900L,
                     "DISTRIBUTION:301:501","DISTRIBUTION","DISTRIBUTION_ACK","secret",comment);
@@ -293,49 +290,41 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         var command=ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
         org.mockito.Mockito.verify(electronicSignatureService,org.mockito.Mockito.times(3)).sign(command.capture());
         assertTrue(command.getAllValues().stream().allMatch(value->"".equals(value.reason())));
-        var projection=ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
-        org.mockito.Mockito.verify(signatureMapper,org.mockito.Mockito.times(3)).insert(projection.capture());
-        assertTrue(projection.getAllValues().stream().allMatch(value->"".equals(value.getComment())));
-        assertTrue(projection.getAllValues().stream().allMatch(value->"分发确认".equals(value.getMeaningLabel())));
+        org.mockito.Mockito.verify(signatureQueryService,org.mockito.Mockito.times(3)).getById(7001L);
     }
 
     @Test
     void rejectAndAssignmentEmptyCommentsStillFailWithoutEvidenceWrite() {
-        for(String action:List.of("REJECT","ASSIGN"))
-            for(String comment:new String[]{null,"","   ","\u00A0\uFEFF\u3000"})
-                assertServiceException(()->signatureVerificationService.verifyPasswordAndCreateSignature(99L,900L,
-                        "task-required","MATRIX_REVIEW",action,"secret",comment),CONTROLLED_FILE_SIGNATURE_REASON_REQUIRED);
-        verify(signatureEvidenceService,never()).createEvidence(any());
+        for(String comment:new String[]{null,"","   ","\u00A0\uFEFF\u3000"}) {
+            assertServiceException(()->signatureVerificationService.verifyPasswordAndCreateSignature(99L,900L,
+                    "task-required","MATRIX_REVIEW","REJECT","secret",comment),CONTROLLED_FILE_SIGNATURE_REASON_REQUIRED);
+            assertServiceException(()->signatureVerificationService.signAssignment(99L,900L,
+                    "task-required","assignment-round","secret",comment,assignmentFacts()),CONTROLLED_FILE_SIGNATURE_REASON_REQUIRED);
+        }
+        verify(signatureEvidenceService,never()).prepareSigningIntent(any());
         verify(electronicSignatureService,never()).sign(any());
-        verify(signatureMapper,never()).insert(any(DccControlledFileSignatureDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
     }
 
     @Test
-    void verifyPasswordAndCreateSignature_normalizesSignedAtToDatabaseSecondPrecision() {
+    void verifyPasswordAndCreateSignature_usesUnifiedServerTimestampWithoutSamplingAnotherClock() {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(
+        when(signatureEvidenceService.prepareSigningIntent(
                 org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        LocalDateTime clockValue = LocalDateTime.of(2026, 9, 7, 8, 15, 30, 987_654_321);
-        LocalDateTime unifiedSignedAt = LocalDateTime.of(2026, 9, 7, 8, 15, 31);
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7002L, unifiedSignedAt));
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        LocalDateTime unifiedSignedAt = LocalDateTime.of(2026, 9, 7, 8, 15, 31, 123456000);
+        expectSignature(unifiedSignatureResult(7002L, unifiedSignedAt));
 
-        DccUnifiedSignatureResult result;
-        try (MockedStatic<LocalDateTime> clock = mockStatic(LocalDateTime.class)) {
-            clock.when(LocalDateTime::now).thenReturn(clockValue);
-            result = signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-db-precision",
-                    "MATRIX_REVIEW", "APPROVE", "secret", "looks good");
-        }
+        var result = signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-db-precision",
+                "MATRIX_REVIEW", "APPROVE", "secret", "looks good");
 
         ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
-        LocalDateTime expectedDatabaseValue = clockValue.withNano(0);
-        assertEquals(expectedDatabaseValue, evidenceCaptor.getValue().getSignedAt());
-        assertEquals(expectedDatabaseValue, result.getSignedAt());
+        verify(signatureEvidenceService).prepareSigningIntent(evidenceCaptor.capture());
+        assertNull(evidenceCaptor.getValue().getSignedAt());
+        assertEquals(unifiedSignedAt, result.getSignedAt());
     }
 
     @Test
@@ -343,18 +332,15 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L,"审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(any(DccControlledFileSignatureEvidenceCreateReq.class))).thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7001L,LocalDateTime.now().withNano(0)));
+        when(signatureEvidenceService.prepareSigningIntent(any(DccControlledFileSignatureEvidenceCreateReq.class))).thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7001L,LocalDateTime.now().withNano(0)));
         for(String comment:new String[]{null,"","   ","\u00A0\uFEFF\u3000"})
             assertEquals("MATRIX_REVIEW_APPROVE",signatureVerificationService.verifyPasswordAndCreateSignature(
                     99L,900L,"task-blank-approve","MATRIX_REVIEW","APPROVE","secret",comment).getMeaningCode());
         var commands=ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
         org.mockito.Mockito.verify(electronicSignatureService,org.mockito.Mockito.times(4)).sign(commands.capture());
         assertTrue(commands.getAllValues().stream().allMatch(command->"".equals(command.reason()) && "secret".equals(command.credential())));
-        var records=ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
-        org.mockito.Mockito.verify(signatureMapper,org.mockito.Mockito.times(4)).insert(records.capture());
-        assertTrue(records.getAllValues().stream().allMatch(record->"".equals(record.getComment()) && "VALID".equals(record.getEvidenceStatus())));
+        org.mockito.Mockito.verify(signatureQueryService,org.mockito.Mockito.times(4)).getById(7001L);
     }
 
     @Test
@@ -362,10 +348,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7003L, LocalDateTime.of(2026, 9, 8, 10, 31, 0)));
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7003L, LocalDateTime.of(2026, 9, 8, 10, 31, 0)));
 
         signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-review",
                 "MATRIX_REVIEW", "APPROVE", "secret", "review approved");
@@ -374,7 +359,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
 
         ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService, org.mockito.Mockito.times(2)).createEvidence(evidenceCaptor.capture());
+        verify(signatureEvidenceService, org.mockito.Mockito.times(2)).prepareSigningIntent(evidenceCaptor.capture());
         assertEquals("MATRIX_REVIEW_APPROVE", evidenceCaptor.getAllValues().get(0).getMeaningCode());
         assertEquals("MATRIX_APPROVAL_APPROVE", evidenceCaptor.getAllValues().get(1).getMeaningCode());
         assertNotEquals(evidenceCaptor.getAllValues().get(0).getMeaningCode(),
@@ -386,17 +371,16 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "申请人"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7004L, LocalDateTime.of(2026, 9, 8, 10, 32, 0)));
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7004L, LocalDateTime.of(2026, 9, 8, 10, 32, 0)));
 
         signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-applicant",
                 "APPLICANT_REWORK", "APPROVE", "secret", "已修改，继续原流程");
 
         ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
+        verify(signatureEvidenceService).prepareSigningIntent(evidenceCaptor.capture());
         assertEquals("APPROVED", evidenceCaptor.getValue().getTaskActionResult());
         assertEquals("APPLICANT_REWORK_APPROVE", evidenceCaptor.getValue().getMeaningCode());
 
@@ -412,10 +396,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7005L, LocalDateTime.of(2026, 9, 8, 10, 33, 0)));
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7005L, LocalDateTime.of(2026, 9, 8, 10, 33, 0)));
 
         signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "DISTRIBUTION:301:501",
                 "DISTRIBUTION", "DISTRIBUTION_ACK", "secret", "ack");
@@ -424,7 +407,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
 
         ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService, org.mockito.Mockito.times(2)).createEvidence(evidenceCaptor.capture());
+        verify(signatureEvidenceService, org.mockito.Mockito.times(2)).prepareSigningIntent(evidenceCaptor.capture());
         assertEquals("DISTRIBUTION_ACK", evidenceCaptor.getAllValues().get(0).getTaskActionResult());
         assertEquals("DISTRIBUTION_ACK", evidenceCaptor.getAllValues().get(0).getMeaningCode());
         assertEquals("DISTRIBUTION_SIGN", evidenceCaptor.getAllValues().get(1).getTaskActionResult());
@@ -440,20 +423,19 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
                 .nickname("Auditor")
                 .deptId(null)
                 .postIds(Set.of(30L))
-                .password("encoded-password")
+                .password("encoded-password").signatureCredentialType("PASSWORD")
                 .build());
         stubActorSnapshot(false);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7006L, LocalDateTime.of(2026, 9, 8, 10, 34, 0)));
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7006L, LocalDateTime.of(2026, 9, 8, 10, 34, 0)));
 
         signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-1",
                 "MATRIX_REVIEW", "APPROVE", "secret", "looks good");
 
         ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
+        verify(signatureEvidenceService).prepareSigningIntent(evidenceCaptor.capture());
         assertEquals(99L, evidenceCaptor.getValue().getSignerUserId());
         assertNull(evidenceCaptor.getValue().getSignerDeptId());
         assertNull(evidenceCaptor.getValue().getSignerDeptName());
@@ -468,8 +450,8 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
         doThrow(exception(USER_PASSWORD_FAILED))
                 .when(electronicSignatureService).sign(any(ElectronicSignatureCommand.class));
 
@@ -480,7 +462,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         verify(electronicSignatureService).sign(any(ElectronicSignatureCommand.class));
         verify(electronicSignatureFailureAuditService, never()).recordPasswordFailure(
                 org.mockito.ArgumentMatchers.any(DccElectronicSignatureFailureAuditCommand.class));
-        verify(signatureMapper, never()).insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
         verify(signatureImageService, never()).markReferenced(501L);
     }
 
@@ -492,13 +474,12 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         when(adminUserService.getUser(99L)).thenReturn(user);
         stubActorSnapshot(true);
         org.mockito.Mockito.reset(postService);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7001L, LocalDateTime.of(2026,9,8,10,30)));
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
+        expectSignature(unifiedSignatureResult(7001L, LocalDateTime.of(2026,9,8,10,30)));
         signatureVerificationService.verifyPasswordAndCreateSignature(99L,900L,"task-1","MATRIX_REVIEW","APPROVE","secret","looks good");
         var captor = ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
-        verify(signatureEvidenceService).createEvidence(captor.capture());
+        verify(signatureEvidenceService).prepareSigningIntent(captor.capture());
         org.junit.jupiter.api.Assertions.assertNull(captor.getValue().getSignerPostNames());
     }
 
@@ -507,8 +488,8 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
         doThrow(exception(CONTROLLED_FILE_SIGNATURE_LOCKED))
                 .when(electronicSignatureService).sign(any(ElectronicSignatureCommand.class));
 
@@ -519,7 +500,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         verify(electronicSignatureService).sign(any(ElectronicSignatureCommand.class));
         verify(electronicSignatureFailureAuditService, never()).recordPasswordFailure(
                 org.mockito.ArgumentMatchers.any(DccElectronicSignatureFailureAuditCommand.class));
-        verify(signatureMapper, never()).insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
         verify(signatureImageService, never()).markReferenced(501L);
     }
 
@@ -528,15 +509,15 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         stubActorSnapshot(true);
-        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
-                .thenReturn(signatureEvidence());
+        when(signatureEvidenceService.prepareSigningIntent(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenAnswer(call -> prepareIntent(call.getArgument(0)));
         doThrow(exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED))
                 .when(electronicSignatureService).sign(any(ElectronicSignatureCommand.class));
 
         assertServiceException(() -> signatureVerificationService.verifyPasswordAndCreateSignature(
                 99L, 900L, "task-1", "DOC_CONTROL_APPROVAL", "REJECT", "secret", "fail"),
                 CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
-        verify(signatureMapper, never()).insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
         verify(signatureImageService, never()).markReferenced(501L);
     }
 
@@ -549,10 +530,10 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
                 99L, 900L, "task-1", "MATRIX_REVIEW", "APPROVE", "secret", "no auth"),
                 CONTROLLED_FILE_SIGNATURE_DISABLED);
         verify(adminUserService, never()).getUser(99L);
-        verify(signatureMapper, never()).insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
         verify(electronicSignatureFailureAuditService, never()).recordPasswordFailure(
                 org.mockito.ArgumentMatchers.any(DccElectronicSignatureFailureAuditCommand.class));
-        verify(signatureEvidenceService, never()).createEvidence(
+        verify(signatureEvidenceService, never()).prepareSigningIntent(
                 org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class));
     }
 
@@ -565,16 +546,21 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
                 99L, 900L, "task-1", "MATRIX_REVIEW", "APPROVE", "secret", "locked"),
                 CONTROLLED_FILE_SIGNATURE_LOCKED);
         verify(adminUserService, never()).getUser(99L);
-        verify(signatureMapper, never()).insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
         verify(electronicSignatureFailureAuditService, never()).recordPasswordFailure(
                 org.mockito.ArgumentMatchers.any(DccElectronicSignatureFailureAuditCommand.class));
-        verify(signatureEvidenceService, never()).createEvidence(
+        verify(signatureEvidenceService, never()).prepareSigningIntent(
                 org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class));
     }
 
     private static ElectronicSignatureResult unifiedSignatureResult(Long signatureId, LocalDateTime signedAt) {
-        return new ElectronicSignatureResult(signatureId, "VALID", signedAt, "SERVER_CLOCK:" + signedAt,
+        return new ElectronicSignatureResult(signatureId, "VALID", signedAt, null, "SERVER_CLOCK:" + signedAt,
                 "dcc-subject-version", "dcc-content-hash", "unified-evidence-hash", "SHA-256", "system-local-v1");
+    }
+
+    private static DccSignoffAssignmentFacts assignmentFacts() {
+        return new DccSignoffAssignmentFacts(20L, List.of(new DccSignoffAssignmentFacts.Assignee(99L, 20L)),
+                "a".repeat(64), "b".repeat(64));
     }
 
     private static DccControlledFileSignatureEvidence signatureEvidence() {
@@ -612,7 +598,7 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
                 .nickname(nickname)
                 .deptId(deptId)
                 .postIds(Set.of(30L))
-                .password("encoded-password")
+                .password("encoded-password").signatureCredentialType("PASSWORD")
                 .build();
     }
 

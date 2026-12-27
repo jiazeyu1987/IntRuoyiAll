@@ -195,11 +195,6 @@
           >
             <template #default="{ row }">
               <div class="signature-governance-records__actions">
-                <span
-                  v-if="row.sourceTable === 'system_electronic_signature' && row.signatureImageId == null"
-                  class="signature-governance-records__no-pdf"
-                >无签名图片快照，无法导出 PDF</span>
-                <template v-else>
                   <el-button
                     link
                     type="primary"
@@ -216,9 +211,8 @@
                   >
                     PDF
                   </el-button>
-                </template>
                 <el-button link type="primary" @click="openRecordDetail(row)">详情</el-button>
-                <el-button v-if="row.sourceTable === 'system_electronic_signature' && row.detailPath" link type="primary" @click="openBusinessDetail(row)">业务详情</el-button>
+                <el-button v-if="row.detailPath" link type="primary" @click="openBusinessDetail(row)">业务详情</el-button>
               </div>
             </template>
           </el-table-column>
@@ -233,7 +227,6 @@
     :title="signatureRecordPdfPreviewDialog.fileName || '签名证据 PDF'"
     width="920px"
     destroy-on-close
-    @closed="clearRecordPdfPreview"
   >
     <el-alert
       v-if="signatureRecordPdfPreviewDialog.inlineError"
@@ -301,16 +294,10 @@ const sourceOptions = [
   { label: '生产签名', value: 'MES' },
   { label: '展厅', value: 'SHOWROOM' },
   { label: '审批', value: 'BPM' },
-  { label: '报工审批', value: 'MES_FEEDBACK' },
-  { label: '排产', value: 'SCHEDULING' },
-  { label: '文控', value: 'DOCUMENT_CONTROL' }
+  { label: '工单异常', value: 'MES_WORK_ORDER' }
 ] as const
 
 const sourceTableLabels: Record<string, string> = {
-  dcc_controlled_file_signature: '受控文件签名记录',
-  mes_pro_batch_record_execution_signature: '批记录执行签名记录',
-  showroom_change_request_signature: '展厅变更签名记录',
-  bpm_approval_signature_record: '审批签名记录',
   system_electronic_signature: '统一电子签名记录'
 }
 
@@ -332,6 +319,7 @@ const signatureActionLabels: Record<string, string> = {
   PQC_SUBMIT: 'PQC 检验提交',
   MARKET_RELEASE: '上市放行',
   FORM_REVIEW: '表单复核',
+  RECORD_CHANGE_REQUEST: '变更申请',
   REVIEW_APPROVE: '审核通过',
   DISTRIBUTION_ACK: '发放签收',
   DISTRIBUTION_SIGN: '发放签发',
@@ -345,6 +333,7 @@ const signatureMeaningLabels: Record<string, string> = {
   PQC_SUBMIT: 'PQC 检验提交',
   MARKET_RELEASE: '上市放行',
   FORM_REVIEW: '表单复核',
+  RECORD_CHANGE_REQUEST: '变更申请',
   REVIEW_APPROVE: '审核通过',
   TEAM_LEADER_REVIEW: '班组长复核',
   APPROVE: '审批通过',
@@ -426,7 +415,7 @@ const recordList = ref<SignatureGovernanceRecordRespVO[]>([])
 const recordTotal = ref(0)
 const recordLoading = ref(false)
 const recordError = ref('')
-const previewingRecordIds = ref<string[]>([])
+let previewGeneration = 0
 const downloadingRecordIds = ref<string[]>([])
 const signatureRecordPdfPreviewDialog = reactive({
   visible: false,
@@ -597,7 +586,7 @@ const sourceTagType = (sourceCode: SignatureGovernanceRecordSourceCode) => {
   if (sourceCode === 'FILE') return 'success'
   if (sourceCode === 'BATCH_RECORD') return 'primary'
   if (sourceCode === 'SHOWROOM') return 'warning'
-  if (sourceCode === 'MES_FEEDBACK') return 'warning'
+  if (sourceCode === 'MES_WORK_ORDER') return 'warning'
   return 'info'
 }
 
@@ -642,6 +631,7 @@ const revokeRecordPdfPreviewUrl = () => {
 }
 
 const clearRecordPdfPreview = () => {
+  previewGeneration++
   revokeRecordPdfPreviewUrl()
   signatureRecordPdfPreviewDialog.loading = false
   signatureRecordPdfPreviewDialog.inlineError = ''
@@ -649,17 +639,26 @@ const clearRecordPdfPreview = () => {
   signatureRecordPdfPreviewDialog.target = undefined
 }
 
+watch(
+  () => signatureRecordPdfPreviewDialog.visible,
+  (visible) => {
+    if (!visible) clearRecordPdfPreview()
+  },
+  { flush: 'sync' }
+)
+
 const isRecordActionLoading = (records: string[], globalId?: string) =>
   !!globalId && records.includes(globalId)
 
 const isPreviewingRecord = (globalId?: string) =>
-  isRecordActionLoading(previewingRecordIds.value, globalId)
+  signatureRecordPdfPreviewDialog.loading &&
+  signatureRecordPdfPreviewDialog.target?.globalId === globalId
 
 const isDownloadingRecord = (globalId?: string) =>
   isRecordActionLoading(downloadingRecordIds.value, globalId)
 
 const setRecordActionLoading = (
-  target: typeof previewingRecordIds,
+  target: typeof downloadingRecordIds,
   globalId: string,
   loading: boolean
 ) => {
@@ -691,16 +690,17 @@ const openRecordPdfPreview = async (row: SignatureGovernanceRecordRespVO) => {
   signatureRecordPdfPreviewDialog.fileName = ''
   signatureRecordPdfPreviewDialog.target = row
   revokeRecordPdfPreviewUrl()
-  setRecordActionLoading(previewingRecordIds, row.globalId, true)
+  const generation = ++previewGeneration
   try {
     const artifact = await fetchSignatureGovernanceRecordPdfArtifact(row.globalId)
+    if (generation !== previewGeneration) return
     signatureRecordPdfPreviewDialog.fileName = artifact.fileName
     signatureRecordPdfPreviewDialog.objectUrl = URL.createObjectURL(artifact.blob)
   } catch (error) {
+    if (generation !== previewGeneration) return
     signatureRecordPdfPreviewDialog.inlineError = resolvePdfPreviewErrorMessage(error)
   } finally {
-    signatureRecordPdfPreviewDialog.loading = false
-    setRecordActionLoading(previewingRecordIds, row.globalId, false)
+    if (generation === previewGeneration) signatureRecordPdfPreviewDialog.loading = false
   }
 }
 
@@ -721,11 +721,7 @@ const handleRecordPdfDownload = async (row: SignatureGovernanceRecordRespVO) => 
 
 const recordEvidenceDialog = ref<InstanceType<typeof SignatureRecordEvidenceDialog>>()
 const openRecordDetail = (row: SignatureGovernanceRecordRespVO) => {
-  if (row.sourceTable === 'system_electronic_signature') {
-    recordEvidenceDialog.value?.open(row.globalId)
-    return
-  }
-  openBusinessDetail(row)
+  recordEvidenceDialog.value?.open(row.globalId)
 }
 
 const openBusinessDetail = (row: SignatureGovernanceRecordRespVO) => {
@@ -743,9 +739,7 @@ onMounted(async () => {
   }
 })
 
-onBeforeUnmount(() => {
-  revokeRecordPdfPreviewUrl()
-})
+onBeforeUnmount(clearRecordPdfPreview)
 
 </script>
 

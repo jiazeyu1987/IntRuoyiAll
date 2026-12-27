@@ -37,7 +37,7 @@ test('no response, server error and malformed receipt require verification, expl
 const src = fs.readFileSync(require.resolve('../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')
 const block = src.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', block, ts.ScriptTarget.Latest, true)
-const names = ['saveInspectionDraft', 'restoreInspectionDraft', 'inspectionDraftKey', 'restoredInspectionKeys',
+const names = ['saveInspectionDraft', 'restoreInspectionDraft', 'inspectionDraftKey', 'restoredInspectionKeys', 'storedInspectionDraftKeys',
   'recoveryOwner', 'savePqcInspectionRowResultDetail', 'inspectionEmployeeKey', 'trackInspectionOwner', 'requirePqcScrapQuantity']
 const source = ast.statements.filter(n => ts.isVariableStatement(n) &&
   names.includes(n.declarationList.declarations[0].name.getText(ast))).map(n => n.getText(ast)).join('\n')

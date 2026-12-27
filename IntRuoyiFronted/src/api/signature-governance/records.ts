@@ -7,9 +7,7 @@ export type SignatureGovernanceRecordSourceCode =
   | 'MES'
   | 'SHOWROOM'
   | 'BPM'
-  | 'MES_FEEDBACK'
-  | 'SCHEDULING'
-  | 'DOCUMENT_CONTROL'
+  | 'MES_WORK_ORDER'
 
 export interface SignatureGovernanceRecordPageReqVO extends PageParam {
   sourceCodes?: SignatureGovernanceRecordSourceCode[]

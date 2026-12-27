@@ -50,13 +50,17 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
 
 test('HTTP production report approvals reuse the same command key and replace it when the command changes', () => {
   const keys = setup()
-  const request = { eventId: 1, leaderType: 'PRODUCTION', expectedVersion: 1, reviewRemark: '核对通过' }
+  const request = { eventId: 1, leaderType: 'PRODUCTION', expectedVersion: 1, expectedReview: { reviewRound: 1 }, reviewRemark: '核对通过' }
   const first = keys.getOrCreateProductionReportApproveIdempotencyKey(request)
   assert.match(first, uuidPattern)
   assert.equal(keys.getOrCreateProductionReportApproveIdempotencyKey({ ...request }), first)
   const next = keys.getOrCreateProductionReportApproveIdempotencyKey({ ...request, expectedVersion: 2 })
   assert.match(next, uuidPattern)
   assert.notEqual(next, first)
+  const nextRound = keys.getOrCreateProductionReportApproveIdempotencyKey({
+    ...request, expectedVersion: 2, expectedReview: { reviewRound: 2 }
+  })
+  assert.notEqual(nextRound, next)
 })
 
 test('HTTP simulation IDs retain the prefix and timestamp with a fresh UUID v4', () => {

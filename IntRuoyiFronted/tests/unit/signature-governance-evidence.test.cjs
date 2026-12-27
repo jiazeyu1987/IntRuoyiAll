@@ -61,9 +61,13 @@ test('normal details open exact unified evidence without a business path; busine
   openRecordDetail({ sourceTable: 'system_electronic_signature', globalId: 'UNIFIED-64344' })
   assert.deepEqual(opened, ['UNIFIED-64344']); assert.deepEqual(pushed, []); assert.deepEqual(errors, [])
   openBusinessDetail({ detailPath: '/mes/review?reviewId=123' })
-  openRecordDetail({ sourceTable: 'dcc_controlled_file_signature', detailPath: '/dcc/file?id=77' })
+  const dcc = { sourceTable: 'system_electronic_signature', sourceCode: 'DCC', globalId: 'UNIFIED-64345', detailPath: '/dcc/file?id=77' }
+  openRecordDetail(dcc)
+  assert.deepEqual(opened, ['UNIFIED-64344', 'UNIFIED-64345'])
+  assert.deepEqual(pushed, ['/mes/review?reviewId=123'])
+  openBusinessDetail(dcc)
   assert.deepEqual(pushed, ['/mes/review?reviewId=123', '/dcc/file?id=77'])
-  openRecordDetail({ sourceTable: 'dcc_controlled_file_signature' })
+  openBusinessDetail({ ...dcc, detailPath: undefined })
   assert.deepEqual(errors, ['当前签名记录缺少详情路径'])
 })
 
@@ -81,4 +85,80 @@ test('completion and signing date filters use separate inclusive Beijing calenda
   const both = module.buildSignatureRecordQuery({ ...filters, signedAt: ['2026-12-24', '2026-12-24'] })
   assert.deepEqual(both.params.businessOccurredAt, params.businessOccurredAt)
   assert.deepEqual(both.params.signedAt, ['2026-12-24 00:00:00', '2026-12-24 23:59:59'])
+})
+
+// Exercise the pane's Vue watcher as well as both completion paths of its asynchronous loader.
+const previewFixture = () => {
+  const { ref, reactive, watch } = require('vue')
+  const pane = fs.readFileSync(path.join(path.dirname(file), 'SignatureGovernanceRecordsPane.vue'), 'utf8')
+  const section = (start, end) => {
+    const from = pane.indexOf(start)
+    const to = pane.indexOf(end, from)
+    assert.ok(from >= 0 && to > from)
+    return pane.slice(from, to)
+  }
+  const source = section('let previewGeneration', 'const recordQuickFilterDefinitions') +
+    section('const revokeRecordPdfPreviewUrl', 'const handleRecordPdfDownload')
+  const body = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const requests = []
+  const fetchArtifact = () => new Promise((resolve, reject) => requests.push({ resolve, reject }))
+  const api = Function('ref', 'reactive', 'watch', 'fetchSignatureGovernanceRecordPdfArtifact', 'toChineseErrorMessage',
+    body + '\nreturn {open: openRecordPdfPreview, dialog: signatureRecordPdfPreviewDialog, dispose: clearRecordPdfPreview, busy: isPreviewingRecord}'
+  )(ref, reactive, watch, fetchArtifact, String)
+  return { ...api, requests }
+}
+
+test('PDF preview keeps the second file if the first request finishes last and releases its URL on close', async () => {
+  const { resolveObjectURL } = require('node:buffer')
+  const { open, dialog, requests } = previewFixture()
+  const first = open({ globalId: 'UNIFIED-1' })
+  dialog.visible = false
+  const second = open({ globalId: 'UNIFIED-2' })
+  requests[1].resolve({ fileName: 'second.pdf', blob: new Blob(['second']) })
+  await second
+  const url = dialog.objectUrl
+  requests[0].resolve({ fileName: 'first.pdf', blob: new Blob(['first']) })
+  await first
+  assert.equal(dialog.fileName, 'second.pdf')
+  assert.equal(dialog.objectUrl, url)
+  assert.equal(await resolveObjectURL(url).text(), 'second')
+  dialog.visible = false
+  assert.equal(resolveObjectURL(url), undefined)
+  assert.equal(dialog.target, undefined)
+})
+
+test('reopening the same record ignores stale errors and loading, disposing rejects late results', async () => {
+  const { open, dialog, requests, busy, dispose } = previewFixture()
+  const row = { globalId: 'UNIFIED-1' }
+  const first = open(row)
+  dialog.visible = false
+  const second = open(row)
+  requests[0].reject(new Error('stale error'))
+  await first
+  assert.equal(dialog.inlineError, '')
+  assert.equal(busy(row.globalId), true)
+  requests[1].reject(new Error('current error'))
+  await second
+  assert.equal(dialog.inlineError, 'current error')
+  assert.equal(busy(row.globalId), false)
+  const third = open(row)
+  dispose()
+  requests[2].resolve({ fileName: 'disposed.pdf', blob: new Blob(['disposed']) })
+  await third
+  assert.equal(dialog.objectUrl, '')
+  assert.equal(dialog.fileName, '')
+})
+
+test('文控和统一签名页在跨日补签时按北京时间分开显示签名时间与选填的完成时间', () => {
+  const signed = Date.UTC(2026, 11, 23, 16, 30)
+  const completed = '2026-12-23 21:59:59'
+  assert.deepEqual(out.signatureTimeLines(signed, completed), [
+    '签名时间（北京时间） 2026-12-24 00:30:00',
+    '实际完成时间（北京时间） 2026-12-23 21:59:59'
+  ])
+  assert.deepEqual(out.signatureTimeLines([2026, 12, 24, 0, 30], [2026, 12, 23, 21, 59, 59]),
+    out.signatureTimeLines(signed, completed))
+  assert.deepEqual(out.signatureTimeLines(signed, null), ['签名时间（北京时间） 2026-12-24 00:30:00'])
+  assert.equal(signedAt([2026, 12, 24, 0, 30, 0, 123456000], false), '2026-12-24 00:30:00.123456')
+  assert.equal(signedAt([2026, 2, 30, 0, 30], false), '时间格式无效')
 })

@@ -134,21 +134,25 @@ public class DccExternalFileReviewServiceImpl implements DccExternalFileReviewSe
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void rejectTask(Long userId, Long id, DccControlledFileRejectTaskReqVO reqVO) {
         workflowService.rejectTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void returnTask(Long userId, Long id, DccControlledFileReturnTaskReqVO reqVO) {
         workflowService.returnTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void transferTask(Long userId, Long id, DccControlledFileTransferTaskReqVO reqVO) {
         workflowService.transferTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void createSignTask(Long userId, Long id, DccControlledFileCreateSignTaskReqVO reqVO) {
         workflowService.createSignTaskWithProcessDefinitionKey(userId, id, reqVO, BPM_PROCESS_DEFINITION_KEY);
     }

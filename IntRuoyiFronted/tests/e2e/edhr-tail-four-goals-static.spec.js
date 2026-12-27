@@ -30,8 +30,8 @@ assertIncludes(routeFlowConfigPanel, 'ProRouteFlowConfigApi.saveBatchRecordConfi
 assertIncludes(routeFlowConfigPanel, 'formBindings: processConfig.formBindings', 'route flow save payload must submit form bindings separately.')
 
 const batchExecutionApi = read('src/api/mes/pro/edhr/batchExecution.ts')
-assertIncludes(batchExecutionApi, "export interface EdhrSignatureTimeReqVO", 'batch execution API must expose selected signature time request.')
-assertIncludes(batchExecutionApi, 'signatureTime?: EdhrSignatureTimeReqVO', 'batch execution signature requests must include signatureTime.')
+assert(!batchExecutionApi.includes('EdhrSignatureTimeReqVO'), 'formal signature time must remain server-owned.')
+assertIncludes(batchExecutionApi, 'EdhrBatchExecutionQualityRejectReqVO extends SignatureFields', 'batch quality decisions accept completion time.')
 assertIncludes(batchExecutionApi, 'recordCategory?: EdhrRecordCategory', 'batch execution API must expose record category metadata.')
 assertIncludes(batchExecutionApi, 'permissionScopeId?: number | null', 'batch execution API must expose permission scope metadata.')
 assertIncludes(batchExecutionApi, 'workTaskId?: number', 'batch execution open response must expose the eDHR work task id.')
@@ -41,33 +41,33 @@ assertIncludes(batchExecutionDetailPage, 'opened.workTaskId', 'batch execution d
 assertIncludes(batchExecutionDetailPage, 'opened.executionPageQuery?.workTaskId', 'batch execution detail page must preserve query workTaskId.')
 
 const fieldAuditApi = read('src/api/mes/pro/edhr/fieldAudit.ts')
-assertIncludes(fieldAuditApi, 'signatureTime?: EdhrSignatureTimeReqVO', 'field audit save request must include signatureTime.')
+assertIncludes(fieldAuditApi, 'EdhrFieldChangeSaveReqVO extends SignatureFields', 'field audit attaches completion time to the signed submission.')
 
 const approvalApi = read('src/api/mes/pro/edhr/approval.ts')
-assertIncludes(approvalApi, 'signatureTime?: EdhrSignatureTimeReqVO', 'approval and reject requests must include signatureTime.')
+assertIncludes(approvalApi, 'EdhrApprovalActionReqVO extends SignatureFields', 'approval and rejection use the common completion time field.')
 
 const executionPage = read('src/views/mes/pro/edhr/ExecutionPage.vue')
-assertIncludes(executionPage, 'buildSignatureTimePayload', 'execution page must build the selected signature time payload.')
+assertIncludes(executionPage, '...submitFields.capture()', 'execution page must capture this dialog’s completion time.')
 assert(!executionPage.includes('placeholder="可选择人工签名时间"'), 'execution page must not let users choose formal signature time.')
 assert(!executionPage.includes('选择人工签名时间时必须说明原因'), 'execution page must not collect selected signature time reason for formal signatures.')
 assertIncludes(executionPage, 'recordCategory', 'execution page must retain record category metadata.')
 assertIncludes(executionPage, 'validationProfile', 'execution page must retain validation profile metadata.')
 assert(!executionPage.includes('缺少权限范围'), 'execution page must not expose object permission scope as a filler-facing blocker.')
 
-const signatureTimeTool = read('src/views/mes/pro/edhr/signatureTime.ts')
-assertIncludes(signatureTimeTool, 'return undefined', 'signature time payload must not submit user-selected formal signature time.')
+const signatureTimeTool = read('src/components/SignatureCredentialInput/signatureTime.ts')
+assertIncludes(signatureTimeTool, 'if (!value) return {}', 'an omitted completion time must remain absent.')
 
 const approvalPage = read('src/views/mes/pro/edhr/ApprovalPage.vue')
 assertIncludes(approvalPage, "path: '/approval-center'", 'approval page must redirect to approval center.')
 assertIncludes(approvalPage, "moduleCode: 'EDHR'", 'approval page redirect must preserve eDHR module context.')
 
 const approvalDetailPage = read('src/views/mes/pro/edhr/ApprovalDetailPage.vue')
-assertIncludes(approvalDetailPage, 'buildSignatureTimePayload', 'approval detail page must explicitly omit selected signature time payload.')
+assertIncludes(approvalDetailPage, '...actionFields.capture()', 'approval must use its own signature session.')
 assert(!approvalDetailPage.includes('placeholder="可选择人工签名时间"'), 'approval detail page must not let users choose formal signature time.')
 
 const signaturesPage = read('src/views/mes/pro/edhr/SignaturePage.vue')
-assertIncludes(signaturesPage, 'selectedSignedAt', 'signature list may show historical selected-time evidence.')
-assertIncludes(signaturesPage, 'signatureDisplayAt', 'signature list must show display signature time.')
+assertIncludes(signaturesPage, 'formatSignatureSignedAt(row.signedAt)', 'signature list must show server signing time.')
+assertIncludes(signaturesPage, 'formatSignatureSignedAt(row.businessOccurredAt)', 'signature list must show the declared completion separately.')
 assertIncludes(signaturesPage, 'selectedTimeAuditHash', 'signature list must show selected-time audit hash.')
 
 const operationAuditApi = read('src/api/mes/pro/edhr/operationAudit.ts')
@@ -97,7 +97,23 @@ assertIncludes(permissionPage, 'ruleRows', 'permission matrix page must render e
 assertIncludes(permissionPage, '保存规则', 'permission matrix page must expose a save rules action.')
 
 const routerSource = read('src/router/modules/remaining.ts')
-assertIncludes(routerSource, 'edhr-operation-audit', 'router must expose eDHR operation audit page.')
-assertIncludes(routerSource, 'edhr-permission-matrix', 'router must expose eDHR permission matrix page.')
+// 旧审计链接由权限守卫迁移到统一操作日志，权限矩阵仍有独立路由。
+const navigation = read('src/utils/operationLogNavigation.ts')
+const guard = read('src/permission.ts')
+const sources = read('src/views/system/operatelog/logSources.ts')
+const mesSources = read('src/views/system/operatelog/sources/mesRecords.ts')
+const logPage = read('src/views/system/operatelog/index.vue')
+assertIncludes(guard, 'operationLogDestination(to.path, to.query, to.hash)', 'saved audit links must pass through the navigation guard.')
+assertIncludes(guard, 'next(logDestination)', 'the guard must navigate to the resolved log destination.')
+assertIncludes(navigation, "'/mes/pro/feedback/edhr-operation-audit': 'edhr-operation'", 'old eDHR audit links must identify the correct log source.')
+assertIncludes(navigation, "path: '/system/log/operate-log', query: { ...query, logSource: source }, hash", 'log navigation must preserve audit filters and fragments.')
+assertIncludes(sources, '...mesRecordLogSources', 'the unified log must register MES sources.')
+assert.match(mesSources, /id:\s*'edhr-operation'[^}]*'mes:pro-edhr-operation-audit:query'[^}]*OperationAuditPage\.vue/,
+  'eDHR audit must load the audit page under its query permission.')
+assertIncludes(logPage, 'hasPermission(source.permissions)', 'log sources must be permission filtered.')
+assertIncludes(logPage, 'authorized.value.find(source => source.id === route.query.logSource)', 'the selected log must be authorized.')
+assertIncludes(logPage, ':is="selected.component"', 'the selected audit component must render.')
+assert.match(routerSource, /path:\s*'pro\/feedback\/edhr-permission-matrix'[^}]*PermissionMatrixPage\.vue/,
+  'router must expose the eDHR permission matrix page.')
 
 console.log('PASS: eDHR tail four goals frontend static contract')

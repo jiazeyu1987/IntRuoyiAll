@@ -54,7 +54,7 @@
                 <tr>
                   <th>生产批号</th>
                   <td><ProductionBatchCodeLink :code="activeOrderWorkOrderDisplay.batchCode" /></td>
-                  <th>生产数量</th>
+                  <th>生产数量（支）</th>
                   <td>{{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}</td>
                 </tr>
                 <tr>
@@ -105,7 +105,10 @@
                   <td>{{ formatSummaryMaterialBatchCodes(pair.right) }}</td>
                 </tr>
                 <tr v-if="!summaryPickListMaterialPairs.length">
-                  <td colspan="6">{{ blankSummaryField }}</td>
+                  <td colspan="6">尚未关联正式领料明细</td>
+                </tr>
+                <tr data-active-order-summary-material-source-note>
+                  <td colspan="6">{{ detail.reviewPickTrace ? '评审参考批号的来源及缺失原因见表头说明和领料单。' : '本表列出已绑定的正式领料批号。路线输入配置和未匹配项请查看生产表单。' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -117,11 +120,11 @@
               <tbody>
                 <tr>
                   <th>工序名称</th>
-                  <th>报工总数量</th>
+                  <th>报工总数量（支）</th>
                   <th>操作人员</th>
                   <th>装配日期</th>
                   <th>工序名称</th>
-                  <th>报工总数量</th>
+                  <th>报工总数量（支）</th>
                   <th>操作人员</th>
                   <th>装配日期</th>
                 </tr>
@@ -350,7 +353,7 @@
                   <el-empty
                     v-if="!process.inputMaterials?.length"
                     :image-size="48"
-                    description="当前订单路线未配置本工序输入物料"
+                    description="冻结路线未配置本工序输入物料，无法从本工序确认用料绑定"
                   />
                   <el-table
                     v-else
@@ -387,8 +390,11 @@
                         </span>
                       </template>
                     </el-table-column>
-                    <el-table-column label="实发数量" min-width="105">
+                    <el-table-column label="订单实发数量" min-width="105">
                       <template #default="{ row }">{{ formatTraceQuantity(row.actualQuantity) }}</template>
+                    </el-table-column>
+                    <el-table-column label="来源说明" min-width="220">
+                      <template #default="{ row }">{{ formatInputMaterialSource(row) }}。领料数量不代表本工序实际消耗。</template>
                     </el-table-column>
                   </el-table>
                 </div>
@@ -427,12 +433,12 @@
                           {{ formatDateTime(row.submittedAt) }}
                           <small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small>
                         </td>
-                        <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="未记录" /></td>
-                        <td>{{ output.material?.materialName || '未记录' }}</td>
+                        <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="本次提交未记录输出物料" /></td>
+                        <td>{{ output.material?.materialName || '本次提交未记录输出物料' }}</td>
                         <td>{{ output.material?.materialSpecification || '未记录' }}</td>
-                        <td>{{ formatTraceQuantity(output.outputQuantity) }}</td>
-                        <td>{{ formatTraceQuantity(output.lossQuantity) }}</td>
-                        <td>{{ formatTraceQuantity(output.totalQuantity) }}</td>
+                        <td>{{ formatProductQuantity(output.outputQuantity) }}</td>
+                        <td>{{ formatProductQuantity(output.lossQuantity) }}</td>
+                        <td>{{ formatProductQuantity(output.totalQuantity) }}</td>
                         <template v-if="outputIndex === 0">
                           <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                           <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -546,9 +552,9 @@
                 <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录，报工和损耗数量待核实" />
                 <div v-if="process.submissions?.length" class="team-leader-workbench__production-record-totals">
                   <strong>工序报工汇总（含未批准）</strong>
-                  <span>生产数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}</span>
-                  <span>损耗数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}</span>
-                  <span>合计数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}</span>
+                  <span>生产数量：{{ formatProductQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}</span>
+                  <span>损耗数量：{{ formatProductQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}</span>
+                  <span>合计数量：{{ formatProductQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}</span>
                 </div>
               </section>
             </el-tab-pane>
@@ -637,6 +643,7 @@
                                 type="button"
                                 class="team-leader-workbench__signature-link"
                                 data-active-order-pqc-original-submitter-signature
+                                :disabled="!signature.signatureId"
                                 @click="openActiveOrderSignatureRecord(signature)"
                               >
                                 {{ formatActiveOrderSignatureCellText(signature) }}
@@ -658,6 +665,7 @@
                                 type="button"
                                 class="team-leader-workbench__signature-link"
                                 data-active-order-pqc-original-reviewer-signature
+                                :disabled="!signature.signatureId"
                                 @click="openActiveOrderSignatureRecord(signature)"
                               >
                                 {{ formatActiveOrderSignatureCellText(signature) }}
@@ -677,7 +685,7 @@
                         <thead>
                           <tr>
                             <th>检验类型</th>
-                            <th>检测数量</th>
+                            <th>检测数量（支）</th>
                             <th>检验项目</th>
                             <th>检验方法</th>
                             <th>接收标准</th>
@@ -1457,7 +1465,7 @@
                   <td>{{ activeOrderWorkOrderDisplay.productSpecification }}</td>
                   <th>批号</th>
                   <td><ProductionBatchCodeLink :code="activeOrderWorkOrderDisplay.batchCode" /></td>
-                  <th>生产数量</th>
+                  <th>生产数量（支）</th>
                   <td>{{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}</td>
                 </tr>
                 <tr>
@@ -1468,7 +1476,7 @@
                 <tr>
                   <th>损耗日期</th>
                   <th>工序名称</th>
-                  <th>损耗数量</th>
+                  <th>损耗数量（支）</th>
                   <th>损耗原因</th>
                   <th>处置方式</th>
                   <th>生产人员/日期</th>
@@ -1605,6 +1613,15 @@
                   <tr v-if="productionTraceReason(fact)" data-active-order-production-trace-reason>
                     <td colspan="4" class="team-leader-workbench__operation-fact-evidence-value">
                       {{ productionTraceReason(fact) }}
+                    </td>
+                  </tr>
+                  <tr v-if="fact.operationType === 'PQC_RESUBMIT'" data-active-order-pqc-resubmission-signature>
+                    <td colspan="4">
+                      重新提交签名
+                      <button type="button" class="team-leader-workbench__signature-link"
+                        :disabled="!fact.signatureId" @click="openActiveOrderSignatureRecord(toOperationFactSignature(fact))">
+                        {{ formatOperationFactSignatureText(fact) }}
+                      </button>
                     </td>
                   </tr>
                   <tr v-if="fact.handoverReason" data-market-release-handover-history>
@@ -1786,8 +1803,11 @@
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column label="实发数量" min-width="105">
+              <el-table-column label="订单实发数量" min-width="105">
                 <template #default="{ row }">{{ formatTraceQuantity(row.actualQuantity) }}</template>
+              </el-table-column>
+              <el-table-column label="来源说明" min-width="220">
+                <template #default="{ row }">{{ formatInputMaterialSource(row) }}。领料数量不代表本工序实际消耗。</template>
               </el-table-column>
             </el-table>
           </div>
@@ -1826,12 +1846,12 @@
                     {{ formatDateTime(row.submittedAt) }}
                     <small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small>
                   </td>
-                  <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="未记录" /></td>
-                  <td>{{ output.material?.materialName || '未记录' }}</td>
+                  <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="本次提交未记录输出物料" /></td>
+                  <td>{{ output.material?.materialName || '本次提交未记录输出物料' }}</td>
                   <td>{{ output.material?.materialSpecification || '未记录' }}</td>
-                  <td>{{ formatTraceQuantity(output.outputQuantity) }}</td>
-                  <td>{{ formatTraceQuantity(output.lossQuantity) }}</td>
-                  <td>{{ formatTraceQuantity(output.totalQuantity) }}</td>
+                  <td>{{ formatProductQuantity(output.outputQuantity) }}</td>
+                  <td>{{ formatProductQuantity(output.lossQuantity) }}</td>
+                  <td>{{ formatProductQuantity(output.totalQuantity) }}</td>
                   <template v-if="outputIndex === 0">
                     <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                     <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -1945,9 +1965,9 @@
           <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录，报工和损耗数量待核实" />
           <div v-if="selectedProductionRecordRows.length" class="team-leader-workbench__production-record-totals">
             <strong>工序报工汇总（含未批准）</strong>
-            <span>生产数量：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
-            <span>损耗数量：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
-            <span>合计数量：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</span>
+            <span>生产数量：{{ formatProductQuantity(productionRecordTotals.outputQuantity) }}</span>
+            <span>损耗数量：{{ formatProductQuantity(productionRecordTotals.lossQuantity) }}</span>
+            <span>合计数量：{{ formatProductQuantity(productionRecordTotals.totalQuantity) }}</span>
           </div>
         </section>
       </el-dialog>
@@ -2172,7 +2192,7 @@
           <div class="signature-detail__summary">
             <div class="signature-detail__person"><span class="signature-detail__avatar"><Icon icon="ep:user" :size="26" /></span><div><span>签署人</span><strong>{{ signatureEvidenceViewer.state.selected.signerName || '未记录' }}</strong></div></div>
             <div><span>业务动作</span><strong>{{ signatureActionLabel(signatureEvidenceViewer.state.selected.evidence) }}</strong></div>
-            <div><span>签署时间</span><strong>{{ signatureEvidenceViewer.state.selected.evidence.signedAt == null ? '签署时间未记录' : formatDateTime(signatureEvidenceViewer.state.selected.evidence.signedAt) }}</strong></div>
+            <div><span>签署时间</span><strong>{{ signatureEvidenceViewer.state.selected.evidence.signedAt == null ? '签署时间未记录' : signatureRecordSignedAt(signatureEvidenceViewer.state.selected.evidence.signedAt, false) }}</strong></div>
           </div>
           <el-alert
             v-if="!signatureEvidenceViewer.state.selected.evidence.actorDisplayName?.trim()"
@@ -2189,6 +2209,10 @@
               <div><dt>原签时姓名</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.actorDisplayName || '未记录' }}</dd></div>
               <div><dt>签名含义</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.meaningLabel || '未记录' }}</dd></div>
               <div><dt>签署账号编号</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.actorId }}</dd></div>
+              <div v-if="signatureEvidenceViewer.state.selected.evidence.businessOccurredAt != null">
+                <dt>实际完成时间（北京时间）</dt>
+                <dd>{{ signatureRecordSignedAt(signatureEvidenceViewer.state.selected.evidence.businessOccurredAt, false) }}</dd>
+              </div>
               <div><dt>业务时区</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.timeZone || '未记录' }}</dd></div>
               <div><dt>认证方式</dt><dd>{{ signatureAuthenticationLabel(signatureEvidenceViewer.state.selected.evidence.authenticationMethod) }}</dd></div>
               <div><dt>签名编号</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.id }}</dd></div>
@@ -2286,7 +2310,9 @@ import {
 } from '@/api/mes/pro/edhr/activeOrderSignature'
 import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrderSignature'
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { summaryReportReviewLines } from './activeOrderSummaryReportReview'
+import { formatInputMaterialSource, hasFormalInputMaterialEvidence, inputMaterialEvidenceKey } from './activeOrderMaterialTrace'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
 import { createActiveOrderSignatureEvidenceViewer, type SignatureBusinessContext } from './activeOrderSignatureEvidenceViewer'
 import { formatParameterRanges, inParameterRanges } from '../../shared/parameterRanges'
@@ -2490,7 +2516,8 @@ const signatureEvidenceViewer = createActiveOrderSignatureEvidenceViewer(
     signatureAuthenticationLabel(result.evidence.authenticationMethod)
     verificationStatusLabel(result.evidence.verificationStatus)
     signatureVerificationDisplay(result.verification)
-    if (result.evidence.signedAt != null) formatDateTime(result.evidence.signedAt)
+    if (result.evidence.signedAt != null) signatureRecordSignedAt(result.evidence.signedAt, false)
+    if (result.evidence.businessOccurredAt != null) signatureRecordSignedAt(result.evidence.businessOccurredAt, false)
   }
 )
 watch(signatureEvidenceContext, () => signatureEvidenceViewer.close())
@@ -2718,6 +2745,7 @@ const activeOrderOperationResultStatusLabels: Record<string, string> = {
   FAILED: '失败',
   PENDING: '处理中',
   REJECTED: '已拒绝',
+  WITHDRAWN: '已撤回批准',
   SUCCESS: '成功'
 }
 
@@ -2757,15 +2785,20 @@ const formatActiveOrderOperationResultStatus = (resultStatus?: string) => {
 
 const productionTraceReason = (fact: TeamLeaderActiveOrderOperationFactRespVO) => {
   if (!fact.reviewOpinion?.trim()) return ''
-  if (fact.operationType === 'PRODUCTION_REVIEW' && fact.resultStatus === 'REJECTED') {
+  if (fact.operationType === 'PRODUCTION_REVIEW' && fact.resultStatus === 'WITHDRAWN') {
+    return `撤回原因：${fact.reviewOpinion}`
+  }
+  if (['PRODUCTION_REVIEW', 'PQC_REVIEW'].includes(fact.operationType) && fact.resultStatus === 'REJECTED') {
     return `驳回原因：${fact.reviewOpinion}`
   }
   if (fact.operationType === 'PRODUCTION_CORRECTION') return `补正原因：${fact.reviewOpinion}`
+  if (fact.operationType === 'PQC_RESUBMIT') return `重提原因：${fact.reviewOpinion}`
   return ''
 }
 
 const hasNonconformanceEvidence = (fact: TeamLeaderActiveOrderOperationFactRespVO) => {
-  if (fact.operationType === 'PRODUCTION_REVIEW' || fact.operationType === 'PRODUCTION_CORRECTION') return false
+  if (fact.operationType === 'PQC_RESUBMIT') return false
+  if (['PRODUCTION_REVIEW', 'PRODUCTION_CORRECTION', 'PQC_REVIEW'].includes(fact.operationType)) return false
   return Boolean(
     fact.nonconformanceReason ||
       fact.reviewMaterialsJson ||
@@ -2792,6 +2825,11 @@ const formatIntegerQuantity = (value: number | string | undefined) => {
 
 const formatTraceQuantity = (value: number | string | undefined) => {
   return formatIntegerQuantity(value)
+}
+
+const formatProductQuantity = (value: number | string | undefined) => {
+  const text = formatTraceQuantity(value)
+  return text === '-' ? text : `${text} 支`
 }
 
 const formatActiveOrderBatchCodes = (batchCodes?: string[]) => {
@@ -3173,7 +3211,8 @@ const formatActiveOrderSignatureCellText = (
   const signerName = String(signature.signerName || '').trim() || '签名人未记录'
   const signedAt = signature.signedAt == null ? '-' : formatDateTime(signature.signedAt)
   const signedAtText = signedAt && signedAt !== '-' ? signedAt : '签名时间未记录'
-  return `${simulated ? '模拟记录：' : ''}${signerName}（${signedAtText}）`
+  const prefix = simulated ? '模拟记录：' : signature.role === 'PQC_RESUBMIT' ? '重新提交 · ' : signature.role === 'PQC_SUBMIT' ? '首次提交 · ' : ''
+  return `${prefix}${signerName}（${signedAtText}）`
 }
 
 const openActiveOrderSignatureRecord = (
@@ -3190,7 +3229,7 @@ const toOperationFactSignature = (
   return {
     signatureId: fact.signatureId,
     signerName: fact.actorName,
-    signedAt: fact.occurredAt,
+    signedAt: fact.operationType === 'PQC_RESUBMIT' ? fact.signedAt : fact.occurredAt,
     role: fact.operationType
   }
 }
@@ -4022,8 +4061,12 @@ const buildActiveOrderSummaryPairs = <T,>(
 
 const pickListMaterials = computed<ActiveOrderDetailPickListMaterialRow[]>(() => {
   const rowsByKey = new Map<string, ActiveOrderDetailPickListMaterialRow>()
+  const issuedCodes = new Set(inputMaterialSources.value.flatMap(source => source.materials)
+    .filter(hasFormalInputMaterialEvidence).map(material => material.materialCode))
   for (const source of inputMaterialSources.value) {
     for (const material of source.materials) {
+      if (!hasFormalInputMaterialEvidence(material)
+        && (!props.detail?.reviewPickTrace || issuedCodes.has(material.materialCode))) continue
       const sourcePickListNos = (material.sourcePickListNos ?? [])
         .map((sourceNo) => String(sourceNo).trim())
         .filter(Boolean)
@@ -4032,13 +4075,7 @@ const pickListMaterials = computed<ActiveOrderDetailPickListMaterialRow[]>(() =>
         .map((batchCode) => String(batchCode).trim())
         .filter(Boolean)
         .sort()
-      const rowKey = [
-        sourcePickListNos.join('|'),
-        material.materialCode,
-        batchCodes.join('|'),
-        material.actualQuantity ?? '',
-        material.baseActualQuantity ?? ''
-      ].join('::')
+      const rowKey = inputMaterialEvidenceKey(material)
       const existed = rowsByKey.get(rowKey)
       if (existed) {
         if (!existed.sourceProcessNames.includes(source.scopeName)) {

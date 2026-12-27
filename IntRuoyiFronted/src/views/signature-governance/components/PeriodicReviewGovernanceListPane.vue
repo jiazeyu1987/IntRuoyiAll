@@ -21,27 +21,12 @@
       :filter-rows="filteredRows"
     >
       <template #extra-filters>
-        <el-form-item label="审阅样本">
-          <el-select
-            v-model="selectedDccSignatureId"
-            class="signature-governance-list-pane__select"
-            filterable
-            clearable
-            :loading="dccSignatureCandidateLoading"
-          >
-            <el-option
-              v-for="candidate in dccSignatureCandidates"
-              :key="candidate.id"
-              :label="formatDccSignatureCandidate(candidate)"
-              :value="candidate.id"
-            />
-          </el-select>
-        </el-form-item>
+        <DccSignatureSamplePicker :samples="samples" />
       </template>
 
       <template #actions>
         <el-button :loading="refreshLoading" @click="refreshReviewSources">刷新</el-button>
-        <el-button type="primary" @click="applySelectedDccSignatureCandidate">应用</el-button>
+        <el-button type="primary" :disabled="!samples.selected" @click="applySelectedDccSignatureCandidate">应用</el-button>
         <el-button
           v-hasPermi="[SIGNATURE_GOVERNANCE_PERMISSIONS.PERIODIC_REVIEW_MANAGE]"
           type="primary"
@@ -121,22 +106,11 @@ import {
   type SignatureGovernanceBlocker,
   type SignatureGovernanceModuleCode
 } from '@/api/signature-governance/shared'
-import { useUserStore } from '@/store/modules/user'
-import {
-  getDccElectronicSignaturePage,
-  type DccElectronicSignatureVO
-} from '@/api/dcc/controlledFile/signatures'
+import DccSignatureSamplePicker from './DccSignatureSamplePicker.vue'
+import { useDccSignatureSamples } from './useDccSignatureSamples'
+import type { DccElectronicSignatureVO } from '@/api/dcc/controlledFile/signatures'
 
 defineOptions({ name: 'PeriodicReviewGovernanceListPane' })
-
-const DCC_SIGNATURE_MANAGE_PERMISSION = 'dcc:controlled-file:signature:manage'
-const ALL_PERMISSION = '*:*:*'
-const userStore = useUserStore()
-const hasDccSignatureManagePermission = computed(
-  () =>
-    userStore.getPermissions.has(ALL_PERMISSION) ||
-    userStore.getPermissions.has(DCC_SIGNATURE_MANAGE_PERMISSION)
-)
 
 type GovernanceRowAction = {
   label: string
@@ -195,9 +169,6 @@ const filterDefinitions: TableQuickFilterDefinition[] = [
 ]
 
 const refreshLoading = ref(false)
-const dccSignatureCandidateLoading = ref(false)
-const dccSignatureCandidates = ref<DccElectronicSignatureVO[]>([])
-const selectedDccSignatureId = ref<number>()
 const candidateAutoFillError = ref('')
 const reviewLoading = ref(false)
 const reviewError = ref('')
@@ -258,6 +229,8 @@ const requireText = (value: string, label: string) => {
   return trimmed
 }
 
+const samples = useDccSignatureSamples(resolveErrorMessage)
+
 const failFast = (messageText: string, errorRef: { value: string }) => {
   errorRef.value = messageText
   message.error(messageText)
@@ -297,21 +270,6 @@ const applyPolicyGeneratedDefaults = () => {
     : false
 }
 
-const formatDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
-  const fileNumber = candidate.fileNumber || `文件ID ${candidate.controlledFileId}`
-  const signer = candidate.signerName || `用户ID ${candidate.signerUserId}`
-  const action = candidate.taskActionResult || candidate.meaningCode || '签名'
-  const signedAt = candidate.signedAt || '无签名时间'
-  return `${fileNumber} / ${candidate.versionNo || '-'} / ${action} / ${signer} / ${signedAt}`
-}
-
-const selectedDccSignatureCandidate = computed(() =>
-  dccSignatureCandidates.value.find((candidate) => candidate.id === selectedDccSignatureId.value)
-)
-
-const resolveCandidateEvidenceHash = (candidate: DccElectronicSignatureVO) =>
-  candidate.evidenceHash || candidate.controlledCopyHash || candidate.sourceFileHash || ''
-
 const loadCurrentPolicy = async () => {
   policyResult.value = await getCurrentSignatureGovernancePolicy()
   applyPolicyGeneratedDefaults()
@@ -320,9 +278,9 @@ const loadCurrentPolicy = async () => {
 const applyDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
   const projection = reviewForm.projections[0]
   projection.moduleCode = 'DCC'
-  projection.sourceTable = 'dcc_controlled_file_signature'
+  projection.sourceTable = 'system_electronic_signature'
   projection.sourceId = String(candidate.id)
-  projection.sourceHash = resolveCandidateEvidenceHash(candidate)
+  projection.sourceHash = candidate.evidenceHash?.trim() || ''
   projection.actionCode = candidate.taskActionResult || ''
   projection.meaningCode = candidate.meaningCode || ''
   const missing = [
@@ -335,41 +293,12 @@ const applyDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
     : ''
 }
 
-const loadDccSignatureCandidates = async () => {
-  dccSignatureCandidateLoading.value = true
-  candidateAutoFillError.value = ''
-  try {
-    if (!hasDccSignatureManagePermission.value) {
-      dccSignatureCandidates.value = []
-      selectedDccSignatureId.value = undefined
-      candidateAutoFillError.value =
-        '当前账号没有DCC电子签名管理权限，不能自动加载真实文件签名样本。'
-      return
-    }
-    const page = await getDccElectronicSignaturePage({ pageNo: 1, pageSize: 20 })
-    dccSignatureCandidates.value = page.list || []
-    if (dccSignatureCandidates.value.length === 0) {
-      candidateAutoFillError.value = '当前没有可用于自动回填的真实文件签名样本'
-      selectedDccSignatureId.value = undefined
-      return
-    }
-    if (!selectedDccSignatureId.value) {
-      selectedDccSignatureId.value = dccSignatureCandidates.value[0].id
-      applyDccSignatureCandidate(dccSignatureCandidates.value[0])
-    }
-  } catch (error) {
-    candidateAutoFillError.value = resolveErrorMessage(error, '真实文件签名样本加载失败')
-  } finally {
-    dccSignatureCandidateLoading.value = false
-  }
-}
-
 const refreshReviewSources = async () => {
   refreshLoading.value = true
   reviewError.value = ''
   try {
     await loadCurrentPolicy()
-    await loadDccSignatureCandidates()
+    await samples.loadDccSignatureCandidates()
   } catch (error) {
     reviewError.value = resolveErrorMessage(error, '周期复核来源刷新失败')
   } finally {
@@ -377,8 +306,20 @@ const refreshReviewSources = async () => {
   }
 }
 
+watch(
+  () => samples.selected,
+  () => {
+    candidateAutoFillError.value = ''
+    Object.assign(reviewForm.projections[0], {
+      sourceTable: '', sourceId: '', sourceHash: '', actionCode: '', meaningCode: ''
+    })
+    reviewResult.value = undefined
+  },
+  { flush: 'sync' }
+)
+
 const applySelectedDccSignatureCandidate = () => {
-  const candidate = selectedDccSignatureCandidate.value
+  const candidate = samples.selected
   if (!candidate) {
     failFast('请先选择真实文件签名样本', candidateAutoFillError)
     return
@@ -532,12 +473,4 @@ watch(rows, () => handlePagination())
 onMounted(() => {
   void refreshReviewSources()
 })
-
-
 </script>
-
-<style scoped>
-.signature-governance-list-pane__select {
-  width: 320px;
-}
-</style>

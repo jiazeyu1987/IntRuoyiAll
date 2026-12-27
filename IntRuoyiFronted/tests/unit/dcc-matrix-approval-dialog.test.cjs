@@ -56,13 +56,16 @@ test('signature response determines waiting, actual document control entry, and 
   assert.doesNotMatch(result('approve', { nextStatus: 'PENDING_DOC_CONTROL_REVIEW' }, 'MATRIX_REVIEW'), /下一节点/)
 })
 
+const sharedDialog = fs.readFileSync('src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue', 'utf8')
 test('result uses captured task identity and shared dialog keeps actual file facts and masked signature order', () => {
   assert.match(source, /taskDefinitionKey: approvalTodoTask.value\?\.taskDefinitionKey/)
   assert.match(source, /buildActionSuccessMessage\(request.action, result.response, request.taskDefinitionKey\)/)
-  const dialog = source.split('v-model="actionDialog.visible"')[1].split('</el-dialog>')[0]
+  const dialog = source.split('v-model="actionDialog.visible"')[1].split('</ElectronicSignatureDialog>')[0]
   for (const fact of ['ep:document', 'fileDetail?.fileName', 'fileDetail?.fileNumber', 'fileDetail?.versionNo', 'currentSignerLabel']) assert.ok(dialog.includes(fact), fact)
-  assert.match(dialog, /<SignatureCredentialInput\s+v-model="actionDialog.form.password"/)
-  assert.ok(dialog.indexOf('v-model="actionDialog.form.reason"') < dialog.indexOf('v-model="actionDialog.form.password"'))
+  assert.match(dialog, /v-model:credential="actionDialog.form.password"/)
+  assert.match(dialog, /:confirm-action="submitActionDialog"/)
+  assert.ok(dialog.includes('v-model="actionDialog.form.reason"'))
+  assert.match(sharedDialog, /<slot><\/slot>[\s\S]*<SignatureCredentialInput[\s\S]*<slot name="footer"/)
   assert.ok(dialog.indexOf('确认批准并签名') < dialog.lastIndexOf('取消'))
   assert.match(source, /if \(actionDialog.submitting \|\| !actionDialog.visible\) return/)
 })

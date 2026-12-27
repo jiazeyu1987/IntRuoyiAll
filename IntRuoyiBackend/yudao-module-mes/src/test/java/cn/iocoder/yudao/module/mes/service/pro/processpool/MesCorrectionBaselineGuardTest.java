@@ -28,7 +28,21 @@ class MesCorrectionBaselineGuardTest {
         assertThrows(RuntimeException.class,()->guard.requireCurrent(event,null,null));
     }
     @Test void signatureChallengeBindsBeforeAndAfterContent() {
-        assertNotEquals(MesCorrectionBaselineGuard.challenge(1L,"{}","{\"a\":2}","correct"),
-                MesCorrectionBaselineGuard.challenge(1L,"{\"a\":1}","{\"a\":2}","correct"));
+        assertNotEquals(MesCorrectionBaselineGuard.challenge(1L,0L,"{}","{\"a\":2}","correct"),
+                MesCorrectionBaselineGuard.challenge(1L,0L,"{\"a\":1}","{\"a\":2}","correct"));
+    }
+    @Test void repeatedCorrectionAfterAContentCycleHasANewSigningIdentity() {
+        String first = MesCorrectionBaselineGuard.challenge(4L, 0L, "{\"value\":1}", "{\"value\":2}", "复核数值");
+        String third = MesCorrectionBaselineGuard.challenge(4L, 12L, "{\"value\":1}", "{\"value\":2}", "复核数值");
+        assertNotEquals(first, third);
+        assertEquals(third, MesCorrectionBaselineGuard.challenge(4L, 12L,
+                "{ \"value\": 1 }", "{ \"value\": 2 }", "  复核数值  "));
+    }
+    @Test void currentBaselineUsesPersistedRevisionIdentity() {
+        var revisions = mock(MesProProcessPoolEventRevisionMapper.class);
+        when(revisions.selectListByEventIdForUpdate(4L)).thenReturn(List.of(
+                MesProProcessPoolEventRevisionDO.builder().id(9L).build(),
+                MesProProcessPoolEventRevisionDO.builder().id(12L).build()));
+        assertEquals(12L, new MesCorrectionBaselineGuard(revisions).currentRevisionId(4L));
     }
 }

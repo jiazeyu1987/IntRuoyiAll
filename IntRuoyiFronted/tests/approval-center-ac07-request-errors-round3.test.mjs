@@ -41,15 +41,20 @@ const extract = (file, names) => {
 }
 const ref = value => ({ value })
 const flush = () => new Promise(setImmediate)
+const errorMessages = {}
+run(read('src/config/axios/errorCode.ts').replace('export default', 'globalThis.errorCode ='), errorMessages)
+run(withoutImports(read('src/utils/errorMessage.ts')).replaceAll('export const ', 'const ') +
+  '\nObject.assign(globalThis, { toChineseErrorMessage, localizeRequestError })', errorMessages)
 const network = (ports = {}) => {
   const notices = [], pending = [], all = []
   const runtime = {
     axios, Error, Promise, Response, console: { log() {}, error() {} },
     config: { result_code: 200, base_url: '/test-only', request_timeout: 30000, default_headers: 'application/json' },
+    authContextRevision: { value: 0 },
     qs: { stringify: () => '' }, getAccessToken: () => '', getRefreshToken: () => '', getTenantId: () => '1', getVisitTenantId: () => '',
     removeToken() {}, setRefreshedToken() {}, deleteUserCache() {},
     ApiEncrypt: { getEncryptHeader: () => 'x-test-encryption' },
-    errorCode: { default: 'business failure' }, useI18n: () => ({ t: key => key }),
+    ...errorMessages, useI18n: () => ({ t: key => key }),
     ElMessage: { error: x => notices.push(x), warning: x => notices.push(x) },
     ElNotification: { error: x => notices.push(x) }, ElMessageBox: { confirm: () => Promise.reject(Error('not authorized in test')) },
     window: { location: { href: '/test', pathname: '/test', search: '' } },
@@ -57,6 +62,7 @@ const network = (ports = {}) => {
   }
   const source = withoutImports(read('src/config/axios/service.ts')).replace(/import\.meta\.env\.VITE_APP_TENANT_ENABLE/g, '"false"')
     .replace(/export const /g, 'const ').replace(/export \{ service \}/, 'globalThis.service = service')
+  run(withoutImports(read('src/utils/serviceAvailability.ts')).replaceAll('export const ', 'const '), runtime)
   run(source, runtime)
   runtime.service.defaults.adapter = config => new Promise((resolve, reject) => {
     const item = {
@@ -198,7 +204,8 @@ test('actual badge current 401 rejects with visible error and normal current aut
   const h = badgeStoreHarness(), promise = h.badge.refreshTodoTotal(), rejection = assert.rejects(promise)
   ;(await h.n.next()).unauthorized(); await rejection; await flush()
   assert.ok(h.badge.error); assert.equal(h.badge.loading, false); assert.equal(h.badge.loaded, false)
-  assert.deepEqual(h.authEffects, ['confirm', 'delete-cache', 'remove-token']); assert.equal(h.n.notices.length, 0)
+  assert.equal(h.n.runtime.window.location.href, '/login?redirect=%2Ftest')
+  assert.deepEqual(h.authEffects, ['delete-cache', 'remove-token']); assert.equal(h.n.notices.length, 0)
 })
 
 for (const context of ['session', 'tenant', 'revision', 'reset']) for (const refreshFailure of [false, true]) {
@@ -231,7 +238,7 @@ const handlerHarness = (target = 'center', n = network()) => {
     captureHandoffReceiptSuccess: (scope, type, id) => state.capture(scope, { sourceTaskType: 'ACTIVE_ORDER_HANDOFF', businessSourceType: type, businessSourceId: String(id) }),
     captureHandoffSourceSuccess: (type, id) => state.capture(session, { sourceTaskType: 'ACTIVE_ORDER_HANDOFF', businessSourceType: type, businessSourceId: String(id) }),
     publishEdhrSuccess: event => { events.push(event); state.publish(event) } }
-  const runtime = { Error, Object, String, Date, Math, console, approvalInvalidation: inv,
+  const runtime = { Error, Object, String, Date, Math, console, ...errorMessages, approvalInvalidation: inv,
     ElMessage: { error: x => notices.push(x), success: x => notices.push(x), warning: x => notices.push(x) },
     message: { error: x => notices.push(x), success: x => notices.push(x) },
     resolveErrorMessage: (error, text) => error?.response?.data?.msg || error?.message || text,
@@ -241,12 +248,14 @@ const handlerHarness = (target = 'center', n = network()) => {
     ...loadApi('src/api/mes/pro/edhr/release.ts', n.request),
     reviewPreview: ref({ prepareId: 'prepare-11', content: { allowedActions: ['APPROVE'], subjectVersion: 'EDHR1:test-version', contentHash: 'a'.repeat(64), contentPolicyVersion: 'EDHR_CONTENT_V1' } }), reviewIdempotencyKey: ref('review-11'), reviewPreviewError: ref(''),
     reviewSubmitting: ref(false), reviewTask: ref({ moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: '11', businessKey: 'tx1', availableActions: ['APPROVE'] }),
+    reviewFields: { capture: () => ({}) }, ncrFields: { capture: () => ({}) },
+    createSecureUuid: () => 'test-request-id',
     reviewForm: { result: 'APPROVE', reason: 'formal reason', signaturePassword: 'pw' }, reviewGeneration: 1,
     reviewDialogVisible: ref(true), canReview: () => true, approvalTaskIdentityKey: task => JSON.stringify(task),
     buildApprovalCenterRouteStateKey: () => key, completeApprovalWrite, getList: async () => true, loadError: ref(''),
     actionLoading: ref(false), actionError: ref(''), actionMode: ref('approve'), actionForm: { password: 'pw', comment: 'reason', rejectReason: 'reason' },
     detail: ref({ id: 11, executionId: 11, processInstanceId: 'bpm1', approvalSnapshotId: 12, approvalSnapshotHash: 'hash', bpmTaskId: 'task1', batchExecutionId: 4, status: 'OPEN', level: 'CRITICAL', canTransferToNcr: true }),
-    workTaskId: ref('11'), actionDialogVisible: ref(true), approvalActionGuard: guard, resolveActionDisabledReason: () => '', buildSignatureTimePayload: () => ({}),
+    workTaskId: ref('11'), actionDialogVisible: ref(true), approvalActionGuard: guard, resolveActionDisabledReason: () => '', actionFields: { capture: () => ({}) },
     props: { readonly: false }, selectedCritical: ref([{ id: 11, batchExecutionId: 4 }]), isCriticalOpen: () => true,
     batchNcrLoading: ref(false), batchNcrVisible: ref(true), batchNcrGuard: guard, batchNcrForm: { qaReviewerUserId: 7, nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '' },
     ncrCreateLoading: ref(false), ncrCreateVisible: ref(true), ncrCreateGuard: guard, ncrCreateError: ref(''), ncrCreateForm: { qaReviewerUserId: 7, nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '', idempotencyKey: 'request1' },
@@ -332,7 +341,9 @@ for (const context of ['current', 'session', 'route']) for (const kind of ['busi
     run(extract('src/views/approval-center/index.vue', ['approvalListLoader', 'getList']), r)
     const promise = r.getList(), item = await h.n.next()
     if (context !== 'current') { h.change(context); r.list.value = ['new row']; r.loadError.value = 'new UI'; r.loading.value = true }
-    item.fail(kind); assert.equal(await promise, false)
+    item.fail(kind)
+    if (context === 'current') await assert.rejects(promise)
+    else assert.equal(await promise, false)
     assert.equal(h.n.notices.length, 0)
     if (context === 'current') { assert.equal(h.notices.length, 1); assert.ok(r.loadError.value) }
     else { assert.equal(h.notices.length, 0); assert.equal(r.loadError.value, 'new UI'); assert.deepEqual(r.list.value, ['new row']); assert.equal(r.loading.value, true) }
@@ -345,16 +356,22 @@ for (const action of ['handleDispose', 'submitCreateReview']) for (const context
     Object.assign(r, { selectedReview: ref({ id: 11 }), selectedReviewReadOnly: ref(false), canDisposeSelectedReview: ref(true), assigningReviewer: ref(false), reviewDialogVisible: ref(true), createDialogVisible: ref(true),
       reviewContextGeneration: 0, createContextGeneration: 0, listRequestSequence: 0, materialContextGeneration: 0,
       disposeLoading: ref(false), createLoading: ref(false), listLoading: ref(false), activeOrderCandidatesLoading: ref(false), materialUploadsPending: ref(0),
+      reviewTabOpen: ref(true), reviewValidationRequested: ref(false),
+      materialUploadAttempts: ref([]), materialSelectionError: ref(''),
+      route: { query: {} }, SOURCE_TYPE_PQC_SUBMISSION: 'PQC_SUBMISSION',
+      orderDetailSequence: 0, orderDetailVisible: ref(false), orderDetailLoading: ref(false),
+      orderDetail: ref(), orderDetailReview: ref(), orderDetailSummary: ref(), orderDetailError: ref(''),
+      disposeFields: { capture: () => ({}) }, createFields: { capture: () => ({}) },
       disposeForm: { reviewMaterialUrls: ['material'], reviewMaterialEvents: [], reviewOpinion: 'reason', signaturePassword: 'pw' },
-      errorText: ref(''), buildReviewMaterials: () => [{ fileId: 12, url: 'material' }], selectedActiveOrderId: ref(4), entryForm: { qaReviewerUserId: 7, nonconformanceReason: 'reason' },
+      errorText: ref(''), buildReviewMaterials: () => [{ fileId: 12, url: 'material' }], selectedActiveOrderId: ref(4), entryForm: { qaReviewerUserId: 7, nonconformanceReason: 'reason', signaturePassword: 'pw' },
       watch: (_getter, callback) => watchers.push(callback) })
     const file = 'src/views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue'
-    run(extract(file, ['invalidateCreateContext', 'invalidateReviewContext', action]), r)
+    run(extract(file, ['closeOrderDetail', 'invalidateCreateContext', 'invalidateReviewContext', 'leaveReviewContext', action]), r)
     const source = read(file), script = source.slice(source.indexOf('>', source.indexOf('<script')) + 1, source.indexOf('</script>'))
     const ast = ts.createSourceFile(file, script, ts.ScriptTarget.Latest, true)
     const actualWatchers = ast.statements.filter(ts.isExpressionStatement).filter(statement =>
       ts.isCallExpression(statement.expression) && statement.expression.expression.getText(ast) === 'watch' &&
-      /syncSession\(\)\.key|route\.fullPath/.test(statement.getText(ast)) && statement.getText(ast).includes('invalidateReviewContext()'))
+      /syncSession\(\)\.key|route\.fullPath/.test(statement.getText(ast)) && statement.expression.arguments[1].getText(ast) === 'leaveReviewContext')
     assert.equal(actualWatchers.length, 2)
     run(actualWatchers.map(statement => statement.getText(ast)).join('\n'), r)
     const promise = r[action]('concession_release'), item = await h.n.next()
@@ -363,6 +380,12 @@ for (const action of ['handleDispose', 'submitCreateReview']) for (const context
       if (context === 'session') watchers[0]()
       else if (context === 'route') watchers[1]()
       else r.reviewContextGeneration++
+      if (context === 'session' || context === 'route') {
+        assert.equal(r.entryForm.signaturePassword, '')
+        assert.equal(r.disposeForm.signaturePassword, '')
+        assert.equal(r.createDialogVisible.value, false)
+        assert.equal(r.reviewTabOpen.value, false)
+      }
       r.errorText.value = 'new UI'; r.disposeLoading.value = true; r.createLoading.value = true
     }
     item.fail(kind); await promise
@@ -477,17 +500,20 @@ test('stale queued request rejects while current refresh owner replays normally'
   assert.equal(n.all.length, 3); assert.equal(n.notices.length, 0)
 })
 
-test('pending relogin confirmation cannot clear a later session; default caller still can', async () => {
+test('a delayed 401 only logs out a still-current request', async () => {
   for (const optedIn of [false, true]) {
-    let confirmLogin, current = true
-    const effects = [], confirmation = new Promise(resolve => { confirmLogin = resolve })
-    const n = network({ ElMessageBox: { confirm: () => { effects.push('confirm'); return confirmation } },
-      removeToken: () => effects.push('remove-token'), deleteUserCache: () => effects.push('delete-cache') })
+    let current = true
+    const effects = []
+    const n = network({ removeToken: () => effects.push('remove-token'), deleteUserCache: () => effects.push('delete-cache') })
     const api = loadApi('src/api/approval-center/index.ts', n.request)
     const promise = api.reviewApprovalTask({}, optedIn ? { isRequestContextCurrent: () => current } : undefined)
-    const rejection = assert.rejects(promise); (await n.next()).unauthorized(); await rejection
-    current = false; confirmLogin(); await flush()
-    assert.deepEqual(effects, optedIn ? ['confirm'] : ['confirm', 'delete-cache', 'remove-token'])
+    const rejection = assert.rejects(promise)
+    const item = await n.next()
+    current = false
+    item.unauthorized()
+    await rejection
+    assert.deepEqual(effects, optedIn ? [] : ['delete-cache', 'remove-token'])
+    assert.equal(n.runtime.window.location.href, optedIn ? '/test' : '/login?redirect=%2Ftest')
   }
 })
 
@@ -527,6 +553,7 @@ for (const context of ['current', 'session', 'route', 'dialog']) for (const kind
     const h = handlerHarness(), r = h.runtime, receipts = createFormalWriteReceiptState()
     Object.assign(r, { releaseSignatureSubmitting: ref(false), releaseSubmitReadPending: ref(false), releaseSignatureGuard: r.releaseReturnGuard,
       releaseActionContextKey: () => 'batch4', releaseSubmitReceipts: receipts, releaseSubmitReceiptRevision: ref(0), releaseSignatureError: ref(''), releaseSignatureConfirmVisible: ref(true),
+      releaseFields: { capture: () => ({}) },
       releaseTransactionForm: { password: 'pw', idempotencyKey: 'request1', approvalOpinion: 'reason' } })
     run(extract('src/views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue', ['runReleaseSignatureConfirmAction', 'submitReleaseByOwnerSignature']), r)
     const promise = r.runReleaseSignatureConfirmAction(() => r.submitReleaseByOwnerSignature('11'), 'success'), item = await h.n.next()

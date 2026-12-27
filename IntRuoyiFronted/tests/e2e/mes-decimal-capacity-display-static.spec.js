@@ -30,11 +30,6 @@ const routeResourcePreviewSource = readSource(
   'src/views/mes/pro/route/components/RouteResourceCapacityPreview.vue'
 )
 const routeResourceTableSource = readSource('src/views/mes/pro/route/RouteResourceTable.vue')
-const puhuiSchedulerSource = readSource('src/views/mes/pro/puhui-schedule/scheduler.ts')
-const puhuiIndexSource = readSource('src/views/mes/pro/puhui-schedule/index.vue')
-const puhuiCalendarSource = readSource(
-  'src/views/mes/pro/puhui-schedule/components/PuhuiScheduleCalendar.vue'
-)
 
 assert(
   scheduleOrderSource.includes('formatCapacityIntegerNumber(row.hourlyCapacityTotal)') &&
@@ -118,26 +113,5 @@ for (const [name, source, functionName] of [
     `${name} 产能展示不得固定两位截断，必须最多保留 2 位小数。`
   )
 }
-
-assert(
-  puhuiSchedulerSource.includes('export function formatCapacityNumber') &&
-    extractDeclaredFunction(puhuiSchedulerSource, 'formatNumber').includes('Math.round') &&
-    !extractDeclaredFunction(puhuiSchedulerSource, 'formatCapacityNumber').includes('Math.round') &&
-    extractDeclaredFunction(puhuiSchedulerSource, 'formatCapacityNumber').includes(
-      'maximumFractionDigits: 2'
-    ),
-  '普惠排程必须单独提供小数产能格式化，不能复用整数数量格式化。'
-)
-for (const requiredUsage of [
-  'formatCapacityNumber(plan.summary.totalCapacity)',
-  'formatCapacityNumber(row.daily_capacity)',
-  'formatCapacityNumber(row.capacity_total)'
-]) {
-  assert(puhuiIndexSource.includes(requiredUsage), `普惠排程页面必须使用小数产能格式化：${requiredUsage}`)
-}
-assert(
-  puhuiCalendarSource.includes('formatCapacityNumber(totalCapacity(date))'),
-  '普惠排程日历总产能必须使用小数产能格式化。'
-)
 
 console.log('PASS: MES decimal capacity display static contract')

@@ -37,6 +37,7 @@ function loadModule(file) {
  Function('exports', ts.transpileModule(body, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(result)
  return result
 }
+const { signatureRecordSignedAt } = loadModule('../../../../signature-governance/components/signatureRecordEvidence.ts')
 test('Panel wires display validation into real viewer before selecting evidence', async () => {
  const ast = ts.createSourceFile('panel.ts', panel, ts.ScriptTarget.Latest, true)
  const declaration = ast.statements.filter(ts.isVariableStatement).flatMap(s => [...s.declarationList.declarations]).find(d => d.name.getText(ast) === 'signatureEvidenceViewer')
@@ -44,16 +45,17 @@ test('Panel wires display validation into real viewer before selecting evidence'
  assert.ok(callback, 'Panel must provide display validation')
  const { signatureVerificationDisplay } = loadModule('activeOrderSignatureVerificationDisplay.ts')
  const { verificationStatusLabel } = loadModule('activeOrderDisplayLabels.ts')
- let formatted = 0
- const validate = Function('signatureActionLabel', 'signatureAuthenticationLabel', 'verificationStatusLabel', 'signatureVerificationDisplay', 'formatDateTime', ts.transpileModule('return ' + callback.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(action, auth, verificationStatusLabel, signatureVerificationDisplay, () => { formatted++; return '签署时间' })
+ const formatted = []
+ const validate = Function('signatureActionLabel', 'signatureAuthenticationLabel', 'verificationStatusLabel', 'signatureVerificationDisplay', 'signatureRecordSignedAt', ts.transpileModule('return ' + callback.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(action, auth, verificationStatusLabel, signatureVerificationDisplay, (...args) => formatted.push(signatureRecordSignedAt(...args)))
  const result = {
   activeOrderId: 1,
-  evidence: { id: 2, actionCode: 'APPROVE', moduleCode: 'BPM', subjectType: 'BPM_APPROVAL_TASK', subjectId: 'EDHR_RELEASE:2124640812268879873', authenticationMethod: 'SESSION_PLUS_PIN', verificationStatus: 'VALID', signedAt: 123 },
+  evidence: { id: 2, actionCode: 'APPROVE', moduleCode: 'BPM', subjectType: 'BPM_APPROVAL_TASK', subjectId: 'EDHR_RELEASE:2124640812268879873', authenticationMethod: 'SESSION_PLUS_PIN', verificationStatus: 'VALID', signedAt: '2026-12-24T17:51:08Z', businessOccurredAt: '2026-12-23T23:59:58' },
   verification: { signatureId: 2, verificationStatus: 'VALID', digestStatus: 'CONSISTENT', timeConsistencyStatus: 'CONSISTENT', auditBindingStatus: 'CONSISTENT', reasonCodes: [] }
  }
  const viewer = exportsObject.createActiveOrderSignatureEvidenceViewer(() => ({ scope: 'BATCH', identity: { batchExecutionId: 3 }, activeOrderId: 1 }), async () => result, validate)
  await viewer.open(2)
- assert.equal(viewer.state.selected, result); assert.equal(viewer.state.error, ''); assert.equal(viewer.state.loading, false); assert.equal(formatted, 1)
+ assert.equal(viewer.state.selected, result); assert.equal(viewer.state.error, ''); assert.equal(viewer.state.loading, false)
+ assert.deepEqual(formatted, ['2026-12-25 01:51:08', '2026-12-23 23:59:58'])
  for (const patch of [{ actionCode: 'UNKNOWN' }, { authenticationMethod: 'UNKNOWN' }, { subjectId: 'EDHR_RELEASE:0' }, { subjectId: 'EDHR_RELEASE:' }, { subjectId: 'OTHER:1' }, { subjectType: 'OTHER' }]) {
   const original = { ...result.evidence }
   Object.assign(result.evidence, patch)
@@ -71,7 +73,7 @@ test('NCR creation signature opens through panel validation without upgrading lo
  const callback = declaration.initializer.arguments[2]
  const { signatureVerificationDisplay } = loadModule('activeOrderSignatureVerificationDisplay.ts')
  const { verificationStatusLabel } = loadModule('activeOrderDisplayLabels.ts')
- const validate = Function('signatureActionLabel', 'signatureAuthenticationLabel', 'verificationStatusLabel', 'signatureVerificationDisplay', 'formatDateTime', ts.transpileModule('return ' + callback.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(action, auth, verificationStatusLabel, signatureVerificationDisplay, () => '签署时间')
+ const validate = Function('signatureActionLabel', 'signatureAuthenticationLabel', 'verificationStatusLabel', 'signatureVerificationDisplay', 'signatureRecordSignedAt', ts.transpileModule('return ' + callback.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(action, auth, verificationStatusLabel, signatureVerificationDisplay, signatureRecordSignedAt)
  // Diagnostic dimensions from NCR144; a renderer fixture, not a signed business record.
  const result = {
   activeOrderId: 1009200686,

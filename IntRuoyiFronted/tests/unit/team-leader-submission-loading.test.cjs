@@ -12,15 +12,17 @@ const source = ts.createSourceFile('leader.ts', script, ts.ScriptTarget.Latest, 
 const readList = source.statements.find(s => ts.isFunctionDeclaration(s) && s.name.text === 'getSubmissionList')
 const code = ts.transpileModule(readList.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
-function panel() {
+function panel(params = {}) {
   const requests = []
   const ui = {
     loading: { value: false }, submissionList: { value: [] }, submissionTotal: {}, loadError: {},
     pqcApprovalRange: {}, clearApprovalSelection() {}, activeLeaderTab: { value: 'PRODUCTION' },
     approvalInvalidation: { syncSession: () => ({ key: 'test' }) }, route: { fullPath: '/leader' },
-    queryParams: { pageNo: 1, pageSize: 10 }, nextTick, window: { setTimeout, clearTimeout },
+    queryParams: { pageNo: 1, pageSize: 10, ...params }, nextTick, window: { setTimeout, clearTimeout },
+    resolveErrorMessage: (error, message) => error.message || message,
+    ElMessage: { error() {} },
     buildSubmissionParams: () => ({ ...ui.queryParams }), enrichSubmissionMaterialNames: async () => {},
-    getTeamLeaderSubmissionPage: params => new Promise(resolve => requests.push({ params, resolve }))
+    getTeamLeaderSubmissionPage: params => new Promise((resolve, reject) => requests.push({ params, resolve, reject }))
   }
   const load = new Function(...Object.keys(ui), `let submissionReadGeneration = 0; ${code}; return getSubmissionList`)(...Object.values(ui))
   return { ui, load, requests }
@@ -62,4 +64,47 @@ test('leaving the page before pagination settles never issues a request under th
   assert.equal(await pending, false)
   assert.equal(requests.length, 0)
   assert.equal(ui.loading.value, false)
+})
+
+test('signature read failures retain their list source and original reason until a successful retry', async () => {
+  for (const [params, label] of [
+    [{ leaderType: 'PRODUCTION', allocationView: 'WORKBENCH' }, '生产报工管理'],
+    [{ leaderType: 'PRODUCTION', allocationView: 'HISTORY' }, '生产报工历史'],
+    [{ leaderType: 'PQC', pqcFormView: 'CURRENT' }, 'PQC 检验管理'],
+    [{ leaderType: 'PQC', pqcFormView: 'HISTORY' }, 'PQC 检验历史']
+  ]) {
+    const { ui, load, requests } = panel(params)
+    ui.submissionList.value = ['previous']
+    const pending = load()
+    await nextTick()
+    const failure = new Error('读取驳回复核签名失败（订单号=881MO103434，提交记录=11，复核记录=124，签名=61），电子签名命令非法，原因：签名事实未通过完整核验')
+    requests[0].reject(failure)
+    await assert.rejects(pending, error => error === failure)
+    assert.equal(ui.loadError.value, `${label}读取失败，${failure.message}`)
+    assert.deepEqual(ui.submissionList.value, [])
+    assert.equal(ui.submissionTotal.value, 0)
+    assert.equal(ui.loading.value, false)
+    // The source is frozen for the request even when the displayed leader changes.
+    ui.activeLeaderTab.value = 'PRODUCTION'
+    assert.match(ui.loadError.value, new RegExp(`^${label}读取失败`))
+    const retry = load()
+    await nextTick()
+    requests[1].resolve({ list: ['verified'], total: 1 })
+    assert.equal(await retry, true)
+    assert.equal(ui.loadError.value, '')
+  }
+})
+
+test('an obsolete signature read failure cannot replace a newer successful list', async () => {
+  const { ui, load, requests } = panel({ leaderType: 'PRODUCTION', allocationView: 'HISTORY' })
+  const oldRead = load()
+  await nextTick()
+  const newRead = load()
+  await nextTick()
+  requests[1].resolve({ list: ['current'], total: 1 })
+  assert.equal(await newRead, true)
+  requests[0].reject(new Error('签名事实未通过完整核验'))
+  assert.equal(await oldRead, false)
+  assert.deepEqual(ui.submissionList.value, ['current'])
+  assert.equal(ui.loadError.value, '')
 })

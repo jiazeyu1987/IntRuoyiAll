@@ -16,10 +16,16 @@ public class BpmTaskApproveReqVO {
     private String id;
 
     @Schema(description = "审批意见", example = "不错不错！")
+    @jakarta.validation.constraints.Size(max = 1000, message = "审批意见不能超过1000字")
     private String reason;
 
     @Schema(description = "签名", example = "https://www.iocoder.cn/sign.png")
     private String signPicUrl;
+
+    @Schema(description = "启用手写签名的节点需同时确认电子签名", accessMode = Schema.AccessMode.WRITE_ONLY)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    @lombok.ToString.Exclude
+    private String signaturePassword;
 
     @Schema(description = "变量实例（动态表单）", requiredMode = Schema.RequiredMode.REQUIRED)
     private Map<String, Object> variables;

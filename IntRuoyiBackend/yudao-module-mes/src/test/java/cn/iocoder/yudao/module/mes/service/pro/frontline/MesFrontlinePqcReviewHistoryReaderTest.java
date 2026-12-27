@@ -43,7 +43,9 @@ class MesFrontlinePqcReviewHistoryReaderTest {
         event.setTenantId(1L);
         when(reviewSignatures.read(eq(event), any()))
                 .thenAnswer(invocation -> new MesFrontlinePqcReviewSignatureReader.Evidence(
-                        "冻结电子签名姓名", LocalDateTime.of(2026, 11, 13, 10, 0)));
+                        "冻结电子签名姓名", LocalDateTime.of(2026, 11, 13, 10, 0),
+                        "APPROVED".equals(invocation.<MesProcessPoolSubmissionReviewDO>getArgument(1).getReviewStatus())
+                                ? LocalDateTime.of(2026, 11, 12, 23, 59, 58) : null));
     }
 
     @Test
@@ -62,6 +64,9 @@ class MesFrontlinePqcReviewHistoryReaderTest {
             assertEquals("实际复核人", projection.reviewHistory().get(1).getReviewerName());
             assertEquals("冻结电子签名姓名", projection.reviewHistory().get(1).getReviewSignatureName());
             assertEquals(LocalDateTime.of(2026, 11, 13, 10, 0), projection.reviewHistory().get(1).getReviewSignedAt());
+            org.junit.jupiter.api.Assertions.assertNull(projection.reviewHistory().get(0).getReviewBusinessOccurredAt());
+            assertEquals(LocalDateTime.of(2026, 11, 12, 23, 59, 58),
+                    projection.reviewHistory().get(1).getReviewBusinessOccurredAt());
             assertEquals(21L, projection.reviewHistory().get(1).getRevisionId());
         });
         verifyNoInteractions(corrections);

@@ -55,7 +55,7 @@ for(const fail of [false,true]) test(`formal receipt shown while quantity pendin
   const pending=c.handlers.handleProductionFormalSubmit()
   await f.started.promise
   assert.equal(c.productionSubmitSuccessOpen.value,true)
-  assert.equal(c.successText.value,'员工甲 · 03 清洗工序 · 报工生产数量 100 · 输出物料 齿条 99')
+  assert.equal(c.successText.value,'员工甲 · 03 清洗工序 · 报工生产数量 100支 · 输出物料 齿条 99支')
   assert.equal(c.productionSubmitReadPending.value,true)
   assert.equal(f.resets(),0)
   c.handlers.closeProductionSubmitSuccessDialog()

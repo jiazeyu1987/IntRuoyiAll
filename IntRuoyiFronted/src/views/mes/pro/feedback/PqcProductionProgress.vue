@@ -1,51 +1,88 @@
 <template>
-  <el-popover
+  <el-tooltip
+    ref="tooltip"
     placement="left"
-    width="min(570px, 94vw)"
-    :trigger="['hover', 'focus']"
+    effect="light"
+    trigger="hover"
+    enterable
+    :offset="4"
+    :popper-style="{ padding: '12px', boxShadow: 'var(--el-box-shadow-light)' }"
+    :popper-options="popperOptions"
     :show-after="180"
+    :hide-after="250"
     :persistent="false"
-    @before-enter="load"
-    @before-leave="cancel"
+    @before-show="load"
+    @before-hide="cancel"
   >
-    <template #reference>
-      <button
-        type="button"
-        class="progress-entry"
-        :aria-label="order.workOrderCode + ' 逐工序生产进度 ' + percentLabel"
-        @click="focusProgress"
+    <template #content>
+      <div
+        ref="details"
+        class="progress-details"
+        tabindex="-1"
+        :style="{ width: columns.length * 520 + 'px' }"
       >
-        <el-progress
-          v-if="order.productionProgressPercent != null"
-          :percentage="percent"
-          :show-text="false"
-          :stroke-width="8"
-        />
-        <span>{{ percentLabel }}</span>
-      </button>
-    </template>
-    <strong>{{ order.workOrderCode }} · 生产进度</strong>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" role="status">正在读取各工序生产进度…</p>
-    <el-table v-else :data="rows" max-height="380" row-key="routeProcessId" size="small">
-      <el-table-column label="工序" prop="processName" min-width="128" />
-      <el-table-column label="已完成" prop="submittedQuantity" align="right" />
-      <el-table-column label="总损耗" prop="totalLossQuantity" align="right" />
-      <el-table-column label="目标量" prop="targetQuantity" align="right" />
-      <el-table-column label="生产进度" width="100">
-        <template #default="{ row }">
-          <el-progress
-            v-if="row.targetQuantity > 0 && Number.isFinite(row.submittedQuantity)"
-            :percentage="ratio(row)"
-          />
-          <span v-else>数量无效</span>
+        <strong>{{ order.workOrderCode }} · 生产进度</strong>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-else-if="loading" role="status">正在读取各工序生产进度…</p>
+        <p v-else-if="!rows.length">暂无工序</p>
+        <template v-else>
+          <span class="process-count">共 {{ rows.length }} 道工序</span>
+          <div class="process-columns">
+            <table v-for="column in columns" :key="column[0].routeProcessId">
+              <thead>
+                <tr>
+                  <th>工序</th>
+                  <th>已完成</th>
+                  <th>总损耗</th>
+                  <th>目标量</th>
+                  <th>生产进度</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in column" :key="row.routeProcessId">
+                  <td>{{ row.processName }}</td>
+                  <td>{{ row.submittedQuantity }}</td>
+                  <td>{{ row.totalLossQuantity }}</td>
+                  <td>{{ row.targetQuantity }}</td>
+                  <td>
+                    <el-progress
+                      v-if="row.targetQuantity > 0 && Number.isFinite(row.submittedQuantity)"
+                      :percentage="ratio(row)"
+                    />
+                    <span v-else>数量无效</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </template>
-      </el-table-column>
-    </el-table>
-  </el-popover>
+      </div>
+    </template>
+    <button
+      type="button"
+      class="progress-entry"
+      :aria-label="order.workOrderCode + ' 逐工序生产进度 ' + percentLabel"
+      @focus="tooltip?.onOpen()"
+      @blur="tooltip?.onClose()"
+      @keydown.esc="tooltip?.hide()"
+      @keydown.down.prevent="details?.scrollBy(0, 26)"
+      @keydown.up.prevent="details?.scrollBy(0, -26)"
+      @click="focusProgress"
+    >
+      <el-progress
+        v-if="order.productionProgressPercent != null"
+        :percentage="percent"
+        :show-text="false"
+        :stroke-width="8"
+      />
+      <span>{{ percentLabel }}</span>
+    </button>
+  </el-tooltip>
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useResizeObserver, useWindowSize } from '@vueuse/core'
+import type { TooltipInstance } from 'element-plus'
 import {
   ProFeedbackApi,
   type FrontlineActiveOrderVO,
@@ -59,6 +96,23 @@ const ratio = (row: FrontlineProductionProgress) =>
 const rows = ref<FrontlineProductionProgress[]>([])
 const loading = ref(false)
 const error = ref('')
+const tooltip = ref<TooltipInstance>()
+const details = ref<HTMLElement>()
+const popperOptions = {
+  modifiers: [{ name: 'preventOverflow', options: { altAxis: true, tether: false } }]
+}
+useResizeObserver(details, () => tooltip.value?.updatePopper())
+const { width, height } = useWindowSize()
+const columns = computed(() => {
+  // 预留浮层边距、标题和表头。单列放不下时，按工艺顺序从上到下分栏。
+  const capacity = Math.max(1, Math.floor((height.value - 100) / 26))
+  const available = Math.max(1, Math.floor((width.value - 40) / 440))
+  const count = Math.min(available, Math.max(1, Math.ceil(rows.value.length / capacity)))
+  const size = rows.value.length / count
+  return Array.from({ length: count }, (_, i) =>
+    rows.value.slice(Math.ceil(i * size), Math.ceil((i + 1) * size))
+  )
+})
 let revision = 0
 const focusProgress = (event: MouseEvent) => {
   if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus()
@@ -94,4 +148,55 @@ const load = async () => {
   cursor: pointer;
 }
 .progress-entry .el-progress { flex: 1; }
+.progress-details {
+  max-width: calc(100vw - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--el-text-color-regular);
+}
+.process-count {
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.process-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 4px;
+}
+.process-columns table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.process-columns :is(th, td) {
+  height: 26px;
+  padding: 0 5px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.process-columns th {
+  color: var(--el-text-color-secondary);
+}
+.process-columns :is(th, td):first-child {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.process-columns :is(th, td):last-child {
+  width: 100px;
+  padding-left: 12px;
+  text-align: left;
+}
+.process-columns tr:hover td {
+  background: var(--el-fill-color-light);
+}
 </style>

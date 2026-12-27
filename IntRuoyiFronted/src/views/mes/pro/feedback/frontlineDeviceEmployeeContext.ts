@@ -76,7 +76,7 @@ export interface FrontlineDeviceEmployeeState {
 
 const frontlinePqcActiveOrderRequests = new WeakMap<
   FrontlineDeviceEmployeeState,
-  Promise<FrontlineActiveOrderVO[]>
+  { selectionToken: number; orderId?: number; promise: Promise<FrontlineActiveOrderVO[]> }
 >()
 
 export const createFrontlineDeviceEmployeeState = (): FrontlineDeviceEmployeeState => ({
@@ -189,26 +189,30 @@ export const loadFrontlineDeviceProcesses = async (state: FrontlineDeviceEmploye
 export const loadFrontlinePqcActiveOrders = async (state: FrontlineDeviceEmployeeState, isCurrent: () => boolean = () => true) => {
   state.loadingActiveOrders = true
   state.lastError = undefined
+  const selectionToken = state.pqcActiveOrderSelectionRequestToken
+  const orderId = state.selectedActiveOrder?.activeOrderId
+  const sameSelection = () => isCurrent() && state.pqcActiveOrderSelectionRequestToken === selectionToken &&
+    state.selectedActiveOrder?.activeOrderId === orderId
   let request = frontlinePqcActiveOrderRequests.get(state)
   try {
-    if (!request) {
-      request = ProFeedbackApi.getFrontlinePqcActiveOrders()
+    if (!request || request.selectionToken !== selectionToken || request.orderId !== orderId) {
+      request = { selectionToken, orderId, promise: ProFeedbackApi.getFrontlinePqcActiveOrders() }
       frontlinePqcActiveOrderRequests.set(state, request)
     }
-    const activeOrders = await request
-    if (!isCurrent()) return activeOrders
+    const activeOrders = await request.promise
+    if (!sameSelection()) return activeOrders
     state.activeOrderOptions = activeOrders
     pruneFrontlinePqcProcessCache(state, activeOrders)
     clearFrontlinePqcSelectionIfUnavailable(state, activeOrders)
     return activeOrders
   } catch (error) {
-    if (isCurrent()) state.lastError = resolveFrontlineErrorMessage(error)
+    if (sameSelection()) state.lastError = resolveFrontlineErrorMessage(error)
     throw error
   } finally {
-    if (request && frontlinePqcActiveOrderRequests.get(state) === request) {
+    if (frontlinePqcActiveOrderRequests.get(state) === request) {
       frontlinePqcActiveOrderRequests.delete(state)
+      state.loadingActiveOrders = false
     }
-    if (isCurrent()) state.loadingActiveOrders = false
   }
 }
 
@@ -289,6 +293,9 @@ const pruneFrontlinePqcProcessCache = (
       state.pqcProcessOptionsCache.delete(cacheKey)
     }
   }
+  for (const key of state.pqcProcessOptionsRequests.keys()) {
+    if (!activeOrderIds.has(key.split(':')[0])) state.pqcProcessOptionsRequests.delete(key)
+  }
   for (const activeOrderId of Object.keys(state.pqcProcessCacheInvalidationVersionByOrder)) {
     if (!activeOrderIds.has(activeOrderId)) {
       delete state.pqcProcessCacheInvalidationVersionByOrder[activeOrderId]
@@ -331,7 +338,9 @@ const getPqcProcessesWithCache = async (
   if (existingRequest) {
     return await existingRequest
   }
-  const request = ProFeedbackApi.getPqcProcesses(activeOrder.activeOrderId, actualEmployeeId).then((processes) => {
+  const request: Promise<FrontlinePqcProcessVO[]> = ProFeedbackApi.getPqcProcesses(activeOrder.activeOrderId, actualEmployeeId).then((processes) => {
+    // 旧周期移出订单池后，版本号也会被清理。只允许仍登记在该键上的请求回填。
+    if (state.pqcProcessOptionsRequests.get(cacheKey) !== request) return processes
     if ((state.pqcProcessCacheInvalidationVersionByOrder[activeOrderKey] || 0) === cacheVersion) {
       state.pqcProcessOptionsCache.set(cacheKey, processes)
     }

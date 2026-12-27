@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.Set;
@@ -106,7 +107,7 @@ public class MesSubmissionSignatureIdentityReader {
                                                                          String action) {
         var snapshot = JSON.parseObject(event.getSignatureSnapshot());
         var payload = JSON.parseObject(event.getRawPayload());
-        var signature = simulationSignatureMapper.selectById(signatureId);
+        var signature = simulationSignatureMapper.selectSimulationActivity(signatureId);
         require(snapshot != null && payload != null && signature != null
                 && Boolean.TRUE.equals(snapshot.getBoolean("simulated"))
                 && Boolean.TRUE.equals(payload.getBoolean("simulated"))
@@ -126,10 +127,14 @@ public class MesSubmissionSignatureIdentityReader {
                 && ("PRODUCTION_SUBMIT".equals(action)
                     ? "PRODUCTION_SUBMIT".equals(event.getEventType()) && "SIMULATED_PRODUCTION_SUBMIT".equals(event.getTemplateType())
                     : "PQC_SUBMIT".equals(action) && "PQC_INSPECTION".equals(event.getEventType()) && "SIMULATED_PQC_INSPECTION".equals(event.getTemplateType())));
-        // A projection ID is not a unified formal signature ID and must not become a formal evidence link.
+        return simulationDetail(signature.getActorName(), signature.getSignedAt());
+    }
+
+    // A simulation activity ID must never be exposed as a formal signature link.
+    static MesTeamLeaderActiveOrderDetail.SignatureDetail simulationDetail(String actorName, LocalDateTime signedAt) {
         return new MesTeamLeaderActiveOrderDetail.SignatureDetail()
-                .setSignerName(signature.getActorName() + "（模拟）")
-                .setSignedAt(signature.getSignedAt()).setRole("SIMULATION_SESSION");
+                .setSignerName(actorName == null || actorName.isBlank() ? null : actorName + "（模拟）")
+                .setSignedAt(signedAt).setRole("SIMULATION_SESSION");
     }
 
     /** Call after the enclosing reader has checked the formal binding and signature hashes. */

@@ -400,6 +400,16 @@ class BusinessApprovalPolicyAdministrationServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void policySwitchPreservesTheExactPasswordIncludingEdgeSpaces() {
+        BusinessApprovalPolicyRespVO published = policyService.savePolicy(bpmRequiredReq("mes-route-version-approval-v1"));
+        policyService.publishPolicy(published.getId());
+        policyService.switchPolicyMode(100L, published.getId(), switchModeReq(BusinessApprovalPolicyMode.DIRECT, " unit-only "));
+        ArgumentCaptor<ApprovalTaskReviewContext> captor = ArgumentCaptor.forClass(ApprovalTaskReviewContext.class);
+        verify(signatureRecordService).recordReviewSignature(captor.capture());
+        assertEquals(" unit-only ", captor.getValue().getSignaturePassword());
+    }
+
+    @Test
     void switchPublishedPolicyRequiresElectronicSignaturePasswordAndKeepsOldPolicyPublished() {
         BusinessApprovalPolicyRespVO published = policyService.savePolicy(
                 bpmRequiredReq("mes-route-version-approval-v1"));

@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const workspaceRoot = path.resolve(__dirname, '../../..')
-const backendRoot = path.join(workspaceRoot, 'ruoyi-vue-pro')
+const backendRoot = path.join(workspaceRoot, 'IntRuoyiBackend')
 const migrationPath = path.join(
   backendRoot,
   'sql/mysql/20260615_mes_scheduler_workbench_only_summary.sql'
@@ -27,7 +27,7 @@ const expectedVisibleMenus = [
   { id: 5580, name: '排产工单', sort: 1 },
   { id: 5550, name: '报工', sort: 2 },
   { id: 5262, name: '排程日历', sort: 3 },
-  { id: 900121, name: '工艺流程排产配置', sort: 4 },
+  { id: 900121, name: '工艺排产路线', sort: 4 },
   { id: 5540, name: '生产排产', sort: 5 },
   { id: 900104, name: '璞慧排产', sort: 6 }
 ]

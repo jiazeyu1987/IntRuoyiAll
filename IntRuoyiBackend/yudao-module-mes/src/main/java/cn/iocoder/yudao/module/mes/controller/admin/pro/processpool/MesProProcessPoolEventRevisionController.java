@@ -65,6 +65,14 @@ public class MesProProcessPoolEventRevisionController {
                 reqVO.toCommand().setActorUserId(getLoginUserId())));
     }
 
+    @GetMapping("/production-report-correction-signature-settings")
+    @Operation(summary = "按原报工事件查询当前更正签署人的凭据方式")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool:event-revision:update')")
+    public CommonResult<MesProcessPoolProductionReportCorrectionService.CorrectionSignatureSettings>
+            getProductionReportCorrectionSignatureSettings(@RequestParam("eventId") Long eventId) {
+        return success(productionReportCorrectionService.getCorrectionSignatureSettings(eventId, getLoginUserId()));
+    }
+
     @PostMapping("/correct-pqc-inspection")
     @Operation(summary = "按业务字段修改 PQC 表单并使用当前登录人重新电子签名")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool:event-revision:update') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")

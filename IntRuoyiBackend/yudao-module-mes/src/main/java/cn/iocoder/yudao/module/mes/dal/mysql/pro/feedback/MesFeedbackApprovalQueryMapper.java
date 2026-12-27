@@ -17,7 +17,8 @@ public interface MesFeedbackApprovalQueryMapper {
     // Formal production submissions belong exclusively to report management.
     String FROM = " FROM mes_pro_feedback f ";
     String CREATED = "f.create_time";
-    String COMPLETED = "f.update_time";
+    String COMPLETED = "(SELECT MAX(fact.acted_at) FROM " + MesFeedbackApprovalFactMapper.FACTS
+            + " fact WHERE fact.tenant_id=f.tenant_id AND fact.feedback_id=f.id AND fact.action IN ('APPROVE','REJECT'))";
     @Select("SELECT COUNT(*)"+FROM+"${ew.customSqlSegment}")
     long count(@Param("ew") QueryWrapper<Long> query);
     @Select("SELECT f.id"+FROM+"${ew.customSqlSegment}")
@@ -30,16 +31,20 @@ public interface MesFeedbackApprovalQueryMapper {
         Long actor=Objects.requireNonNull(context.getLoginUserId(),"APPROVAL_LOGIN_USER_REQUIRED");
         switch(context.getViewType()) {
             case TODO -> { q.eq("f.status",2); if(!context.isGlobalView()) q.eq("f.approve_user_id",actor); }
-            case MY_INITIATED -> { q.in("f.status",List.of(2,3,4)); if(!context.isGlobalView()) q.eq("f.feedback_user_id",actor); }
+            case MY_INITIATED -> {
+                q.and(states -> states.in("f.status", List.of(2, 3, 4)).or(draft -> draft
+                        .eq("f.status", MesProFeedbackStatusEnum.PREPARE.getStatus())
+                        .apply("EXISTS (SELECT 1 FROM " + MesFeedbackApprovalFactMapper.FACTS
+                                + " fact WHERE fact.tenant_id=f.tenant_id AND fact.feedback_id=f.id"
+                                + " AND fact.action='REJECT')")));
+                if (!context.isGlobalView()) q.eq("f.feedback_user_id", actor);
+            }
             case DONE -> {
-                q.and(done -> done.in("f.status", List.of(
-                                MesProFeedbackStatusEnum.UNCHECK.getStatus(),
-                                MesProFeedbackStatusEnum.FINISHED.getStatus()))
-                        .or().apply("(f.status = {0} AND f.approve_user_id IS NOT NULL "
-                                        + "AND ((f.remark IS NOT NULL AND f.remark REGEXP '[^[:space:]]') "
-                                        + "OR f.update_time > f.create_time))",
-                                MesProFeedbackStatusEnum.PREPARE.getStatus()));
-                if(!context.isGlobalView()) q.eq("f.approve_user_id",actor);
+                String review = "EXISTS (SELECT 1 FROM " + MesFeedbackApprovalFactMapper.FACTS
+                        + " fact WHERE fact.tenant_id=f.tenant_id AND fact.feedback_id=f.id"
+                        + " AND fact.action IN ('APPROVE','REJECT')";
+                if (context.isGlobalView()) q.apply(review + ")");
+                else q.apply(review + " AND fact.actor_id={0})", actor);
             }
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: MES_FEEDBACK");
         }

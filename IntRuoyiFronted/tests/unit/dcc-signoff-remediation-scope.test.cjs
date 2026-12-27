@@ -8,7 +8,9 @@ const { parse, compileScript } = require('vue/compiler-sfc')
 const read = file => fs.readFileSync(file, 'utf8')
 const moduleFrom = (source, dependencies = {}) => {
   const c = { exports: {}, Error, JSON, String, Number, BigInt, Array, Object, Set, console,
-    require: id => id === '@/store/modules/user' ? { useUserStore: () => ({ getUser: { id: '99' } }) } : id === 'vue' ? vue : dependencies[id] || (id.endsWith('.vue') ? {} : (() => { throw new Error(id) })()) }
+    require: id => id === '@/components/SignatureCredentialInput/signatureTime'
+      ? moduleFrom(read('src/components/SignatureCredentialInput/signatureTime.ts'))
+      : id === '@/store/modules/user' ? { useUserStore: () => ({ getUser: { id: '99' } }) } : id === 'vue' ? vue : dependencies[id] || (id.endsWith('.vue') ? {} : (() => { throw new Error(id) })()) }
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, c)
   return c.exports
 }
@@ -91,10 +93,12 @@ test('actual obsolete signed assignment does not read remediation or send an emp
       assert.deepEqual(h.reads, ['history'], 'Only fixed relation names are read; remediation remains inapplicable')
       assert.equal(h.panel.state.ready, true)
       signing = mount('src/views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue', { fileId: h.context.controlledFileId, processInstanceId: 'bpm-round', taskId: 'task-id', departmentName: '质量部', users: h.context.assigneeOptions, assigned: false, arrangementsReady: h.panel.state.ready, save: h.panel.state.saveAssignment }, { './workflow-actions': actions })
+      signing.state.signatureFields.bind(() => ({ signatureBusinessOccurredAt: '2026-12-23T18:50:00' }))
       signing.state.selected = ['7']; signing.state.password = 'unit-only'; signing.state.reason = '真实指派意见'
       await signing.state.submit()
       assert.equal(h.writes.length, 1)
       assert.equal(h.writes[0].url, '/dcc/controlled-file/workflow-lifecycle/9007199254740993/assign-signoff')
+      assert.equal(h.writes[0].data.signatureBusinessOccurredAt, '2026-12-23T18:50:00')
       assert.equal(Object.hasOwn(h.writes[0].data, 'relationArrangements'), false)
       assert.deepEqual(Array.from(h.writes[0].data.assigneeUserIds), ['7'])
     } finally { signing?.app.unmount(); h.panel.app.unmount() }

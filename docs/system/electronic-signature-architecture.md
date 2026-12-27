@@ -1,5 +1,7 @@
 # 电子签名长期架构：模块化单体、独立领域与业务适配器
 
+当前业务清单、自动检查与验收边界见[电子签名标准与逐项验收](electronic-signature-governance.md)。本文保留架构规划及设计时的现状分析。
+
 状态：APPROVED_DESIGN。日期：2026-10-10。主 Agent 完成两轮内容审查，§12 五项要求全部通过，见[审查记录](electronic-signature-architecture-review.md)。本文件作为后续实施合同；本次交付仅为文档设计与审查，没有修改 Java、Vue、SQL、配置，没有运行服务、数据库写入、业务测试、E2E 或发布。
 
 ## 1. 结果、边界与既有修复合同

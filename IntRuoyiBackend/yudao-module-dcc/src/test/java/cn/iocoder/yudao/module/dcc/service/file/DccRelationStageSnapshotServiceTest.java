@@ -36,7 +36,8 @@ public class DccRelationStageSnapshotServiceTest {
         jdbc.update("INSERT INTO dcc_controlled_file VALUES(100,1,10,2,'round-1',0)");
         jdbc.execute("CREATE TABLE dcc_controlled_file_related_file(id BIGINT PRIMARY KEY,tenant_id BIGINT,controlled_file_id BIGINT,related_controlled_file_id BIGINT,related_master_id BIGINT,project_code_id BIGINT,related_file_number_snapshot VARCHAR(128),related_file_name_snapshot VARCHAR(256),related_version_no_snapshot VARCHAR(64),relation_source VARCHAR(32),deleted INT)");
         jdbc.update("INSERT INTO dcc_controlled_file_related_file VALUES(1,1,100,200,20,2,'A','原A','A/1','UPLOAD',0)");
-        jdbc.execute("CREATE TABLE dcc_controlled_file_signature(id BIGINT PRIMARY KEY,controlled_file_id BIGINT,task_id VARCHAR(128),process_instance_id VARCHAR(128),actor_id BIGINT,signed_at DATETIME,evidence_status VARCHAR(32),evidence_hash VARCHAR(256),action_type VARCHAR(32),comment VARCHAR(4096),deleted INT)");
+        jdbc.execute("CREATE TABLE dcc_controlled_file_signature(id BIGINT PRIMARY KEY,controlled_file_id BIGINT,task_id VARCHAR(128),process_instance_id VARCHAR(128),actor_id BIGINT,signed_at DATETIME,evidence_status VARCHAR(32),evidence_hash VARCHAR(256),action_type VARCHAR(32),relation_payload_hash VARCHAR(4096),deleted INT)");
+        jdbc.execute("CREATE VIEW dcc_file_signature_fact AS SELECT 1 AS tenant_id, s.* FROM dcc_controlled_file_signature s");
         for(String statement:Files.readString(Path.of("../sql/mysql/20260930_dcc_d_relations.sql")).replaceAll("(?m)^--.*$","").split(";"))
             if(!statement.isBlank())jdbc.execute(statement);
         // H2 exercises the same explicit columns/keys. MySQL metadata procedures have a separate source contract.
@@ -95,7 +96,7 @@ public class DccRelationStageSnapshotServiceTest {
         return tx.execute(s->service.prepare(7L,100L,task(task,obligation,"ASSIGN"),extras,arrangements,key,digest,"节点理由"));
     }
     SignatureIdentity signature(Prepared p,long id){
-        jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(?,?,?,?,?,?, 'VALID',? ,?,?,0)",id,100L,p.task().taskId(),"round-1",7L,signedAt,"evidence-"+id,p.task().actionType(),"节点理由；"+p.signedReasonMarker());
+        jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(?,?,?,?,?,?, 'VALID',? ,?,?,0)",id,100L,p.task().taskId(),"round-1",7L,signedAt,"evidence-"+id,p.task().actionType(),p.payloadHash());
         return new SignatureIdentity(id,signedAt,"evidence-"+id);
     }
     Saved freeze(Prepared p,long signature){return tx.execute(s->service.freeze(p,signature(p,signature)));}
@@ -249,7 +250,7 @@ public class DccRelationStageSnapshotServiceTest {
         var p=prepare("t1","dept-5",List.of(300L),"c1",null,List.of());
         rejects(()->tx.execute(s->service.freeze(p,new SignatureIdentity(999L,signedAt,"missing"))),"missing signature");
         rejects(()->tx.execute(s->{var sig=signature(p,1);jdbc.update("UPDATE dcc_controlled_file_signature SET process_instance_id='other' WHERE id=1");return service.freeze(p,sig);}),"wrong round");
-        rejects(()->tx.execute(s->{var sig=signature(p,2);jdbc.update("UPDATE dcc_controlled_file_signature SET comment='unsigned payload' WHERE id=2");return service.freeze(p,sig);}),"unsigned digest");
+        rejects(()->tx.execute(s->{var sig=signature(p,2);jdbc.update("UPDATE dcc_controlled_file_signature SET relation_payload_hash='unsigned payload' WHERE id=2");return service.freeze(p,sig);}),"unsigned digest");
         rejects(()->tx.execute(s->{var sig=signature(p,3);jdbc.update("UPDATE dcc_controlled_file_signature SET actor_id=8 WHERE id=3");return service.freeze(p,sig);}),"wrong signer");
         check(count("dcc_relation_stage_snapshot")==0 && count("dcc_controlled_file_signature")==0,"signature failure entire transaction rollback");
     }
@@ -300,10 +301,10 @@ public class DccRelationStageSnapshotServiceTest {
         check(count("dcc_relation_stage_snapshot")==0,"validation zero write");
     }
     @org.junit.jupiter.api.Test
-    void signatureMarkerRequiresExactBoundDigest() {
+    void signedRelationRequiresExactBoundDigest() {
         var p=prepare("t1","dept-5",List.of(300L),"c1",null,List.of());
-        rejects(()->tx.execute(s->{var sig=signature(p,1);jdbc.update("UPDATE dcc_controlled_file_signature SET comment=? WHERE id=1",
-                "dccRelationPayloadHash="+p.payloadHash()+"extra");return service.freeze(p,sig);}),"marker with forged suffix");
+        rejects(()->tx.execute(s->{var sig=signature(p,1);jdbc.update("UPDATE dcc_controlled_file_signature SET relation_payload_hash=? WHERE id=1",
+                p.payloadHash()+"extra");return service.freeze(p,sig);}),"marker with forged suffix");
         check(count("dcc_relation_stage_snapshot")==0 && count("dcc_controlled_file_signature")==0,"bad marker zero write");
     }
     @org.junit.jupiter.api.Test
@@ -395,7 +396,7 @@ public class DccRelationStageSnapshotServiceTest {
         check(!service.readRoundEvidence(7L,100L,"OBSOLETE","obsolete-round").recorded(),"import has no invented historical signature");
         var prepared=tx.execute(s->service.prepare(7L,100L,obsolete,List.of(),List.of(),"import-obsolete",null,"导入文件作废指派"));
         check(prepared.complete().size()==1 && prepared.complete().get(0).selectedControlledFileId()==200L,"existing exact relation is preserved");
-        jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(2,100,'ot1','obsolete-round',7,?,'VALID','import-obsolete-evidence','ASSIGN',?,0)",signedAt,"导入文件作废指派；"+prepared.signedReasonMarker());
+        jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(2,100,'ot1','obsolete-round',7,?,'VALID','import-obsolete-evidence','ASSIGN',?,0)",signedAt,prepared.payloadHash());
         tx.execute(s->service.freeze(prepared,new SignatureIdentity(2L,signedAt,"import-obsolete-evidence")));
         var evidence=service.readRoundEvidence(7L,100L,"OBSOLETE","obsolete-round");
         check(evidence.stages().size()==1 && evidence.stages().get(0).signatureIdentityMatches(),"only the actual obsolete signature is recorded");
@@ -432,7 +433,7 @@ public class DccRelationStageSnapshotServiceTest {
         doThrow(new IllegalStateException("source has no daily name grant")).when(access).assertNameVisible(7L,100L);
         var obsolete=new ValidatedTaskIdentity(1L,"obsolete-round","ot1","form-99:5","MATRIX_REVIEW","obsolete-node",5L,"ASSIGN","OBSOLETE",2,99L);
         var prepared=tx.execute(s->service.prepare(7L,100L,obsolete,List.of(),List.of(),"oc1",null,"正式作废指派"));
-        jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(2,100,'ot1','obsolete-round',7,?,'VALID','obsolete-evidence','ASSIGN',?,0)",signedAt,"正式作废指派；"+prepared.signedReasonMarker());
+        jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(2,100,'ot1','obsolete-round',7,?,'VALID','obsolete-evidence','ASSIGN',?,0)",signedAt,prepared.payloadHash());
         var saved=tx.execute(s->service.freeze(prepared,new SignatureIdentity(2L,signedAt,"obsolete-evidence")));
         check("OBSOLETE".equals(saved.header().applicationType()) && saved.header().formActionInstanceId()==99L,"new header stores real form identity");
         check("obsolete-round".equals(saved.header().processInstanceId()),"head process independent obsolete");
@@ -681,7 +682,7 @@ public class DccRelationStageSnapshotServiceTest {
     public static void main(String[] args) throws Exception {
         String[] scenarios={"completeAndImmutable","replayAndConflicts","staleDigestRejectsBeforeWrite","candidateRulesReject",
                 "signatureIdentityRejects","lateBpmAndAuditRollback","memberInsertRollback","actualReviewSnapshotDoesNotMutateEarlierSupervisor",
-                "normalizedHashIncludesObligationAndArrangements","mandatoryAndExplicitCollections","signatureMarkerRequiresExactBoundDigest",
+                "normalizedHashIncludesObligationAndArrangements","mandatoryAndExplicitCollections","signedRelationRequiresExactBoundDigest",
                 "controlledRoundCannotAcceptNewNodeButAllowsOriginalReplay","signedSupplementCanArrangeAndNotifyOnceWithoutChangingUpload",
                 "unsignedWrongRoundOrChangedArrangementCannotAuthorizeSupplement","historicalEvidenceRetainsInvalidSignatureAndUnrecordedFacts",
                 "pristineHistoricalRoundDoesNotInventAnApprovedSet","exactRoundInheritanceKeepsObsoleteSelectionsAndSourceHistory",

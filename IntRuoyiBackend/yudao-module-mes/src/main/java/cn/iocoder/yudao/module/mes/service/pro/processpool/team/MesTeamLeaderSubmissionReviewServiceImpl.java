@@ -204,9 +204,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
     }
 
     private boolean isExactDisplayedReplay(MesTeamLeaderSubmissionReviewReqBO request, MesProcessPoolSubmissionReviewDO review) {
-        if(review==null||!isIdempotentReplay(request,review)||review.getReviewSignatureId()==null
-                ||review.getReviewSignatureId()<=0||!Objects.equals(review.getLeaderUserId(),review.getReviewSignatureUserId())
-                ||StrUtil.isBlank(review.getReviewSignatureSnapshotJson()))return false;
+        if (review == null || !isIdempotentReplay(request, review)) return false;
         var snapshot=JsonUtils.parseTree(review.getReviewSignatureSnapshotJson());
         return snapshot.has("expectedReviews")&&snapshot.get("expectedReviews").equals(
                 JsonUtils.parseTree(JsonUtils.toJsonString(request.getExpectedReviews())));
@@ -475,10 +473,14 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
     private boolean isIdempotentReplay(MesTeamLeaderSubmissionReviewReqBO reqBO,
                                        MesProcessPoolSubmissionReviewDO existingReview) {
         String stored = existingReview.getReviewSignatureSnapshotJson();
-        String completedAt = StrUtil.isBlank(stored) ? null
-                : JsonUtils.parseTree(stored).path("businessOccurredAt").asText(null);
+        if (StrUtil.isBlank(stored) || existingReview.getReviewSignatureId() == null
+                || existingReview.getReviewSignatureId() <= 0
+                || !Objects.equals(existingReview.getLeaderUserId(), existingReview.getReviewSignatureUserId())) {
+            return false;
+        }
+        Map<String, Object> receipt = JsonUtils.parseObject(stored, new com.fasterxml.jackson.core.type.TypeReference<>() {});
         return existingReview.getId() != null
-                && SignatureBusinessTime.matchesRequest(completedAt)
+                && receipt != null && SignatureBusinessTime.matchesReceipt(receipt)
                 && Objects.equals(reqBO.getLeaderUserId(), existingReview.getLeaderUserId())
                 && Objects.equals(reqBO.getLeaderType(), existingReview.getLeaderType())
                 && Objects.equals(reqBO.getReviewStatus(), existingReview.getReviewStatus())

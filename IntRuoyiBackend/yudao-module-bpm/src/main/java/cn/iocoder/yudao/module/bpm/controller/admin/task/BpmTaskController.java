@@ -153,7 +153,7 @@ public class BpmTaskController {
     @PreAuthorize("@ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> approveTask(@Valid @RequestBody BpmTaskApproveReqVO reqVO) {
         taskExternalSignatureGuard.assertGenericApproveOrRejectAllowed(taskService.getTask(reqVO.getId()));
-        taskService.approveTask(getLoginUserId(), reqVO);
+        taskService.approveTaskFromDetail(getLoginUserId(), reqVO);
         return success(true);
     }
 

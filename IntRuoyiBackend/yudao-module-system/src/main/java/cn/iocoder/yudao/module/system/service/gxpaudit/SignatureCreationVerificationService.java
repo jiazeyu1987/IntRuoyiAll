@@ -31,7 +31,7 @@ public class SignatureCreationVerificationService {
         GxpAuditEventDO audit = events.get(0);
         if (!integrity(audit, expected.tenantId())) return result("MISMATCH", "AUDIT_INTEGRITY_FAILED", audit == null ? null : audit.getId());
         var state = expected.afterState();
-        boolean receipt = "V1".equals(expected.evidenceFormatVersion()) && SignatureCreationProtocolRegistry.isFileReceipt(
+        boolean receipt = SignatureCreationProtocolRegistry.isFileReceipt(
                 (String) state.get("moduleCode"), (String) state.get("subjectType"), (String) state.get("actionCode"));
         String operation = receipt ? "signature.dcc.distribution-receipt.create" : protocol.operationId();
         String reasonCode = receipt ? "SIGNATURE_DCC_DISTRIBUTION_RECEIPT_CREATE" : "SIGNATURE_RECORD_CREATE";

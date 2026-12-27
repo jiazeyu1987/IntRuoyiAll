@@ -66,6 +66,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_FILE_EMPTY;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_ROW_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_CURRENT_USER_NOT_EXISTS;
@@ -294,6 +295,14 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             }
             DirectProgressTarget target = resolution.target();
             MesProScheduleOrderProcessDO beforeProgress = copyDirectProgressSnapshot(target.scheduleOrderProcess());
+            BigDecimal effectiveReportedQuantity = sumFeedbackProgressByScheduleOrderProcessId(
+                    feedbackMapper.selectProgressListByScheduleOrderId(target.scheduleOrder().getId()))
+                    .getOrDefault(beforeProgress.getId(), BigDecimal.ZERO).setScale(6);
+            beforeProgress.setReportedQuantity(effectiveReportedQuantity);
+            beforeProgress.setRemainingQuantity(normalizeQuantity(beforeProgress.getPlannedQuantity())
+                    .subtract(effectiveReportedQuantity).max(BigDecimal.ZERO).setScale(6));
+            beforeProgress.setProgressPercent(calculateProgressPercent(effectiveReportedQuantity,
+                    normalizeQuantity(beforeProgress.getPlannedQuantity())));
             if (!hasEnoughRemainingQuantity(row, beforeProgress)) {
                 skippedRows++;
                 directWorkReportSkipWarnings.add(buildDirectWorkReportSkipWarning(row, target.workOrder(),
@@ -325,9 +334,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             feedbackService.submitFeedback(feedbackId, true);
             Map<Long, MesProScheduleOrderProcessDO> recalculatedProcessMap =
                     recalculateDirectProgressForScheduleOrder(target.scheduleOrder());
-            MesProScheduleOrderProcessDO afterProgress = recalculatedProcessMap.getOrDefault(
-                    target.scheduleOrderProcess().getId(),
-                    buildDirectProgressAfterSnapshot(beforeProgress, row.feedbackQuantity()));
+            MesProScheduleOrderProcessDO afterProgress = recalculatedProcessMap.get(target.scheduleOrderProcess().getId());
+            if (afterProgress == null) {
+                throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS);
+            }
             importRecordIds.add(record.getId());
             feedbackCodes.add(directFeedbackContext.feedbackCode());
             ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = buildDirectProgressDetail(row, target,
@@ -1118,28 +1128,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                     BigDecimal::add);
         }
         return result;
-    }
-
-    private MesProScheduleOrderProcessDO buildDirectProgressAfterSnapshot(MesProScheduleOrderProcessDO beforeProgress,
-                                                                          BigDecimal feedbackQuantity) {
-        BigDecimal plannedQuantity = normalizeQuantity(beforeProgress.getPlannedQuantity());
-        BigDecimal reportedQuantity = normalizeQuantity(beforeProgress.getReportedQuantity())
-                .add(normalizeQuantity(feedbackQuantity));
-        BigDecimal remainingQuantity = plannedQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6);
-        BigDecimal progressPercent = calculateProgressPercent(reportedQuantity, plannedQuantity);
-        return MesProScheduleOrderProcessDO.builder()
-                .id(beforeProgress.getId())
-                .scheduleOrderId(beforeProgress.getScheduleOrderId())
-                .routeProcessId(beforeProgress.getRouteProcessId())
-                .processId(beforeProgress.getProcessId())
-                .processCode(beforeProgress.getProcessCode())
-                .processName(beforeProgress.getProcessName())
-                .enabled(beforeProgress.getEnabled())
-                .plannedQuantity(beforeProgress.getPlannedQuantity())
-                .reportedQuantity(reportedQuantity)
-                .remainingQuantity(remainingQuantity)
-                .progressPercent(progressPercent)
-                .build();
     }
 
     private MesProScheduleOrderProcessDO copyDirectProgressSnapshot(MesProScheduleOrderProcessDO source) {

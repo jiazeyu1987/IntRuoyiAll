@@ -24,7 +24,7 @@ const declarations = ast.statements.filter(ts.isVariableStatement)
 const code = ts.transpileModule([
   read('utils/exactIntegerJson.ts').replace('export const', 'const'),
   ...declarations.map(s => s.getText(ast)),
-  'return { formatSubmissionQuantity, resolveSubmissionCompletionQuantity, resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement, resolvePqcInspectionTasks, formatPqcProductionQuantity }'
+  'return { formatSubmissionQuantity, resolveSubmissionCompletionQuantity, resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement, resolvePqcInspectionTasks, flattenPqcInspectionItems, formatPqcProductionQuantity }'
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 const createHelpers = new Function('activeLeaderTab', 'displayDecimal', code)
 const { displayDecimal } = require('../helpers/decimalDisplay.cjs')
@@ -81,6 +81,21 @@ function inspection(pqcResult, scrapQuantity, resultType, sampleValues) {
     scrapQuantity, pqcItemDetails: [{ itemCode: 'A', resultType, sampleValues }]
   }) }
 }
+
+test('PQC approval and history keep each resubmission time separate from its first submission', () => {
+  const { resolvePqcInspectionTasks, flattenPqcInspectionItems } = createHelpers({ value: 'PQC' }, displayDecimal)
+  const first = '2026-12-21 18:42:11'
+  const current = '2026-12-21 18:43:44'
+  const source = inspection('SUCCESS', 2, 'BOOLEAN', ['合格'])
+  const rows = flattenPqcInspectionItems([
+    ...resolvePqcInspectionTasks({ ...source, id: 1, submittedAt: current, initialSubmittedAt: first }),
+    ...resolvePqcInspectionTasks({ ...source, id: 2, submittedAt: first, submissionReviewStatus: 'APPROVED' })
+  ])
+  assert.deepEqual(rows.map(row => [row.submittedAt, row.initialSubmittedAt]), [[current, first], [first, undefined]])
+  const template = parse(read('views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')).descriptor.template.content
+  assert.equal(template.match(/首次提交 {{ formatDateTime\(row.initialSubmittedAt\) }}/g)?.length, 2)
+  assert.match(template, /首次提交 {{ formatDateTime\(detail.initialSubmittedAt\) }}/)
+})
 
 test('same pending review status does not merge results or mistake failures for loss', () => {
   const passed = inspection('SUCCESS', 0, 'BOOLEAN', ['合格', '合格'])

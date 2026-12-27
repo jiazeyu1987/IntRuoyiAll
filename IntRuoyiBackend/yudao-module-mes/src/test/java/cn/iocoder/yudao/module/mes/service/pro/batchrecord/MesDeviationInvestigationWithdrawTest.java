@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrDevi
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrDeviationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrDeviationHandlingMapper;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ class MesDeviationInvestigationWithdrawTest {
         ReflectionTestUtils.setField(service, "reviewTaskService", reviews);
         ReflectionTestUtils.setField(service, "workTaskService", tasks);
         ReflectionTestUtils.setField(service, "gxpAuditService", mock(GxpAuditService.class));
+        ReflectionTestUtils.setField(service, "signatureQueryService", mock(ElectronicSignatureQueryService.class));
         ReflectionTestUtils.setField(service, "accessService", mock(MesProEdhrDeviationAccessService.class));
         when(permissions.hasPermission(anyString())).thenReturn(true);
         deviation = new MesProEdhrDeviationDO().setId(901L).setTenantId(71L).setStatus("OPEN")

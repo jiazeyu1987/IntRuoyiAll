@@ -7,12 +7,11 @@
       title="排产设置"
       width="min(1120px, calc(100vw - 32px))"
     >
-      <el-alert v-if="settingsDirty" title="未保存：关闭会保留草稿，再次打开可继续编辑。" type="warning" :closable="false" />
+      <el-alert v-if="settingsDirty && !schedulerSettingsSaveError" title="未保存：关闭会保留草稿，再次打开可继续编辑。" type="warning" :closable="false" />
       <el-button v-if="settingsDirty" :disabled="schedulerSettingsSaving" @click="discardSettingsDraft">放弃草稿，恢复已加载设置</el-button>
       <el-alert
         v-if="schedulerSettingsError || schedulerSettingsSaveError"
-        :title="schedulerSettingsError ? '设置加载失败，暂不可保存' : '保存未完成'"
-        :description="schedulerSettingsError || schedulerSettingsSaveError"
+        :title="schedulerSettingsError ? '设置加载失败，暂不可保存：' + schedulerSettingsError : schedulerSettingsSaveError"
         type="error"
         :closable="false"
         show-icon
@@ -356,11 +355,12 @@
                             :min="1"
                             :precision="0"
                             :controls="false"
-                            :title="formatProcessWipShiftCapacity(row.shiftCapacityTotal)"
-                            :disabled="processWipSettingsSavingId === getProcessWipRowKey(row)"
+                            :title="canEditProcessWipSettings ? formatProcessWipShiftCapacity(row.shiftCapacityTotal) : '没有排产工单修改权限，班次产能只读'"
+                            :disabled="!canEditProcessWipSettings || processWipSettingsSavingId === getProcessWipRowKey(row)"
                             class="scheduler-workbench__shift-capacity-input"
                             @change="handleProcessWipShiftCapacityChange(row, $event)"
                           />
+                          <small>最小值 1，低于 1 自动调整为 1</small>
                         </div>
                         <el-tag
                           v-if="isProcessWipDoubleShift(row)"
@@ -1086,6 +1086,7 @@ const policySettingsFormRef = ref()
 const processWipStatistics = ref<MesProScheduleOrderProcessWipVO[]>([])
 const processWipPlannedStartDateDrafts = reactive<Record<string, string | undefined>>({})
 const processWipShiftCapacityDrafts = reactive<Record<string, number | undefined>>({})
+const canEditProcessWipSettings = computed(() => checkPermi(['mes:pro-schedule-order:update']))
 const processWipSettingsSavingId = ref<string>()
 const activeWipTab = ref('process-list')
 const replanExplanationLoading = ref(false)
@@ -1418,16 +1419,21 @@ watch(() => schedulerSettingsSaving.value, (saving) => {
     loadedSettingsSnapshot.value = serializeSettings()
   }
 })
-const discardSettingsDraft = () => {
+const discardSettingsDraft = async () => {
   const saved = JSON.parse(loadedSettingsSnapshot.value)
   Object.assign(shiftHoursForm, saved.shifts)
   Object.assign(policySettingsForm, saved.policy)
   Object.assign(scheduleRulesForm, saved.rules)
+  schedulerSettingsSaveError.value = ''
+  await nextTick()
+  shiftHoursFormRef.value?.clearValidate()
+  policySettingsFormRef.value?.clearValidate()
+  ElMessage.success('已恢复已加载设置')
 }
 const routeActiveOrdersListRef = ref<InstanceType<typeof UnifiedListTemplate>>()
 const timeRule = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value || '')) {
-    callback(new Error('时间必须为 HH:mm'))
+    callback(new Error('请输入 00:00 至 23:59 的时间（HH:mm）'))
     return
   }
   callback()
@@ -1883,7 +1889,18 @@ const saveProcessWipSettings = async (
       buildProcessWipSettingsPayload(row, overrides)
     )
     await loadProcessWipStatistics()
-    ElMessage.success('工序在制设置已保存')
+    if (overrides.shiftCapacityTotal !== undefined) {
+      const saved = processWipStatistics.value.find((item) => getProcessWipRowKey(item) === getProcessWipRowKey(row))
+      if (!saved || Number(saved.shiftCapacityTotal) !== overrides.shiftCapacityTotal) {
+        throw new Error('保存后的班次产能与输入不一致，请核对当前排产范围；本次修改未确认保存')
+      }
+    }
+    ElMessage.success(overrides.shiftCapacityTotal !== undefined
+      ? `班次产能已保存为 ${overrides.shiftCapacityTotal}（最小值 1）`
+      : '工序在制设置已保存')
+  } catch (error) {
+    ElMessage.error(resolveSchedulerWorkbenchErrorMessage(error, '工序设置未确认保存，请刷新核对后重试'))
+    throw error
   } finally {
     processWipSettingsSavingId.value = undefined
   }
@@ -1900,6 +1917,11 @@ const handleProcessWipPlannedStartDateChange = async (
   row: MesProScheduleOrderProcessWipVO,
   plannedStartDate: string | undefined
 ) => {
+  if (!plannedStartDate) {
+    ElMessage.warning('当前不支持撤销已保存的开排日期，原日期保持不变；本次未保存')
+    await loadProcessWipStatistics()
+    return
+  }
   await saveProcessWipSettings(row, { plannedStartDate })
 }
 
@@ -2048,6 +2070,16 @@ const reloadWorkbench = async () => {
     if (!isStaleSchedulerWorkbenchRequest(requestSerial)) processWipStatistics.value = []
   }
 }
+
+// KeepAlive 首次挂载由 onMounted 加载，之后每次切回重新读取正式批次。
+let workbenchWasDeactivated = false
+onDeactivated(() => { workbenchWasDeactivated = true })
+onActivated(async () => {
+  if (!workbenchWasDeactivated) return
+  workbenchWasDeactivated = false
+  await reloadWorkbench()
+  if (activeWipTab.value === 'algorithm-guide') await loadLatestReplanExplanation()
+})
 
 onMounted(async () => {
   window.addEventListener('focus', handleReplanExplanationWindowFocus)
@@ -2455,6 +2487,16 @@ const wipListColumnFilters: ListColumnFilterDefinition[] = [
 
 .scheduler-workbench__shift-capacity-input {
   width: 76px;
+}
+
+.scheduler-workbench__shift-capacity .scheduler-workbench__inline-control {
+  flex-direction: column;
+}
+
+.scheduler-workbench__shift-capacity small {
+  white-space: normal;
+  line-height: 1.4;
+  color: var(--el-text-color-secondary);
 }
 
 .scheduler-workbench__shift-capacity-input :deep(.el-input__inner) {

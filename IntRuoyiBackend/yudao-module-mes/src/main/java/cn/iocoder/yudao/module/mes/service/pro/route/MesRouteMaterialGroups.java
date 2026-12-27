@@ -88,7 +88,7 @@ public final class MesRouteMaterialGroups {
                 throw invalidParamException("{}未指定有效规则或物料", name);
             }
             var members = group.getMaterialIds();
-            if (!"ALL".equals(group.getMode()) && members.size() < 2) {
+            if (("ANY".equals(group.getMode()) || "MODEL".equals(group.getMode())) && members.size() < 2) {
                 throw invalidParamException("{}至少需要两种候选物料", name);
             }
             for (Long id : members) {

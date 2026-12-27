@@ -27,6 +27,8 @@ public class MesFrontlinePqcSubmitCommand {
     private String shiftCode;
     private Integer roundNo;
     private Long inspectionTotal;
+    private Long reportedDailyQuantity;
+    private String productionEvidence;
     private Long quantitySourceEventId;
     private Integer actualInspectionQuantity;
     private Long actualEmployeeId;

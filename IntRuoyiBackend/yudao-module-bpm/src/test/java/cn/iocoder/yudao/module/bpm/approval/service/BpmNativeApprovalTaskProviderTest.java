@@ -667,6 +667,38 @@ class BpmNativeApprovalTaskProviderTest {
     }
 
     @Test
+    void todoNeedingFormOrSelectionOpensTheCompleteTaskPage() {
+        Task task = nativeTask();
+        when(task.getId()).thenReturn("task-detail");
+        when(task.getProcessInstanceId()).thenReturn("pi-detail");
+        when(centerQuery.todo(any(), eq("BPM"))).thenReturn(new PageResult<>(List.of(task), 1L));
+        when(taskService.requiresDetailApproval(eq(task), any())).thenReturn(true);
+
+        var summary = provider.page(ApprovalTaskQueryContext.of(100L, ApprovalTaskViewType.TODO,
+                ApprovalModuleCode.BPM, null, 1, 10)).getList().get(0);
+
+        assertEquals(Set.of("OPEN_DETAIL", "PROCESS_IN_MODULE"), summary.getAvailableActions());
+        assertEquals("/bpm/process-instance/detail", summary.getDecisionDetailRoute());
+        assertEquals(Map.of("id", "pi-detail", "taskId", "task-detail"), summary.getDecisionDetailQuery());
+    }
+
+    @Test
+    void directCenterApprovalCannotSkipRequiredDetailPage() {
+        Task task = taskService.getTask("task-detail");
+        when(taskService.getTask("task-detail")).thenReturn(task);
+        ProcessInstance instance = mock(ProcessInstance.class);
+        when(processInstanceService.getProcessInstance("pi-detail")).thenReturn(instance);
+        when(taskService.requiresDetailApproval(task, instance)).thenReturn(true);
+        var context = ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM, "BPM_TASK_TODO",
+                "task-detail", "pi-detail", "pi-detail", ApprovalTaskReviewResult.APPROVE, "同意", "unit-only", false);
+
+        var error = assertThrows(IllegalArgumentException.class, () -> provider.preflightReview(context));
+
+        assertTrue(error.getMessage().contains("请前往流程详情办理"));
+        verify(taskService, never()).approveTask(any(), any());
+    }
+
+    @Test
     void reviewApprovesNativeBpmTodoTaskThroughTaskService() {
         provider.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM,
                 "BPM_TASK_TODO", "task-approve-100", "pi-approve-100", "pi-approve-100",

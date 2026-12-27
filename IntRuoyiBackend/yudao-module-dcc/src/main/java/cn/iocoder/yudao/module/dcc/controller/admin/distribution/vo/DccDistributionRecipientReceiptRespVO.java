@@ -32,5 +32,8 @@ public class DccDistributionRecipientReceiptRespVO {
     @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long signatureId;
     private LocalDateTime signedAt;
+
+    /** 签名人选填的实际完成时间（北京时间）。 */
+    private LocalDateTime businessOccurredAt;
     private LocalDateTime distributionCompletedAt;
 }

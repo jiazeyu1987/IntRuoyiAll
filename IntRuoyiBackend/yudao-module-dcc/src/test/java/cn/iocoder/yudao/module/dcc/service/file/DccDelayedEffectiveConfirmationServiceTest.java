@@ -87,6 +87,49 @@ class DccDelayedEffectiveConfirmationServiceTest {
         var changed=command("2026-10-16T12:00:01","credential","真实意见");assertThrows(RuntimeException.class,()->ReflectionTestUtils.invokeMethod(service,"confirm",99L,20L,changed));verify(tasks,times(1)).approveTask(any(),any());
     }
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(value = {
+            "2026-10-14T12:00:00,2026-10-14T12:00:00,true",
+            "NULL,NULL,true",
+            "2026-10-14T12:00:00,2026-10-14T12:00:01,false",
+            "NULL,2026-10-14T12:00:00,false",
+            "2026-10-14T12:00:00,NULL,false"
+    }, nullValues = "NULL")
+    void committedReplayRequiresOriginalOptionalCompletionTime(String originalTime, String replayTime, boolean matches) throws Exception {
+        positivePorts();
+        var request = command("2026-10-16T12:00:00", "credential", "真实意见");
+        var signatureMapper = (DccControlledFileSignatureMapper) ReflectionTestUtils.getField(service, "signatures");
+        var original = signatureMapper.selectById(700L);
+        original.setBusinessOccurredAt(originalTime == null ? null : LocalDateTime.parse(originalTime));
+        var holder = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        var http = new org.springframework.mock.web.MockHttpServletRequest();
+        String header = cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.HEADER;
+        try {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(http));
+            if (originalTime != null) http.addHeader(header, originalTime);
+            var first = ReflectionTestUtils.invokeMethod(service, "confirm", 99L, 20L, request);
+            var confirmedAt = file.getDelayedEffectiveConfirmedAt();
+            http.removeHeader(header);
+            if (replayTime != null) http.addHeader(header, replayTime);
+            if (matches) {
+                var replay = ReflectionTestUtils.invokeMethod(service, "confirm", 99L, 20L, request);
+                assertEquals((Object) ReflectionTestUtils.invokeMethod(first, "getSignatureId"),
+                        (Object) ReflectionTestUtils.invokeMethod(replay, "getSignatureId"));
+            } else {
+                var failure = assertThrows(IllegalArgumentException.class,
+                        () -> ReflectionTestUtils.invokeMethod(service, "confirm", 99L, 20L, request));
+                assertTrue(failure.getMessage().contains("实际完成时间与原记录不一致"));
+            }
+            assertEquals(originalTime == null ? null : LocalDateTime.parse(originalTime), original.getBusinessOccurredAt());
+            assertEquals(confirmedAt, file.getDelayedEffectiveConfirmedAt());
+            verify(signing, times(1)).verifyPasswordAndCreateDelayedConfirmationSignature(any(),any(),any(),any(),any(),any(),any(),any());
+            verify(tasks, times(1)).approveTask(any(),any());
+            verify(files, times(1)).update(isNull(),any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(holder);
+        }
+    }
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.NullAndEmptySource
     @org.junit.jupiter.params.provider.ValueSource(strings={"   "})
     void optionalOpinionStillSignsAuditsApprovesAndReplaysOriginalConfirmation(String reason) throws Exception {

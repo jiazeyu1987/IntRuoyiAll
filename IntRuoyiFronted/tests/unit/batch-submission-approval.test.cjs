@@ -19,6 +19,18 @@ const row = id => ({ id, actualEmployeeUserName: '检验员', workOrderCode: `WO
   expectedReviews: [{ eventId: id, revisionId: `rev-${id}`, reviewId: `review-${id}`, reviewRound: 2,
     payloadHash: `hash-${id}`, reviewStatus: 'PENDING', allocationVersion: 3 }] })
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
+function loadModule(file, deps = {}) {
+  const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }
+  }).outputText
+  const exports = {}
+  new Function('require', 'exports', js)(name => deps[name], exports)
+  return exports
+}
+const teamApi = post => loadModule('src/api/mes/pro/processpool/teamLeader.ts', {
+  '@/utils/exactJavaLong': loadModule('src/utils/exactJavaLong.ts'),
+  '@/config/axios': { post }
+})
 function harness(options = {}) {
   const calls = [], successes = [], errors = [], events = [], published = [], stops = [], lifecycle = []
   let uuidSequence = 0
@@ -37,16 +49,24 @@ function harness(options = {}) {
       captureHandoffSourceSuccess: (type, id) => ({ type, id, session: session.key }),
       publishEdhrSuccess: receipt => published.push(receipt) }),
     createFormalActionGuard: guardModule.exports.createFormalActionGuard,
+    createSignature: () => ({ capture: () => ({ ...(options.signatureFields || {}) }) }),
     createSecureUuid: () => `uuid-${uuidSequence++}`,
-    approveTeamLeaderProductionReport: async payload => { calls.push(['approve', payload]); return options.approve?.(payload) },
-    reviewTeamLeaderSubmission: async (payload, requestOptions) => { calls.push(['review', payload, requestOptions]); return options.review?.(payload) }
+    ...teamApi(({ url, data, ignoreErrorMessage }) => {
+      if (url.endsWith('/submission/approve')) {
+        calls.push(['approve', data])
+        return options.approve ? options.approve(data) : true
+      }
+      assert.ok(url.endsWith('/submission/review'))
+      calls.push(['review', data, { ignoreErrorMessage }])
+      return options.review ? options.review(data) : 357
+    })
   }
   const code = ts.transpileModule(setup + '\nreturn { submit, pendingRows, reviewRemark, signaturePassword, submitting, allClearanceConfirmed }', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
   const state = new Function(...Object.keys(dependencies), code)(...Object.values(dependencies))
   props.modelValue = true
-  state.signaturePassword.value = ' signed-credential '
+  state.signaturePassword.value = 'signed-credential'
   return { ...state, props, route, session, calls, successes, errors, events, published,
     dispose: () => { lifecycle.forEach(fn => fn()); stops.forEach(fn => fn()) } }
 }
@@ -76,8 +96,10 @@ test('single approval distinguishes PQC from production and never calls a reject
       buildReviewSignaturePayload: () => ({ signaturePassword: 'signed-credential' }),
       requireProductionDisplayedReview: () => row(1).expectedReviews[0],
       getOrCreateProductionReportApproveIdempotencyKey: () => 'uuid',
-      approveTeamLeaderProductionReport: () => calls.push('PRODUCTION'),
-      reviewTeamLeaderSubmission: payload => calls.push(payload.leaderType),
+      ...teamApi(({ data }) => {
+        calls.push(data.leaderType)
+        return mode === 'APPROVAL' ? true : 356
+      }),
       getSubmissionList() {}, loadActiveOrders() {}, resolveErrorMessage: error => error.message,
       ElMessage: { success: text => successes.push(text), error: assert.fail }
     }
@@ -176,7 +198,7 @@ test('撤回部分失败后停止，保留原因并要求重新签名，只处�
   const h = withdrawal({ rows: [1, 2, 3].map(approvedReport), review: async () => ++attempt === 2 ? null : 123 })
   h.reviewRemark.value = '请改正'
   await h.submit()
-  assert.match(h.errors[0], /已撤回 1 条.*未确认撤回结果/)
+  assert.match(h.errors[0], /已撤回 1 条.*复核回执编号/)
   assert.deepEqual(h.pendingRows.value.map(item => item.id), [2, 3])
   assert.equal(h.signaturePassword.value, '')
   assert.equal(h.reviewRemark.value, '请改正')
@@ -241,6 +263,7 @@ test('a failed rejection stops the batch; re-signing retries only the remaining 
       failed = true
       throw new Error('签名验证失败')
     }
+    return 358
   } })
   h.reviewRemark.value = '请补充检验结果'
   await h.submit()
@@ -278,6 +301,7 @@ test('a frozen order stops the remaining commands and keeps the exact partial ou
     let count = 0
     const h = harness({ rows: [row(1), row(2), row(3)], review: async () => {
       if (++count === failAt) throw Object.assign(new Error('internal review ID 777777'), { code: '1040750474' })
+      return 359
     } })
     await h.submit()
     assert.equal(h.calls.length, failAt)
@@ -297,6 +321,7 @@ test('PQC retry counts only submissions approved on the new signature', async ()
   let attempt = 0
   const h = harness({ rows: [row(1), row(2), row(3)], review: () => {
     if (++attempt === 2) throw new Error('签名验证失败')
+    return 360
   } })
   await h.submit()
   assert.deepEqual(h.errors, ['已批准 1 条，其余未批准：签名验证失败'])
@@ -347,6 +372,82 @@ test('a missing displayed production version blocks the whole selection before a
   h.dispose()
 })
 
+test('production approval retries the same row identity after a committed response is lost, then continues the batch', async () => {
+  const committed = new Map()
+  const writes = []
+  let lost = false
+  const fields = { signatureBusinessOccurredAt: '2026-01-01T10:00:00' }
+  const h = harness({ leaderType: 'PRODUCTION', rows: [row(1), row(2), row(3)], signatureFields: fields,
+    approve: payload => {
+      if (committed.has(payload.idempotencyKey)) {
+        assert.deepEqual(payload.expectedReview, committed.get(payload.idempotencyKey).expectedReview)
+        return true
+      }
+      committed.set(payload.idempotencyKey, payload)
+      writes.push(payload.eventId)
+      if (payload.eventId === 2 && !lost) { lost = true; throw new Error('response lost after commit') }
+      return true
+    } })
+  h.signaturePassword.value = '  exact password  '
+  await h.submit()
+  assert.deepEqual(writes, [1, 2])
+  assert.deepEqual(h.pendingRows.value.map(item => item.id), [2, 3])
+  assert.match(h.errors[0], /已确认批准 1 条，当前报工结果未确认，后续未发送/)
+  assert.equal(h.calls[0][1].signaturePassword, '  exact password  ')
+  assert.equal(h.signaturePassword.value, '')
+  h.signaturePassword.value = '  exact password  '
+  await h.submit()
+  assert.deepEqual(writes, [1, 2, 3])
+  assert.deepEqual(h.calls.map(([, payload]) => payload.eventId), [1, 2, 2, 3])
+  assert.equal(h.calls[1][1].idempotencyKey, h.calls[2][1].idempotencyKey)
+  assert.equal(h.calls[2][1].signatureBusinessOccurredAt, fields.signatureBusinessOccurredAt)
+  assert.deepEqual(h.published.map(item => item.id), [1, 2, 3])
+  assert.equal(h.props.modelValue, false)
+  h.dispose()
+})
+
+test('production approval cannot treat an invalid response as confirmed or send later rows', async () => {
+  const h = harness({ leaderType: 'PRODUCTION', rows: [row(1), row(2)], approve: () => undefined })
+  await h.submit()
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.published.length, 0)
+  assert.equal(h.pendingRows.value.length, 2)
+  assert.match(h.errors[0], /当前报工结果未确认，后续未发送/)
+  h.dispose()
+})
+
+test('single production leader signatures preserve password whitespace and the selected business time', () => {
+  const source = ts.createSourceFile('leader.ts', parse(fs.readFileSync(path.resolve(path.dirname(filename), '../TeamLeaderWorkbenchPage.vue'), 'utf8')).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const declaration = source.statements.find(s => ts.isVariableStatement(s) &&
+    s.declarationList.declarations.some(d => d.name.getText(source) === 'buildReviewSignaturePayload'))
+  const code = ts.transpileModule(declaration.getText(source) + '\nreturn buildReviewSignaturePayload', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const fields = { signatureBusinessOccurredAt: '2026-01-01T10:00:00' }
+  const form = { reviewSignaturePassword: '  exact password  ' }
+  const build = new Function('reviewForm', 'reviewFields', code)(form, { capture: () => fields })
+  assert.deepEqual(build(), { ...fields, signaturePassword: '  exact password  ' })
+  form.reviewSignaturePassword = ' '
+  assert.throws(build, /请输入/)
+})
+
+test('production leader record revisions preserve password whitespace', () => {
+  const source = ts.createSourceFile('revision.ts', parse(fs.readFileSync(path.resolve(path.dirname(filename), '../EventRevisionPage.vue'), 'utf8')).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const declaration = source.statements.find(s => ts.isVariableStatement(s) &&
+    s.declarationList.declarations.some(d => d.name.getText(source) === 'buildRequestPayload'))
+  const code = ts.transpileModule(declaration.getText(source) + '\nreturn buildRequestPayload', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const fields = { signatureBusinessOccurredAt: '2026-01-01T10:00:00' }
+  const form = { eventId: 1, afterPayloadJson: '{}', changeReason: '修正', signaturePassword: '  exact password  ' }
+  const deps = { payloadInput: vue.ref(), revisionForm: form, parseJsonField: JSON.parse,
+    changedFields: vue.ref([{ fieldName: '数量', fieldCode: 'quantity', originalField: 'quantity' }]),
+    requirePositiveNumber: value => value, signatureFields: { capture: () => fields } }
+  const build = new Function(...Object.keys(deps), code)(...Object.values(deps))
+  assert.equal(build().signaturePassword, '  exact password  ')
+  assert.equal(build().signatureBusinessOccurredAt, fields.signatureBusinessOccurredAt)
+})
+
 test('missing signature, unconfirmed clearance and an empty selection cannot approve', async () => {
   const h = harness({ leaderType: 'PRODUCTION' })
   h.signaturePassword.value = ' '
@@ -369,7 +470,7 @@ test('a repeated click while the first signed command is pending does not duplic
   await h.submit()
   assert.equal(h.calls.length, 1)
   assert.equal(h.submitting.value, true)
-  pending.resolve()
+  pending.resolve(361)
   await first
   assert.equal(h.calls.length, 2)
   assert.equal(h.successes.length, 1)
@@ -384,7 +485,7 @@ test('route, session, leader type or unmount invalidates the batch before its ne
     const first = h.submit()
     change(h)
     assert.equal(h.signaturePassword.value, '')
-    pending.resolve()
+    pending.resolve(361)
     await first
     assert.equal(h.calls.length, 1)
     assert.equal(h.successes.length, 0)
@@ -425,5 +526,81 @@ test('PQC specific range rejects cross-range and cross-order approvals before th
   const h = harness({ rows: [1, 2].map(id => ({ ...row(id), activeOrderId: 1, batchRangeName: '前段' })) })
   await h.submit()
   assert.deepEqual(h.calls.map(call => call[1].eventId), [1, 2])
+  h.dispose()
+})
+
+test('corrected production reapproval carries the displayed review and no allocation list in both dialogs', async () => {
+  const displayed = {
+    ...row(14), submissionReviewStatus: 'PENDING',
+    expectedReviews: [{ eventId: 14, reviewId: 401, revisionId: 22, reviewRound: 2,
+      reviewStatus: 'APPROVED', allocationVersion: 4, payloadHash: 'increased-quantity' }]
+  }
+  const fields = { signatureBusinessOccurredAt: '2026-12-23T12:35:42' }
+  const h = harness({ leaderType: 'PRODUCTION', rows: [displayed], signatureFields: fields })
+  h.signaturePassword.value = '  exact input  '
+  await h.submit()
+  assert.deepEqual(h.successes, ['已批准 1 条报工'])
+  const source = ts.createSourceFile('leader.ts', parse(fs.readFileSync(path.resolve(path.dirname(filename),
+    '../TeamLeaderWorkbenchPage.vue'), 'utf8')).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const methods = ['submitReview', 'requireProductionDisplayedReview', 'buildReviewSignaturePayload',
+    'productionReportApproveRequestIdentity', 'getOrCreateProductionReportApproveIdempotencyKey']
+  const declarations = source.statements.filter(s => ts.isVariableStatement(s) &&
+    s.declarationList.declarations.some(d => methods.includes(d.name.getText(source))))
+  assert.equal(declarations.length, methods.length)
+  const code = ts.transpileModule(declarations.map(d => d.getText(source)).join('\n') + '\nreturn submitReview', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const calls = [], successes = [], errors = [], published = []
+  let receipt = false
+  const deps = {
+    ...teamApi(({ data }) => { calls.push(data); return receipt }),
+    requireWritableHandoff: () => true, leaderReviewGuard: { capture: () => () => true },
+    reviewDialogMode: vue.ref('APPROVAL'), reviewSubmitting: vue.ref(false), reviewVisible: vue.ref(true),
+    reviewForm: { reviewStatus: 'APPROVED', reviewRemark: '', clearanceConfirmed: true,
+      reviewSignaturePassword: '  exact input  ' },
+    reviewEvent: vue.ref(displayed), requirePositiveNumber: id => id, reviewFields: { capture: () => fields },
+    toRaw: vue.toRaw, isProductionLeader: vue.ref(true), resolveCurrentLeaderType: () => 'PRODUCTION',
+    productionReportApproveIdempotencyState: vue.ref(), createSecureUuid: () => 'uuid-' + calls.length,
+    approvalInvalidation: { captureHandoffSourceSuccess: (_, id) => id, publishEdhrSuccess: id => published.push(id) },
+    getSubmissionList() {}, loadActiveOrders() {}, resolveErrorMessage: error => error.message,
+    ElMessage: { success: text => successes.push(text), error: text => errors.push(text) }
+  }
+  const submit = new Function(...Object.keys(deps), code)(...Object.values(deps))
+  await submit()
+  assert.equal(errors.length, 1)
+  assert.equal(deps.reviewVisible.value, true)
+  assert.deepEqual(successes, [])
+  assert.deepEqual(published, [])
+  receipt = true
+  await submit()
+  assert.deepEqual(published, [14])
+  assert.deepEqual(successes, ['生产报工已批准'])
+  assert.equal(calls[0].idempotencyKey, calls[1].idempotencyKey)
+  for (const payload of [calls[1], h.calls[0][1]]) {
+    assert.deepEqual(payload.expectedReview, displayed.expectedReviews[0])
+    assert.equal(payload.expectedVersion, 4)
+    assert.equal(payload.signaturePassword, '  exact input  ')
+    assert.equal(payload.signatureBusinessOccurredAt, fields.signatureBusinessOccurredAt)
+    assert.equal(Object.hasOwn(payload, 'allocations'), false)
+  }
+  h.dispose()
+})
+
+test('review API requires exact positive long receipts and production accepts only true', async () => {
+  const req = { signaturePassword: 'signed-credential' }
+  for (const bad of [undefined, null, false, true, 0, -1, 1.5, '01', '1e3', '9223372036854775808', 2 ** 54]) {
+    const api = teamApi(() => bad)
+    await assert.rejects(api.reviewTeamLeaderSubmission(req), /复核回执编号/)
+    if (bad !== true) await assert.rejects(api.approveTeamLeaderProductionReport(req), /批准回执/)
+  }
+  await assert.rejects(teamApi(() => 'true').approveTeamLeaderProductionReport(req), /批准回执/)
+  const max = '9223372036854775807'
+  assert.equal(await teamApi(() => max).reviewTeamLeaderSubmission(req), max)
+  const h = harness({ review: () => undefined })
+  await h.submit()
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.published.length, 0)
+  assert.equal(h.successes.length, 0)
+  assert.equal(h.pendingRows.value.length, 2)
   h.dispose()
 })

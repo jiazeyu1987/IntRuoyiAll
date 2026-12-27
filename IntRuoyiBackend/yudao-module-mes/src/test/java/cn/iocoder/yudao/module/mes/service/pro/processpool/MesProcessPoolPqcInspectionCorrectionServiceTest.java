@@ -31,7 +31,9 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -633,9 +635,12 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
     }
 
     /** Simulates JSON-column text rendering at the Mapper boundary; no MySQL execution. */
-    @Test
-    void correctionCanonicalChallengeMatchesSigningAuditAndReformattedJson() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {0L, 12L})
+    void correctionCanonicalChallengeMatchesSigningAuditAndReformattedJson(long baselineRevisionId) throws Exception {
         Fixture fixture = new Fixture("NUMERIC", decimal("1"), decimal("5"), 1);
+        when(((MesCorrectionBaselineGuard) ReflectionTestUtils.getField(fixture.service, "baselineGuard"))
+                .currentRevisionId(Fixture.EVENT_ID)).thenReturn(baselineRevisionId);
         fixture.freezeSamplePlan(2);
         var command = fixture.command(List.of("2.5", "3.5"), 0).setChangeReason("  纠正检验值  ");
         assertEquals(701L, fixture.service.correct(command));
@@ -646,7 +651,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
                 .writeValueAsString(sortSnapshotKeys(JsonUtils.parseTree(payload)));
         org.junit.jupiter.api.Assertions.assertNotEquals(payload, rendered);
         assertEquals(JsonUtils.parseTree(payload), JsonUtils.parseTree(rendered));
-        String expected = MesCorrectionBaselineGuard.challenge(Fixture.EVENT_ID,
+        String expected = MesCorrectionBaselineGuard.challenge(Fixture.EVENT_ID, baselineRevisionId,
                 fixture.eventMapper.selectById(Fixture.EVENT_ID).getRawPayload(), rendered, command.getChangeReason());
         var signed = ArgumentCaptor.forClass(cn.iocoder.yudao.module.mes.service.pro.batchrecord
                 .MesProBatchRecordExecutionFieldAuditSignatureCommand.class);
@@ -750,11 +755,10 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
                     record != null && java.util.Objects.equals(record.getId(), call.getArgument(0)) ? record : null);
             org.mockito.Mockito.doAnswer(call -> {
                 requestedAction = "PQC_PATROL_ROUND_CORRECTION";
-                authenticationMethod = "SESSION_CONFIRMATION";
                 return prepare(new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSignatureCommand()
                     .setReasonText(call.getArgument(0)).setSignatureChallengeHash(call.getArgument(1)),
-                    Fixture.signature().setSignatureMode("SESSION_CONFIRMATION").setPasswordVerified(false));
-            }).when(fixture.signatureService).recordPqcPatrolRoundConfirmation(anyString(), anyString());
+                    Fixture.signature().setSignatureMode("PASSWORD").setPasswordVerified(true));
+            }).when(fixture.signatureService).recordPqcPatrolRoundSignature(anyString(), anyString(), anyString());
             org.mockito.Mockito.doAnswer(call -> prepare(call.getArgument(0), Fixture.signature()))
                     .when(fixture.signatureService).recordFieldChangeSignature(any());
         }
@@ -1730,7 +1734,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
     }
 
     @Test
-    void movesSubmittedRoundWithButtonConfirmationAndRetainsOriginalEvidence() {
+    void movesSubmittedRoundWithSignatureAndRetainsOriginalEvidence() {
         Fixture f = new Fixture("BOOLEAN", null, null, null);
         var target = preparePatrolTarget(f);
         var original = f.eventMapper.selectById(Fixture.EVENT_ID);
@@ -1758,7 +1762,11 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         assertEquals(target.getId(), detail.getValue().getTaskId());
         assertNull(detail.getValue().getMeasuredValue());
         verify(f.pieceDetailMapper, never()).deleteByTaskId(any());
-        verify(f.signatureService).recordPqcPatrolRoundConfirmation(anyString(), anyString());
+        verify(f.signatureService).recordPqcPatrolRoundSignature(anyString(), anyString(), eq("test-credential"));
+        var evidence = JsonUtils.parseTree(revision.getValue().getRevisionSignatureSnapshot());
+        assertEquals("PASSWORD", evidence.path("signatureMode").asText());
+        assertTrue(evidence.path("passwordVerified").asBoolean());
+        assertFalse(revision.getValue().getRevisionSignatureSnapshot().contains("test-credential"));
     }
 
     @Test
@@ -1770,7 +1778,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         target.setTaskStatus("PENDING");
         f.taskMapper.selectById(Fixture.TASK_ID).setSubmittedContentHash("newer-version");
         assertThrows(ServiceException.class, () -> f.service.correctPatrolRound(Fixture.ACTOR_ID, patrolRequest()));
-        verify(f.signatureService, never()).recordPqcPatrolRoundConfirmation(anyString(), anyString());
+        verify(f.signatureService, never()).recordPqcPatrolRoundSignature(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -1779,7 +1787,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         preparePatrolTarget(f); f.setupConfirmedReview();
         ReflectionTestUtils.setField(f.service, "permissionApi", mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class));
         assertThrows(ServiceException.class, () -> f.service.correctPatrolRound(Fixture.ACTOR_ID, patrolRequest()));
-        verify(f.signatureService, never()).recordPqcPatrolRoundConfirmation(anyString(), anyString());
+        verify(f.signatureService, never()).recordPqcPatrolRoundSignature(anyString(), anyString(), anyString());
     }
 
     private static MesPqcInspectionTaskDO preparePatrolTarget(Fixture f) {
@@ -1804,6 +1812,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         var req = new cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcCorrectRoundReqVO();
         req.setSourceTaskId(Fixture.TASK_ID); req.setTargetTaskId(5102L); req.setExpectedSubmittedEventId(Fixture.EVENT_ID);
         req.setExpectedContentHash("original-hash");
+        req.setSignaturePassword("test-credential");
         return req;
     }
 

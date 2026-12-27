@@ -118,12 +118,10 @@ public class DccRelationStageSnapshotService {
         var integrity=prepared(prepared.actorId(),prepared.sourceFileId(),t,prepared.commandKey(),prepared.expectedDigest(),
                 prepared.reason(),prepared.complete(),prepared.arrangements());
         if(!Objects.equals(integrity,prepared))throw fail("DCC_RELATION_STAGE_PREPARED_TAMPERED");
-        var signatures=store.jdbc().queryForList("SELECT comment FROM dcc_controlled_file_signature WHERE id=? AND controlled_file_id=? AND process_instance_id=? AND task_id=? AND actor_id=? AND signed_at=? AND action_type=? AND evidence_status='VALID' AND evidence_hash=? AND deleted=0 FOR UPDATE",
-                String.class,signature.signatureId(),prepared.sourceFileId(),t.processInstanceId(),t.taskId(),prepared.actorId(),
+        var signatures=store.jdbc().queryForList("SELECT relation_payload_hash FROM dcc_file_signature_fact WHERE tenant_id=? AND id=? AND controlled_file_id=? AND process_instance_id=? AND task_id=? AND actor_id=? AND signed_at=? AND action_type=? AND evidence_status='VALID' AND evidence_hash=? AND deleted=0 FOR UPDATE",
+                String.class,t.tenantId(),signature.signatureId(),prepared.sourceFileId(),t.processInstanceId(),t.taskId(),prepared.actorId(),
                 signature.signedAt(),t.actionType(),signature.evidenceHash());
-        String marker=prepared.signedReasonMarker();
-        if(signatures.size()!=1 || signatures.get(0)==null || !java.util.regex.Pattern.compile(
-                "(?:^|[；;\\s])"+java.util.regex.Pattern.quote(marker)+"(?=$|[；;\\s])").matcher(signatures.get(0)).find())
+        if (signatures.size() != 1 || !prepared.payloadHash().equals(signatures.get(0)))
             throw fail("DCC_RELATION_STAGE_SIGNATURE_IDENTITY_INVALID");
         var existing=mapper.findNode(t.tenantId(),t.processInstanceId(),t.taskId(),t.obligationId());
         if(!existing.isEmpty()) {
@@ -418,7 +416,7 @@ public class DccRelationStageSnapshotService {
                     throw fail("DCC_RELATION_STAGE_FORM_IDENTITY_INVALID");
                 var members=locked?mapper.membersForUpdate(tenant,head.id()):mapper.members(tenant,head.id());
                 if(!Objects.equals(hash(selections(members)),head.completeDigest()))throw fail("DCC_RELATION_STAGE_STORED_MEMBERS_INVALID");
-                var signature=store.jdbc().queryForList("SELECT controlled_file_id,process_instance_id,task_id,actor_id,signed_at,action_type,evidence_status,deleted FROM dcc_controlled_file_signature WHERE id=?"+(locked?" FOR UPDATE":""),head.signatureId());
+                var signature=store.jdbc().queryForList("SELECT controlled_file_id,process_instance_id,task_id,actor_id,signed_at,action_type,evidence_status,deleted FROM dcc_file_signature_fact WHERE id=?"+(locked?" FOR UPDATE":""),head.signatureId());
                 boolean exact=false;String state="MISSING";
                 if(signature.size()==1) {
                     var row=new TreeMap<String,Object>(String.CASE_INSENSITIVE_ORDER);row.putAll(signature.get(0));state=(String)row.get("evidence_status");

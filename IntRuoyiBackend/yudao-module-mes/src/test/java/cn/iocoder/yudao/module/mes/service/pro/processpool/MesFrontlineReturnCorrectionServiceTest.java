@@ -430,7 +430,7 @@ class MesFrontlineReturnCorrectionServiceTest {
                 subject,version,actor,"meaning","提交","reason",LocalDateTime.of(2026, 10, 7, 9, 0),
                 "clock", "SYSTEM_USER".equals(domain) ? "SESSION_PLUS_SELECTED_USER_PASSWORD" : "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD",
                 cn.hutool.crypto.digest.DigestUtil.sha256Hex(canonical),"evidence","SHA-256","v1","v1","VALID",
-                null,null,null,null,canonical,null,null,null,"actor","Asia/Shanghai");
+                null,null,null,null,canonical,null,null,null,"actor","Asia/Shanghai", null, "V1");
     }
 
     static class Fixture {

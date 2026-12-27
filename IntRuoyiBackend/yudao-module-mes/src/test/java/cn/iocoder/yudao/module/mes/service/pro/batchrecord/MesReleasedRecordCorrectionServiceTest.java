@@ -123,4 +123,117 @@ class MesReleasedRecordCorrectionServiceTest {
         jdbc.update("UPDATE mes_released_record_revision SET revision=3");
         assertThrows(ServiceException.class,() -> service.list(1L));
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"success", "signatureFailure", "missingEvidence", "staleRevision", "bindFailure", "foreignSource", "staleContext", "invalidStoredFile"})
+    void releasedAttachmentUploadSignsExactVersionAndStopsOnFailure(String scenario) {
+        var actor = new cn.iocoder.yudao.framework.security.core.LoginUser();
+        actor.setId(3L);
+        actor.setTenantId(4L);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(actor, null, List.of()));
+        try {
+            var originals = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderDossierFileMapper.class);
+            var files = mock(MesReleasedAttachmentFileMapper.class);
+            var applications = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper.class);
+            var staging = mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesDossierUploadStagingService.class);
+            var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource());
+            snapshot.setActiveOrderId(10L);
+            var source = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDossierFileDO();
+            source.setId(7L); source.setActiveOrderId(10L); source.setCategoryKey("OTHER_FILE");
+            source.setFileId(70L); source.setFileName("original.pdf"); source.setSha256("original-hash");
+            when(originals.selectById(7L)).thenReturn(source);
+            when(originals.selectListByActiveOrderId(10L)).thenReturn(List.of(source));
+            var binding = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO();
+            binding.setActiveOrderId(10L); binding.setBatchExecutionId(1L);
+            when(applications.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(binding));
+            var provider = new MesReleasedAttachmentFieldProvider(originals, files);
+            service = new MesReleasedRecordCorrectionService(jdbc, batches, releases, details, access, signatures, List.of(provider));
+            var upload = new MesReleasedAttachmentService(service, staging, files, applications, originals, transactions);
+            byte[] content = new byte[]{1, 2, 3, 4};
+            var stored = cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO.builder().id(80L).configId(1L)
+                    .path("released/test.pdf").url("/test/released.pdf").name("replacement.pdf")
+                    .type("application/pdf").size(4L).build();
+            var staged = new cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesDossierUploadStagingService.Staged(90L, stored);
+            when(staging.upload(3L, 10L, "OTHER_FILE", "replacement.pdf", "application/pdf", content)).thenAnswer(call -> {
+                if ("staleContext".equals(scenario)) source.setActiveOrderId(11L);
+                return staged;
+            });
+            jdbc.execute("CREATE TABLE released_attachment_test_version (id BIGINT PRIMARY KEY)");
+            when(files.insert(any(MesReleasedAttachmentFileDO.class))).thenAnswer(call -> {
+                assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                MesReleasedAttachmentFileDO row = call.getArgument(0);
+                row.setId(8L); row.setTenantId(4L);
+                jdbc.update("INSERT INTO released_attachment_test_version VALUES (8)");
+                when(files.selectById(8L)).thenReturn(row);
+                return 1;
+            });
+            var signedAt = LocalDateTime.of(2026, 1, 2, 10, 0);
+            when(signatures.recordFieldChangeSignature(any())).thenAnswer(call -> {
+                assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                return new MesProBatchRecordExecutionFieldAuditSignatureResult().setActorId(3L).setActorName("审核员")
+                        .setSignedAt(signedAt).setSignatureId(99L);
+            });
+            if ("signatureFailure".equals(scenario))
+                doThrow(new ServiceException(403, "签名失败")).when(signatures).recordFieldChangeSignature(any());
+            if ("missingEvidence".equals(scenario))
+                doReturn(new MesProBatchRecordExecutionFieldAuditSignatureResult()).when(signatures).recordFieldChangeSignature(any());
+            if ("bindFailure".equals(scenario))
+                doThrow(new IllegalStateException("文件绑定失败")).when(staging).bind(staged, 3L, 10L);
+            if ("foreignSource".equals(scenario)) source.setActiveOrderId(11L);
+            if ("invalidStoredFile".equals(scenario)) stored.setSize(5L);
+            int revision = "staleRevision".equals(scenario) ? 1 : 0;
+            Runnable command = () -> upload.upload(1L, 10L, "OTHER_FILE", 7L, revision,
+                    "替换放行后附件", " exact credential ", "replacement.pdf", "application/pdf", content);
+            if ("success".equals(scenario)) {
+                command.run();
+                var signature = org.mockito.ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldAuditSignatureCommand.class);
+                verify(signatures).recordFieldChangeSignature(signature.capture());
+                assertEquals(" exact credential ", signature.getValue().getPassword());
+                assertEquals("RELEASED_RECORD", signature.getValue().getReasonCategory());
+                assertEquals("替换放行后附件", signature.getValue().getReasonText());
+                assertTrue(signature.getValue().getSignatureChallengeHash().matches("[0-9a-f]{64}"));
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_released_record_revision", Integer.class));
+                assertEquals(99L, jdbc.queryForObject("SELECT signature_id FROM mes_released_record_revision", Long.class));
+                assertEquals(signedAt, jdbc.queryForObject("SELECT signed_at FROM mes_released_record_revision", java.sql.Timestamp.class).toLocalDateTime());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM released_attachment_test_version", Integer.class));
+                var field = service.list(1L).stream().filter(f -> f.identity().equals(
+                        MesReleasedAttachmentFieldProvider.identity("OTHER_FILE", 7L))).findFirst().orElseThrow();
+                assertEquals(1, field.revision());
+                assertEquals(8, ((Number)((Map<?,?>)field.currentValue()).get("attachmentVersionId")).intValue());
+                var version = org.mockito.ArgumentCaptor.forClass(MesReleasedAttachmentFileDO.class);
+                verify(files).insert(version.capture());
+                assertEquals(1L, version.getValue().getBatchId());
+                assertEquals(10L, version.getValue().getActiveOrderId());
+                assertEquals(7L, version.getValue().getSourceAttachmentId());
+                assertEquals(80L, version.getValue().getFileId());
+                assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(content), version.getValue().getSha256());
+                verify(staging).bind(staged, 3L, 10L);
+            } else {
+                var failure = assertThrows(RuntimeException.class, command::run);
+                String expectedMessage = switch (scenario) {
+                    case "signatureFailure" -> "签名失败";
+                    case "missingEvidence" -> "更正签名结果缺少必要凭证";
+                    case "staleRevision" -> "内容已被更正，请刷新后核对最新版本";
+                    case "bindFailure" -> "文件绑定失败";
+                    case "foreignSource", "staleContext" -> "被替换文件不属于当前订单或文件类别。";
+                    case "invalidStoredFile" -> "文件存储返回的更正文件元数据不完整或不一致。";
+                    default -> throw new AssertionError(scenario);
+                };
+                assertEquals(expectedMessage, failure.getMessage());
+                assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM mes_released_record_revision", Integer.class));
+                assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM released_attachment_test_version", Integer.class));
+                if (!"bindFailure".equals(scenario)) verify(staging, never()).bind(any(), any(), any());
+                if (Set.of("foreignSource", "staleContext", "invalidStoredFile", "staleRevision").contains(scenario))
+                    verify(signatures, never()).recordFieldChangeSignature(any());
+                if ("foreignSource".equals(scenario)) verifyNoInteractions(staging);
+            }
+            assertEquals(70L, source.getFileId());
+            assertEquals("original.pdf", source.getFileName());
+            verify(originals, never()).updateById(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDossierFileDO.class));
+            verify(originals, never()).deleteById(anyLong());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
 }

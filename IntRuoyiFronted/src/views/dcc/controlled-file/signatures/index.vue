@@ -31,10 +31,11 @@
         <el-table v-loading="recordLoading" data-user-table-column-explicit data-user-table-key="dcc.electronicSignature.records" :data="resolveRows(recordList)" class="mt-16px" @header-dragend="handleRecordHeaderDragend" @sort-change="handleTemplateSortChange">
           <el-table-column v-if="isRecordColumnVisible('fileName')" label="文件名称" prop="fileName" :min-width="getRecordColumnMinWidthString('fileName', 220)" show-overflow-tooltip v-bind="sortColumnAttrs('fileName')">
             <template #default="{ row }">
+              <span class="signature-record-summary__meta">当前文件 </span>
               <el-button v-if="row.canReadDetail === true && canResolveBusinessLink(router, buildControlledFileViewerPath(row.controlledFileId, 'signature', route.fullPath))" link type="primary" @click="openControlledFileDetail(row.controlledFileId)">
                 {{ row.fileName || '-' }}
               </el-button>
-              <span v-else>{{ row.fileName || '-' }}</span>
+              <span v-else>{{ row.controlledFileDeleted === true ? '原件已删除' : row.fileName || '-' }}</span>
             </template>
           </el-table-column>
           <el-table-column v-if="isRecordColumnVisible('fileNumber')" label="文件编号" :min-width="getRecordColumnMinWidthString('fileNumber', 150)" prop="fileNumber" show-overflow-tooltip v-bind="sortColumnAttrs('fileNumber')" />
@@ -52,13 +53,13 @@
           <el-table-column v-if="isRecordColumnVisible('controlledFileStatus')" label="文件状态" prop="controlledFileStatus" align="center" :width="getRecordColumnWidthString('controlledFileStatus', 120)" v-bind="sortColumnAttrs('controlledFileStatus')">
             <template #default="{ row }">
               <el-tag :type="getDccControlledFileStatusTagType(toControlledFileStatus(row.controlledFileStatus))">
-                {{ getDccControlledFileStatusLabel(toControlledFileStatus(row.controlledFileStatus)) }}
+                {{ row.controlledFileDeleted === true ? '原件已删除' : getDccControlledFileStatusLabel(toControlledFileStatus(row.controlledFileStatus)) }}
               </el-tag>
             </template>
           </el-table-column>
           <el-table-column v-if="isRecordColumnVisible('signer')" label="签名人" prop="signer" :min-width="getRecordColumnMinWidthString('signer', 170)" v-bind="sortColumnAttrs('signer')">
             <template #default="{ row }">
-              <div>{{ row.signerName || row.actorNicknameSnapshot || '签名人姓名未记录' }}</div>
+              <div>{{ row.actorNicknameSnapshot || '签名人姓名未记录' }}</div>
               <div class="signature-record-summary__meta">
                 {{ row.actorUsernameSnapshot || '旧版证据未记录' }}
               </div>
@@ -89,9 +90,9 @@
                   </span>
                 </div>
                 <div class="signature-record-summary__meta">
-                  目的：{{ row.signaturePurpose || getDccSignatureMeaningLabel(row.meaningCode) }}
+                  目的：{{ formatDccSignatureSnapshotValue(row.signaturePurpose) }}
                 </div>
-                <div class="signature-record-summary__meta">时间：{{ formatDateTimeValue(row.signedAt) }}</div>
+                <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line" class="signature-record-summary__meta">{{ line }}</div>
               </div>
             </template>
           </el-table-column>
@@ -290,6 +291,8 @@
     </el-tabs>
   </component>
 
+  <DeletedFileSignatureEvidenceDialog ref="deletedFileSignatureEvidenceDialog" />
+
   <el-dialog
     v-model="signaturePdfPreviewDialog.visible"
     :title="signaturePdfPreviewDialog.fileName || '签名证据 PDF'"
@@ -372,6 +375,8 @@
 </template>
 
 <script lang="ts" setup>
+import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import DeletedFileSignatureEvidenceDialog from './DeletedFileSignatureEvidenceDialog.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
@@ -563,7 +568,7 @@ const authorizationQueryParams = reactive({
 })
 
 const recordQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
-  { key: 'fileNumber', label: '文件编号', type: 'text', queryParamKey: 'fileNumber', placeholder: '请输入文件编号' },
+  { key: 'fileNumber', label: '文件编号', type: 'text', queryParamKey: 'fileNumber', placeholder: '请输入签名时的文件编号' },
   { key: 'versionNo', label: '版本', type: 'text', queryParamKey: 'versionNo', placeholder: '请输入版本' },
   {
     key: 'signerUserId',
@@ -823,7 +828,13 @@ const setPreviewingControlledFile = (controlledFileId: number, loading: boolean)
   )
 }
 
+const deletedFileSignatureEvidenceDialog = ref<InstanceType<typeof DeletedFileSignatureEvidenceDialog>>()
+
 const openSignaturePdfPreview = async (signature: DccElectronicSignatureVO) => {
+  if (signature.controlledFileDeleted === true) {
+    deletedFileSignatureEvidenceDialog.value?.open(signature.id)
+    return
+  }
   const controlledFileId = signature.controlledFileId
   if (!controlledFileId) {
     message.error('签名证据预览未关联受控文件')
@@ -1011,8 +1022,8 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
       [
         getDccSignatureMeaningLabel(row.meaningCode),
         getDccSignatureTaskActionLabel(row.taskActionResult),
-        row.signaturePurpose || getDccSignatureMeaningLabel(row.meaningCode),
-        formatDateTimeValue(row.signedAt)
+        formatDccSignatureSnapshotValue(row.signaturePurpose),
+        ...signatureTimeLines(row.signedAt, row.businessOccurredAt)
       ].join(' ')
   },
   {

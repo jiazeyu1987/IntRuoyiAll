@@ -15,6 +15,7 @@ public class MesTeamLeaderActiveOrderEventPartyReadDO {
     private Long submitterSignatureId;
     private LocalDateTime submitterSignedAt;
     private Long reviewerSignatureId;
+    private Boolean reviewerSimulated;
     private LocalDateTime reviewerSignedAt;
     private Integer scrapQuantity;
     private Long productionEventId;

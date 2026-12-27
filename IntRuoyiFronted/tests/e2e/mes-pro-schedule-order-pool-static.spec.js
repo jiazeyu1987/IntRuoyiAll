@@ -9,7 +9,6 @@ const routeEditPagePath = path.resolve(process.cwd(), 'src/views/mes/pro/route/R
 const routeFormContentPath = path.resolve(process.cwd(), 'src/views/mes/pro/route/RouteFormContent.vue')
 const routeFlowGraphDesignerPath = path.resolve(process.cwd(), 'src/views/mes/pro/route/RouteFlowGraphDesigner.vue')
 const calendarPagePath = path.resolve(process.cwd(), 'src/views/mes/pro/task/calendar/index.vue')
-const puhuiPagePath = path.resolve(process.cwd(), 'src/views/mes/pro/puhui-schedule/index.vue')
 const columnSettingsPath = path.resolve(process.cwd(), 'src/components/UserTableColumnSettings/index.vue')
 
 assert(fs.existsSync(apiPath), 'Schedule order API module must exist.')
@@ -22,7 +21,6 @@ const routeEditPageSource = fs.readFileSync(routeEditPagePath, 'utf8')
 const routeFormContentSource = fs.readFileSync(routeFormContentPath, 'utf8')
 const routeFlowGraphDesignerSource = fs.readFileSync(routeFlowGraphDesignerPath, 'utf8')
 const calendarPageSource = fs.readFileSync(calendarPagePath, 'utf8')
-const puhuiPageSource = fs.readFileSync(puhuiPagePath, 'utf8')
 const columnSettingsSource = fs.readFileSync(columnSettingsPath, 'utf8')
 
 assert(
@@ -265,21 +263,6 @@ assert.match(apply, /if \(hasGlobalReplanBlockingIssue\(freshPreview\)\) \{\s*th
 assert.match(pageSource, /issue.severity === 'BLOCKING'[\s\S]*blockingIssueCount \?\? 0\) > 0 && !blockingIssues.length\) \{\s*return true/)
 assert.match(pageSource, /blockingIssues.some\(\(issue\) => !isAutoScheduleIssueAttributableToWorkOrder\(issue\)\)/)
 assert.match(pageSource, /pendingReplanApply \? '重试原请求' : '手动重排'/)
-assert(
-  /function replanFromToday\(\)[\s\S]*applyScenario\(\(prev\) => \(\{ \.\.\.prev, horizonStart: today \}\), `已从今天 \$\{today\} 开始重排。`\)/.test(
-    puhuiPageSource
-  ),
-  'Puhui top-level manual replan entry must keep the local scenario mutation flow.'
-)
-assert(
-  /<el-button[\s\S]*@click="replanFromToday"[\s\S]*ep:refresh-right[\s\S]*从今天重排/.test(puhuiPageSource),
-  'Puhui top-level manual replan entry must keep the original local replan copy and icon.'
-)
-assert(
-  /<el-button type="primary" @click="submitInsertOrder">插入并重排<\/el-button>/.test(puhuiPageSource) &&
-    /async function submitInsertOrder\(\)[\s\S]*buildInsertOrderMutation/.test(puhuiPageSource),
-  'Puhui insert-and-replan dialog action must keep its local scenario mutation behavior.'
-)
 assert(
   calendarPageSource.includes('route.query.date') &&
     calendarPageSource.includes('route.query.openShiftEditor'),

@@ -96,12 +96,14 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
         var remediation=new DccRelationRemediationService(new DccRelationStore(jdbc,audit),resolver,access,mock(DccRelationNotificationPostCommitScheduler.class));
         // Authentication/HMAC is a substituted kernel port; its projection write joins this real transaction.
         var signing=mock(DccSignatureVerificationService.class);
-        when(signing.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any())).thenAnswer(call->{
+        when(signing.signAssignment(any(),any(),any(),any(),any(),any(),any())).thenAnswer(call->{
             var signed=DccControlledFileSignatureDO.builder().controlledFileId(42L).revisionId(42L).versionNo("A/1")
                     .processInstanceId(processId).taskId(taskId).actorId(99L).actionType("ASSIGN").meaningCode("MATRIX_REVIEW_ASSIGN")
-                    .signatureMode("PASSWORD").passwordVerified(true).signedAt(LocalDateTime.now().withNano(0)).comment(call.getArgument(7))
+                    .signatureMode("PASSWORD").passwordVerified(true).signedAt(LocalDateTime.now().withNano(0)).comment(call.getArgument(5))
+                        .assignmentPayloadHash(call.<DccSignoffAssignmentFacts>getArgument(6).assignmentPayloadHash())
+                        .relationPayloadHash(call.<DccSignoffAssignmentFacts>getArgument(6).relationPayloadHash())
                     .evidencePayloadVersion("v4-workflow").evidenceStatus("VALID").build();
-            assertEquals(1,signatures.insert(signed));
+            DccAssignmentSignatureFixture.insert(jdbc, signed);
             return DccUnifiedSignatureResult.builder().signatureId(signed.getId()).signedAt(signed.getSignedAt()).evidenceStatus("VALID").build();
         });
         var definitions=new cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionServiceImpl();
@@ -118,7 +120,10 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
         });
         var rounds=mock(DccApplicationRoundService.class);when(rounds.require(eq("REVISION"),eq(42L),eq(processId))).thenReturn(1);
         wire(assignment,"rounds",rounds,"relationStageService",stage,"signatureMapper",signatures);
-        wire(assignment,"definitions",definitions);
+        var departments = mock(cn.iocoder.yudao.module.system.api.dept.DeptApi.class);
+        when(departments.getChildDeptList(51L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO()
+                .setId(52L).setParentId(51L).setLeaderUserId(100L).setStatus(0)));
+        wire(assignment,"definitions",definitions,"deptApi",departments);
         wire(assignment,"fileMapper",files,"masterMapper",masters,"snapshotMapper",obligations,"bpmTaskService",bpm,
                 "taskService",engine.getTaskService(),"runtimeService",engine.getRuntimeService(),"adminUserApi",users,
                 "readinessService",mock(DccControlledFileRouteReadinessService.class),"signatureService",signing,"remediationService",remediation);

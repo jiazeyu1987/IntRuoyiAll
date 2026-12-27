@@ -44,7 +44,7 @@ class DccDelayedEffectiveHmacTest {
     @Test void actualSubjectEncoderDecoderAndLoadPreserveNewRoundAndHashChoiceWithoutChangingFourApprovalOrder(){
         request.setSignedAt(null);file.setRequesterId(99L);file.setTenantId(1L);var evidence=creator.createDelayedSigningIntent(request);String subject=DccControlledFileSignatureSubjectAdapter.encodeSubjectId(20L,"T","DELAYED_EFFECTIVE_CONFIRM","APPROVE",request.getMeaningCode(),evidence);
         var adapter=new DccControlledFileSignatureSubjectAdapter();ReflectionTestUtils.setField(adapter,"signatureEvidenceService",creator);cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectSnapshot snapshot;
-        try(var scope=DccControlledFileSignatureSubjectAdapter.openDelayedIntent(evidence)){snapshot=adapter.loadAndAuthorize(new cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand(99L,"DCC","APPROVE","DCC_CONTROLLED_FILE",subject,DccControlledFileSignatureSubjectAdapter.subjectVersion(subject),request.getReasonText()));}
+        try(var scope=DccControlledFileSignatureSubjectAdapter.openIntent(evidence, null, null, "延迟生效确认")){snapshot=adapter.loadAndAuthorize(new cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand(99L,"DCC","APPROVE","DCC_CONTROLLED_FILE",subject,DccControlledFileSignatureSubjectAdapter.subjectVersion(subject),request.getReasonText()));}
         assertEquals("R",snapshot.processInstanceId());assertEquals("T",snapshot.taskId());assertEquals(35,snapshot.nodeOrder());assertEquals("DELAYED_EFFECTIVE_CONFIRM",snapshot.nodeCode());
         request.setSelectedEffectiveTime(request.getSelectedEffectiveTime().plusSeconds(1));var changed=creator.createDelayedSigningIntent(request);
         assertNotEquals(subject,DccControlledFileSignatureSubjectAdapter.encodeSubjectId(20L,"T","DELAYED_EFFECTIVE_CONFIRM","APPROVE",request.getMeaningCode(),changed));
@@ -69,7 +69,7 @@ class DccDelayedEffectiveHmacTest {
             var original=cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(intent.getCanonicalPayload(),java.util.Map.class);
             original.put(changed,changed.equals("attributeRound")?3:((Number)original.get(changed)).longValue()+1000);
             String fake=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString((wire+"\n"+java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(original).getBytes(java.nio.charset.StandardCharsets.UTF_8))).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            try(var scope=DccControlledFileSignatureSubjectAdapter.openDelayedIntent(intent)){assertThrows(RuntimeException.class,()->adapter.loadAndAuthorize(new cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand(99L,"DCC","APPROVE","DCC_CONTROLLED_FILE",fake,DccControlledFileSignatureSubjectAdapter.subjectVersion(fake),request.getReasonText())));}
+            try(var scope=DccControlledFileSignatureSubjectAdapter.openIntent(intent, null, null, "延迟生效确认")){assertThrows(RuntimeException.class,()->adapter.loadAndAuthorize(new cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand(99L,"DCC","APPROVE","DCC_CONTROLLED_FILE",fake,DccControlledFileSignatureSubjectAdapter.subjectVersion(fake),request.getReasonText())));}
         }
     }
     @Test void actualManagementReconstructionVerifiesImmutableTimeAndRejectsTampering() throws Exception {
@@ -87,6 +87,18 @@ class DccDelayedEffectiveHmacTest {
         ReflectionTestUtils.setField(verifier,"fileService",ReflectionTestUtils.getField(creator,"fileService"));
         var images=mock(DccElectronicSignatureImageService.class);when(images.verifySignatureSnapshot(s)).thenReturn(DccElectronicSignatureImageSnapshot.builder().content(new byte[]{7}).build());
         ReflectionTestUtils.setField(verifier,"signatureImageService",images);
+        var query = mock(cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService.class);
+        var fact = mock(cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureEvidenceDTO.class);
+        when(fact.id()).thenReturn(s.getId());
+        when(fact.moduleCode()).thenReturn("DCC");
+        when(fact.subjectType()).thenReturn("DCC_CONTROLLED_FILE");
+        when(fact.actorId()).thenReturn(s.getActorId());
+        when(fact.signedAt()).thenReturn(s.getSignedAt());
+        when(fact.businessContent()).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree("{\"controlledFileId\":20}"));
+        var verification = mock(cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO.class);
+        when(verification.verificationStatus()).thenReturn("VALID");
+        when(query.inspect(s.getId())).thenReturn(new cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService.Inspection(fact, verification));
+        ReflectionTestUtils.setField(verifier, "signatureQueryService", query);
         String rebuilt=ReflectionTestUtils.invokeMethod(verifier,"buildCanonicalPayload",s,file);assertEquals(evidence.getCanonicalPayload(),rebuilt);
         Object valid=ReflectionTestUtils.invokeMethod(verifier,"verifySignature",s,file,false);assertEquals("VALID",ReflectionTestUtils.invokeMethod(valid,"verificationStatus"));
         s.setSelectedEffectiveTime(s.getSelectedEffectiveTime().plusSeconds(1));Object changed=ReflectionTestUtils.invokeMethod(verifier,"verifySignature",s,file,false);assertEquals("INVALID",ReflectionTestUtils.invokeMethod(changed,"verificationStatus"));

@@ -273,7 +273,7 @@ public class DccG02DelayedFinalizationTransactionTest {
             f.jdbc.update("UPDATE gxp_audit_policy_operation SET domain='SIGNATURE',subject_type='SIGNATURE_RECORD',action_type='CREATE',source_locator='ElectronicSignatureServiceImpl.sign' WHERE operation_id='signature.record.create'");
             var audit=new DccWorkflowFileStateAudit();wire(audit,"jdbcTemplate",f.jdbc,"auditService",ledger);wire(f.lifecycle,"fileStateAudit",audit);
             var adapter=new DccControlledFileSignatureSubjectAdapter();wire(adapter,"signatureEvidenceService",f.signer);
-            var unified=new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
+            var unified=new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
             wire(unified,"signatureRecordMapper",unifiedRows,"adminUserApi",accounts,"gxpAuditService",ledger,"subjectAdapters",List.of(adapter));
             wire(unifiedVerifier,"signatureRecordMapper",unifiedRows);
             var creationVerification=new cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationVerificationService();

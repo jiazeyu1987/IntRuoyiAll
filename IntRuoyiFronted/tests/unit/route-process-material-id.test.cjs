@@ -154,6 +154,28 @@ test('两侧分组都拒绝遗漏、重复、歧义型号及非法长编号', ()
   assert.throws(() => copyMaterialGroups([{ mode: 'ALL', materialIds: [Number('2118187830180417537')] }]), /安全整数/)
 })
 
+test('单一产出可以明确要求正式用料清单校验，保存和重开保留规则及输出系数', () => {
+  const p = page()
+  Object.assign(p.ctx, { buildLegacyBatchRecordSaveRows: () => [], buildFormBindingSaveRows: () => [] })
+  const draft = p.ctx.selectedProcessAttributes
+  draft.routeProcessId = '1001'
+  const materialId = '2118187830180417537'
+  p.handleRouteProcessMaterialIdsChange('output', [materialId])
+  p.handleOutputMaterialFactorChange(materialId, 2)
+  p.changeMaterialGroups('output', [{ mode: 'ORDER_LIST', materialIds: [materialId] }])
+  const save = () => JSON.parse(JSON.stringify(p.buildSelectedProcessRecordBindingConfigSaveRow(draft)))
+  const payload = save()
+  assert.equal(payload.outputCompletionMode, 'ALL')
+  assert.deepEqual(payload.outputMaterialGroups, [{ mode: 'ORDER_LIST', materialIds: [materialId] }])
+  assert.deepEqual(payload.outputMaterialQuantityFactors, { [materialId]: 2 })
+  p.changeMaterialGroups('output', payload.outputMaterialGroups)
+  assert.deepEqual(save(), payload)
+  for (const mode of ['ANY', 'MODEL']) {
+    p.changeMaterialGroups('output', [{ mode, materialIds: [materialId] }])
+    assert.throws(save, /至少需要两种/)
+  }
+})
+
 test('查看输出物料逐项展示所选工序的实际系数，不拿草稿初始值或其他工序的系数补齐', () => {
   const p = page()
   const ids = ['2118187830180417536', '2118187830180417537']

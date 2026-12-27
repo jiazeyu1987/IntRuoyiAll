@@ -5054,7 +5054,10 @@ const buildQaRegulationSavePayload = (draftOnly = false): ProductQaRegulationDra
 }
 
 const qaMissingFields = computed(() => qaRegulationItems.value.length
-  ? qaRegulationMissingFields(qaRegulationItems.value, qaRegulationDraft.finalInspectionNotApplicableReason)
+  ? qaRegulationMissingFields(qaRegulationItems.value, qaRegulationDraft.finalInspectionNotApplicableReason,
+    qaInspectionTypeRules.map(rule => rule.key === 'FINAL'
+      ? { ...rule, required: qaRegulationItems.value.some(item => item.finalInspectionEnabled) }
+      : rule))
   : [])
 
 const qaRevealRequiredColumns = ref(false)
@@ -5089,7 +5092,9 @@ const qaRegulationPublishChecks = computed(() => [
   {
     label: '检验内容',
     passed: qaMissingFields.value.length === 0,
-    detail: `还有 ${qaMissingFields.value.length} 项待补，请查看页面上方的清单`
+    detail: [`还有 ${qaMissingFields.value.length} 项待补，请查看页面上方的清单`,
+      ...qaMissingFields.value.filter(issue => issue.field.startsWith('inspectionTypeCoverage.'))
+        .map(issue => issue.detail)].join('；')
   }
 ])
 
@@ -5158,7 +5163,8 @@ const previewQaRegulationDraft = async () => {
     qaRegulationProjectStatusByDccId.value = statusMap
     await loadQaRegulationVersionOptions(payload.dccProjectCodeId)
     if (qaEquipmentDirtyRows.size) ElMessage.warning('草稿已保存，设备配置仍未保存，请继续点击保存设备配置')
-    const pending = result.missingFields.length
+    const pending = result.missingFields.length + qaMissingFields.value
+      .filter(issue => issue.field.startsWith('inspectionTypeCoverage.')).length
     const nextStep = pending ? `还有 ${pending} 项待补，暂不能发布` : '关联修改仍需发布后生效'
     ElMessage.success(`QA 规程草稿已保存：${result.versionNo}；${nextStep}`)
   } catch (error) {

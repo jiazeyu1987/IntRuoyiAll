@@ -120,7 +120,7 @@ for (const state of ['pqcSelectedTaskReadonly', 'payloadLoading', 'pqcSubmitResu
 
 test('an equipment outside the current project options cannot replace the original equipment', () => {
   const h = harness()
-  assert.throws(() => h.updatePqcItemSelectedEquipment('A', { target: { value: '999' } }), /不存在于当前 QA 版本/)
+  assert.throws(() => h.updatePqcItemSelectedEquipment('A', { target: { value: '999' } }), /不存在于当前检验规程/)
   assert.deepEqual(h.selection, { equipmentSelectionExplicit: true, selectedEquipmentId: undefined, selectedEquipmentNumber: '原手填设备' })
   h.selection.selectedEquipmentId = 25
   h.selection.selectedEquipmentNumber = 'not-configured'

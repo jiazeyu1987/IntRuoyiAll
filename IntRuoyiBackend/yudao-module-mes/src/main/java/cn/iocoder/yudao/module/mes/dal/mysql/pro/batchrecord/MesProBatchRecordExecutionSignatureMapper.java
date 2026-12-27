@@ -22,45 +22,41 @@ import java.util.Objects;
 @Mapper
 public interface MesProBatchRecordExecutionSignatureMapper extends BaseMapperX<MesProBatchRecordExecutionSignatureDO> {
 
-    // Batch IDs and execution IDs use independent sequences. Only form actions belong in this view.
-    @Select("""
-            SELECT * FROM (
-                SELECT s.id, s.tenant_id, e.id AS execution_id, s.action_code AS action_type,
-                       s.actor_id, s.signed_at, s.business_occurred_at, s.signed_at AS signature_display_at,
-                       'SERVER_TIME' AS signature_time_mode, s.process_instance_id, s.task_id AS bpm_task_id,
-                       s.node_code AS bpm_task_definition_key, s.reason, s.reason AS comment,
-                       s.meaning_label AS signature_purpose, s.authentication_method,
-                       CASE WHEN s.authentication_method LIKE '%PIN' THEN 'PIN' ELSE 'PASSWORD' END AS signature_mode,
-                       1 AS password_verified,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureIdentity.displayName')), 'null') AS actor_name,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureIdentity.displayName')), 'null') AS actor_nickname_snapshot,
-                       NULL AS actor_username_snapshot, NULL AS actor_dept_name_snapshot,
-                       NULL AS actor_post_names_snapshot, NULL AS actor_role_names_snapshot,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.bpmTaskName')), '') AS bpm_task_name,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureCellKey')), '') AS signature_cell_key,
-                       CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureRowIndex')), '') AS UNSIGNED) AS signature_row_index,
-                       CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureColumnIndex')), '') AS UNSIGNED) AS signature_column_index,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.reviewSourceType')), '') AS review_source_type,
-                       CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.reviewSourceId')), '') AS UNSIGNED) AS review_source_id,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.reviewSourceName')), '') AS review_source_name,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.approvalResult')), '') AS approval_result,
-                       CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fieldAuditRevision')), '') AS UNSIGNED) AS field_audit_revision,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fieldAuditHeadHash')), '') AS field_audit_head_hash,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.cellValuesHash')), '') AS cell_values_hash,
-                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureChallengeHash')), '') AS signature_challenge_hash
-                FROM system_electronic_signature s
-                JOIN mes_pro_batch_record_execution e ON e.tenant_id = s.tenant_id AND e.deleted = 0
-                  AND CAST(e.id AS CHAR) = JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.executionId'))
-                WHERE s.deleted = 0 AND s.verification_status = 'VALID'
-                  AND s.module_code = 'MES' AND s.subject_type = 'MES_BATCH_RECORD'
-                  AND s.action_code IN ('SUBMIT','FORM_REVIEW','FIELD_CHANGE','REVIEW_APPROVE','APPROVE','REJECT','ARCHIVE_SEAL')
-                  AND JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.adapter')) = 'MES_BATCH_RECORD'
-                  AND JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.actionType')) = s.action_code
-            ) mes_pro_batch_record_execution_signature ${ew.customSqlSegment}
-            """)
+    @Select("SELECT * FROM mes_batch_signature_fact ${ew.customSqlSegment}")
     List<MesProBatchRecordExecutionSignatureDO> selectFormalSignatures(
             IPage<MesProBatchRecordExecutionSignatureDO> page,
             @Param("ew") Wrapper<MesProBatchRecordExecutionSignatureDO> filters);
+
+    @Select("""
+            SELECT * FROM mes_batch_record_activity WHERE id = #{id} AND deleted = 0
+              AND signature_mode = 'SIMULATION_SESSION' AND password_verified = 0
+            """)
+    MesProBatchRecordExecutionSignatureDO selectSimulationActivity(@Param("id") Long id);
+
+    // This query is for the field audit log only. A draft never counts as a formal signature.
+    @Select("""
+            SELECT * FROM mes_batch_signature_fact WHERE id = #{id} AND action_type = 'FIELD_CHANGE'
+            UNION ALL
+            SELECT * FROM mes_batch_record_activity WHERE id = #{id} AND deleted = 0
+              AND action_type = 'FIELD_CHANGE' AND signature_mode = 'DRAFT_SESSION' AND password_verified = 0
+            """)
+    MesProBatchRecordExecutionSignatureDO selectFieldEvidence(@Param("id") Long id);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO mes_signature_link (tenant_id, signature_id, execution_id, link_type, process_instance_id)
+            VALUES (#{tenant}, #{id}, #{execution}, 'PROCESS', #{process})
+            """)
+    int bindProcess(@Param("tenant") Long tenant, @Param("id") Long id, @Param("execution") Long execution,
+                    @Param("process") String process);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO mes_signature_link (tenant_id, signature_id, execution_id, link_type, audit_batch_id,
+                       field_audit_revision, field_audit_head_hash, cell_values_hash)
+            VALUES (#{tenant}, #{id}, #{execution}, 'FIELD_AUDIT', #{batch}, #{revision}, #{head}, #{cells})
+            """)
+    int bindFieldAudit(@Param("tenant") Long tenant, @Param("id") Long id, @Param("execution") Long execution,
+                       @Param("batch") Long batch, @Param("revision") Long revision,
+                       @Param("head") String head, @Param("cells") String cells);
 
     default List<MesProBatchRecordExecutionSignatureDO> selectListByExecutionId(Long executionId) {
         return selectFormalSignatures(null, new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
@@ -73,6 +69,15 @@ public interface MesProBatchRecordExecutionSignatureMapper extends BaseMapperX<M
         return selectList(new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
                 .eq(MesProBatchRecordExecutionSignatureDO::getReviewSourceType, reviewSourceType)
                 .eq(MesProBatchRecordExecutionSignatureDO::getReviewSourceId, reviewSourceId)
+                .orderByAsc(MesProBatchRecordExecutionSignatureDO::getSignedAt)
+                .orderByAsc(MesProBatchRecordExecutionSignatureDO::getId));
+    }
+
+    // The batch id is the signed review source. It is not an execution id.
+    default List<MesProBatchRecordExecutionSignatureDO> selectTimelineListByBatchId(Long batchId) {
+        return selectFormalSignatures(null, new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
+                .in(MesProBatchRecordExecutionSignatureDO::getReviewSourceType, "EDHR_BATCH", "EDHR_BATCH_VOID")
+                .eq(MesProBatchRecordExecutionSignatureDO::getReviewSourceId, batchId)
                 .orderByAsc(MesProBatchRecordExecutionSignatureDO::getSignedAt)
                 .orderByAsc(MesProBatchRecordExecutionSignatureDO::getId));
     }
@@ -100,6 +105,7 @@ public interface MesProBatchRecordExecutionSignatureMapper extends BaseMapperX<M
 
     default List<Long> selectExecutionIdsByActorName(String actorName) {
         return selectFormalSignatures(null, new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
+                        .gtIfPresent(MesProBatchRecordExecutionSignatureDO::getExecutionId, 0L)
                         .likeIfPresent(MesProBatchRecordExecutionSignatureDO::getActorName, actorName))
                 .stream()
                 .map(MesProBatchRecordExecutionSignatureDO::getExecutionId)
@@ -111,6 +117,7 @@ public interface MesProBatchRecordExecutionSignatureMapper extends BaseMapperX<M
     default PageResult<MesProBatchRecordExecutionSignatureDO> selectPage(MesProBatchRecordExecutionSignaturePageReqVO reqVO,
                                                                          Collection<Long> executionIds) {
         var filters = ListFilterQueryUtils.apply(reqVO, new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
+                .gtIfPresent(MesProBatchRecordExecutionSignatureDO::getExecutionId, 0L)
                 .eqIfPresent(MesProBatchRecordExecutionSignatureDO::getExecutionId, reqVO.getExecutionId())
                 .inIfPresent(MesProBatchRecordExecutionSignatureDO::getExecutionId, executionIds)
                 .eqIfPresent(MesProBatchRecordExecutionSignatureDO::getActionType, reqVO.getActionType())
@@ -121,17 +128,17 @@ public interface MesProBatchRecordExecutionSignatureMapper extends BaseMapperX<M
                 .betweenIfPresent(MesProBatchRecordExecutionSignatureDO::getSignedAt,
                         reqVO.getSignedAtStart() == null ? reqVO.getBeginSignedAt() : reqVO.getSignedAtStart(),
                         reqVO.getSignedAtEnd() == null ? reqVO.getEndSignedAt() : reqVO.getSignedAtEnd())
-                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getExecutionCode()), "EXISTS (SELECT 1 FROM mes_pro_batch_record_execution e WHERE e.id = mes_pro_batch_record_execution_signature.execution_id AND e.tenant_id = mes_pro_batch_record_execution_signature.tenant_id AND e.deleted = 0 AND e.execution_code LIKE {0})", "%" + reqVO.getExecutionCode() + "%")
+                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getExecutionCode()), "EXISTS (SELECT 1 FROM mes_pro_batch_record_execution e WHERE e.id = mes_batch_signature_fact.execution_id AND e.tenant_id = mes_batch_signature_fact.tenant_id AND e.deleted = 0 AND e.execution_code LIKE {0})", "%" + reqVO.getExecutionCode() + "%")
                 .orderByDesc(MesProBatchRecordExecutionSignatureDO::getSignedAt)
                 .orderByDesc(MesProBatchRecordExecutionSignatureDO::getId), java.util.Map.ofEntries(
-                java.util.Map.entry("execution", text("COALESCE((SELECT e.execution_code FROM mes_pro_batch_record_execution e WHERE e.id = mes_pro_batch_record_execution_signature.execution_id AND e.deleted = 0 AND e.tenant_id = mes_pro_batch_record_execution_signature.tenant_id), CONCAT('执行 #', execution_id))")),
-                java.util.Map.entry("actionType", text("CASE action_type WHEN 'FIELD_CHANGE' THEN '字段变更' WHEN 'FORM_REVIEW' THEN '表单复核' WHEN 'SUBMIT' THEN '提交审批' WHEN 'REVIEW_APPROVE' THEN '审核签名' WHEN 'APPROVE' THEN '最终批准' WHEN 'REJECT' THEN '审批驳回' WHEN 'ARCHIVE_SEAL' THEN '归档封存' ELSE COALESCE(action_type, '') END")),
-                java.util.Map.entry("meaningText", text("CASE action_type WHEN 'FIELD_CHANGE' THEN '字段变更' WHEN 'FORM_REVIEW' THEN '表单复核' WHEN 'SUBMIT' THEN '提交审批' WHEN 'REVIEW_APPROVE' THEN '审核签名' WHEN 'APPROVE' THEN '最终批准' WHEN 'REJECT' THEN '审批驳回' WHEN 'ARCHIVE_SEAL' THEN '归档封存' ELSE COALESCE(action_type, '') END")),
+                java.util.Map.entry("execution", text("COALESCE((SELECT e.execution_code FROM mes_pro_batch_record_execution e WHERE e.id = mes_batch_signature_fact.execution_id AND e.deleted = 0 AND e.tenant_id = mes_batch_signature_fact.tenant_id), CONCAT('执行 #', execution_id))")),
+                java.util.Map.entry("actionType", text("CASE action_type WHEN 'FIELD_CHANGE' THEN '字段变更' WHEN 'FORM_REVIEW' THEN '表单复核' WHEN 'SUBMIT' THEN '提交审批' WHEN 'RECORD_CHANGE_REQUEST' THEN '变更申请' WHEN 'REVIEW_APPROVE' THEN '审核签名' WHEN 'APPROVE' THEN '最终批准' WHEN 'REJECT' THEN '审批驳回' WHEN 'ARCHIVE_SEAL' THEN '归档封存' ELSE COALESCE(action_type, '') END")),
+                java.util.Map.entry("meaningText", text("CASE action_type WHEN 'FIELD_CHANGE' THEN '字段变更' WHEN 'FORM_REVIEW' THEN '表单复核' WHEN 'SUBMIT' THEN '提交审批' WHEN 'RECORD_CHANGE_REQUEST' THEN '变更申请' WHEN 'REVIEW_APPROVE' THEN '审核签名' WHEN 'APPROVE' THEN '最终批准' WHEN 'REJECT' THEN '审批驳回' WHEN 'ARCHIVE_SEAL' THEN '归档封存' ELSE COALESCE(action_type, '') END")),
                 java.util.Map.entry("actorName", text("COALESCE(NULLIF(actor_name,''), '--')")),
                 java.util.Map.entry("actorUsernameSnapshot", text("COALESCE(NULLIF(actor_username_snapshot,''), '--')")),
                 java.util.Map.entry("actorDeptPost", text("CONCAT(COALESCE(NULLIF(actor_dept_name_snapshot,''), '--'), ' ', COALESCE(NULLIF(actor_post_names_snapshot,''), '--'))")),
                 java.util.Map.entry("actorRoleNamesSnapshot", text("COALESCE(NULLIF(actor_role_names_snapshot,''), '--')")),
-                java.util.Map.entry("signaturePurpose", text("COALESCE(NULLIF(signature_purpose,''), CASE action_type WHEN 'FIELD_CHANGE' THEN '字段变更' WHEN 'FORM_REVIEW' THEN '表单复核' WHEN 'SUBMIT' THEN '提交审批' WHEN 'REVIEW_APPROVE' THEN '审核签名' WHEN 'APPROVE' THEN '最终批准' WHEN 'REJECT' THEN '审批驳回' WHEN 'ARCHIVE_SEAL' THEN '归档封存' ELSE COALESCE(action_type, '') END)")),
+                java.util.Map.entry("signaturePurpose", text("COALESCE(NULLIF(signature_purpose,''), CASE action_type WHEN 'FIELD_CHANGE' THEN '字段变更' WHEN 'FORM_REVIEW' THEN '表单复核' WHEN 'SUBMIT' THEN '提交审批' WHEN 'RECORD_CHANGE_REQUEST' THEN '变更申请' WHEN 'REVIEW_APPROVE' THEN '审核签名' WHEN 'APPROVE' THEN '最终批准' WHEN 'REJECT' THEN '审批驳回' WHEN 'ARCHIVE_SEAL' THEN '归档封存' ELSE COALESCE(action_type, '') END)")),
                 java.util.Map.entry("signatureConfirm", text("CONCAT(CASE signature_mode WHEN 'PASSWORD' THEN '密码签名' WHEN 'PIN' THEN 'PIN 码签名' ELSE COALESCE(signature_mode,'') END, ' ', CASE WHEN password_verified THEN '通过' ELSE '失败' END)")),
                 java.util.Map.entry("comment", text("COALESCE(NULLIF(reason,''), NULLIF(comment,''), '--')")),
                 java.util.Map.entry("signedAt", dateTime("signed_at"))));

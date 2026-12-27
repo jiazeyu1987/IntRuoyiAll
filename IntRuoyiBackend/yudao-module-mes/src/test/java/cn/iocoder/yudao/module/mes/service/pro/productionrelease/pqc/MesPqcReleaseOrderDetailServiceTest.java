@@ -67,7 +67,7 @@ class MesPqcReleaseOrderDetailServiceTest {
                     original.contentHash(), original.evidenceHash(), original.algorithm(), original.keyVersion(), original.policyVersion(),
                     original.verificationStatus(), original.processInstanceId(), original.taskId(), original.nodeCode(), original.nodeOrder(),
                     content.toString(), original.beforeContentJson(), original.afterContentJson(), original.fieldDiffJson(),
-                    "签署时正式姓名", original.timeZone());
+                    "签署时正式姓名", original.timeZone(), original.businessOccurredAt(), original.evidenceFormatVersion());
             fixture.approve(evidence);
             if (directoryState.equals("DELETED")) doReturn(null).when(fixture.users).getUser(77L);
             else if (!directoryState.equals("UNAVAILABLE")) doReturn(new AdminUserDO().setId(77L).setNickname("当前新名")
@@ -424,6 +424,7 @@ class MesPqcReleaseOrderDetailServiceTest {
                     .qaRegulationId(23L).qaRegulationVersionId(24L)
                     .activeStatus(activeStatus).businessStatus("COMPLETED").build();
             order.setDeleted(deleted);
+            order.setTenantId(1L);
             when(auth.get(7L, 8L)).thenReturn(new MesPqcProductionReleaseDecisionResult()
                     .setApplicationId(8L).setStatus("PQC_RELEASE_PENDING"));
             when(applications.selectById(8L)).thenReturn(MesProcessPoolActiveOrderReleaseApplicationDO.builder()
@@ -454,7 +455,9 @@ class MesPqcReleaseOrderDetailServiceTest {
             when(workOrders.selectById(11L)).thenReturn(MesProWorkOrderDO.builder().id(11L).build());
             var items = mock(MesMdItemMapper.class);
             var frozenMaterials = new MesFrontlineProcessMaterialServiceImpl(
-                    new ActiveOrderSnapshotResolver(orders), processSnapshots, versions, workOrders, items);
+                    new ActiveOrderSnapshotResolver(orders), processSnapshots, versions, workOrders, items,
+                    new cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionSnapshotResolver(versions,
+                            new cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteSnapshotCanonicalizer()));
             detail = new MesTeamLeaderActiveOrderDetailServiceImpl(orders, rows, frozenMaterials,
                     mock(MesPqcInspectionTaskMapper.class), mock(MesPqcProcessInspectionAggregateDetailMapper.class),
                     mock(MesQaInspectionRegulationProcessMapper.class),
@@ -470,6 +473,10 @@ class MesPqcReleaseOrderDetailServiceTest {
         { org.springframework.test.util.ReflectionTestUtils.setField(detail, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(detail, "marketReleaseAccess", mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAccess.class));
         org.springframework.test.util.ReflectionTestUtils.setField(detail, "localSources", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesLocalTestRunSourceGuard.class));
+            org.springframework.test.util.ReflectionTestUtils.setField(detail, "businessReviewMapper",
+                    mock(MesProcessPoolSubmissionReviewMapper.class));
+            org.springframework.test.util.ReflectionTestUtils.setField(detail, "verifiedSignatureFacts",
+                    mock(cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.class));
             var lossReader = mock(MesTeamLeaderActiveOrderReleaseLossSourceReader.class);
             when(lossReader.readOnly(any())).thenReturn(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult()
                     .setProcessSources(List.of()).setBlockers(List.of(new MesTeamLeaderActiveOrderReleaseBlocker()
@@ -563,7 +570,10 @@ class MesPqcReleaseOrderDetailServiceTest {
                 null,
                 null,
                 null,
-                null);
+                null,
+                "Asia/Shanghai",
+                signedAt,
+                "V1");
     }
 
     private static String releaseSubjectId(Long batchExecutionId, Long applicationId) {

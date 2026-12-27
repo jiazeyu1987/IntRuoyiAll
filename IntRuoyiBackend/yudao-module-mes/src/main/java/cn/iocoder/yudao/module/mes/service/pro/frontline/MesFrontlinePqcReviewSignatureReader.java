@@ -41,7 +41,7 @@ public class MesFrontlinePqcReviewSignatureReader {
                 throw invalid();
             }
             var correction = correctionSignatures.read(event, revision);
-            return new Evidence(correction.signerName(), fact.signedAt());
+            return new Evidence(correction.signerName(), fact.signedAt(), fact.businessOccurredAt());
         }
         var content = MesSignatureContentProtocol.parseVerifiedContent(fact, TenantContextHolder.getRequiredTenantId());
         var identity = content.identity();
@@ -54,12 +54,12 @@ public class MesFrontlinePqcReviewSignatureReader {
                 || identity.displayName() == null || identity.displayName().isBlank()) {
             throw invalid();
         }
-        return new Evidence(identity.displayName(), fact.signedAt());
+        return new Evidence(identity.displayName(), fact.signedAt(), fact.businessOccurredAt());
     }
 
     private static IllegalStateException invalid() {
         return new IllegalStateException("PQC复核电子签名与正式复核记录不一致");
     }
 
-    public record Evidence(String signerName, LocalDateTime signedAt) {}
+    public record Evidence(String signerName, LocalDateTime signedAt, LocalDateTime businessOccurredAt) {}
 }

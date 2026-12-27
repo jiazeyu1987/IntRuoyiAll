@@ -19,8 +19,7 @@
           <Icon :icon="isFullscreen ? 'ep:close' : 'ep:full-screen'" class="mr-4px" />
           {{ isFullscreen ? '退出全屏' : '最大化' }}
         </el-button>
-        <el-date-picker v-model="navigationDate" type="date" placeholder="选择定位日期"
-          aria-label="定位日期" style="width: 160px" :disabled="navigationDisabled" />
+        <NavigationDatePicker v-model="navigationDate" :disabled="navigationDisabled" />
         <el-button size="small" :disabled="navigationDisabled || !navigationDate" @click="handleLocateDate">定位日期</el-button>
         <el-button size="small" :disabled="navigationDisabled" @click="handleLocateSelection">定位选中工单首任务</el-button>
         <div class="production-gantt-interval-control">
@@ -53,7 +52,7 @@
         </el-button>
         <el-button size="small" @click="handleCollapseAllProjects">全部折叠</el-button>
         <el-button size="small" @click="handleExpandAllProjects">全部展开</el-button>
-        <el-date-picker :append-to="ganttFullscreenHostRef" v-model="navigationDate" type="date" placeholder="选择定位日期" aria-label="定位日期" :disabled="navigationDisabled" style="width: 150px" />
+        <NavigationDatePicker :append-to="ganttFullscreenHostRef" v-model="navigationDate" :disabled="navigationDisabled" />
         <el-button size="small" :disabled="navigationDisabled || !navigationDate" @click="handleLocateDate">定位日期</el-button>
         <el-button size="small" :disabled="navigationDisabled" @click="handleLocateSelection">定位选中工单首任务</el-button>
         <span>日期间隔 {{ ganttDateIntervalDays }} 天/格</span>
@@ -94,6 +93,7 @@ import { ProTaskAutoScheduleApi } from '@/api/mes/pro/task/autoSchedule'
 import { useEmitt } from '@/hooks/web/useEmitt'
 import { MES_PRO_TASK_GANTT_REFRESH_EVENT } from '../shared/scheduleEvents'
 import GanttChart from './components/GanttChart.vue'
+import NavigationDatePicker from './components/NavigationDatePicker.vue'
 
 defineOptions({ name: 'MesProTask' })
 
