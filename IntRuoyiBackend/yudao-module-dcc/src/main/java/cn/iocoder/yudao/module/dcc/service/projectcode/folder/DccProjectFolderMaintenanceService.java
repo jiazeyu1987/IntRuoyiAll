@@ -20,7 +20,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @Service
 public class DccProjectFolderMaintenanceService {
     public record Save(Long id, Long parentId, String name, Integer sortOrder, String changeReason) {}
-    @Resource private cn.iocoder.yudao.module.dcc.service.file.DccStorageMappingMutationGuard storageMappingGuard;
     @Resource private DccProjectCodeMapper projects;
     @Resource private DccProjectFolderMapper folders;
     @Resource private DccProjectAccessService access;
@@ -43,11 +42,9 @@ public class DccProjectFolderMaintenanceService {
         if(ids.size()!=1)throw fail(FOLDER_INVALID);
         var before=folders.selectByIdForUpdate(projectId,folderId);
         if(before==null || !Boolean.TRUE.equals(before.getActive()))throw fail(FOLDER_INVALID);
-        storageMappingGuard.requireFolderUnmapped(folderId);
         if(!jdbc.queryForList("SELECT id FROM dcc_project_folder WHERE tenant_id=? AND project_code_id=? AND parent_id=? AND deleted=0 FOR UPDATE",
                 Long.class,tenant,projectId,folderId).isEmpty()
-                || !jdbc.queryForList("SELECT id FROM dcc_project_file_placement WHERE tenant_id=? AND project_code_id=? AND project_folder_id=? FOR UPDATE",
-                Long.class,tenant,projectId,folderId).isEmpty()
+                || hasFileOccupancy(tenant, projectId, folderId)
                 || !jdbc.queryForList("SELECT id FROM dcc_project_file_reference WHERE tenant_id=? AND project_id=? AND folder_id=? FOR UPDATE",
                 Long.class,tenant,projectId,folderId).isEmpty())throw fail(FOLDER_USED);
         if(jdbc.update("UPDATE dcc_project_folder SET deleted=1,active=0 WHERE tenant_id=? AND project_code_id=? AND id=? AND deleted=0",
@@ -59,6 +56,25 @@ public class DccProjectFolderMaintenanceService {
                 .source("DccProjectFolderMaintenanceService.delete")
                 .beforeState(GxpAuditStateEnvelope.builder().state("PRESENT").objectVersion(version).canonicalJson(JsonUtils.toJsonString(before)).build())
                 .afterState(GxpAuditStateEnvelope.builder().state("VOIDED").objectVersion(version).canonicalJson(JsonUtils.toJsonString(after)).build()).build());
+    }
+
+    // 保留历史位置和存储映射。仅明确已删除的文件可忽略，位置指向缺失文件时仍阻止删除。
+    private boolean hasFileOccupancy(Long tenant, Long projectId, Long folderId) {
+        if (!jdbc.queryForList("""
+                SELECT p.id FROM dcc_project_file_placement p
+                LEFT JOIN dcc_controlled_file f ON f.tenant_id=p.tenant_id AND f.id=p.controlled_file_id
+                WHERE p.tenant_id=? AND p.project_code_id=? AND p.project_folder_id=? AND p.deleted=0
+                  AND (f.id IS NULL OR f.deleted=0)
+                LIMIT 1 FOR UPDATE
+                """, Long.class, tenant, projectId, folderId).isEmpty()) return true;
+
+        // 独立核对实际存储目录，防止位置记录缺失或列表过滤掉尚未生效的文件。
+        return !jdbc.queryForList("""
+                SELECT f.id FROM dcc_project_folder_storage_mapping m
+                JOIN dcc_controlled_file f ON f.tenant_id=m.tenant_id AND f.directory_id=m.storage_directory_id
+                WHERE m.tenant_id=? AND m.project_code_id=? AND m.project_folder_id=? AND f.deleted=0
+                LIMIT 1 FOR UPDATE
+                """, Long.class, tenant, projectId, folderId).isEmpty();
     }
 
     @Transactional(rollbackFor=Exception.class)

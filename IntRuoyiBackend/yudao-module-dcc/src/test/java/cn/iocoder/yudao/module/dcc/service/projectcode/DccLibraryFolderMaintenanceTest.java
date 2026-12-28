@@ -6,7 +6,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.*;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessServiceImpl;
 import cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectConfigurationAuditService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccProjectFolderMaintenanceService;
-import cn.iocoder.yudao.module.dcc.service.file.DccStorageMappingMutationGuard;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -47,12 +46,52 @@ class DccLibraryFolderMaintenanceTest {
         ReflectionTestUtils.setField(service,"reasons",new DccProjectConfigurationAuditService());
         ReflectionTestUtils.setField(service,"audit",audit);
         ReflectionTestUtils.setField(service,"jdbc",jdbc);
-        ReflectionTestUtils.setField(service,"storageMappingGuard",mock(DccStorageMappingMutationGuard.class));
     }
     @AfterEach void clear() { TenantContextHolder.clear(); }
     DccProjectFolderMaintenanceService.Save input() {
         return new DccProjectFolderMaintenanceService.Save(null,0L,"目录",0,"维护目录");
     }
+    @ParameterizedTest
+    @ValueSource(strings={"deleted", "placement", "storage", "missing", "reference", "child"})
+    void folderDeletionChecksRealOccupancy(String scenario) {
+        project.setLibraryScope("QMS");
+        when(permissions.hasAnyPermissions(7L,"dcc:library:qms:edit")).thenReturn(true);
+        var folder = new DccProjectFolderDO();
+        folder.setId(20L); folder.setTenantId(1L); folder.setProjectCodeId(10L); folder.setActive(true);
+        when(folders.selectByIdForUpdate(10L,20L)).thenReturn(folder);
+        var db = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1"));
+        ReflectionTestUtils.setField(service,"jdbc",db);
+        db.execute("CREATE TABLE dcc_project_folder(id bigint, tenant_id bigint, project_code_id bigint, parent_id bigint, deleted int, active int)");
+        db.execute("CREATE TABLE dcc_project_file_placement(id bigint, tenant_id bigint, project_code_id bigint, project_folder_id bigint, controlled_file_id bigint, deleted int)");
+        db.execute("CREATE TABLE dcc_project_folder_storage_mapping(tenant_id bigint, project_code_id bigint, project_folder_id bigint, storage_directory_id bigint)");
+        db.execute("CREATE TABLE dcc_controlled_file(id bigint, tenant_id bigint, directory_id bigint, deleted int)");
+        db.execute("CREATE TABLE dcc_project_file_reference(id bigint, tenant_id bigint, project_id bigint, folder_id bigint)");
+        db.update("INSERT INTO dcc_project_folder VALUES(20,1,10,0,0,1)");
+        db.update("INSERT INTO dcc_project_folder_storage_mapping VALUES(1,10,20,30)");
+        db.update("INSERT INTO dcc_project_file_placement VALUES(1,1,10,20,41,0),(2,1,10,20,42,0)");
+        db.update("INSERT INTO dcc_controlled_file VALUES(41,1,30,1),(42,1,30,1),(43,2,30,0)");
+        switch (scenario) {
+            case "placement" -> db.update("UPDATE dcc_controlled_file SET deleted=0,directory_id=31 WHERE id=41");
+            case "storage" -> db.update("INSERT INTO dcc_controlled_file VALUES(44,1,30,0)");
+            case "missing" -> db.update("DELETE FROM dcc_controlled_file WHERE id=41");
+            case "reference" -> db.update("INSERT INTO dcc_project_file_reference VALUES(1,1,10,20)");
+            case "child" -> db.update("INSERT INTO dcc_project_folder VALUES(21,1,10,20,0,1)");
+        }
+        if ("deleted".equals(scenario)) {
+            service.delete(7L,10L,20L,true,"删除空目录");
+            verify(audit).append(any());
+            assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM dcc_project_file_placement",Integer.class));
+        } else {
+            var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> service.delete(7L,10L,20L,true,"删除非空目录"));
+            assertEquals(1_080_090_011,error.getCode());
+            verifyNoInteractions(audit);
+        }
+        assertEquals("deleted".equals(scenario) ? 1 : 0,
+                db.queryForObject("SELECT deleted FROM dcc_project_folder WHERE id=20",Integer.class));
+    }
+
     @ParameterizedTest @ValueSource(strings={"QMS","GENERAL"})
     void editAloneCreatesAndDeletesWithAudit(String scope) {
         project.setLibraryScope(scope);
