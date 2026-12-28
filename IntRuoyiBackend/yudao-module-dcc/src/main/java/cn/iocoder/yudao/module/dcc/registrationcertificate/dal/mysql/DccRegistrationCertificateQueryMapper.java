@@ -117,7 +117,7 @@ public interface DccRegistrationCertificateQueryMapper {
                     SELECT c.id AS certificate_id, v.id AS version_id, product.id AS product_catalog_id,
                            product.directory_node_id, product.product_code AS catalog_product_code
                     """ + from() + """
-                     LEFT JOIN dcc_product_catalog product ON product.tenant_id=c.tenant_id AND product.deleted=0 AND
+                     LEFT JOIN dcc_registration_folder_code product ON product.tenant_id=c.tenant_id AND
                     """ + CATALOG_MATCH;
             String codes = """
                     <if test="query.combinedFilters != null and query.combinedFilters.catalogProductCode != null">

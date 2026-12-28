@@ -10,16 +10,16 @@
         <Icon icon="ep:d-arrow-left" />
       </el-button>
     </header>
-    <el-input v-model="term" clearable placeholder="搜索来源、类别、序号、产品或编码" aria-label="查找产品目录">
+    <el-input v-model="term" clearable placeholder="搜索类别、序号、产品或编码" aria-label="查找产品目录">
       <template #prefix><Icon icon="ep:search" /></template>
     </el-input>
-    <div class="legend">来源 <span>›</span> 类别Ⅰ <span>›</span> 类别Ⅱ <span>›</span> 序号及产品</div>
+    <div class="legend">产品类别Ⅰ <span>›</span> 类别Ⅱ <span>›</span> 序号及产品</div>
     <div ref="panel" class="nodes" @scroll="recordScroll">
       <div
         v-for="{node, hasChildren, expanded} in rows" :key="node.id"
-        :class="['line', { selected: selectedId === node.id, source: node.depth === 1 }]"
+        :class="['line', { selected: selectedId === node.id, source: node.depth === 2 }]"
         :data-node-id="node.id" :data-depth="node.depth"
-        :style="{ paddingLeft: Math.max(0, node.depth - 1) * 13 + 3 + 'px' }"
+        :style="{ paddingLeft: Math.max(0, node.depth - 2) * 13 + 3 + 'px' }"
       >
         <button
           v-if="hasChildren" class="arrow" :aria-expanded="expanded"
@@ -37,15 +37,12 @@
         <template v-if="managing && ready">
           <el-button
             v-if="canCreate && node.depth < 4" link type="primary"
-            :title="'新增' + levelNames[node.depth + 1]" :aria-label="'新增' + levelNames[node.depth + 1]"
+            :title="'新增' + levelNames[node.depth ? node.depth + 1 : 2]" :aria-label="'新增' + levelNames[node.depth ? node.depth + 1 : 2]"
             @click.stop="editor?.open(node, true)">
-            <Icon icon="ep:plus" :size="15" /><span v-if="!node.depth">新增来源</span>
+            <Icon icon="ep:plus" :size="15" /><span v-if="!node.depth">新增一级类别</span>
           </el-button>
           <el-button
-            v-if="node.depth === 1 && canUpdate" link type="primary" title="修改来源名称"
-            @click.stop="editor?.open(node, false)">改名</el-button>
-          <el-button
-            v-else-if="node.depth > 1 && (canUpdate || canDelete)" link type="primary"
+            v-if="node.depth > 1 && (canUpdate || canDelete)" link type="primary"
             :aria-label="'编辑' + nodeLabel(node)" title="编辑、移动、排序或删除"
             @click.stop="editor?.open(node, false)"><Icon icon="ep:edit" :size="16" /></el-button>
         </template>
