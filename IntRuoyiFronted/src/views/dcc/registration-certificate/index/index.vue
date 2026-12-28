@@ -158,13 +158,7 @@
                 >
                   <template #default="{ row }">
                     <el-tag
-                      v-if="column.key === 'status'"
-                      :type="getRegistrationCertificateStatusTagType(row.status, row.visualState)"
-                    >
-                      {{ formatRegistrationCertificateStatus(row.status, row.visualState) }}
-                    </el-tag>
-                    <el-tag
-                      v-else-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
+                      v-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
                       :type="getRegistrationCertificateReminderTagType(row.reminderColor)"
                     >
                       {{ formatRegistrationCertificateReminder(row.visualState) }}
@@ -335,9 +329,7 @@ import {
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS,
   REGISTRATION_CERTIFICATE_STATUS_OPTIONS,
   formatRegistrationCertificateReminder,
-  formatRegistrationCertificateStatus,
-  getRegistrationCertificateReminderTagType,
-  getRegistrationCertificateStatusTagType
+  getRegistrationCertificateReminderTagType
 } from '../shared/state'
 
 defineOptions({ name: 'DccRegistrationCertificateIndex' })
@@ -585,7 +577,7 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
   },
   {
     key: 'status',
-    label: '状态',
+    label: '版本状态',
     type: 'select',
     queryParamKey: 'status',
     options: REGISTRATION_CERTIFICATE_STATUS_OPTIONS

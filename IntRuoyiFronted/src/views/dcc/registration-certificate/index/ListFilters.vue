@@ -208,8 +208,8 @@ const scope = computed(() => listScope(filters.value))
 const visibleFields = computed(() => filterFields.filter((key) => (key !== 'catalogProductCode' || props.tree) && applicable(key, types.value, scope.value)))
 const visibleDates = computed(() => dateFields.filter((key) => applicable(key, types.value, scope.value)))
 const sortKeys = computed(() => [
-  ...defaultKeys(types.value, scope.value).filter(key => key !== 'catalogProductCode' || props.tree),
-  ...['ownerCompanyName', 'reminder', 'firstObtainedDate'].filter((key) =>
+  ...defaultKeys(types.value, scope.value).filter(key => key !== 'certificateStatus' && (key !== 'catalogProductCode' || props.tree)),
+  ...['status', 'ownerCompanyName', 'reminder', 'firstObtainedDate'].filter((key) =>
     applicable(key, types.value, scope.value)
   )
 ])

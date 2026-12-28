@@ -35,6 +35,7 @@ export const formatRegistrationCertificateStatus = (
   expiryDate?: DccRegistrationCertificateLocalDateValue | null
 ) => {
   if (status === 'CURRENT' && (visualState === 'EXPIRED' || isRegistrationCertificateExpired(expiryDate))) return '已过期'
+  if (status === 'CURRENT') return ''
   if (!status) return '未返回状态'
   return REGISTRATION_CERTIFICATE_STATUS_META[status as DccRegistrationCertificateStatus]?.label ?? '未识别状态'
 }
