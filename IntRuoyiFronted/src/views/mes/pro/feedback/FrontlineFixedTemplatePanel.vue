@@ -1084,7 +1084,8 @@
                 <Icon class="frontline-production-loss-icon" icon="ep:warning-filled" :size="34" aria-hidden="true" />
                 <span>损耗登记</span>
               </h2>
-              <div class="frontline-production-loss-total">
+              <span v-if="editingInputs">输入损耗 {{ inputLossRows.length }} 项</span>
+              <div v-else class="frontline-production-loss-total">
                 <label for="frontlineProductionScrapQuantity">合计</label>
                 <input
                   class="value-box"
@@ -1100,7 +1101,14 @@
               </div>
             </header>
             <div class="frontline-production-operation-area">
-              <label v-if="configuredProductionMaterials.length" class="frontline-production-material-scope">
+              <div v-if="lossInputs?.length" class="flex gap-2">
+                <el-button :type="editingInputs ? 'primary' : 'default'" @click="showOutputLoss = false">配件损耗</el-button>
+                <el-button :type="showOutputLoss ? 'primary' : 'default'" @click="showOutputLoss = true">成品损耗</el-button>
+              </div>
+              <InputLossEditor v-if="lossInputs?.length" v-show="editingInputs" ref="inputLossEditor"
+                :key="deviceState.runtimeConfig?.frontlineSessionSnapshotId" :materials="lossInputs"
+                v-model:rows="inputLossRows" v-model:reason-ids="inputLossReasonIds" :reasons="configuredDefectReasons" />
+              <label v-if="!editingInputs && configuredProductionMaterials.length" class="frontline-production-material-scope">
                 <span>损耗及设备所属物料</span>
                 <select
                   aria-label="损耗及设备所属物料"
@@ -1115,7 +1123,7 @@
                 </select>
                 <span>以下损耗和设备参数保存到所选物料。填写产出数量不会改变归属。</span>
               </label>
-              <div class="frontline-production-operation-fields">
+              <div v-if="!editingInputs" class="frontline-production-operation-fields">
                 <section class="frontline-production-defect-section defect-section" aria-label="损耗原因明细">
                   <div class="frontline-production-defect-table-heading" aria-hidden="true">
                     <span>损耗原因</span>
@@ -1167,20 +1175,6 @@
             class="frontline-work-panel panel device-panel frontline-production-device-panel"
             aria-label="设备选择与工艺参数"
           >
-            <label v-if="configuredProductionMaterials.length" class="frontline-production-material-scope">
-              <span>设备及损耗所属物料</span>
-              <select
-                aria-label="设备及损耗所属物料"
-                :value="productionMaterialScopeConfirmed ? selectedProductionMaterialKey : ''"
-                :disabled="payloadLoading"
-                @change="switchProductionMaterial(($event.target as HTMLSelectElement).value)"
-              >
-                <option disabled value="">请选择所属物料</option>
-                <option v-for="material in configuredProductionMaterials" :key="material.key" :value="material.key">
-                  {{ formatProductionMaterialName(material) }} / {{ material.materialSpecification }}
-                </option>
-              </select>
-            </label>
             <section
               class="frontline-production-device-picker"
               aria-label="设备选择"
@@ -1932,6 +1926,7 @@
 </template>
 
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
 import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { decimalColumn, displayDecimal } from '@/utils/decimalDisplay'
 import { createSecureUuid } from '@/utils/uuid'
@@ -1952,6 +1947,8 @@ import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCent
 import { createFormalActionGuard, createFormalWriteReceiptState } from '@/store/modules/approvalCenterInvalidationState'
 import { cloneDeep, isEqual } from 'lodash-es'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
+import InputLossEditor from './InputLossEditor.vue'
+import { captureInputLosses, OTHER_INPUT_LOSS, type InputLossDraft } from './inputLoss'
 import FrontlineReturnCorrectionPanel from './FrontlineReturnCorrectionPanel.vue'
 import { useEmitt } from '@/hooks/web/useEmitt'
 import { MES_OUTPUT_RULES_RECALCULATED } from '../shared/scheduleEvents'
@@ -2278,6 +2275,9 @@ const props = withDefaults(defineProps<{ mode?: 'production' | 'pqc' }>(), {
 const isPqcMode = computed(() => props.mode === 'pqc')
 
 const message = useMessage()
+// 有正式回执后的提醒不属于校验拦截，仍保留原警告样式。
+const showSubmittedWarning = (content: string) =>
+  ElMessage.warning({ message: content, customClass: 'workflow-submitted-warning' })
 const workflowLog = useWorkflowInteractionLog(() => props.mode === 'pqc' ? 'PQC' : 'PRODUCTION')
 
 const FRONTLINE_OTHER_OPTION_VALUE = '__FRONTLINE_OTHER__'
@@ -2312,7 +2312,7 @@ const showParameterAuditWarning = (submitResult: ProFrontlineFeedbackSubmitRespV
     const reason = PARAMETER_AUDIT_REASON_TEXT[reasonCode as keyof typeof PARAMETER_AUDIT_REASON_TEXT]
     return item.materialName ? `${item.materialName}：${reason}` : reason
   })
-  message.warning(`报工已成功，设备参数需复核：${[...new Set(warnings)].join('；')}`)
+  showSubmittedWarning(`报工已成功，设备参数需复核：${[...new Set(warnings)].join('；')}`)
 }
 const route = useRoute()
 const router = useRouter()
@@ -2398,7 +2398,7 @@ const resolveFrontlineErrorMessageCandidate = (value: unknown): string | undefin
   ].map(resolveFrontlineErrorMessageCandidate)
     .find((candidate): candidate is string => Boolean(candidate))
 }
-const resolveErrorMessage = (error: unknown, failureLabel = '提交失败') => {
+const resolveErrorMessage = (error: unknown, failureLabel = '提交失败', systemErrorHint?: string) => {
   const record = error as {
     details?: unknown
     msg?: unknown
@@ -2433,9 +2433,15 @@ const resolveErrorMessage = (error: unknown, failureLabel = '提交失败') => {
   }
   const genericMessage = candidates.find((candidate) => isGenericFrontlineErrorMessage(candidate))
   if (genericMessage) {
+    if (systemErrorHint) return systemErrorHint
     return `${failureLabel}：系统未返回具体原因，请联系组长核对订单和工序。`
   }
   return failureLabel
+}
+const productionReceiptErrorMessage = (error: unknown, readError: unknown) => {
+  const reason = resolveErrorMessage(error, '报工未收到确认', '系统处理报工时出现异常').replace(/。$/, '')
+  const receipt = resolveErrorMessage(readError, '未能读取报工记录', '系统查询报工记录时出现异常').replace(/。$/, '')
+  return `报工结果待核实，已禁止重复提交。${reason}。核对结果：${receipt}。请点击“核对原报工”。若仍无法确认，请组长按订单、工序和提交时间核对记录，并联系管理员排查。`
 }
 const showFrontlineError = (error: unknown) => {
   isProductionQuantityInputError.value = error instanceof ProductionQuantityInputError
@@ -3654,6 +3660,12 @@ const configuredDefectReasons = computed<ProductionDefectOption[]>(() =>
   }))
 )
 
+const inputLossRows = ref<InputLossDraft[]>([])
+const inputLossReasonIds = ref([OTHER_INPUT_LOSS])
+const inputLossEditor = ref<InstanceType<typeof InputLossEditor>>()
+const showOutputLoss = ref(false)
+const lossInputs = computed(() => deviceState.runtimeConfig?.inputMaterials ?? [])
+const editingInputs = computed(() => lossInputs.value.length > 0 && !showOutputLoss.value)
 const manualPickMaterials = computed(() => (deviceState.runtimeConfig?.inputMaterials || []).filter(m => m.sourceSnapshotHash && m.batchCodes.length))
 const manualPickLots = ref<Record<string,string[]>>({})
 watch(() => deviceState.runtimeConfig?.frontlineSessionSnapshotId, () => { manualPickLots.value = {} })
@@ -4133,6 +4145,10 @@ const syncProductionMaterialDrafts = (materials: ProductionMaterialOption[]) => 
 }
 
 const resetProductionMaterialDrafts = () => {
+  inputLossEditor.value?.reset()
+  inputLossRows.value = []
+  inputLossReasonIds.value = [OTHER_INPUT_LOSS]
+  showOutputLoss.value = false
   clearProductionMaterialDrafts()
   syncProductionMaterialDrafts(configuredProductionMaterials.value)
 }
@@ -8379,12 +8395,28 @@ const buildProductionFormalSubmitConfirmation = (materialDetails: ProFrontlineFe
   const outputText = outputs.length > 1
     ? outputs.map(material => `${material.materialName} ${material.outputQuantity}支`).join('\n')
     : `完成数量：${outputs.length === 1 ? outputs[0].outputQuantity : quantities.outputQuantity}支`
-  const lossText = materialDetails.filter(material => material.lossQuantity > 0)
-    .map(material => `${[material.materialName, material.materialCode].filter(Boolean).join(' / ')} 损耗 ${material.lossQuantity}支`)
-    .join('\n')
-  const text = [outputText, lossText].filter(Boolean).join('\n')
+  const lossText = materialDetails.length
+    ? materialDetails.filter(material => material.lossQuantity > 0)
+        .map(material => `${[material.materialName, material.materialCode].filter(Boolean).join(' / ')} 损耗 ${material.lossQuantity}支`)
+        .join('\n')
+    : quantities.lossDetails.map(item =>
+        [`成品损耗 ${item.quantity}支`, item.reasonName].filter(Boolean).join(' · ')
+      ).join('\n')
+  const inputLosses = captureInputLosses(inputLossRows.value)
+  const inputReasons = inputLosses.length ? configuredDefectReasons.value.filter(reason =>
+    inputLossReasonIds.value.includes(String(reason.reasonId))) : []
+  if (inputLosses.length && (!inputReasons.length || inputReasons.length !== inputLossReasonIds.value.length)) {
+    throw new Error('请重新选择本次配件损耗原因')
+  }
+  const inputText = inputLossRows.value.map(row =>
+    `配件损耗 ${row.materialName} / ${row.materialCode} · ${row.quantity}${row.unitName}`
+  ).join('\n')
+  const reasonText = inputReasons.length ? '本次配件损耗原因：' + inputReasons.map(r => r.label).join('、') : ''
+  const text = [outputText, lossText, inputText, reasonText].filter(Boolean).join('\n')
   return {
     text,
+    inputLosses,
+    inputLossReasonIds: inputReasons.map(r => String(r.reasonId)),
     quantities,
     materialDetails,
     recordbookFields: { ...draft.fieldValues },
@@ -8616,7 +8648,7 @@ const checkProductionReceipt = async () => {
     }
     productionSubmitReceipts.complete(key, { finish })
     productionSubmitReceiptRevision.value++
-    if (result.quantityWarningMessage) message.warning(result.quantityWarningMessage)
+    if (result.quantityWarningMessage) showSubmittedWarning(result.quantityWarningMessage)
     openProductionSubmitSuccessDialog()
     if (!(await refreshProductionSelectedProcessSubmittedQuantity(current)) || !current()) return
     finish()
@@ -8692,20 +8724,18 @@ const handleProductionFormalSubmit = async () => {
       try {
         submitResult = requireProductionReceipt(await ProFeedbackApi.getFrontlineSubmitReceipt(query, isCurrent))
       } catch (readError) {
-        const reason = resolveErrorMessage(error, '报工未收到确认')
-        const receipt = resolveErrorMessage(readError, '未能读取报工记录')
-        throw new Error(`报工结果待核实，已禁止重复提交。请点击“核对原报工”或联系组长。${reason} 核对结果：${receipt}`)
+        throw new Error(productionReceiptErrorMessage(error, readError))
       }
     }
     writeSucceeded = true
     finishProductionWrite(localStorage, slot, query.processPoolSubmissionIdempotencyKey)
     if (isCurrent() && submitResult.quantityWarningMessage) {
-      message.warning(submitResult.quantityWarningMessage)
+      showSubmittedWarning(submitResult.quantityWarningMessage)
     }
     // 只在正式提交成功后保存；刷新工序可能重建草稿，必须先记住本次设备与参数。
     if (isCurrent()) {
       try { rememberProductionMaterialDeviceDrafts(materialDetails) }
-      catch (memoryError) { message.warning(`报工已成功，但默认设备和参数记忆保存失败：${resolveErrorMessage(memoryError)}`) }
+      catch (memoryError) { showSubmittedWarning(`报工已成功，但默认设备和参数记忆保存失败：${resolveErrorMessage(memoryError)}`) }
     }
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
     const finish = () => {
@@ -9272,7 +9302,7 @@ const handleConfirmPqcSubmit = async () => {
           submitReceipts.push({ ...receipt, pqcTaskId: submitPayloads[i].pqcTaskId })
           for (const key of draftKeys[i]) {
             try { localStorage.removeItem(key) }
-            catch (cleanupError) { message.warning('检验已提交，但本机草稿清理失败：' + resolveErrorMessage(cleanupError)) }
+            catch (cleanupError) { showSubmittedWarning('检验已提交，但本机草稿清理失败：' + resolveErrorMessage(cleanupError)) }
           }
         })
         if (!isCurrent()) return
@@ -9336,7 +9366,7 @@ const handleConfirmPqcSubmit = async () => {
     resetPqcBatchSignatureState()
     syncPqcSubmissionReceipts(orderId, submitReceipts)
     if (submitPayloads.some(payload => payload.rawPayload?.inspectionResult === FRONTLINE_PQC_RESULTS.DETECTION_FAILED)) {
-      message.warning('检验已提交，包含不合格结果。如需处置，请联系组长发起不合格评审并上传资料，办理让步放行、作废或返工。')
+      showSubmittedWarning('检验已提交，包含不合格结果。如需处置，请联系组长发起不合格评审并上传资料，办理让步放行、作废或返工。')
     }
     void syncPqcSubmittedInspectionInBackground(orderId, submitReceipts)
     await cleanupPqcReturnQueryAfterSubmit()
@@ -9562,7 +9592,10 @@ const buildFrontlineFormalSubmitPayload = (
     throw new Error('请输入所选员工的电子签名凭据。')
   }
   const { materialDetails, quantities } = pending
-  const rawPayload = { ...templatePayload, lossDetails: quantities.lossDetails }
+  const rawPayload = {
+    ...templatePayload, lossDetails: quantities.lossDetails,
+    inputLosses: pending.inputLosses, inputLossReasonIds: pending.inputLossReasonIds
+  }
   const submittedSelectedDevices = buildProductionSelectedDevicesForSubmitScope(materialDetails)
   const submittedDeviceParameterReadings =
     buildProductionParameterReadingsForSubmitScope(materialDetails)

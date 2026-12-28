@@ -20,8 +20,7 @@ assert.match(
   'upload API contract must submit product name as a formal required field'
 )
 const uploadRequest = api.match(/export interface DccRegistrationCertificateUploadSubmitReqVO \{[^}]*\}/)?.[0]
-assert.match(uploadRequest, /projectCodeId:\s*number\s*\|\s*string/)
-assert.doesNotMatch(uploadRequest, /projectCodeId\?:/)
+assert.match(uploadRequest, /projectCodeId\?:\s*number\s*\|\s*string/)
 assert.match(api, /export const getUploadProjectCodes[\s\S]*?\/uploads\/project-codes/)
 assert.match(
   api,
@@ -51,17 +50,18 @@ assert.match(uploadDialog, /getUploadEntrustedEnterprises\(\{ keyword, certifica
 assert.match(uploadDialog, /<input id="creation-product-name" :aria-required="facts.certificateType === 'DOMESTIC'" v-model="productName"/)
 assert.doesNotMatch(uploadDialog, /getProduct|getUploadProjectProduct|requireDccProductCode|autoFilledProductName|applyProjectCode|CatalogProductPicker/)
 assert.equal((uploadDialog.match(/<label for="creation-project"/g) || []).length, 1)
-assert.match(uploadDialog, /<label for="creation-project"><span class="required-mark">\*<\/span>系统项目代码/)
+assert.match(uploadDialog, /<label for="creation-project"><span v-if="taskProjectId != null" class="required-mark">\*<\/span>系统项目代码/)
 assert.match(uploadDialog, /v-model="projectCodeIds"[^>]*:remote-method="searchProjectCodes"/)
 const projectSearch = uploadDialog.slice(uploadDialog.indexOf('const searchProjectCodes='),uploadDialog.indexOf('const searchEnterprises'))
 assert.doesNotMatch(projectSearch, /productName\.value\s*=|facts\.value\.(productNameEn|tradeName|productCode)\s*=/)
 const submitBlock = uploadDialog.slice(uploadDialog.indexOf('const submit=async'), uploadDialog.indexOf('watch(filing'))
-assert.match(submitBlock, /if \(!hasSelectedProjects\.value\)[\s\S]*?请选择系统项目代码[\s\S]*?new FormData\(\)/)
+assert.doesNotMatch(submitBlock, /请选择系统项目代码/)
+assert.match(uploadDialog, /if \(taskProjectId.value != null\)[\s\S]*?if \(index < 0\) throw new Error\('必须保留任务所属项目'\)/)
 assert.match(submitBlock, /if\(!companyId.value\)throw new Error\('请选择数据所属公司'\)[\s\S]*if\(facts.value.certificateType === 'DOMESTIC' && !productName.value.trim\(\)\)/)
 assert.match(submitBlock, /payload\.append\('companyId',\s*String\(companyId\.value\)\)/)
 assert.doesNotMatch(submitBlock, /payload\.append\('companyName'/)
 assert.match(submitBlock, /payload\.append\('productName',\s*productName\.value\.trim\(\)\)/)
-assert.match(submitBlock, /payload\.append\('projectCodeId',\s*String\(selectedProjects\[0\]\)\)/)
+assert.match(submitBlock, /if \(selectedProjects.length\) payload\.append\('projectCodeId',\s*String\(selectedProjects\[0\]\)\)/)
 assert.match(submitBlock, /const selectedProjects = selectedProjectIds\(\)[\s\S]*const submittedFacts = submittedValues\(selectedProjects\)[\s\S]*JSON\.stringify\(submittedFacts\)/)
 const serialized = uploadDialog.slice(uploadDialog.indexOf('const submittedValues ='),uploadDialog.indexOf('const enterpriseNames ='))
 assert.match(serialized, /projectCodeIds: selected }/)
@@ -70,4 +70,4 @@ for (const key of ['catalogDetailIds', 'projectProduct', 'projectProducts', 'pro
 }
 assert.match(uploadDialog, /const recovery\s*=\s*useInterruptedSubmission\(submissionKey,/)
 assert.match(submitBlock, /await recovery\.send\(\(id,\s*attempt\)\s*=>\s*submitRegistrationCertificateUpload\(payload,\s*id,\s*attempt\)\);\s*submissionKey\.clear\(\)/)
-console.log('PASS: upload requires an authorized project and excludes product associations')
+console.log('PASS: project is optional except for task uploads; product associations are excluded')

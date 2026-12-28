@@ -41,9 +41,9 @@
               <tbody>
                 <tr v-for="row in column" :key="row.routeProcessId">
                   <td>{{ row.processName }}</td>
-                  <td>{{ row.submittedQuantity }}</td>
-                  <td>{{ row.totalLossQuantity }}</td>
-                  <td>{{ row.targetQuantity }}</td>
+                  <td>{{ formatQuantity(row.submittedQuantity) }}</td>
+                  <td>{{ formatQuantity(row.totalLossQuantity) }}</td>
+                  <td>{{ formatQuantity(row.targetQuantity) }}</td>
                   <td>
                     <el-progress
                       v-if="row.targetQuantity > 0 && Number.isFinite(row.submittedQuantity)"
@@ -82,6 +82,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useResizeObserver, useWindowSize } from '@vueuse/core'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import type { TooltipInstance } from 'element-plus'
 import {
   ProFeedbackApi,
@@ -91,6 +92,8 @@ import {
 
 const props = defineProps<{ order: FrontlineActiveOrderVO; percentLabel: string }>()
 const percent = computed(() => Math.min(100, Number(props.order.productionProgressPercent)))
+const formatQuantity = (quantity: number) =>
+  Number.isFinite(quantity) ? `${displayDecimal(quantity)} 支` : '数量无效'
 const ratio = (row: FrontlineProductionProgress) =>
   Math.min(100, Math.floor((row.submittedQuantity * 1000) / row.targetQuantity) / 10)
 const rows = ref<FrontlineProductionProgress[]>([])

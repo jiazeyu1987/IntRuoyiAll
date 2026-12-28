@@ -265,7 +265,7 @@ public class DccRegistrationCertificateUploadService {
         entrustedNames.publishSnapshot(tenantId,snapshot.getId());
         var approvedFacts = DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         if (fileId == null && !approvedFacts.isFiling() && !approvedFacts.isFdaExempt()
-                && !approvedFacts.allowsOptionalDomesticFiles(detail.ownerCompanyName()))
+                && !approvedFacts.allowsOptionalDomesticFiles())
             throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         businessEventNotifier.notifyNewCertificateFormalized(
                 tenantId, request.getOwnerCompanyId(), request.getCertificateId(), version.getId(),
@@ -327,7 +327,7 @@ public class DccRegistrationCertificateUploadService {
         facts.validateCreation();
         MdmEnterpriseRespDTO ownerCompany = resolveOwnerCompany(tenantId, actorId, command.companyId());
         Long ownerCompanyId = ownerCompany.getId();
-        boolean optionalFiles = facts.allowsOptionalDomesticFiles(ownerCompany.getName());
+        boolean optionalFiles = facts.allowsOptionalDomesticFiles();
         if (!facts.isFiling() && !facts.isFdaExempt() && !optionalFiles && uploadFile == null)
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         DccProjectCodeDO projectCode = requireProjectCode(tenantId, actorId, command.projectCodeId(), handlingTaskId != null);
@@ -337,17 +337,14 @@ public class DccRegistrationCertificateUploadService {
         if (!Objects.equals(facts.getClassification(), command.classification())) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("提交的产品分类与注册证信息不一致");
         }
-        if (!facts.isFda() && !facts.isFiling() && (facts.getCertificateStatus() == null
-                || java.util.Set.of("VALID", "EXPIRED").contains(facts.getCertificateStatus()))) {
-            facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
-        }
+        facts.setCertificateStatus(facts.statusOn(businessClock.businessDate()));
         if ("CE".equals(facts.getCertificateType())) {
             var records = facts.getCeCertificates();
             facts.setCertificateNo(records == null || records.isEmpty() ? null : records.get(records.size() - 1).getCertificateNo());
         }
         Long productMasterId = null;
         var selected = facts.getProjectCodeIds() == null ? List.<Long>of() : facts.getProjectCodeIds();
-        if (selected.isEmpty() || command.projectCodeId() == null)
+        if (handlingTaskId != null && selected.isEmpty())
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择系统项目代码");
         if (selected.size() > 100 || selected.size() != new java.util.HashSet<>(selected).size())
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择不重复的系统项目代码，最多100个");
@@ -360,6 +357,8 @@ public class DccRegistrationCertificateUploadService {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码与所选项目不一致");
         facts.setProjectProduct(null);
         facts.setProjectProducts(List.of());
+        // 空数组表示明确不归档。字段缺失仅供旧证按历史绑定查询。
+        facts.setCatalogDetailIds(List.of());
         boolean hasCeClassifiedFiles = !command.ceProductListProofFiles().isEmpty() || !command.ceProductProofFiles().isEmpty() || !command.ceDocFiles().isEmpty()
                 || !command.ceIfuFiles().isEmpty() || !command.ceOtherFiles().isEmpty();
         if (!"CE".equals(facts.getCertificateType()) && hasCeClassifiedFiles) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
@@ -372,15 +371,8 @@ public class DccRegistrationCertificateUploadService {
         List<UploadFile> fdaSummary = command.fdaSummaryFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> fdaLabeling = command.fdaLabelingFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> fdaOther = command.fdaOtherFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
-        if ("DOMESTIC".equals(facts.getCertificateType()) && !facts.isFiling()) {
-            if (!optionalFiles) {
-                requireDomesticCategory(command.domesticModelFiles(), retained, "DOMESTIC_MODEL_SPECIFICATION", "型号规格表");
-                requireDomesticCategory(command.domesticTechnicalFiles(), retained, "DOMESTIC_TECHNICAL_REQUIREMENTS", "技术要求");
-                requireDomesticCategory(command.domesticInstructionFiles(), retained, "DOMESTIC_INSTRUCTIONS", "说明书");
-                requireDomesticCategory(command.domesticOtherFiles(), retained, "DOMESTIC_OTHER_FILE", "其他");
-            }
-        } else if (!command.domesticModelFiles().isEmpty() || !command.domesticTechnicalFiles().isEmpty()
-                || !command.domesticInstructionFiles().isEmpty() || !command.domesticOtherFiles().isEmpty()) {
+        if (!optionalFiles && (!command.domesticModelFiles().isEmpty() || !command.domesticTechnicalFiles().isEmpty()
+                || !command.domesticInstructionFiles().isEmpty() || !command.domesticOtherFiles().isEmpty())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         }
         if (!facts.is510k() && !command.fdaIndicationsFiles().isEmpty())
@@ -684,7 +676,7 @@ public class DccRegistrationCertificateUploadService {
                 .filter(file -> FILE_KIND_REGISTRATION_CERTIFICATE.equals(file.getFileKind())
                         && (isBlank(file.getDetailJson()) || !Boolean.TRUE.equals(JsonUtils.parseObject(file.getDetailJson(), Map.class).get("additional")))).toList();
         if (requestFiles.isEmpty() && !isBlank(detail.factsJson())
-                && DccRegistrationCertificateFacts.parse(detail.factsJson()).allowsOptionalDomesticFiles(detail.ownerCompanyName())) {
+                && DccRegistrationCertificateFacts.parse(detail.factsJson()).allowsOptionalDomesticFiles()) {
             return null;
         }
         if (requestFiles.size() != 1) {
@@ -710,8 +702,7 @@ public class DccRegistrationCertificateUploadService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
         return new UploadRequestDetail(payloadHash, draftRowVersion, draftSnapshotRevision,
-                parsed.get("factsJson") instanceof String factsJson ? factsJson : null,
-                parsed.get("ownerCompanyName") instanceof String name ? name : null);
+                parsed.get("factsJson") instanceof String factsJson ? factsJson : null);
     }
 
     public void validateDraftScope(Long tenantId, Long actorId, Long companyId, List<Long> projectIds, Long taskId) {
@@ -847,12 +838,6 @@ public class DccRegistrationCertificateUploadService {
         detail.put("productMasterId", productMasterId);
         detail.put("projectCodeId", projectCodeId);
         return detail;
-    }
-
-    private static void requireDomesticCategory(List<MultipartFile> files, List<DccRegistrationCertificateFileDO> retained, String kind, String label) {
-        if (files.isEmpty() && retained.stream().noneMatch(f -> kind.equals(f.getFileKind())))
-            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请上传" + label);
-        files.forEach(DccRegistrationCertificateUploadService::requireUploadFile);
     }
 
     private String submitPayloadHash(
@@ -1028,6 +1013,6 @@ public class DccRegistrationCertificateUploadService {
     }
 
     private record UploadRequestDetail(String payloadHash, Integer draftRowVersion, Integer draftSnapshotRevision,
-                                       String factsJson, String ownerCompanyName) {
+                                       String factsJson) {
     }
 }

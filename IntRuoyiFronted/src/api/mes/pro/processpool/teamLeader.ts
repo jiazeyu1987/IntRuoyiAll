@@ -628,6 +628,16 @@ export interface TeamLeaderActiveOrderLossDetail {
   quantity: number | string
 }
 export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
+  inputLossReasons?: Array<{ reasonId: string | number; reasonName: string }>
+  inputLosses?: Array<{
+    materialId: string | number
+    materialCode: string
+    materialName: string
+    balanceClass: string
+    unitName: string
+    reasonName?: string
+    quantity: string | number
+  }>
   reviewStatus?: string
   lossDetails?: TeamLeaderActiveOrderLossDetail[]
   eventId: number | string
@@ -653,6 +663,9 @@ export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
 }
 
 export interface TeamLeaderActiveOrderInputMaterialDetailRespVO {
+  balanceClass?: string
+  balanceUnit?: string
+  bomQuantity?: string | number
   materialId: number
   materialCode: string
   materialName: string
@@ -829,6 +842,7 @@ export interface TeamLeaderActiveOrderDetailRespVO {
   productName?: string
   erpCreateTime?: string | number
   routeName: string
+  completionPickSnapshotPresent: boolean
   inputMaterialUsages?: TeamLeaderActiveOrderInputMaterialDetailRespVO[]
   reviewPickTrace?: ReviewPickTrace
   processes: TeamLeaderActiveOrderProcessDetailRespVO[]
@@ -1181,7 +1195,8 @@ export const deleteTeamLeaderOrphanSubmission = async (id: number) => {
 export const getTeamLeaderSubmissionPage = async (params: TeamLeaderSubmissionPageReqVO) => {
   return await request.get<PageResult<ProcessPoolTimelineEventVO[]>>({
     url: '/mes/pro/process-pool/team-leader/submission/page',
-    params
+    params,
+    ignoreErrorMessage: true
   })
 }
 
@@ -1212,7 +1227,8 @@ export const closeWrongEmployeeReturn = async (data: {
   requireReviewSignaturePayload(data)
   return await request.post<boolean>({
     url: '/mes/pro/process-pool/team-leader/submission/close-wrong-employee-return',
-    data
+    data,
+    ignoreErrorMessage: true
   })
 }
 
@@ -1886,7 +1902,8 @@ export const approveTeamLeaderProductionReport = async (
   requireReviewSignaturePayload(data)
   const approved = await request.post<boolean>({
     url: '/mes/pro/process-pool/team-leader/submission/approve',
-    data
+    data,
+    ignoreErrorMessage: true
   })
   if (approved !== true) throw new Error('未收到有效的生产报工批准回执，请刷新核对')
   return approved

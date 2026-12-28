@@ -13,13 +13,14 @@ const { outputText } = ts.transpileModule(script.slice(script.indexOf('const pro
 
 function setup(getPqcProductionProgress, width = ref(1366), height = ref(768)) {
   const context = {
+    displayDecimal: require("../helpers/load-source-module.cjs")("src/utils/decimalDisplay.ts").displayDecimal,
     ref, computed, onBeforeUnmount() {},
     useWindowSize: () => ({ width, height }), useResizeObserver() {},
     defineProps: () => ({ order: { activeOrderId: 37, productionProgressPercent: 22.5 } }),
     ProFeedbackApi: { getPqcProductionProgress }
   }
   return new Function(...Object.keys(context),
-    outputText + '\nreturn { load, cancel, rows, error, loading, percent, ratio, columns }')(...Object.values(context))
+    outputText + '\nreturn { load, cancel, rows, error, loading, percent, ratio, formatQuantity, columns }')(...Object.values(context))
 }
 
 test('the picker shows the reported percentage and loads only the opened order on demand', async () => {
@@ -36,6 +37,17 @@ test('the picker shows the reported percentage and loads only the opened order o
   assert.equal(state.ratio(rows[0]), 61.5)
   assert.equal(state.ratio({ submittedQuantity: 99999, targetQuantity: 100000 }), 99.9)
   assert.equal(state.ratio({ submittedQuantity: 205, targetQuantity: 200 }), 100)
+})
+
+test('product counts use 支 and round only for display, preserving the quantity used for progress', async () => {
+  const row = { submittedQuantity: 48.2367, totalLossQuantity: 0, targetQuantity: 100 }
+  const state = setup(async () => [row])
+  await state.load()
+  for (const key of Object.keys(row)) assert.ok(source.includes('{{ formatQuantity(row.' + key + ') }}'))
+  assert.deepEqual(Object.values(row).map(state.formatQuantity), ['48.24 支', '0 支', '100 支'])
+  assert.equal(state.formatQuantity(undefined), '数量无效')
+  assert.equal(state.rows.value[0].submittedQuantity, 48.2367)
+  assert.equal(state.ratio(state.rows.value[0]), 48.2)
 })
 
 test('all processes remain in route order when the viewport needs multiple columns', async () => {

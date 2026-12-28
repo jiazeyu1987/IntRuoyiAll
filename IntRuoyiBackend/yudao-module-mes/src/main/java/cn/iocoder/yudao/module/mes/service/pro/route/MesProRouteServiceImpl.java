@@ -1258,7 +1258,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             MesRouteMaterialGroups.validateRoute(config);
             if ((config.containsKey("inputMaterialIds") || config.containsKey("outputMaterialIds"))
                     && result.put(routeProcessId, new RouteProcessMaterialSnapshot(
-                    config.get("inputMaterialIds"), config.get("outputMaterialIds"),
+                    config.get("inputMaterialIds"), config.get("outputMaterialIds"), config.get("inputBalanceClasses"),
                     config.get(MesRouteMaterialGroups.INPUT), config.get(MesRouteMaterialGroups.OUTPUT),
                     MesOutputCompletionRule.mode(config),
                     resolveOutputMaterialQuantityFactors(config, routeVersionId,
@@ -1270,10 +1270,11 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private record RouteProcessMaterialSnapshot(Object inputMaterialIds, Object outputMaterialIds,
-                                                Object inputGroups, Object outputGroups,
+                                                Object inputBalanceClasses, Object inputGroups, Object outputGroups,
                                                 String outputCompletionMode,
                                                 JSONObject outputMaterialQuantityFactors) {
         void writeGroups(JSONObject config) {
+            if (inputBalanceClasses != null) config.put("inputBalanceClasses", inputBalanceClasses);
             if (inputGroups != null) config.put(MesRouteMaterialGroups.INPUT, inputGroups);
             if (outputGroups != null) config.put(MesRouteMaterialGroups.OUTPUT, outputGroups);
         }
@@ -1565,6 +1566,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             JSONObject materials = new JSONObject(true);
             materials.put("routeProcessId", targetProcessId);
             materials.put("inputMaterialIds", JSON.parseArray(inputs.toJSONString()));
+            materials.put("inputBalanceClasses", InputBalanceClasses.read(sourceConfig, inputs.toJavaList(Long.class)));
             materials.put("outputMaterialIds", JSON.parseArray(outputs.toJSONString()));
             MesRouteMaterialGroups.validateRoute(sourceConfig);
             for (String side : List.of(MesRouteMaterialGroups.INPUT, MesRouteMaterialGroups.OUTPUT)) {

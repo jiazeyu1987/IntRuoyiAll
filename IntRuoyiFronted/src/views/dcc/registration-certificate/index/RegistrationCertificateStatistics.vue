@@ -40,7 +40,7 @@ const rows = [
   { key: 'total', label: '国内', unit: '第二、三类注册证数', parts: [
     { key: 'second', label: '第二类' }, { key: 'third', label: '第三类' }
   ] },
-  { key: 'ceTotal', label: 'CE', unit: '实际覆盖产品数，II 类含 IIa、IIb', parts: [
+  { key: 'ceTotal', label: 'CE', unit: '按产品名称去重，优先英文名，仅有中文名时按中文名。II 类含 IIa、IIb，跨类总计只算一次', parts: [
     { key: 'ceSecond', label: 'II 类' }, { key: 'ceThird', label: 'III 类' }
   ] },
   { key: 'fda', label: 'FDA', unit: '去重 K 号数', parts: [] }

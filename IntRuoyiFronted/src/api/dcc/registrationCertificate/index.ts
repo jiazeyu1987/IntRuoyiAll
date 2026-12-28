@@ -295,7 +295,7 @@ export interface DccRegistrationCertificateVoidReqVO {
 export interface DccRegistrationCertificateUploadSubmitReqVO {
   companyId: number | string
   productName: string
-  projectCodeId: number | string
+  projectCodeId?: number | string
   certificateNo: string
   firstObtainedDate: string
   effectiveDate: string

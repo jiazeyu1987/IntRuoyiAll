@@ -1087,6 +1087,9 @@
           </div>
           <el-empty v-else :image-size="56" description="暂无补料单物料批号" />
         </el-tab-pane>
+        <el-tab-pane v-if="displayMode === 'full'" label="物料平衡" name="materialBalance" lazy>
+          <MaterialBalance v-if="detail" :order="detail" :use-order-pick="!!$slots['pick-source']" />
+        </el-tab-pane>
         <el-tab-pane
           label="生产用料清单"
           name="productionMaterialLists"
@@ -2257,6 +2260,7 @@ import { matchesPqcSourceEvent } from './pqcSourceEvent'
 import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
+import MaterialBalance from './MaterialBalance.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -2640,7 +2644,7 @@ const detailPreferenceTabs = () => [
   ...(showSummaryTab.value ? ['summary'] : []),
   ...(showProductionSubmissionTab.value ? ['productionSubmissions'] : []),
   ...(showPqcSubmissionTab.value ? ['pqcSubmissions'] : []),
-  ...(displayMode.value === 'full' ? ['materials', 'productionMaterialLists'] : [])
+  ...(displayMode.value === 'full' ? ['materials', 'productionMaterialLists', 'materialBalance'] : [])
 ]
 const rememberDetailTab = (name: string | number) => {
   if (detailPreferenceTabs().includes(String(name))) rememberPreference('leader.orderDetail', String(name))
@@ -2652,7 +2656,7 @@ const resolveInitialActiveTab = () => {
     const saved = readPreference('leader.orderDetail')
     return saved && detailPreferenceTabs().includes(saved) ? saved : ''
   }
-  if (['materials', 'productionMaterialLists'].includes(requestedTab) && displayMode.value === 'full') return requestedTab
+  if (['materials', 'productionMaterialLists', 'materialBalance'].includes(requestedTab) && displayMode.value === 'full') return requestedTab
   const allowedDossierTabNames = dossierFileTabDefinitions.map((category) =>
     buildDossierFileTabName(category.key)
   )

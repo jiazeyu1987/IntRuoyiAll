@@ -280,6 +280,8 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
         var authorization = mock(DccElectronicSignatureAuthorizationService.class);
         when(authorization.isElectronicSignatureEnabled(anyLong())).thenReturn(true);
         var result = new MesProBatchRecordExecutionSignatureService();
+        ReflectionTestUtils.setField(result, "approvalAuthority",
+                mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class));
         ReflectionTestUtils.setField(result, "adminUserService", directory);
         ReflectionTestUtils.setField(result, "adminUserApi", adminUserApi);
         ReflectionTestUtils.setField(result, "authorizationService", authorization);

@@ -437,6 +437,24 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     // ========== 用户-角色的相关方法  ==========
 
     @Test
+    public void registrationManagerRequiresValidTypesAndSupportsScopeOnlyChanges() {
+        when(roleService.getRoleByCode("dcc_registration_certificate_approver")).thenReturn(new RoleDO().setId(300L));
+        var roles = Set.of(300L);
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> permissionService.assignUserRole(1L, roles, "未指定", "scope-missing"));
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> permissionService.assignUserRole(1L, roles, Set.of("OTHER"), "错误类型", "scope-invalid"));
+        permissionService.assignUserRole(1L, roles, Set.of("CE", "FDA"), "新增", "scope-add");
+        assertEquals(Set.of("CE", "FDA"), permissionService.getRegistrationScopes().get(1L));
+        permissionService.assignUserRole(1L, roles, Set.of("DOMESTIC"), "修改", "scope-edit");
+        assertEquals(Set.of("DOMESTIC"), permissionService.getRegistrationScopes().get(1L));
+        permissionService.assignUserRole(1L, Set.of(300L, 301L), "添加普通角色", "scope-preserve");
+        assertEquals(Set.of("DOMESTIC"), permissionService.getRegistrationScopes().get(1L));
+        permissionService.assignUserRole(1L, Set.of(), "移除", "scope-remove");
+        assertTrue(permissionService.getRegistrationScopes().isEmpty());
+    }
+
+    @Test
     public void testAssignUserRole() {
         // 准备参数
         Long userId = 1L;

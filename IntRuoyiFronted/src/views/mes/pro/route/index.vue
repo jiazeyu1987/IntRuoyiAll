@@ -798,8 +798,11 @@ const handleEditRouteProductionConfig = async (row: ProRouteVO) => {
       return
     }
     if (isRouteCandidateConfirmCancel(error)) return
+    const reason = resolveRouteVersionErrorMessage(error, '')
     message.error(
-      resolveRouteVersionErrorMessage(error, '进入候选版本编辑失败，请查看后端返回错误')
+      !reason || reason === '系统异常'
+        ? '无法打开工艺草稿，请刷新列表核对待发布版本。若仍无法编辑，请联系管理员。'
+        : reason
     )
   } finally {
     routeCandidateEditLoadingId.value = undefined

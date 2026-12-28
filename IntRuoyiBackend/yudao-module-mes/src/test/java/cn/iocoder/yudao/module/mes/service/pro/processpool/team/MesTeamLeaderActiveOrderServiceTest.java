@@ -2454,6 +2454,22 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(activeOrderMapper, never()).advanceOutputRuleVersion(anyLong(), org.mockito.ArgumentMatchers.anyInt());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ANY", "REPORT_ANY"})
+    void repeatedOutputModeRecalculationKeepsApprovedProgressAndVersion(String mode) {
+        var frozen = stubOutputRuleChange(existingActiveOrder(8101L, "ACTIVE", 7), 0, mode);
+        stubApprovedOutputRuleRecalculation();
+        assertEquals(1, service.recalculateOutputRules(3001L, 8101L, 7));
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(existingActiveOrder(8101L, "ACTIVE", 8));
+        String snapshot = frozen.getProductionConfigSnapshotJson();
+        assertEquals(0, service.recalculateOutputRules(3001L, 8101L, 8));
+        assertEquals(snapshot, frozen.getProductionConfigSnapshotJson());
+        verify(processSnapshotMapper).updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class));
+        verify(orderProcessCompletionMapper).updateById(any(MesProcessPoolOrderProcessCompletionDO.class));
+        verify(activeOrderMapper, never()).advanceOutputRuleVersion(8101L, 8);
+        verify(gxpAuditService).append(any(GxpAuditCommand.class));
+    }
+
     @Test
     void repeatedOrderListRecalculationKeepsTheFrozenSelectionWithoutReadingNewErpRows() {
         var fixture = stubOrderListOutputRule(false, 0);

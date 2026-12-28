@@ -82,6 +82,18 @@ test('完工异常清单只显示中文说明和工序名，不显示编号、�
   assert.deepEqual(orderExceptions, original)
 })
 
+test('缺报损耗保留正式工序名中的罗马数字，区分同名阶段且隐藏来源编号', async () => {
+  const stages = ['组装Ⅰ工序', '组装Ⅱ工序', '组装Ⅲ工序', '硅化Ⅰ工序', '硅化Ⅱ工序', '硅化Ⅲ工序']
+  const orderExceptions = stages.map(name => ({
+    code: 'LOSS_SOURCE_NOT_FORMED',
+    message: `${name}（ROUTE_PROCESS #2123251871435498165）：缺少已复核的生产反馈，损耗待核实。`
+  }))
+  const html = await renderToString(vue.createSSRApp(exceptionComponent(), { orderExceptions }))
+  const text = html.replace(/<[^>]*>/g, '')
+  for (const stage of stages) assert.ok(text.includes(stage + '：缺少已复核的报工记录'), stage)
+  assert.doesNotMatch(text, /[A-Za-z0-9_#%％]|编码|编号/)
+})
+
 test('生产放行详情的异常页签保留计数和分页表格，去掉清单标题、提示和筛选区', async () => {
   const panel = page('processpool/components/ActiveOrderSubmissionDetailPanel.vue')
   const pane = panel.template.content.match(/<el-tab-pane\s+[^>]*name="orderExceptions"[\s\S]*?<\/el-tab-pane>/)[0]

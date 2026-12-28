@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationPublishedVersionRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesPqcProductionMappingDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaCommonRegulationProductBindingMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaCommonRegulationSetVersionMemberMapper;
@@ -90,11 +92,39 @@ public class MesPqcProductionMappingService {
         var group = config.groups().stream().filter(g -> g.versionId().equals(edit.versionId())).findFirst()
                 .orElseThrow(() -> invalidParamException("检验规程已变更，请刷新"));
         validate(config, group, edit);
+        insert(Long.valueOf(config.routeVersionId()), Long.valueOf(group.versionId()), group.revision() + 1, edit.bindings());
+    }
+
+    // 与保存关联共用项目绑定锁。在发布事务中只转写旧正式工序，不按名称、排序或临时节点猜测。
+    public void inheritOnPublish(MesProRouteVersionDO candidate, Map<Long, MesProRouteProcessDO> projected) {
+        if (projects.selectCurrentByRouteIdForUpdate(candidate.getRouteId()) == null) return;
+        Set<Long> copied = new HashSet<>();
+        for (var row : mappings.revisionsForPublish(candidate.getSourceRouteVersionId())) {
+            if (!copied.add(row.getRegulationVersionId())) continue;
+            var bindings = decode(row).stream().map(binding -> {
+                var related = binding.related().stream().map(id -> projectedId(projected, id)).toList();
+                var source = projectedId(projected, binding.source());
+                if (!related.contains(source)) throw invalidParamException("检验产量来源不在关联工序中，请检查原版本检验关联");
+                return new Binding(binding.qaId(), related, source);
+            }).toList();
+            insert(candidate.getId(), row.getRegulationVersionId(), 1, bindings);
+        }
+    }
+
+    private String projectedId(Map<Long, MesProRouteProcessDO> projected, String id) {
+        var process = projected.get(Long.valueOf(id));
+        if (process == null || process.getId() == null) {
+            throw invalidParamException("新版缺少检验关联的生产工序 " + id + "，请先调整原版本检验关联再发布");
+        }
+        return process.getId().toString();
+    }
+
+    private void insert(Long routeVersion, Long regulationVersion, int revision, List<Binding> bindings) {
         var row = new MesPqcProductionMappingDO();
-        row.setRegulationVersionId(Long.valueOf(group.versionId()));
-        row.setRouteVersionId(Long.valueOf(config.routeVersionId()));
-        row.setRevision(group.revision() + 1);
-        row.setBindingsJson(JsonUtils.toJsonString(edit.bindings()));
+        row.setRegulationVersionId(regulationVersion);
+        row.setRouteVersionId(routeVersion);
+        row.setRevision(revision);
+        row.setBindingsJson(JsonUtils.toJsonString(bindings));
         if (mappings.insert(row) != 1) throw new IllegalStateException("工序关联保存失败");
     }
 

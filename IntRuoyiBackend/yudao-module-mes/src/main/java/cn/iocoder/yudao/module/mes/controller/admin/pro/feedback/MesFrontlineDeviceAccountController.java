@@ -585,6 +585,8 @@ public class MesFrontlineDeviceAccountController {
             item.setMaterialName(material.materialName());
             item.setMaterialSpecification(material.materialSpecification());
             item.setBomQuantity(material.bomQuantity());
+            item.setUnitName(material.unitName());
+            item.setBalanceClass(material.balanceClass());
             item.setBatchCodes(material.batchCodes());
             item.setMaterialRole(material.materialRole());
             item.setQuantityFactor(material.quantityFactor());
@@ -604,6 +606,8 @@ public class MesFrontlineDeviceAccountController {
             item.setMaterialName(material.materialName());
             item.setMaterialSpecification(material.materialSpecification());
             item.setBomQuantity(material.bomQuantity());
+            item.setUnitName(material.inputUnitName());
+            item.setBalanceClass(material.balanceClass());
             item.setBatchCodes(material.batchCodes());
             item.setMaterialRole(material.materialRole());
             item.setRequestedQuantity(material.requestedQuantity());

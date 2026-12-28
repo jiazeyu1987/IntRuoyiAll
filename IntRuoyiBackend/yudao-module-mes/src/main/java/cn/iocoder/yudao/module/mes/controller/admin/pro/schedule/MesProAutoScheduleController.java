@@ -98,7 +98,7 @@ public class MesProAutoScheduleController {
     }
 
     @PostMapping("/issues/cancel-night-shift")
-    @Operation(summary = "????????")
+    @Operation(summary = "取消夜班任务")
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:update', 'mes:pro-schedule-order:update')")
     public CommonResult<Long> cancelNightShift(@Valid @RequestBody MesProAutoScheduleCancelNightShiftReqVO reqVO) {
         return success(autoScheduleService.cancelNightShift(reqVO));

@@ -16,16 +16,22 @@ const names = ['isProductionReportOpen', 'canManageProductionReport', 'canCorrec
 const source = ast.statements.filter(s => ts.isVariableStatement(s) &&
   names.includes(s.declarationList.declarations[0].name.getText(ast))).map(s => s.getText(ast)).join('\n')
 const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+const reviewModule = {}
+new Function('exports', ts.transpileModule(fs.readFileSync(path.join(__dirname, 'components/submissionReviewProblem.ts'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+}).outputText)(reviewModule)
 
 function actions(history = false) {
   const sent = [], errors = [], successes = [], refreshed = []
   const ctx = {
+    ...reviewModule,
     computed: require('vue').computed, submissionList: { value: [] },
     route: { query: {} }, checkPermi: () => ctx.allowed.value, isProductionLeader: { value: true },
     currentUser: { getUser: { id: 20 } }, allowed: { value: true }, handoffReadOnly: { value: false },
     requireWritableHandoff: () => !ctx.handoffReadOnly.value,
     requirePositiveNumber: id => { assert.ok(id > 0); return id },
     reviewForm: {}, reviewEvent: {}, reviewDialogMode: {}, reviewSubmitting: {}, reviewVisible: {},
+    reviewFields: { capture: () => ({}) },
     productionReportApproveIdempotencyState: {}, toRaw: value => value,
     leaderReviewGuard: { capture: () => () => true, invalidate() {} },
     approvalInvalidation: { captureHandoffSourceSuccess() {}, publishEdhrSuccess() {} },
@@ -35,11 +41,21 @@ function actions(history = false) {
       if (ctx.failure) throw ctx.failure
       return true
     },
-    reviewTeamLeaderSubmission: async request => {
+    reviewTeamLeaderSubmission: async (request, options) => {
+      assert.equal(options.ignoreErrorMessage, true)
       sent.push(request)
       if (ctx.failure) throw ctx.failure
     },
-    getSubmissionList: () => refreshed.push('history'), loadActiveOrders: () => refreshed.push('progress'),
+    loadError: { value: '' }, displayedSubmissionFailures: new WeakSet(),
+    getSubmissionList: async () => {
+      refreshed.push('history')
+      if (ctx.listFailure) {
+        ctx.loadError.value = ctx.submissionListProblem(ctx.listFailure, '生产报工历史')
+        ctx.displayedSubmissionFailures.add(ctx.listFailure)
+        throw ctx.listFailure
+      }
+    },
+    loadActiveOrders: () => refreshed.push('progress'),
     activeProductionModuleTab: { value: history ? 'reportHistory' : 'report' },
     isProductionReportHistoryTab: { value: history }, isPqcFormHistoryTab: { value: false },
     selectedApprovalRows: { value: [] }, batchApprovalVisible: { value: false }, batchReviewStatus: {},
@@ -181,6 +197,21 @@ test('withdrawal rechecks the approving user before signing', async () => {
   assert.equal(h.sent.length, 0)
 })
 
+test('撤回已确认但列表签名核验异常时，保留成功提示，读取问题只显示在列表上', async () => {
+  const h = actions(true)
+  h.openProductionReject(approved, 'WITHDRAWAL')
+  h.reviewForm.reviewRemark = '请核对数量'
+  h.reviewForm.reviewSignaturePassword = 'test-credential'
+  h.ctx.listFailure = new Error('读取驳回复核签名失败（订单号=MO234，提交记录=777777）')
+  await h.submitReview()
+  assert.deepEqual(h.errors, [])
+  assert.deepEqual(h.successes, ['已撤回批准，报工已退回一线生产修改'])
+  assert.equal(h.reviewVisible.value, false)
+  assert.equal(h.reviewForm.problem, undefined)
+  assert.match(h.loadError.value, /生产报工历史读取失败.*MO234.*未通过核验.*请勿重复提交/)
+  assert.doesNotMatch(h.loadError.value, /777777/)
+})
+
 test('withdrawal stops on changed context and never reports a failed write as success', async () => {
   const h = actions(true)
   h.openProductionReject(approved, 'WITHDRAWAL')
@@ -191,12 +222,56 @@ test('withdrawal stops on changed context and never reports a failed write as su
   assert.match(h.errors[0], /原批准记录已变化/)
   assert.equal(h.sent.length, 0)
   h.reviewEvent.value.expectedReviews[0].reviewStatus = 'APPROVED'
-  h.ctx.failure = new Error('订单已完工')
+  h.ctx.failure = Object.assign(new Error('已放行，eventId=1234567'), { code: 1040760358 })
   await h.submitReview()
-  assert.equal(h.errors[1], '订单已完工')
+  assert.equal(h.errors.length, 1)
+  assert.match(h.reviewForm.problem.message, /未能撤回.*已经放行/)
+  assert.doesNotMatch(h.reviewForm.problem.message, /eventId|1234567/)
+  assert.equal(h.reviewForm.problem.blocked, true)
   assert.equal(h.reviewVisible.value, true)
   assert.equal(h.successes.length, 0)
   assert.equal(h.refreshed.length, 0)
+})
+
+test('单笔撤回超时后弹窗只提示一次，禁用后续签署，关闭再打开清除提示', async () => {
+  const h = actions(true)
+  h.openProductionReject(approved, 'WITHDRAWAL')
+  h.reviewForm.reviewRemark = '请核对数量'
+  h.reviewForm.reviewSignaturePassword = 'test-credential'
+  h.ctx.failure = Object.assign(new Error('eventId=1234567'), { code: 'ETIMEDOUT' })
+  await h.submitReview()
+  assert.match(h.reviewForm.problem.message, /本条报工的撤回结果未确认.*超时.*请勿重复提交.*报工历史/)
+  assert.doesNotMatch(h.reviewForm.problem.message, /eventId|1234567/)
+  assert.equal(h.reviewForm.problem.blocked, true)
+  assert.equal(h.reviewForm.reviewSignaturePassword, '')
+  h.reviewForm.reviewSignaturePassword = 'new-credential'
+  await h.submitReview()
+  assert.equal(h.sent.length, 1)
+  assert.deepEqual(h.errors, [])
+  assert.deepEqual(h.successes, [])
+  assert.deepEqual(h.refreshed, [])
+  h.resetLeaderReviewContext()
+  assert.equal(h.reviewForm.problem, undefined)
+})
+
+test('单笔撤回签名明确拒绝可以修改后重新提交', async () => {
+  const h = actions(true)
+  h.openProductionReject(approved, 'WITHDRAWAL')
+  h.reviewForm.reviewRemark = '请核对数量'
+  h.reviewForm.reviewSignaturePassword = 'test-credential'
+  h.ctx.failure = Object.assign(new Error('eventId=1234567'), { code: 1002003033 })
+  await h.submitReview()
+  assert.match(h.reviewForm.problem.message, /未能撤回.*签名验证失败.*重新输入/)
+  assert.equal(h.reviewForm.problem.blocked, false)
+  assert.equal(h.reviewForm.reviewSignaturePassword, '')
+  h.ctx.failure = undefined
+  h.reviewForm.reviewSignaturePassword = 'correct-credential'
+  await h.submitReview()
+  assert.equal(h.sent.at(-1).signaturePassword, 'correct-credential')
+  assert.equal(h.sent.length, 2)
+  assert.deepEqual(h.errors, [])
+  assert.equal(h.successes.length, 1)
+  assert.deepEqual(h.refreshed, ['history', 'progress'])
 })
 
 test('completed reports are read-only without a final release, including batch selection and deletion', async () => {

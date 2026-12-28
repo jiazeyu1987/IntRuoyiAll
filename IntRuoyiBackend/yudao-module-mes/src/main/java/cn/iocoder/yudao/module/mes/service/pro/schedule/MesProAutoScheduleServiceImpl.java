@@ -1110,7 +1110,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     public void resolveIssue(MesProAutoScheduleIssueResolveReqVO reqVO) {
         MesProScheduleIssueDO existing = scheduleIssueMapper.selectById(reqVO.getId());
         if (existing == null) {
-            throw new IllegalStateException("????????id=" + reqVO.getId());
+            throw new IllegalStateException("排产问题不存在，编号为 " + reqVO.getId());
         }
         MesProScheduleIssueDO updateObj = new MesProScheduleIssueDO();
         updateObj.setId(reqVO.getId());

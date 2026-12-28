@@ -106,6 +106,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @Import({
+        cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateProductBindingService.class,
         DccRegistrationCertificateCommandService.class,
         DccRegistrationCertificateCommandTransactionService.class,
         DccRegistrationCertificateDraftRepository.class,
@@ -174,7 +175,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
 
     private DccRegistrationCertificateCommandService service;
 
-    @MockitoBean
+    @Resource
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateProductBindingService productBindings;
 
     @BeforeEach
@@ -743,8 +744,16 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         var snapshot=dbSnapshotMapper.selectById(fixture.snapshotId());
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         facts.setOwnProduct(false);facts.setProjectProduct(null);facts.setProjectProducts(null);facts.setProjectCode("CUSTOMER-PRJ-01");snapshot.setFactsJson(facts.toJson());jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",facts.toJson(),fixture.snapshotId());
+        jdbcTemplate.update("""
+                INSERT INTO dcc_registration_certificate_product(tenant_id,product_catalog_id,certificate_id,
+                    project_code_id,product_code,product_name,state,created_by)
+                VALUES (1,719,?,21,'0313140101','长鞘','RESERVED',1)
+                """, fixture.certificateId());
         var result=dbCommandService.formalizeApprovedUpload(1L,99L,99L,"other-approval","other-approval-trace",fixture.certificateId(),1,1,fixture.fileId());
         assertEquals(fixture.certificateId(),result);
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM dcc_registration_certificate_product WHERE tenant_id=1 AND certificate_id=?",
+                Integer.class, result));
         var master=dbCertificateMapper.selectById(result);assertEquals("ACTIVE",master.getStatus());assertNull(master.getProductMasterId());assertNull(master.getProjectCodeId());
         assertEquals("CUSTOMER-PRJ-01",cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(dbSnapshotMapper.selectById(master.getCurrentSnapshotId()).getFactsJson()).getProjectCode());
         assertEquals("BOUND",dbFileMapper.selectById(fixture.fileId()).getStatus());

@@ -841,6 +841,35 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
+    void archivedDetailUsesCommonPackagingOrderWithoutReassigningSourceEvents() {
+        stubSignatureProjection();
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        var large = signaturePqcTask(4101L, 8869L).setQaProcessId(5102L).setRegulationVersionId(5202L);
+        var small = signaturePqcTask(4102L, 8872L).setQaProcessId(5103L).setRegulationVersionId(5203L);
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(large, small));
+        var original = MesQaInspectionRegulationProcessDO.builder().id(5103L)
+                .regulationVersionId(5203L).processName("美联初包装过程检验规程").sort(1).build();
+        when(qaProcessMapper.selectBatchIds(List.of(5102L, 5103L))).thenReturn(List.of(
+                MesQaInspectionRegulationProcessDO.builder().id(5102L)
+                        .regulationVersionId(5202L).processName("大中包装过程检验规程").sort(1).build(), original));
+        when(detailReadMapper.selectEventPartiesByEventIds(List.of(8869L, 8872L))).thenReturn(List.of(
+                new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8869L).setSubmitterName("中大包装检验员"),
+                new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8872L).setSubmitterName("小包装检验员")));
+
+        var rows = service.getArchivedFormalDetail(8101L).getPqcSubmissions();
+        assertEquals(2, rows.size());
+        assertEquals("小包装", rows.get(0).getQaProcessName());
+        assertEquals(1, rows.get(0).getQaProcessSort());
+        assertEquals(5103L, rows.get(0).getQaProcessId());
+        assertEquals(List.of(8872L), rows.get(0).getSubmittedEventIds());
+        assertEquals("中大包装", rows.get(1).getQaProcessName());
+        assertEquals(2, rows.get(1).getQaProcessSort());
+        assertEquals(List.of(8869L), rows.get(1).getSubmittedEventIds());
+        assertEquals("美联初包装过程检验规程", original.getProcessName());
+    }
+
+    @Test
     void archivedDetailKeepsConfirmedFirstAndPatrolForTheSameQaItem() {
         stubSignatureProjection();
         when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(

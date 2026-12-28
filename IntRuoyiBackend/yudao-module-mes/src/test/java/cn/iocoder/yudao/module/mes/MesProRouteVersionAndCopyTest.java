@@ -28,6 +28,12 @@ import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteControlledContentAdapter;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteOwnerPermissionService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
+import cn.iocoder.yudao.module.mes.service.audit.MesVersionOperateLogService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteTreeService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteDeviceIdentitySnapshotService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowGraphRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowNodeRespVO;
+import org.springframework.beans.factory.ObjectProvider;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -101,6 +107,38 @@ class MesProRouteVersionAndCopyTest {
     @Mock
     private MesProRouteOwnerPermissionService routeOwnerPermissionService;
 
+    @Mock private MesVersionOperateLogService versionOperateLogService;
+    @Mock private MesProRouteDeviceIdentitySnapshotService deviceIdentitySnapshots;
+    @Mock private ObjectProvider<MesProRouteTreeService> routeTrees;
+    @Mock private MesProRouteTreeService routeTree;
+
+    // A copied route has new node ids but keeps the source sort and process identity.
+    private void stubCopyGraph(MesProRouteVersionDO source, Long targetId,
+                               List<MesProRouteProcessDO> processes, Long... targetNodeIds) {
+        assertEquals(processes.size(), targetNodeIds.length);
+        var graph = new MesProRouteProcessFlowGraphRespVO();
+        graph.setRouteId(targetId);
+        var nodes = new com.alibaba.fastjson.JSONArray();
+        for (int i = 0; i < processes.size(); i++) {
+            var process = processes.get(i);
+            var node = new MesProRouteProcessFlowNodeRespVO();
+            node.setRouteProcessId(targetNodeIds[i]);
+            node.setProcessId(process.getProcessId());
+            node.setSort(process.getSort());
+            graph.getNodes().add(node);
+            var original = new com.alibaba.fastjson.JSONObject();
+            original.put("routeProcessId", process.getId());
+            original.put("processId", process.getProcessId());
+            original.put("sort", process.getSort());
+            original.put("sopFileUrl", "source-sop.pdf");
+            nodes.add(original);
+        }
+        source.setRouteSnapshotJson(com.alibaba.fastjson.JSON.toJSONString(Map.of(
+                "configSnapshots", Map.of("batchUseConfigs", List.of(), "flowGraph", Map.of("nodes", nodes)))));
+        when(routeVersionMapper.selectActiveByRouteId(source.getRouteId())).thenReturn(source);
+        when(routeProcessFlowService.getGraph(targetId)).thenReturn(graph);
+    }
+
     @BeforeEach
     void stubCurrentRouteProcessIdentity() {
         lenient().when(routeProcessService.resolveCurrentRouteProcess(
@@ -117,6 +155,7 @@ class MesProRouteVersionAndCopyTest {
     @Test
     void updateRoute_shouldCreateDraftCandidateAndKeepActiveVersion() {
         Long routeId = 10L;
+        when(routeProcessFlowService.getGraph(routeId)).thenReturn(new MesProRouteProcessFlowGraphRespVO());
         MesProRouteDO existing = MesProRouteDO.builder()
                 .id(routeId)
                 .code("R-001")
@@ -230,7 +269,7 @@ class MesProRouteVersionAndCopyTest {
         when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
         when(routeMapper.selectByCode("R-COPY-2")).thenReturn(null);
         when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceProcess));
-        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(sourceVersion);
+        stubCopyGraph(sourceVersion, targetRouteId, List.of(sourceProcess), 201L);
         when(routeScheduleConfigMapper.selectListByRouteVersionId(400L)).thenReturn(List.of(sourceConfig));
         doAnswer(invocation -> {
             MesProRouteDO data = invocation.getArgument(0);
@@ -287,7 +326,7 @@ class MesProRouteVersionAndCopyTest {
         when(routeMapper.selectByCode("R-ACTIVE-REF-COPY")).thenReturn(null);
         when(routeMapper.selectByName("copied active ref route")).thenReturn(null);
         when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of());
-        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(sourceVersion);
+        stubCopyGraph(sourceVersion, targetRouteId, List.of());
         when(routeScheduleConfigMapper.selectListByRouteVersionId(460L)).thenReturn(List.of());
         doAnswer(invocation -> {
             MesProRouteDO data = invocation.getArgument(0);
@@ -338,7 +377,7 @@ class MesProRouteVersionAndCopyTest {
         when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
         when(routeMapper.selectByCode("R-MISSING-CONFIG-2")).thenReturn(null);
         when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceProcess));
-        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(sourceVersion);
+        stubCopyGraph(sourceVersion, 23L, List.of(sourceProcess), 221L);
         when(routeScheduleConfigMapper.selectListByRouteVersionId(420L)).thenReturn(List.of());
         doAnswer(invocation -> {
             MesProRouteDO data = invocation.getArgument(0);
@@ -420,7 +459,10 @@ class MesProRouteVersionAndCopyTest {
         when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
         when(routeMapper.selectByCode("R-USE-COPY")).thenReturn(null);
         when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceProcess));
-        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(null);
+        stubCopyGraph(MesProRouteVersionDO.builder().id(490L).routeId(sourceRouteId).active(true).build(),
+                targetRouteId, List.of(sourceProcess), 250L);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(490L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder().id(580L).routeVersionId(490L).routeProcessId(sourceProcess.getId()).build()));
         doAnswer(invocation -> List.of(sourceUseConfig))
                 .when(routeFlowConfigMapper).selectList((SFunction<MesProRouteFlowConfigDO, ?>) any(), anyLong());
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, "SCHEDULE"))
@@ -489,7 +531,8 @@ class MesProRouteVersionAndCopyTest {
         when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
         when(routeMapper.selectByCode("R-PRODUCT-COPY")).thenReturn(null);
         when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of());
-        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(null);
+        stubCopyGraph(MesProRouteVersionDO.builder().id(491L).routeId(sourceRouteId).active(true).build(),
+                targetRouteId, List.of());
         doAnswer(invocation -> {
             MesProRouteDO data = invocation.getArgument(0);
             data.setId(targetRouteId);
@@ -532,7 +575,11 @@ class MesProRouteVersionAndCopyTest {
         when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
         when(routeMapper.selectByCode("R-FLOW-COPY-2")).thenReturn(null);
         when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceStart, sourceEnd));
-        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(null);
+        stubCopyGraph(MesProRouteVersionDO.builder().id(492L).routeId(sourceRouteId).active(true).build(),
+                targetRouteId, List.of(sourceStart, sourceEnd), 411L, 412L);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(492L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder().id(580L).routeVersionId(492L).routeProcessId(sourceStart.getId()).build(),
+                MesProRouteScheduleConfigDO.builder().id(581L).routeVersionId(492L).routeProcessId(sourceEnd.getId()).build()));
         doAnswer(invocation -> {
             MesProRouteDO data = invocation.getArgument(0);
             data.setId(targetRouteId);
@@ -578,6 +625,7 @@ class MesProRouteVersionAndCopyTest {
         when(routeVersionMapper.selectOpenCandidateByRouteId(routeId)).thenReturn(draftCandidate);
         when(routeVersionMapper.updateById(any(MesProRouteVersionDO.class))).thenReturn(1);
 
+        when(routeTrees.getObject()).thenReturn(routeTree);
         routeService.deleteRoute(routeId);
 
         verify(routeVersionMapper).updateById(argThat((MesProRouteVersionDO version) ->
@@ -598,6 +646,7 @@ class MesProRouteVersionAndCopyTest {
     @Test
     void maintainRouteVersionAfterProcessChange_shouldCreateDraftCandidateAndCopyExistingProcessConfigs() {
         Long routeId = 30L;
+        when(routeProcessFlowService.getGraph(routeId)).thenReturn(new MesProRouteProcessFlowGraphRespVO());
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(routeId)
                 .code("R-PROC")
@@ -668,6 +717,7 @@ class MesProRouteVersionAndCopyTest {
     @Test
     void maintainRouteVersionAfterProcessChange_shouldCreateDraftCandidateWhenOpen() {
         Long routeId = 31L;
+        when(routeProcessFlowService.getGraph(routeId)).thenReturn(new MesProRouteProcessFlowGraphRespVO());
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(routeId)
                 .code("R-PROC-OPEN")
@@ -727,6 +777,7 @@ class MesProRouteVersionAndCopyTest {
     @Test
     void maintainRouteVersionAfterProcessChange_shouldReuseExistingDraftCandidateAndRefreshSnapshot() {
         Long routeId = 32L;
+        when(routeProcessFlowService.getGraph(routeId)).thenReturn(new MesProRouteProcessFlowGraphRespVO());
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(routeId)
                 .code("R-PROC-REUSE")

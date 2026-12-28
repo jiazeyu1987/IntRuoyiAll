@@ -89,7 +89,8 @@ function orderHarness(processes) {
   const deviceState = reactive({ processOptions: [] })
   const errors = [], clearedTaskIds = []
   const deps = {
-    ref, computed, deviceState, context: {}, initialHandoffEpoch: 1, activeOrderSelectionRequestId: 0,
+    ref, computed, deviceState, pqcRangePreferenceError: ref(''), selectedPqcRange: ref(0), ALL_PQC_RANGES: 0,
+    context: {}, initialHandoffEpoch: 1, activeOrderSelectionRequestId: 0,
     route: reactive({ path: '/pqc', query: {} }), frontlinePagePath: '/pqc',
     isPqcMode: ref(true), hasReturnNotification: ref(false), hasInitialHandoffQuery: ref(false),
     pqcActiveOrderRefreshPromise: undefined, pqcAutomaticOrderSelectionAttempted: false,

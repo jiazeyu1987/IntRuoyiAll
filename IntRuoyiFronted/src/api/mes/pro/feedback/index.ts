@@ -645,6 +645,8 @@ export interface FrontlineRuntimeDefectReasonVO {
 }
 
 export interface FrontlineRuntimeMaterialVO {
+  unitName?: string
+  balanceClass?: string
   materialId: number
   materialCode: string
   materialName: string
@@ -1257,17 +1259,17 @@ export const PRO_FEEDBACK_IMPORT_DIRECT_WORK_REPORT_XLSX_URL =
 export const PRO_FEEDBACK_SIMULATE_THIRD_PARTY_XLSX_URL =
   '/mes/pro/feedback/simulate-import-third-party-xlsx'
 
-// MES 鐢熶骇鎶ュ伐 API
+// MES 生产报工 API
 export const ProFeedbackApi = {
-  // 鏌ヨ鐢熶骇鎶ュ伐鍒嗛〉
+  // 分页查询生产报工
   getFeedbackPage: async (params: any) => {
     return await request.get({ url: `/mes/pro/feedback/page`, params })
   },
-  // 鏌ヨ鐢熶骇鎶ュ伐璇︽儏
+  // 查询生产报工详情
   getFeedback: async (id: number) => {
     return await request.get({ url: `/mes/pro/feedback/get?id=` + id })
   },
-  // 鏂板鐢熶骇鎶ュ伐
+  // 新增生产报工
   createFeedback: async (data: ProFeedbackVO) => {
     return await request.post({ url: `/mes/pro/feedback/create`, data })
   },
@@ -1290,27 +1292,27 @@ export const ProFeedbackApi = {
       isSuccessReceiptContextCurrent: options?.isSuccessReceiptContextCurrent
     })
   },
-  // 淇敼鐢熶骇鎶ュ伐
+  // 修改生产报工
   updateFeedback: async (data: ProFeedbackVO) => {
     return await request.put({ url: `/mes/pro/feedback/update`, data })
   },
-  // 鍒犻櫎鐢熶骇鎶ュ伐
+  // 删除生产报工
   deleteFeedback: async (id: number) => {
     return await request.delete({ url: `/mes/pro/feedback/delete?id=` + id })
   },
-  // 瀵煎嚭鐢熶骇鎶ュ伐 Excel
+  // 导出生产报工 Excel
   exportFeedback: async (params: any) => {
     return await request.download({ url: `/mes/pro/feedback/export-excel`, params })
   },
-  // 鎻愪氦鎶ュ伐
+  // 提交报工
   submitFeedback: async (id: number) => {
     return await request.put({ url: `/mes/pro/feedback/submit?id=` + id })
   },
-  // 椹冲洖鎶ュ伐
+  // 驳回报工
   rejectFeedback: async (id: number) => {
     return await request.put({ url: `/mes/pro/feedback/reject?id=` + id })
   },
-  // 瀹℃壒鎶ュ伐锛堣繑鍥炲鎵瑰悗鐨勭姸鎬侊級
+  // 审批报工并返回审批后的状态
   approveFeedback: async (id: number) => {
     return await request.put({ url: `/mes/pro/feedback/approve?id=` + id })
   },
@@ -1354,6 +1356,7 @@ export const ProFeedbackApi = {
     return await request.put({
       url: `/mes/pro/batch-record-execution/submit`,
       data,
+      ignoreErrorMessage: true, // 执行页统一展示本次提交结果。
       headers: { 'Content-Type': 'application/json' }
     })
   },
@@ -1538,7 +1541,7 @@ export const ProFeedbackApi = {
       isSuccessReceiptContextCurrent: options?.isSuccessReceiptContextCurrent
     })
   },
-  // 瀵煎叆绗笁鏂圭敓浜ф姤宸?Excel
+  // 导入第三方生产报工 Excel
   importThirdPartyXlsx: async (data: FormData) => {
     const result = await request.upload<{ data: ThirdPartyFeedbackImportResultVO }>({
       url: PRO_FEEDBACK_IMPORT_THIRD_PARTY_XLSX_URL,

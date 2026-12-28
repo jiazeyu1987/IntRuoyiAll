@@ -78,6 +78,7 @@ test('multiple materials require a visible selection before native loss controls
   const context = () => ({
     ...f,
     configuredProductionMaterials: state.configuredProductionMaterials.value,
+    editingInputs: false, lossInputs: [],
     configuredDefectReasons: state.configuredDefectReasons.value,
     productionMaterialScopeConfirmed: state.productionMaterialScopeConfirmed.value,
     selectedProductionMaterialKey: state.selectedProductionMaterialKey.value,
@@ -86,7 +87,8 @@ test('multiple materials require a visible selection before native loss controls
   })
   const html = () => renderToString(createSSRApp({
     render: () => render(context(), [])
-  }).component('Icon', { render: () => null }))
+  }).component('Icon', { render: () => null }).component('el-button', { render: () => null })
+    .component('InputLossEditor', { render: () => null }))
   const before = await html()
   assert.match(before, /请选择所属物料/)
   assert.match(before, /P30.*30atm/)
@@ -98,7 +100,7 @@ test('multiple materials require a visible selection before native loss controls
   assert.match(after, /<select aria-label="损耗及设备所属物料" value="40">/)
 })
 
-test('the device panel keeps a reachable material selector while its controls await a selection', async () => {
+test('the device panel uses the loss panel material selection without a duplicate selector', async () => {
   const { state, functions: f } = harness()
   const render = compile(element('frontline-production-device-panel').replace(/ as HTMLSelectElement/g, ''))
   const html = () => renderToString(createSSRApp({ render: () => render({
@@ -116,10 +118,10 @@ test('the device panel keeps a reachable material selector while its controls aw
     .component('el-select', { render: () => null })
     .directive('decimal-display', {}))
   const before = await html()
-  assert.match(before, /<select aria-label="设备及损耗所属物料" value>/)
+  assert.doesNotMatch(before, /所属物料/)
   assert.match(before, /aria-label="设备选择" inert/)
   f.switchProductionMaterial('40')
   const after = await html()
-  assert.match(after, /<select aria-label="设备及损耗所属物料" value="40">/)
+  assert.doesNotMatch(after, /所属物料/)
   assert.doesNotMatch(after, /\sinert(?:[ >])/)
 })

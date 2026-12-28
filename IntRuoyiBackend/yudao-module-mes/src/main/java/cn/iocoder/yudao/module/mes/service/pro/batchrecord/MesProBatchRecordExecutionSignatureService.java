@@ -143,6 +143,13 @@ public class MesProBatchRecordExecutionSignatureService {
     private ElectronicSignatureVerifiedFactService signatureVerifier;
     @Resource
     private MesBatchRecordSignatureSubjectAdapter subjectAdapter;
+    @Resource
+    private cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi approvalAuthority;
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void lockPqcSigningAuthority() {
+        approvalAuthority.lockTenantApprovalAuthority(TenantContextHolder.getRequiredTenantId());
+    }
 
     @Transactional(rollbackFor = Exception.class)
     public Long recordExecutionSignature(MesExecutionSignatureSubject subject, String password, String comment) {

@@ -786,8 +786,12 @@ class MesFrontlinePqcContextServiceTest {
         return Stream.of(Arguments.of(6002L), Arguments.of((Long) null));
     }
 
-    @Test
-    void listProcessesPlacesCommonPackagingAfterAllProductQaProcesses() {
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "初包装过程检验规程, '[8001,8002,8003]'",
+            "美联初包装过程检验规程, '[8001,8003,8002]'"
+    })
+    void listProcessesPlacesCommonPackagingAfterAllProductQaProcesses(String smallPackaging, String sourceVersions) {
         long commonDccProjectId = 6002L;
         long commonRegulationId = 7002L;
         long commonVersionId = 8002L;
@@ -798,7 +802,7 @@ class MesFrontlinePqcContextServiceTest {
         long secondCommonQaProcessId = 1003L;
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID,
                 LocalDateTime.of(2026, 9, 16, 8, 0));
-        activeOrder.setPqcQaSourceVersionIdsJson("[8001,8002,8003]");
+        activeOrder.setPqcQaSourceVersionIdsJson(sourceVersions);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
         when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
         when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(route());
@@ -837,7 +841,7 @@ class MesFrontlinePqcContextServiceTest {
         when(regulationService.getLockedCommonVersionForOrder(commonRegulationId, commonVersionId))
                 .thenReturn(lockedQaAggregate(commonDccProjectId, commonRegulationId, commonVersionId,
                         "PUBLISHED", qaPublishedProcess(firstCommonQaProcessId, "COMMON-PACK-001",
-                                "初包装过程检验规程", 1,
+                                smallPackaging, 1,
                                 qaPublishedItem("COMMON-001", List.of("PATROL")))));
         when(regulationService.getLockedCommonVersionForOrder(secondCommonRegulationId, secondCommonVersionId))
                 .thenReturn(lockedQaAggregate(secondCommonDccProjectId, secondCommonRegulationId,
@@ -1170,6 +1174,10 @@ class MesFrontlinePqcContextServiceTest {
                 .id(9502L).eventId(9402L).signatureId(9301L).actualEmployeeId(3002L).signatureUserId(3002L)
                 .inspectionResult("SUCCESS").serverSubmitTime(time).build());
         var results = service.submitPqcProcess(3001L, List.of(first, second));
+        var signingLocks = org.mockito.Mockito.inOrder(gxpAuditService, signatureService, activeOrderMapper);
+        signingLocks.verify(gxpAuditService).acquireLedgerLock();
+        signingLocks.verify(signatureService).lockPqcSigningAuthority();
+        signingLocks.verify(activeOrderMapper).selectByIdForUpdate(first.getActiveOrderId());
         assertEquals(List.of(9401L, 9402L), results.stream().map(MesFrontlinePqcSubmitResult::pqcEventId).toList());
         assertEquals(List.of(9301L, 9301L), results.stream().map(MesFrontlinePqcSubmitResult::signatureId).toList());
         verify(signatureService).recordPqcProcessSignature(eq(3002L), eq(first.getSignaturePassword()), any());
@@ -1262,7 +1270,9 @@ class MesFrontlinePqcContextServiceTest {
                 assertEquals("EQ-7", detail.getSelectedEquipmentNumber());
             }
         }
-        var lockOrder = org.mockito.Mockito.inOrder(activeOrderMapper, pqcTaskMapper, workOrderMapper);
+        var lockOrder = org.mockito.Mockito.inOrder(gxpAuditService, signatureService, activeOrderMapper, pqcTaskMapper, workOrderMapper);
+        lockOrder.verify(gxpAuditService).acquireLedgerLock();
+        lockOrder.verify(signatureService).lockPqcSigningAuthority();
         lockOrder.verify(activeOrderMapper).selectByIdForUpdate(ACTIVE_ORDER_ID);
         lockOrder.verify(pqcTaskMapper).selectInitialByIdForUpdate(pqcTaskId);
         lockOrder.verify(workOrderMapper).selectByIdForUpdate(WORK_ORDER_ID);

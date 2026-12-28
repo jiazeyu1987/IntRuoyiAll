@@ -49,24 +49,14 @@ public final class QaBatchRanges {
         }
     }
 
-    // 与检验填写页 pqcProjection 的通用规程显示次序一致，其他通用工序保留绑定顺序。
-    private static int commonRank(Step step) {
-        return switch (step.name().trim()) {
-            case "初包装", "初包装过程检验规程", "小包装" -> 1;
-            case "大中包装", "大中包装过程检验规程", "中大包装" -> 2;
-            default -> 3;
-        };
-    }
-
     public static Map<Long, String> resolve(List<BatchRange> ranges, List<Step> steps) {
         if (ranges == null || ranges.isEmpty()) return Map.of();
         List<Step> ordered = new ArrayList<>();
         steps.stream().filter(s -> s.commonVersionId() == null)
                 .sorted(Comparator.comparing(Step::sort).thenComparing(Step::id)).forEach(ordered::add);
-        steps.stream().filter(s -> s.commonVersionId() != null).sorted((a, b) -> {
-            int left = commonRank(a), right = commonRank(b);
-            return left == right && left != 3 ? a.id().compareTo(b.id()) : Integer.compare(left, right);
-        }).forEach(ordered::add);
+        steps.stream().filter(s -> s.commonVersionId() != null)
+                .sorted((a, b) -> QaProcessDisplayName.compareCommon(a.name(), a.id(), b.name(), b.id()))
+                .forEach(ordered::add);
         List<String> keys = ordered.stream().map(Step::key).toList();
         if (keys.isEmpty() || new HashSet<>(keys).size() != keys.size()) throw invalid("工序为空或工序编码重复");
         var names = new HashSet<String>();

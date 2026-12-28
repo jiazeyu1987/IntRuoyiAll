@@ -293,8 +293,9 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         }
     }
 
-    @Test
-    void pqcProcessFilterUsesDisplayedCommonNamesBeforePagination() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"初包装过程检验规程", "美联初包装过程检验规程", "美联初包装"})
+    void pqcProcessFilterUsesDisplayedCommonNamesBeforePagination(String smallPackaging) throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
             for (long id = 101; id <= 103; id++) {
@@ -303,11 +304,11 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=id+200");
                 st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_process(id,tenant_id,process_name,regulation_version_id) "
-                        + "VALUES(301,1,'初包装过程检验规程',401),(302,1,'大中包装过程检验规程',401),(303,1,'初包装过程检验规程',402)");
+                        + "VALUES(301,1,'" + smallPackaging + "',401),(302,1,'大中包装过程检验规程',401),(303,1,'" + smallPackaging + "',402)");
                 st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_version(id,tenant_id,regulation_id) VALUES(401,1,501),(402,1,502)");
                 st.executeUpdate("INSERT INTO mes_qa_inspection_regulation(id,tenant_id,owner_module) VALUES(501,1,'MES_QA_COMMON'),(502,1,'MES_QA')");
             }
-            for (var expected : Map.of("小包装", 101, "中大包装", 102, "初包装过程检验规程", 103).entrySet()) {
+            for (var expected : Map.of("小包装", 101, "中大包装", 102, smallPackaging, 103).entrySet()) {
                 var params = new java.util.HashMap<>(request(null, 1, 1));
                 var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
                 req.setListFilters("[{\"key\":\"process\",\"operator\":\"eq\",\"value\":\"" + expected.getKey() + "\"}]");

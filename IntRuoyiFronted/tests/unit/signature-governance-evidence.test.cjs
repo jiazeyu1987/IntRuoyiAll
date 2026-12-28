@@ -16,6 +16,29 @@ test('review signature details load without any business detail path', async () 
     await l.open(`UNIFIED-${id}`); assert.equal(s.selected.evidence.id, id); assert.equal(s.error, '')
   }
 })
+test('签名证据读取失败只在弹窗内报错，清除旧证据并允许重新打开', async () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../src/api/signature-governance/records.ts'), 'utf8')
+  const code = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText
+  const api = {}, requests = []
+  const get = async options => {
+    requests.push(options)
+    if (requests.length === 1) throw new Error('网络连接异常')
+    return evidence(64351)
+  }
+  Function('exports', 'require', code)(api, name => name === '@/config/axios' ? { default: { get } } : {})
+  const s = { ...state(), selected: evidence(64344) }
+  const l = loader(api.getSignatureGovernanceRecordEvidence, s)
+  await l.open('UNIFIED-64351')
+  assert.equal(requests[0].ignoreErrorMessage, true)
+  assert.equal(s.error, '网络连接异常')
+  assert.equal(s.selected, undefined)
+  assert.equal(s.loading, false)
+  await l.open('UNIFIED-64351')
+  assert.equal(s.selected.evidence.id, 64351)
+  assert.equal(s.error, '')
+})
 test('stale success or failure and close cannot repopulate the dialog', async () => {
   const pending = []; const s = state(); const l = loader(() => new Promise((resolve, reject) => pending.push({ resolve, reject })), s)
   const first = l.open('UNIFIED-64344'); const second = l.open('UNIFIED-64351')

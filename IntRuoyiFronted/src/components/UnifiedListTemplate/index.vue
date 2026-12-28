@@ -259,6 +259,7 @@ const props = withDefaults(
     serverFilterQuery?: () => Promise<unknown>
     serverFilterAppliedFilters?: string
     serverFilterQueryVersion?: () => number
+    consumeDisplayedFilterError?: (cause: unknown) => boolean
     /** Clear extra query fields only; the template performs the query. */
     serverFilterReset?: () => void | Promise<void>
     listRows?: any[]
@@ -339,6 +340,7 @@ const columnFilter = useListColumnFilter(
     queryModel: () => props.queryModel,
     appliedFilters: () => props.serverFilterAppliedFilters,
     queryVersion: () => props.serverFilterQueryVersion?.(),
+    consumeDisplayedError: (cause) => props.consumeDisplayedFilterError?.(cause) === true,
     query: async () => {
       if (!props.serverFilterQuery) throw new Error('服务端筛选未配置查询回调')
       emit('update:page', 1)

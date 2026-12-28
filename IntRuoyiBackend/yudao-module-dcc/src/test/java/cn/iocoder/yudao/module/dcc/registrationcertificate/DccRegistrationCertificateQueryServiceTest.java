@@ -177,13 +177,15 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
                         product_sequence,product,product_code,directory_node_id,deleted)
                 VALUES (?,1,'瑛泰产品',?,'器械','鞘','01','长鞘',?,?,0)
                 """, id, id, code, node);
+        jdbcTemplate.update("INSERT INTO dcc_registration_folder_code(id,tenant_id,directory_node_id,product_code) VALUES (?,1,?,?)",
+                id, node, code);
     }
 
     @Test
     void explicitSelectionOverridesLegacyAndNameSearchUsesBothLines() {
         var first = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "NEW", true, 20L);
         when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
-        long category = directory.create(new Edit(source(), 2, "器械", null, null));
+        long category = directory.create(new Edit(0, 2, "器械", null, null));
         long sheath = directory.create(new Edit(category, 3, "鞘", null, null));
         long product = directory.create(new Edit(sheath, 4, "长鞘", "01", null));
         addDetail(product, 701, "0313140101");
@@ -245,12 +247,38 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void approvedUploadWithNoFolderStaysInListEvenWithMatchingProjectAndOldBinding() {
+        var cert = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "NEW-UPLOAD", true, 21L);
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+        long category = directory.create(new Edit(0, 2, "器械", null, null));
+        long group = directory.create(new Edit(category, 3, "鞘", null, null));
+        long product = directory.create(new Edit(group, 4, "长鞘", "01", null));
+        addDetail(product, 719, "0313140101");
+        jdbcTemplate.update("""
+                INSERT INTO dcc_registration_certificate_product(tenant_id,product_catalog_id,certificate_id,
+                    project_code_id,product_code,product_name,state,created_by)
+                VALUES (1,719,?,21,'0313140101','长鞘','BOUND',1)
+                """, cert.certificateId());
+        catalogFacts(cert, List.of(21L), List.of());
+        var query = DccRegistrationCertificatePageQuery.builder().directoryId(0L).pageSize(10).pageNo(1).build();
+        var page = queryService.getCatalogPage(1L, 99L, query, context("UPLOAD-LIST"));
+        assertEquals(1, page.total());
+        assertEquals(cert.certificateId(), page.list().get(0).getCertificateId());
+        assertNull(page.list().get(0).getProductCatalogId());
+        assertTrue(page.counts().isEmpty());
+        for (long id : List.of(category, group, product)) {
+            query.setDirectoryId(id);
+            assertEquals(0, queryService.getCatalogPage(1L, 99L, query, context("UPLOAD-FOLDER-" + id)).total());
+        }
+    }
+
+    @Test
     void unconfirmedSelectionStaysOnlyAtRootAndProjectAloneNeverCreatesDetails() {
         var selected = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "SELECTED", true, 20L);
         var projectOnly = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "PROJECT-ONLY", true, 21L);
         when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
-        long other = directory.create(new Edit(0, 1, "另一来源", null, null));
-        long category = directory.create(new Edit(source(), 2, "器械", null, null));
+        long other = directory.create(new Edit(0, 2, "另一类别", null, null));
+        long category = directory.create(new Edit(0, 2, "器械", null, null));
         long sheath = directory.create(new Edit(category, 3, "鞘", null, null));
         long product = directory.create(new Edit(sheath, 4, "长鞘", "01", null));
         addDetail(product, 719, "0313140101");
@@ -274,13 +302,13 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals(2, root.certificateTotal());
         assertTrue(root.counts().isEmpty(), "未关联的证件不得计入左侧全部产品或子目录");
         assertTrue(root.list().stream().allMatch(row -> row.getProductCatalogId() == null && row.getCatalogProductCode() == null));
-        for (long node : List.of(source(), category, sheath, product)) {
+        for (long node : List.of(category, sheath, product)) {
             query.setDirectoryId(node);
             assertEquals(0, queryService.getCatalogPage(1L, 99L, query, context("NO-ORPHAN-" + node)).total());
         }
         assertTrue(queryService.getExportRows(1L, 99L, query, null, 10).isEmpty());
-        var move = new Edit(other, 2, "器械", null, null);
-        var impact = directory.preview(category, move);
+        var move = new Edit(other, 3, "鞘", null, null);
+        var impact = directory.preview(sheath, move);
         assertEquals(2, impact.details());
         assertEquals(0, impact.certificates());
         query.setDirectoryId(0L);
@@ -300,7 +328,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals(1, linked.total());
         assertEquals(719L, linked.list().get(0).getProductCatalogId());
         assertEquals(selected.certificateId(), linked.list().get(0).getCertificateId());
-        assertEquals(1, directory.preview(category, move).certificates());
+        assertEquals(1, directory.preview(sheath, move).certificates());
         assertEquals(1, queryService.getExportRows(1L, 99L, query, null, 10).size());
         catalogFacts(selected, List.of(), List.of(719L));
         assertEquals(0, queryService.getCatalogPage(1L, 99L, query, context("EXPLICIT-NO-PROJECT")).total());
@@ -314,8 +342,8 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var pending = seedPendingRenewal(current.certificateId(), current.snapshotId());
         seedProjectCode(1L, 21L);
         when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
-        long other = directory.create(new Edit(0, 1, "另一来源", null, null));
-        long category = directory.create(new Edit(source(), 2, "器械", null, null));
+        long other = directory.create(new Edit(0, 2, "另一类别", null, null));
+        long category = directory.create(new Edit(0, 2, "器械", null, null));
         long sheath = directory.create(new Edit(category, 3, "鞘", null, null));
         long product = directory.create(new Edit(sheath, 4, "长鞘", "01", null));
         addDetail(product, 719, "0313140101");
@@ -332,18 +360,18 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
                 VALUES (91,1,'Project','P21','Leader','0313140101','长鞘','II','PENDING',1,21,719,81)
                 """);
         var query = DccRegistrationCertificatePageQuery.builder().directoryId(product).pageSize(10).pageNo(1).build();
-        var move = new Edit(other, 2, "器械", null, null);
+        var move = new Edit(other, 3, "鞘", null, null);
         assertEquals(0, queryService.getCatalogPage(1L, 99L, query, context("INCOMPLETE")).total());
         jdbcTemplate.update("UPDATE dcc_project_product_create_request SET status='COMPLETED',relation_id=80 WHERE id=91");
-        assertEquals(0, directory.preview(category, move).certificates());
+        assertEquals(0, directory.preview(sheath, move).certificates());
         jdbcTemplate.update("UPDATE dcc_project_product_create_request SET relation_id=81,tenant_id=2 WHERE id=91");
         assertEquals(0, queryService.getCatalogPage(1L, 99L, query, context("OTHER-TENANT")).total());
         jdbcTemplate.update("UPDATE dcc_project_product_create_request SET tenant_id=1 WHERE id=91");
         var approved = queryService.getCatalogPage(1L, 99L, query, context("MATCHED-SECOND-PROJECT"));
         assertEquals(1, approved.total());
         assertEquals(pending.versionId(), approved.list().get(0).getVersionId());
-        assertEquals(1, approved.counts().get(source()));
-        assertEquals(1, directory.preview(category, move).certificates());
+        assertEquals(1, approved.counts().get(category));
+        assertEquals(1, directory.preview(sheath, move).certificates());
         assertEquals(List.of(pending.versionId()), queryService.getExportRows(1L, 99L, query, null, 10)
                 .stream().map(DccRegistrationCertificatePageItem::getVersionId).toList());
         // A second confirmation must not duplicate the product, and a formal binding survives project changes.
@@ -357,7 +385,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals(2, bound.total());
         assertEquals(1, bound.certificateTotal());
         assertEquals(2, bound.versionTotal());
-        assertEquals(1, directory.preview(category, move).certificates());
+        assertEquals(1, directory.preview(sheath, move).certificates());
         catalogFacts(current, List.of(21L), List.of());
         var cleared = queryService.getCatalogPage(1L, 99L, query, context("EXPLICIT-EMPTY-BOUND"));
         assertEquals(1, cleared.total());
@@ -370,7 +398,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var other = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "IDENTICAL", true, 21L);
         var unbound = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "FREE", true, 22L);
         when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
-        long category = directory.create(new Edit(source(), 2, "器械", null, null));
+        long category = directory.create(new Edit(0, 2, "器械", null, null));
         long sheath = directory.create(new Edit(category, 3, "鞘", null, null));
         long product = directory.create(new Edit(sheath, 4, "长鞘", "01", null));
         long second = directory.create(new Edit(sheath, 4, "短鞘", "01", null));
@@ -405,12 +433,13 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var last = queryService.getCatalogPage(1L, 99L, query, context("CATALOG-LAST"));
         assertEquals(2, last.pageNo());
         assertEquals(3, last.total());
+        assertThrows(ServiceException.class, () -> directory.delete(product));
         assertEquals(2, last.versionTotal());
         assertEquals(2, queryService.getExportRows(1L, 99L, query, null, 2).size());
         query.setCombinedFilters(Map.of("catalogProductCode", List.of("0313140102")));
         var filtered = queryService.getCatalogPage(1L, 99L, query, context("CATALOG-CODE"));
         assertEquals(1, filtered.total());
-        assertEquals(1, filtered.counts().get(source()));
+        assertEquals(1, filtered.counts().get(category));
         assertEquals("0313140102", filtered.list().get(0).getCatalogProductCode());
         query.setDirectoryId(second);
         var empty = queryService.getCatalogPage(1L, 99L, query, context("CATALOG-FILTERED"));
@@ -418,7 +447,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertTrue(empty.hasCertificates());
         assertThrows(ServiceException.class, () -> queryService.getPage(1L, 99L, query, context("WRONG-PAGE")));
         assertThrows(ServiceException.class, () -> queryService.getOldIndexPage(1L, 99L, query, context("WRONG-OLD")));
-        query.setDirectoryAncestors(List.of(source(), category, sheath));
+        query.setDirectoryAncestors(List.of(category, sheath));
         query.setDirectoryId(99999L);
         var restored = queryService.getCatalogPage(1L, 99L, query, context("DELETED-NODE"));
         assertEquals(sheath, restored.directoryId());
@@ -432,65 +461,44 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var event = new cn.iocoder.yudao.module.system.api.tenant.TenantCreatedEvent(1L);
         directory.initializeSources(event);
         var id = source();
-        directory.update(id, new Edit(0, 1, "新名称", null, null));
+        jdbcTemplate.update("UPDATE dcc_product_catalog_node SET name='新名称' WHERE id=?", id);
         directory.initializeSources(event);
-        assertEquals(2, directory.nodes(false).size());
-        assertEquals("新名称", directory.nodes(false).get(id).name());
+        assertTrue(directory.nodes(false).isEmpty());
+        assertEquals("新名称", jdbcTemplate.queryForObject("SELECT name FROM dcc_product_catalog_node WHERE id=?", String.class, id));
         assertThrows(ServiceException.class, () -> directory.initializeSources(
                 new cn.iocoder.yudao.module.system.api.tenant.TenantCreatedEvent(2L)));
     }
 
     @Test
     void directoryEditsRequireCorrectParentsConfirmationAndEmptyNodes() {
-        long original = source();
-        long other = directory.create(new Edit(0, 1, "另一来源", null, null));
-        long c1 = directory.create(new Edit(original, 2, "器械", null, null));
+        long other = directory.create(new Edit(0, 2, "另一类别", null, null));
+        long c1 = directory.create(new Edit(0, 2, "器械", null, null));
         long c2 = directory.create(new Edit(c1, 3, "鞘", null, null));
         long first = directory.create(new Edit(c2, 4, "长鞘", "01", null));
-        long second = directory.create(new Edit(c2, 4, "短鞘", "01", null));
         addDetail(first, 704, "00X");
-        assertThrows(ServiceException.class, () -> directory.delete(original));
-        assertThrows(ServiceException.class, () -> directory.delete(first));
         assertThrows(ServiceException.class, () -> directory.delete(c2));
-        assertThrows(ServiceException.class, () -> directory.create(new Edit(0, 1, "   ", null, null)));
+        assertThrows(ServiceException.class, () -> directory.create(new Edit(0, 1, "来源", null, null)));
         assertThrows(ServiceException.class, () -> directory.create(new Edit(c2, 4, "长鞘", "01", null)));
         assertThrows(ServiceException.class, () -> directory.update(c1, new Edit(c2, 2, "器械", null, null)));
-        assertThrows(ServiceException.class, () -> directory.update(original, new Edit(0, 1, "另一来源", null, null)));
-        directory.reorder(second, -1);
-        assertTrue(directory.nodes(false).get(second).sortOrder() < directory.nodes(false).get(first).sortOrder());
-        directory.reorder(second, 1);
-        addDetail(second, 705, "RETIRED");
-        jdbcTemplate.update("UPDATE dcc_product_catalog SET deleted=1 WHERE id=705");
-        jdbcTemplate.update("INSERT INTO dcc_data_relation(tenant_id,product_catalog_id,deleted) VALUES(1,705,0)");
-        try {
-            assertThrows(ServiceException.class, () -> directory.delete(second));
-        } finally {
-            jdbcTemplate.update("DELETE FROM dcc_data_relation WHERE tenant_id=1 AND product_catalog_id=705");
-        }
-        directory.delete(second);
-        var move = new Edit(other, 2, "器械", null, null);
-        var before = directory.preview(c1, move);
+        directory.reorder(c1, -1);
+        assertTrue(directory.nodes(false).get(c1).sortOrder() < directory.nodes(false).get(other).sortOrder());
+        var move = new Edit(other, 3, "鞘", null, null);
+        var before = directory.preview(c2, move);
         assertTrue(before.crossSource());
         assertEquals(1, before.details());
         assertEquals(0, before.certificates());
-        assertThrows(ServiceException.class, () -> directory.update(c1, move));
-        directory.update(other, new Edit(0, 1, "改名后", null, null));
-        assertThrows(ServiceException.class, () -> directory.update(c1, new Edit(other, 2, "器械", null, before)));
-        assertEquals(original, directory.nodes(false).get(c1).parentId());
-        directory.update(c1, new Edit(other, 2, "器械", null, directory.preview(c1, move)));
+        assertThrows(ServiceException.class, () -> directory.update(c2, move));
+        directory.update(other, new Edit(0, 2, "改名后", null, null));
+        assertThrows(ServiceException.class, () -> directory.update(c2, new Edit(other, 3, "鞘", null, before)));
+        directory.update(c2, new Edit(other, 3, "鞘", null, directory.preview(c2, move)));
         directory.update(first, new Edit(c2, 4, "长鞘更名", "09", null));
-        assertEquals(other, directory.nodes(false).get(c1).parentId());
-        assertEquals("瑛泰产品/09/00X/长鞘更名", jdbcTemplate.queryForObject(
+        assertEquals(other, directory.nodes(false).get(c2).parentId());
+        directory.delete(first);
+        directory.delete(c2);
+        directory.delete(other);
+        assertTrue(directory.directory().details().isEmpty());
+        assertEquals("瑛泰产品/01/00X/长鞘", jdbcTemplate.queryForObject(
                 "SELECT CONCAT(data_source,'/',product_sequence,'/',product_code,'/',product) FROM dcc_product_catalog WHERE id=704", String.class));
-        // A later detail failure must roll the node edit back as well.
-        jdbcTemplate.execute("ALTER TABLE dcc_product_catalog ADD CONSTRAINT reject_test_name CHECK (product != '不可写')");
-        try {
-            assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
-                    () -> directory.update(first, new Edit(c2, 4, "不可写", "03", null)));
-            assertEquals("长鞘更名", directory.nodes(false).get(first).name());
-        } finally {
-            jdbcTemplate.execute("ALTER TABLE dcc_product_catalog DROP CONSTRAINT reject_test_name");
-        }
     }
 
     @Test
@@ -1760,7 +1768,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     @Test
     void fdaProjectFilterAndSortUseSystemProjectIndependentlyOfProductCodes() {
         when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
-        long category = directory.create(new Edit(source(), 2, "器械", null, null));
+        long category = directory.create(new Edit(0, 2, "器械", null, null));
         long group = directory.create(new Edit(category, 3, "鞘", null, null));
         long product = directory.create(new Edit(group, 4, "长鞘", "01", null));
         addDetail(product, 701, "0313140101");
@@ -2369,7 +2377,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals(1, jdbcTemplate.update("""
                 INSERT INTO mdm_enterprise
                     (id, enterprise_code, name, type, status, tenant_id, deleted)
-                VALUES (?, ?, ?, 'OWNED_COMPANY', 'ENABLED', ?, 0)
+                VALUES (?, ?, ?, 'OWNED_COMPANY', 'ENABLE', ?, 0)
                 """, ownerCompanyId, "OWNER-" + ownerCompanyId, "Owner A", tenantId));
     }
 

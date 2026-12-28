@@ -27,7 +27,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_CATALOG_DIRECTORY_INVALID;
 
-/** Nodes are the hierarchy of dcc_product_catalog. Only the existing product workflow creates details. */
+/** 注册证文件夹与文控产品节点独立存储。层级 2、3、4 对应类别Ⅰ、类别Ⅱ、产品。 */
 @Service
 public class DccProductCatalogDirectoryService {
     public record Node(long id, long parentId, int depth, String name, String productSequence, long sortOrder) {
@@ -38,7 +38,7 @@ public class DccProductCatalogDirectoryService {
 
     public record Detail(long id, long nodeId, String productCode) {}
     public record Directory(List<Node> nodes, List<Detail> details) {}
-    public record Edit(@Min(0) long parentId, @Min(1) @Max(4) int depth,
+    public record Edit(@Min(0) long parentId, @Min(2) @Max(4) int depth,
                        @NotBlank @Size(max = 512) String name, @Size(max = 64) String productSequence,
                        Move confirmedMove) {}
     public record Move(String originalPath, String targetPath, int details, int certificates, boolean crossSource) {}
@@ -80,20 +80,23 @@ public class DccProductCatalogDirectoryService {
     public Directory directory() {
         var nodes = nodes(false);
         var details = jdbc.query("""
-                SELECT id, directory_node_id, product_code FROM dcc_product_catalog
-                WHERE tenant_id=? AND deleted=0 ORDER BY id
+                SELECT id, directory_node_id, product_code FROM dcc_registration_folder_code
+                WHERE tenant_id=? ORDER BY id
                 """, (rs, i) -> new Detail(rs.getLong(1), rs.getLong(2), rs.getString(3)), tenant());
         details.forEach(detail -> require(nodes, detail.nodeId()));
         return new Directory(List.copyOf(nodes.values()), details);
     }
 
-    // A single tenant's nodes are locked in the same order for edits, imports and product approvals.
     public Map<Long, Node> nodes(boolean lock) {
+        return loadNodes(lock, false);
+    }
+
+    private Map<Long, Node> loadNodes(boolean lock, boolean documentControl) {
         Map<Long, Node> result = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT id,parent_id,depth,name,product_sequence,sort_order FROM dcc_product_catalog_node
+                SELECT id,parent_id,depth,name,product_sequence,sort_order FROM %s
                  WHERE tenant_id=? ORDER BY parent_id,sort_order,id
-                """ + (lock ? " FOR UPDATE" : ""), rs -> {
+                """.formatted(documentControl ? "dcc_product_catalog_node" : "dcc_registration_folder") + (lock ? " FOR UPDATE" : ""), rs -> {
             Node node = new Node(rs.getLong(1), rs.getLong(2), rs.getInt(3),
                     rs.getString(4), rs.getString(5), rs.getLong(6));
             result.put(node.id(), node);
@@ -144,9 +147,9 @@ public class DccProductCatalogDirectoryService {
     private Node validate(Map<Long, Node> nodes, Node old, Edit edit) {
         long parentId = edit.parentId();
         int depth = edit.depth();
-        int parentDepth = parentId == 0 ? 0 : require(nodes, parentId).depth();
+        int parentDepth = parentId == 0 ? 1 : require(nodes, parentId).depth();
         // Existing products without categories can keep their original parent. New paths must be complete.
-        if (depth < 1 || depth > 4 || old != null && old.depth() != depth
+        if (depth < 2 || depth > 4 || old != null && old.depth() != depth
                 || (old == null || old.parentId() != parentId) && depth != parentDepth + 1) {
             throw exception(DCC_CATALOG_DIRECTORY_INVALID, "上级目录层级不正确");
         }
@@ -176,19 +179,19 @@ public class DccProductCatalogDirectoryService {
     @Transactional(rollbackFor = Exception.class)
     public long create(Edit edit) {
         var nodes = nodes(true);
-        return insert(validate(nodes, null, edit));
+        return insert(validate(nodes, null, edit), false);
     }
 
-    private long insert(Node node) {
+    private long insert(Node node, boolean documentControl) {
         var key = new GeneratedKeyHolder();
         long tenantId = tenant();
         String actor = Objects.toString(getLoginUserId(), "");
         jdbc.update(connection -> {
             var statement = connection.prepareStatement("""
-                    INSERT INTO dcc_product_catalog_node
+                    INSERT INTO %s
                     (tenant_id,parent_id,depth,name,product_sequence,sort_order,creator,updater)
                     VALUES (?,?,?,?,?,?,?,?)
-                    """, Statement.RETURN_GENERATED_KEYS);
+                    """.formatted(documentControl ? "dcc_product_catalog_node" : "dcc_registration_folder"), Statement.RETURN_GENERATED_KEYS);
             statement.setLong(1, tenantId);
             statement.setLong(2, node.parentId());
             statement.setInt(3, node.depth());
@@ -220,7 +223,7 @@ public class DccProductCatalogDirectoryService {
                 .DccRegistrationCertificateQueryMapper.SqlProvider.CATALOG_MATCH;
         return named.queryForObject("""
                 SELECT COUNT(DISTINCT product.id), COUNT(DISTINCT c.id)
-                  FROM dcc_product_catalog product
+                  FROM dcc_registration_folder_code product
              LEFT JOIN (dcc_registration_certificate c
                   JOIN dcc_registration_certificate_version v ON v.tenant_id=c.tenant_id AND v.certificate_id=c.id
                     AND v.deleted=0 AND v.status IN ('CURRENT','PENDING_EFFECTIVE')
@@ -231,7 +234,7 @@ public class DccProductCatalogDirectoryService {
                             ORDER BY s2.revision_no DESC, s2.id DESC LIMIT 1))))
                     ON c.tenant_id=product.tenant_id AND c.deleted=0 AND c.status IN ('ACTIVE','PENDING_FIRST_EFFECTIVE')
                    AND %s
-                 WHERE product.tenant_id=:tenant AND product.deleted=0 AND product.directory_node_id IN (:ids)
+                 WHERE product.tenant_id=:tenant AND product.directory_node_id IN (:ids)
                 """.formatted(match), Map.of("tenant", tenant(), "ids", ids), (rs, i) ->
                 new Move(fullPath(from), fullPath(to), rs.getInt(1), rs.getInt(2), cross));
     }
@@ -248,34 +251,17 @@ public class DccProductCatalogDirectoryService {
             }
         }
         jdbc.update("""
-                UPDATE dcc_product_catalog_node SET parent_id=?,name=?,product_sequence=?,sort_order=?,updater=?
+                UPDATE dcc_registration_folder SET parent_id=?,name=?,product_sequence=?,sort_order=?,updater=?
                  WHERE tenant_id=? AND id=?
                 """, change.parentId(), change.name(), change.productSequence(), change.sortOrder(),
                 getLoginUserId(), tenant(), id);
-        if (change.depth() == 1) return;
-        nodes.put(id, change);
-        // Keep existing catalog columns readable for the original product page and its workbook.
-        // Original import keys, product codes, detail IDs and certificate bindings never change here.
-        for (long product : productNodes(nodes, id)) {
-            var path = path(nodes, product);
-            Node leaf = require(nodes, product);
-            jdbc.update("""
-                    UPDATE dcc_product_catalog SET category_level1=?,category_level2=?,product_sequence=?,product=?,updater=?
-                     WHERE tenant_id=? AND deleted=0 AND directory_node_id=?
-                    """, level(path, 2), level(path, 3), leaf.productSequence(), leaf.name(),
-                    getLoginUserId(), tenant(), product);
-        }
-    }
-
-    private static String level(List<Node> path, int depth) {
-        return path.stream().filter(n -> n.depth() == depth).map(Node::name).findFirst().orElse(null);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void reorder(long id, int direction) {
         var nodes = nodes(true);
         var node = require(nodes, id);
-        if (node.depth() == 1 || (direction != -1 && direction != 1)) {
+        if ((direction != -1 && direction != 1)) {
             throw exception(DCC_CATALOG_DIRECTORY_INVALID, "排序请求无效");
         }
         var siblings = new ArrayList<>(nodes.values().stream()
@@ -286,7 +272,7 @@ public class DccProductCatalogDirectoryService {
         Collections.swap(siblings, index, target);
         for (int i = 0; i < siblings.size(); i++) {
             if (siblings.get(i).sortOrder() == i + 1) continue;
-            jdbc.update("UPDATE dcc_product_catalog_node SET sort_order=?,updater=? WHERE tenant_id=? AND id=?",
+            jdbc.update("UPDATE dcc_registration_folder SET sort_order=?,updater=? WHERE tenant_id=? AND id=?",
                     i + 1, getLoginUserId(), tenant(), siblings.get(i).id());
         }
     }
@@ -294,32 +280,22 @@ public class DccProductCatalogDirectoryService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(long id) {
         var nodes = nodes(true);
-        if (require(nodes, id).depth() == 1) throw exception(DCC_CATALOG_DIRECTORY_INVALID, "来源不能删除");
+        Node node = require(nodes, id);
         if (nodes.values().stream().anyMatch(n -> n.parentId() == id)) {
             throw exception(DCC_CATALOG_DIRECTORY_INVALID, "已有下级目录，不能删除");
         }
-        var rows = jdbc.queryForList("""
-                SELECT p.id FROM dcc_product_catalog p WHERE p.tenant_id=? AND p.directory_node_id=?
-                 AND (p.deleted=0 OR EXISTS (SELECT 1 FROM dcc_registration_certificate_product b
-                      WHERE b.tenant_id=p.tenant_id AND b.product_catalog_id=p.id)
-                   OR EXISTS (SELECT 1 FROM dcc_project_product_relation r
-                      WHERE r.tenant_id=p.tenant_id AND r.product_catalog_id=p.id AND r.deleted=0)
-                   OR EXISTS (SELECT 1 FROM dcc_data_relation d
-                      WHERE d.tenant_id=p.tenant_id AND d.product_catalog_id=p.id AND d.deleted=0)
-                   OR EXISTS (SELECT 1 FROM dcc_controlled_file f
-                      WHERE f.tenant_id=p.tenant_id AND f.product_catalog_id=p.id AND f.deleted=0)
-                   OR EXISTS (SELECT 1 FROM dcc_project_product_create_request q
-                      WHERE q.tenant_id=p.tenant_id AND q.generated_product_catalog_id=p.id AND q.deleted=0))
-                 FOR UPDATE
-                """, Long.class, tenant(), id);
-        if (!rows.isEmpty()) throw exception(DCC_CATALOG_DIRECTORY_INVALID, "已有产品明细或业务关联，不能删除");
-        jdbc.update("DELETE FROM dcc_product_catalog_node WHERE tenant_id=? AND id=?", tenant(), id);
+        // Check across all companies, independent of the viewer's filters and page.
+        if (impact(nodes, node, node).certificates() > 0) {
+            throw exception(DCC_CATALOG_DIRECTORY_INVALID, "该文件夹已关联注册证，不能删除");
+        }
+        jdbc.update("DELETE FROM dcc_registration_folder_code WHERE tenant_id=? AND directory_node_id=?", tenant(), id);
+        jdbc.update("DELETE FROM dcc_registration_folder WHERE tenant_id=? AND id=?", tenant(), id);
     }
 
     /** Called in the existing transaction after an approved, imported or edited detail is saved. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void linkDetail(long detailId) {
-        var nodes = nodes(true);
+        var nodes = loadNodes(true, true);
         var row = jdbc.queryForMap("""
                 SELECT p.directory_node_id,p.category_level1,p.category_level2,p.product,p.product_sequence,s.id AS source_id
                   FROM dcc_product_catalog p LEFT JOIN dcc_product_catalog_node s
@@ -337,7 +313,7 @@ public class DccProductCatalogDirectoryService {
             if (name == null) throw exception(DCC_CATALOG_DIRECTORY_INVALID, "产品名称不能为空");
             String seq = depth == 4 ? text((String) row.get("product_sequence")) : null;
             Node existing = find(nodes, parent, depth, name, seq, 0);
-            parent = existing == null ? insert(new Node(0, parent, depth, name, seq, nextOrder(nodes, parent)))
+            parent = existing == null ? insert(new Node(0, parent, depth, name, seq, nextOrder(nodes, parent)), true)
                     : existing.id();
         }
         if (!Objects.equals(current, parent)) {

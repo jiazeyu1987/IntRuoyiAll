@@ -1238,6 +1238,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setProductSpecification(detail.getProductSpecification())
                 .setErpCreateTime(detail.getErpCreateTime())
                 .setRouteName(detail.getRouteName())
+                .setCompletionPickSnapshotPresent(detail.isCompletionPickSnapshotPresent())
                 .setInputMaterialUsages(detail.getInputMaterialUsages().stream()
                         .map(MesProcessPoolTeamLeaderController::toActiveOrderInputMaterialDetailRespVO)
                         .toList())
@@ -1305,6 +1306,9 @@ public class MesProcessPoolTeamLeaderController {
     private static MesTeamLeaderActiveOrderDetailRespVO.InputMaterialDetail toActiveOrderInputMaterialDetailRespVO(
             MesTeamLeaderActiveOrderDetail.InputMaterialDetail material) {
         return new MesTeamLeaderActiveOrderDetailRespVO.InputMaterialDetail()
+                .setBalanceClass(material.getBalanceClass())
+                .setBalanceUnit(material.getBalanceUnit())
+                .setBomQuantity(material.getBomQuantity())
                 .setUnitName(material.getUnitName())
                 .setUnitConflict(material.getUnitConflict())
                 .setSourceMatchWarning(material.getSourceMatchWarning())
@@ -1359,6 +1363,8 @@ public class MesProcessPoolTeamLeaderController {
                 .setSubmittedQuantity(submission.getSubmittedQuantity())
                 .setReviewStatus(submission.getReviewStatus())
                 .setOriginalOutputQuantity(submission.getOriginalOutputQuantity())
+                .setInputLosses(submission.getInputLosses())
+                .setInputLossReasons(submission.getInputLossReasons())
                 .setOriginalLossQuantity(submission.getOriginalLossQuantity())
                 .setProductLossQuantityUnit(submission.getProductLossQuantityUnit())
                 .setSubmitterName(submission.getSubmitterName())

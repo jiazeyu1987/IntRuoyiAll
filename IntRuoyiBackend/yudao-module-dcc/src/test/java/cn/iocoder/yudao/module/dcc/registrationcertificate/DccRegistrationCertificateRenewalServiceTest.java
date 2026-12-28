@@ -138,6 +138,10 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
 
     @BeforeEach
     void stubOwnerCompany() {
+        jdbcTemplate.update("""
+                INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
+                VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
+                """);
         lenient().when(enterpriseApi.getEnabledEnterprises(
                         List.of(10L), Set.of(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType())))
                 .thenReturn(List.of(MdmEnterpriseRespDTO.builder()
@@ -331,11 +335,27 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"Class I","Class Is","Class Im","Class Ir","Class IIa","Class IIb","Class III"})
     void ceRenewalPersistsEveryRevisionAndIssueDateThroughApproval(String category) {
+        verifyCeRenewal(category, true);
+    }
+
+    @Test
+    void ceRenewalWithoutProjectStaysUnassignedThroughApproval() {
+        verifyCeRenewal("Class IIa", false);
+    }
+
+    private void verifyCeRenewal(String category, boolean withProject) {
         CurrentFixture current = seedCurrentCertificate();
         var original = snapshotMapper.selectById(current.currentSnapshotId());
         var facts = DccRegistrationCertificateFacts.parse(original.getFactsJson());
         facts.setCertificateType("CE"); facts.setClassification("Class IIa");
         facts.setProductNameEn("Device"); facts.setNotifiedBodyCode("0123");
+        if (!withProject) {
+            jdbcTemplate.update("UPDATE dcc_registration_certificate SET project_code_id=NULL,product_master_id=NULL WHERE id=?",current.certificateId());
+            facts.setProjectCodeIds(List.of());
+            facts.setProjectProduct(null);
+            facts.setProjectProducts(List.of());
+            facts.setCatalogDetailIds(List.of());
+        }
         var old = new DccRegistrationCertificateFacts.CeCertificate();
         old.setRevision("Rev.00");old.setCertificateNo("OLD-CE");old.setIssueDate(LocalDate.of(2022,1,1));
         facts.setCeCertificates(List.of(old));
@@ -361,6 +381,12 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals(JsonUtils.parseArray(rows,DccRegistrationCertificateFacts.CeCertificate.class),frozenFacts.getCeCertificates());
         approveRequest(request.requestId());
         var result=service.approveRenewalRequest(1L,100L,request.requestId(),"ce-rows-approved");
+        if (!withProject) {
+            assertTrue(frozenFacts.boundProjectCodeIds().isEmpty());
+            assertNull(certificateMapper.selectById(current.certificateId()).getProjectCodeId());
+            assertTrue(DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(result.renewalSnapshotId())
+                    .getFactsJson()).boundProjectCodeIds().isEmpty());
+        }
         var saved=DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
         assertEquals(frozenFacts.getCeCertificates(),saved.getCeCertificates());
         assertEquals(category,saved.getClassification());assertEquals(number,saved.getCertificateNo());
@@ -424,6 +450,8 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         facts.setCertificateType("CE");facts.setClassification("IIb");facts.setEffectiveDate(LocalDate.of(2023,3,2));
         facts.setCertificateNo("CE-AFTER-CHANGE");
+        facts.setExpiryDate(LocalDate.of(2025,12,31));
+        facts.setCertificateStatus("EXPIRED");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",facts.toJson(),snapshot.getId());
         var result=uploadOrFail(new DccRegistrationCertificateRenewalCommand(
                 1L,99L,"ce-changed-facts","trace-ce-changed-facts",current.certificateId(),1,
@@ -435,6 +463,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals("II",versionMapper.selectById(current.currentVersionId()).getClassification());
         var saved=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
         assertEquals("Class IIb",saved.getClassification());assertEquals(LocalDate.of(2026,8,1),saved.getEffectiveDate());
+        assertEquals("VALID", saved.getCertificateStatus());
         assertEquals(facts.getFirstObtainedDate(),saved.getFirstObtainedDate());
     }
 
@@ -460,12 +489,6 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     void approvedChangesBeforeAndDuringRenewalUseActualApprovalDatesIgnoringOldSelection(
             boolean voidOriginal, boolean voidA, boolean voidB) {
         CurrentFixture current = seedCurrentCertificate();
-        if (count("SELECT COUNT(*) FROM mdm_enterprise WHERE tenant_id=1 AND id=10") == 0) {
-            jdbcTemplate.update("""
-                    INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
-                    VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
-                    """);
-        }
         AtomicLong fileIds = new AtomicLong(9100);
         when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
                 .thenAnswer(call -> fileIds.incrementAndGet());
@@ -638,11 +661,6 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     @org.junit.jupiter.params.provider.CsvSource({"2026-07-31,false", "2026-08-01,false", "2026-08-02,false", "2026-08-02,true"})
     void lateStructuredChangeUsesItsApprovalDateAndPreservesOriginalSnapshot(String approvalDate, boolean administratorEdited) {
         CurrentFixture current = prepareRenewalWithFiles(false);
-        jdbcTemplate.update("""
-                INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
-                SELECT 10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0
-                 WHERE NOT EXISTS (SELECT 1 FROM mdm_enterprise WHERE id=10 AND tenant_id=1)
-                """);
         String oldName = snapshotMapper.selectById(current.currentSnapshotId()).getProductName();
         Long requestId = changes.submitChangeForApproval(new DccRegistrationCertificateChangeCommand(
                 1L, 99L, "late-change", "late-change", current.certificateId(), 1, LocalDate.parse(approvalDate),
@@ -1259,12 +1277,6 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     @Test
     void renewalIgnoresHistoricalManualSelectionsWithoutChangingTheirSourceRecords() {
         var current = prepareRenewalWithFiles(false);
-        if (count("SELECT COUNT(*) FROM mdm_enterprise WHERE tenant_id=1 AND id=10") == 0) {
-            jdbcTemplate.update("""
-                    INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
-                    VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
-                    """);
-        }
         Long change = approveProductChange(current, "A");
         Long request = jdbcTemplate.queryForObject("SELECT approval_request_id FROM dcc_registration_certificate_change WHERE id=?", Long.class, change);
         String original = jdbcTemplate.queryForObject("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", String.class, request);

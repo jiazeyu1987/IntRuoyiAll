@@ -90,6 +90,9 @@ public class MesTeamLeaderActiveOrderDetail {
     @Data
     @Accessors(chain = true)
     public static class InputMaterialDetail {
+        private String balanceClass;
+        private String balanceUnit;
+        private BigDecimal bomQuantity;
         private Long materialId;
         private String materialCode;
         private String materialName;
@@ -143,6 +146,8 @@ public class MesTeamLeaderActiveOrderDetail {
     @Data
     @Accessors(chain = true)
     public static class SubmissionDetail {
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss> inputLosses;
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.Reason> inputLossReasons;
         private List<LossDetail> lossDetails = List.of();
         private Long eventId;
         /** Original business event fields, independent of signature content. */

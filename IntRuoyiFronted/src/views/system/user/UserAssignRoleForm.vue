@@ -25,6 +25,9 @@
           <el-option v-for="item in filteredRoleList" :key="item.id" :label="roleOptionLabel(item, roleList)" :value="item.id" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="managerSelected" label="注册证类型" required>
+        <RegistrationTypes v-model="types" />
+      </el-form-item>
       <el-form-item
         label="变更原因"
         prop="reason"
@@ -47,6 +50,7 @@
   </Dialog>
 </template>
 <script lang="ts" setup>
+import RegistrationTypes from '../role/RegistrationTypes.vue'
 import * as PermissionApi from '@/api/system/permission'
 import { createPermissionAuditIdempotencyKey, PermissionAuditKeyError } from '@/utils/permissionAudit'
 import * as UserApi from '@/api/system/user'
@@ -69,11 +73,14 @@ const formData = ref({
   id: -1,
   nickname: '',
   username: '',
-  roleIds: [],
+  roleIds: [] as number[],
   reason: ''
 })
 const formRef = ref() // 表单 Ref
 const roleList = ref([] as RoleApi.RoleVO[]) // 角色的列表
+const types = ref<string[]>([])
+const managerSelected = computed(() => roleList.value.some(role =>
+  role.code === PermissionApi.registrationManagerCode && formData.value.roleIds.includes(role.id)))
 const roleKeyword = ref('')
 const filteredRoleList = computed(() => {
   const keyword = roleKeyword.value.trim().toLowerCase()
@@ -93,11 +100,13 @@ const open = async (row: UserApi.UserVO) => {
   // 获得角色拥有的菜单集合
   formLoading.value = true
   try {
-    const [roleIds, availableRoles] = await Promise.all([
+    const [roleIds, availableRoles, scopes] = await Promise.all([
       PermissionApi.getUserRoleList(row.id),
-      RoleApi.getSimpleRoleList()
+      RoleApi.getSimpleRoleList(),
+      PermissionApi.getRegistrationScopes()
     ])
     if (current !== generation || !dialogVisible.value) return
+    types.value = scopes[row.id] || []
     originalRoles = [...roleIds]
     roleList.value = availableRoles
     formData.value.roleIds = roleIds
@@ -119,7 +128,9 @@ const submitForm = async () => {
   try {
     const valid = await formRef.value.validate()
     if (!valid || current !== generation || !dialogVisible.value) return
+    if (managerSelected.value && !types.value.length) return message.error('请至少选择一种注册证类型')
     const data = {
+      registrationTypes: managerSelected.value ? [...types.value] : undefined,
       userId: formData.value.id,
       roleIds: [...formData.value.roleIds],
       reason: formData.value.reason.trim()
@@ -129,7 +140,7 @@ const submitForm = async () => {
       const role = roleList.value.find((item) => item.id === id)
       return role ? `${roleOptionLabel(role, roleList.value)}（ID:${id}）` : `角色（ID:${id}）`
     }).join('、') || '无'
-    const content = `目标账号：${formData.value.username}（ID:${data.userId}）\n角色：${labels(originalRoles)} → ${labels(data.roleIds)}\n变更原因：${data.reason}`
+    const content = `目标账号：${formData.value.username}（ID:${data.userId}）\n角色：${labels(originalRoles)} → ${labels(data.roleIds)}${managerSelected.value ? '\n注册证类型：' + types.value.join('、') : ''}\n变更原因：${data.reason}`
     if (!(await confirmUserChange(message.confirm, content))) return
     if (current !== generation || !dialogVisible.value) return
     await PermissionApi.assignUserRole({ ...data, idempotencyKey: createPermissionAuditIdempotencyKey('USER-ROLE', data.userId) })

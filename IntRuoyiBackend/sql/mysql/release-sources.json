@@ -1365,7 +1365,10 @@
     "20261227_mes_pqc_production_mapping.sql",
     "20261227_dcc_controlled_import_identity.sql",
     "20261212_mes_feedback_approval_event.sql",
-    "20261212_mes_puhui_schedule_retire.sql"
+    "20261212_mes_puhui_schedule_retire.sql",
+    "20261228_dcc_registration_folders.sql",
+    "20261228_dcc_registration_correction_optional_project.sql",
+    "20261228_system_registration_approval_types.sql"
   ],
   "migrationScopes": [
     {

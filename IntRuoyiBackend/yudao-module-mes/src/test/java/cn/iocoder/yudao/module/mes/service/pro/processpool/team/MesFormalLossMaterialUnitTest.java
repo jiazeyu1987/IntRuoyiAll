@@ -160,6 +160,29 @@ class MesFormalLossMaterialUnitTest {
         assertTrue(detail.getInputMaterialUsages().isEmpty());
     }
 
+    @Test void repeatedLossReasonMatchesMaterialTotalOnceAndLeavesMissingUnitUnverified() {
+        var inspector = org.mockito.Mockito.mock(MesFormalProductionPickListSourceResolver.class);
+        var service = lossUnitService(inspector);
+        var order = lossUnitOrder();
+        var detail = materialLossDetail();
+        var submission = detail.getProcesses().get(0).getSubmissions().get(0);
+        var first = submission.getMaterials().get(0);
+        submission.setMaterials(List.of(first, new MesTeamLeaderActiveOrderDetail.SubmissionMaterialDetail()
+                .setMaterialCode("B").setLossDetails(first.getLossDetails())));
+        var source = detail.getFormalLossSummary().getSources().get(0);
+        var reason = source.getLossDetails().get(0);
+        source.setLossDetails(List.of(reason, reason));
+        org.mockito.Mockito.when(inspector.inspectForCompletion(order, false)).thenReturn(
+                new MesFormalProductionPickListSourceResolver.CompletionSources("ORDER", List.of(pickUnitSource("支", "支")), List.of()));
+        var result = lossUnitResult(service, order, detail, false);
+        assertEquals("UNVERIFIED", result.status());
+        assertEquals(List.of(new MesTeamLeaderActiveOrderDetail.MaterialLossUnit("A", "支", false),
+                new MesTeamLeaderActiveOrderDetail.MaterialLossUnit("B", null, false)), result.units());
+        source.setLossDetails(List.of(reason, reason, reason));
+        assertNull(lossUnitResult(service, order, detail, false));
+        org.mockito.Mockito.verify(inspector).inspectForCompletion(order, false);
+    }
+
     @Test void completedAndHistoricalReadsNeverConsultCurrentIssues() {
         var inspector = org.mockito.Mockito.mock(MesFormalProductionPickListSourceResolver.class);
         var service = lossUnitService(inspector);

@@ -35,10 +35,22 @@ test('release and history use the exact formal event and each material frozen un
   assert.deepEqual(rows.map(row => row.materialName), ['物料A / A', '物料B / B'])
   assert.ok(rows.every(row => row.submitterName === '填写人' && row.reviewerName === '复核人'))
 })
-test('missing and conflicting frozen units are explicit and never become product units', () => {
+test('同一报工两种物料分别上报同一原因，逐项保留各自领料单位且不重复展示', () => {
+  const f = fixture([material('A', 1), material('B', 1)], [reason(1), reason(1)])
+  const rows = build(f.summary, f.processes, [{ materialCode: 'A', unitName: '支' }])
+  assert.deepEqual(rows.map(row => row.quantityText), ['1 支', '1 支'])
+  assert.deepEqual(rows.map(row => row.materialName), ['物料A / A', '物料B / B'])
+})
+test('同一原因的总数不符时保留未核实原行，不从物料猜测单位', () => {
+  const f = fixture([material('A', 1), material('B', 1)], [reason(2), reason(1)])
+  const rows = build(f.summary, f.processes, [{ materialCode: 'A', unitName: '支' }])
+  assert.deepEqual(rows.map(row => row.quantityText), ['2（单位未核实）', '1（单位未核实）'])
+})
+test('物料损耗缺少领料单位时默认显示支，不覆盖已有单位或单位冲突', () => {
   const f = fixture()
-  assert.equal(build(f.summary, f.processes)[0].quantityText, '1 单位未记录')
-  assert.equal(build(f.summary, f.processes, [{ materialCode: 'B', unitName: '支' }])[0].quantityText, '1 单位未记录')
+  assert.equal(build(f.summary, f.processes)[0].quantityText, '1 支')
+  assert.equal(build(f.summary, f.processes, [{ materialCode: 'B', unitName: '米' }])[0].quantityText, '1 支')
+  assert.equal(build(f.summary, f.processes, [{ materialCode: 'A', unitName: '  ' }])[0].quantityText, '1 支')
   assert.equal(build(f.summary, f.processes, [{ materialCode: 'A', unitName: '支', unitConflict: true }])[0].quantityText, '1 单位冲突')
 })
 test('missing material attribution or changed reason totals remain unverified', () => {

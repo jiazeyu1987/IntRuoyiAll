@@ -1,4 +1,4 @@
-import { isFiling, productionLabel, productionModes, classificationLabel, classificationOptions, factOptions, parseFacts } from '../shared/facts'
+import { isFdaExempt, isFiling, productionLabel, productionModes, classificationLabel, classificationOptions, factOptions, parseFacts } from '../shared/facts'
 import { formatRegistrationCertificateDate } from '../shared/state'
 export const certificateTypes = ['DOMESTIC', 'CE', 'FDA']
 export const classificationFilterOptions = (type?: string) =>
@@ -7,7 +7,8 @@ export const classificationFilterOptions = (type?: string) =>
 export const typeNames: Record<string, string> = { DOMESTIC: '国内', CE: 'CE', FDA: 'FDA' }
 export const labels: Record<string, string> = {
   certificateType: '注册证类型',
-  status: '注册证状态',
+  status: '版本状态',
+  certificateStatus: '证件状态',
   productNameEn: '产品英文名称',
   productName: '产品名称',
   displayNumber: '证书编号',
@@ -76,10 +77,10 @@ export const typeColumns: Record<string, string[]> = {
     'factoryRegistrationStatus'
   ]
 }
-const common = ['certificateType', 'status', 'productName', 'displayNumber', 'catalogProductCode']
+const common = ['certificateType', 'certificateStatus', 'productName', 'displayNumber', 'catalogProductCode']
 export const mergedKey = (key: string) =>
   ['certificateNo', 'ceCertificateNo', 'kpNumber'].includes(key) ? 'displayNumber'
-    : key === 'productNameEn' ? 'productName' : key
+    : key === 'productNameEn' ? 'productName' : key === 'status' ? 'certificateStatus' : key
 export const orderedColumns = [...common, ...Object.keys(labels).filter(key =>
   mergedKey(key) === key && !common.includes(key) && !['ownerCompanyId', 'firstObtainedDate'].includes(key)
 )]
@@ -142,6 +143,14 @@ export const rowKey = (row: { certificateId: string | number; versionId: string 
 export const cellValue = (row: any, key: string) => {
   const facts = parseFacts(row.factsJson)
   const filing = isFiling(facts)
+  if (key === 'certificateStatus') {
+    if (filing || isFdaExempt(facts)) return ''
+    const field = facts.certificateType === 'FDA' ? 'approvalLetterStatus' : 'certificateStatus'
+    const value = facts[field]
+    if (!value) return ''
+    const label = factOptions(field, facts.certificateType).find(option => option.value === value)?.label ?? '未识别状态'
+    return field === 'approvalLetterStatus' ? '批准信函' + label : label
+  }
   if (key === 'productName') return productNames(row).map(item => item.value).join('\n')
   if (key === 'catalogProductCode') return row.catalogProductCode ?? ''
   if (key === 'displayNumber') {
@@ -164,7 +173,6 @@ export const cellValue = (row: any, key: string) => {
     'productName',
     'projectCode',
     'ownerCompanyName',
-    'status',
     'reminder',
     'entrustedProduction'
   ].includes(key)

@@ -158,13 +158,7 @@
                 >
                   <template #default="{ row }">
                     <el-tag
-                      v-if="column.key === 'status'"
-                      :type="getRegistrationCertificateStatusTagType(row.status, row.visualState)"
-                    >
-                      {{ formatRegistrationCertificateStatus(row.status, row.visualState) }}
-                    </el-tag>
-                    <el-tag
-                      v-else-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
+                      v-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
                       :type="getRegistrationCertificateReminderTagType(row.reminderColor)"
                     >
                       {{ formatRegistrationCertificateReminder(row.visualState) }}
@@ -335,9 +329,7 @@ import {
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS,
   REGISTRATION_CERTIFICATE_STATUS_OPTIONS,
   formatRegistrationCertificateReminder,
-  formatRegistrationCertificateStatus,
-  getRegistrationCertificateReminderTagType,
-  getRegistrationCertificateStatusTagType
+  getRegistrationCertificateReminderTagType
 } from '../shared/state'
 
 defineOptions({ name: 'DccRegistrationCertificateIndex' })
@@ -378,7 +370,8 @@ const appliedExportQuery = ref<DccRegistrationCertificatePageReqVO>({})
 const canReadDirectory = computed(() =>
   checkPermi(['dcc:registration-certificate:query-current']) &&
   userStore.getRoles.some(role =>
-    role === REGISTRATION_CERTIFICATE_MANAGER_ROLE || role === 'dcc_project_code_admin'
+    role === REGISTRATION_CERTIFICATE_MANAGER_ROLE || role === 'dcc_project_code_admin' ||
+    role === 'tenant_admin' || role === 'super_admin'
   )
 )
 const layout = useCatalogLayout(appliedExportQuery)
@@ -585,7 +578,7 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
   },
   {
     key: 'status',
-    label: '状态',
+    label: '版本状态',
     type: 'select',
     queryParamKey: 'status',
     options: REGISTRATION_CERTIFICATE_STATUS_OPTIONS
@@ -723,7 +716,7 @@ const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO, reset
         }
         view.opened = view.opened.filter(key => tree.value.nodes.has(key))
         if (!initialized.value && !layout.restored)
-          view.opened = (tree.value.children.get(0) ?? []).map(source => source.id)
+          view.opened = []
         query.directoryId = queryParams.directoryId = id
         query.directoryAncestors = queryParams.directoryAncestors = ancestors
         query.pageNo = result.pageNo

@@ -85,11 +85,17 @@ public class PermissionController {
         return success(permissionService.getUserRoleIdListByUserId(userId));
     }
 
+    @GetMapping("/registration-scopes")
+    @PreAuthorize("@ss.hasPermission('system:permission:assign-user-role')")
+    public CommonResult<java.util.Map<Long, Set<String>>> registrationScopes() {
+        return success(permissionService.getRegistrationScopes());
+    }
+
     @Operation(summary = "赋予用户角色")
     @PostMapping("/assign-user-role")
     @PreAuthorize("@ss.hasPermission('system:permission:assign-user-role')")
     public CommonResult<Boolean> assignUserRole(@Validated @RequestBody PermissionAssignUserRoleReqVO reqVO) {
-        permissionService.assignUserRole(reqVO.getUserId(), reqVO.getRoleIds(),
+        permissionService.assignUserRole(reqVO.getUserId(), reqVO.getRoleIds(), reqVO.getRegistrationTypes(),
                 reqVO.getReason(), reqVO.getIdempotencyKey());
         return success(true);
     }

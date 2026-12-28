@@ -15,6 +15,7 @@ vm.runInNewContext(
   ).outputText,
   {
     exports: exportsObject,
+    Error,
     require: (id) => {
       assert.equal(id, 'vue')
       return vue
@@ -214,6 +215,25 @@ test('draft edits do not apply; failure preserves results; reset clears conditio
   filter.reset()
   assert.equal(filter.active.value, false)
   assert.equal(filter.state.value.conditions.length, 0)
+})
+
+test('报工签名读取失败时回滚筛选，不重复显示已由业务页处理的错误', async () => {
+  const failure = new Error('复核记录=333933')
+  const shown = new WeakSet([failure])
+  const model = { pageNo: 3 }
+  const filter = useListColumnFilter(
+    [{ key: 'name', label: '名称', type: 'text' }], () => [], () => undefined,
+    { enabled: () => true, queryModel: () => model, query: async () => { throw failure },
+      consumeDisplayedError: cause => shown.delete(cause) }
+  )
+  filter.state.value.conditions = [{ key: 'name', operator: 'eq', value: 'A' }]
+  assert.equal(await filter.apply(), false)
+  assert.equal(model.pageNo, 3)
+  assert.equal(model.listFilters, undefined)
+  assert.equal(filter.error.value, '')
+  assert.equal(filter.active.value, false)
+  await assert.rejects(filter.apply(), cause => cause === failure)
+  assert.equal(filter.error.value, failure.message)
 })
 
 test('reset cancels a pending query result', async () => {

@@ -12,13 +12,13 @@
   >
     <template v-if="impact">
       <el-alert
-        :title="impact.crossSource ? '请确认跨来源移动' : '请确认移动目录'"
+        :title="impact.crossSource ? '请确认跨类别移动' : '请确认移动目录'"
         type="warning" :closable="false" show-icon
       />
       <div class="paths">
         <div>原路径</div><strong>{{ impact.originalPath }}</strong>
         <div>目标路径</div><strong>{{ impact.targetPath }}</strong>
-        <div>影响范围</div><strong>{{ impact.details }} 条产品明细，{{ impact.certificates }} 张证件</strong>
+        <div>影响范围</div><strong>{{ impact.details }} 条编码记录，{{ impact.certificates }} 张证件</strong>
       </div>
     </template>
     <template v-else-if="deleting && current">
@@ -26,11 +26,8 @@
       <p class="hint">{{ tree.fullPath(current.id) }}</p>
     </template>
     <template v-else>
-      <p v-if="form.depth === 1 && current" class="hint">
-        改名后来源筛选和路径将同步更新，原有序号、编码和证件关联保持不变。
-      </p>
       <el-form label-position="top" :disabled="busy || (!!current && !canUpdate)" @submit.prevent="save">
-        <el-form-item v-if="form.depth !== 1" label="上级目录">
+        <el-form-item v-if="form.depth > 2" label="上级目录">
           <el-select v-model="form.parentId" filterable placeholder="选择上级目录">
             <el-option v-for="item in parents" :key="item.id" :value="item.id" :label="tree.fullPath(item.id)" />
           </el-select>
@@ -50,7 +47,7 @@
         </template>
         <el-button v-if="canDelete" type="danger" plain :disabled="busy || occupied" @click="deleting = true">删除</el-button>
       </div>
-      <p v-if="occupied && canDelete && current && current.depth > 1" class="hint">已有下级目录或产品明细，不能删除。</p>
+      <p v-if="occupied && canDelete && current && current.depth > 1" class="hint">请先移走或删除下级文件夹。</p>
     </template>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <template #footer>
@@ -80,22 +77,21 @@ const deleting = ref(false)
 const error = ref('')
 const current = ref<CatalogNode>()
 const impact = ref<CatalogMove>()
-const form = ref<CatalogEdit>({ name: '', depth: 1, parentId: 0 })
+const form = ref<CatalogEdit>({ name: '', depth: 2, parentId: 0 })
 const title = computed(() => deleting.value ? '删除空节点' : impact.value ? '移动目录'
-  : (current.value ? form.value.depth === 1 ? '修改' : '编辑' : '新增') +
-    levelNames[form.value.depth] + (current.value && form.value.depth === 1 ? '名称' : ''))
+  : (current.value ? '编辑' : '新增') + levelNames[form.value.depth])
 const nameLimit = computed(() => [2, 3].includes(form.value.depth) ? 255 : 512)
 const parents = computed(() => [...props.tree.nodes.values()].filter(node =>
   node.depth === form.value.depth - 1 || node.id === current.value?.parentId))
 const siblings = computed(() => (props.tree.children.get(current.value?.parentId ?? 0) ?? [])
   .filter(node => node.depth === current.value?.depth))
 const position = computed(() => siblings.value.findIndex(node => node.id === current.value?.id))
-const occupied = computed(() => !!current.value && (props.tree.children.has(current.value.id) || props.tree.codes.has(current.value.id)))
+const occupied = computed(() => !!current.value && props.tree.children.has(current.value.id))
 
 function open(node: CatalogNode, adding: boolean) {
   current.value = adding ? undefined : node
   form.value = adding
-    ? { parentId: node.id, depth: node.depth + 1, name: '' }
+    ? { parentId: node.id, depth: node.depth ? node.depth + 1 : 2, name: '' }
     : { parentId: node.parentId, depth: node.depth, name: node.name, productSequence: node.productSequence }
   error.value = ''
   impact.value = undefined

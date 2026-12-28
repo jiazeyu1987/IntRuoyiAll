@@ -40,8 +40,8 @@ public class DccRegistrationCertificateStatisticsController {
                 ("第二类".equals(category) ? second : third).merge(id, valid, Boolean::logicalOr);
                 domestic.merge(id, valid, Boolean::logicalOr);
             } else if ("CE".equals(kind)) {
-                Object product = row.get("productId");
-                if (product == null || category == null) continue;
+                if (category == null || !(row.get("productName") instanceof String name) || name.isBlank()) continue;
+                String product = name.strip().replaceAll("(?U)\\s+", " ").toUpperCase(Locale.ROOT);
                 switch (category) {
                     case "Class IIa", "Class IIb" -> ceSecond.merge(product, valid, Boolean::logicalOr);
                     case "Class III" -> ceThird.merge(product, valid, Boolean::logicalOr);

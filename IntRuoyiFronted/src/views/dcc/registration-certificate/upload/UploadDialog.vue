@@ -25,11 +25,11 @@
       <p v-if="restoring" role="status">{{ prefillError || '正在读取申请内容…' }}</p>
       <form v-else novalidate :inert="saving || hydrating || undefined" @submit.prevent="submit">
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">填写所属公司和系统项目代码</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">选择所属公司，可关联项目</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
           <div class="certificate-field-grid columns-3">
             <div class="field-wrap"><label for="creation-ownership"><span class="required-mark">*</span>产品归属</label><select id="creation-ownership" v-model="facts.ownProduct" class="form-control"><option :value="true">瑛泰产品</option><option :value="false">其他</option></select></div>
             <div class="field-wrap"><label for="creation-company"><span class="required-mark">*</span>数据所属公司</label><el-select id="creation-company" data-testid="registration-certificate-upload-owner-company" v-model="companyId" filterable remote :remote-method="searchOwnerCompanies" :loading="companyLoading"><el-option v-for="item in companies" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
-            <div class="field-wrap"><label for="creation-project"><span class="required-mark">*</span>系统项目代码</label><el-select id="creation-project" ref="projectSelect" v-model="projectCodeIds" aria-required="true" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading"><el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" ><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span></el-option></el-select></div>
+            <div class="field-wrap"><label for="creation-project"><span v-if="taskProjectId != null" class="required-mark">*</span>系统项目代码</label><el-select id="creation-project" v-model="projectCodeIds" :aria-required="taskProjectId != null" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading"><el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" ><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span></el-option></el-select></div>
           </div>
           <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
             <div v-if="facts.certificateType !== 'DOMESTIC'" class="certificate-product-name"><label for="creation-product-name-en"><span v-if="requiresEnglishName(facts)" class="required-mark">*</span>产品英文名称</label><input id="creation-product-name-en" :aria-required="requiresEnglishName(facts)" v-model="facts.productNameEn" placeholder="请输入证载产品英文名称" maxlength="4096" class="form-control" /></div>
@@ -70,14 +70,14 @@
 
             </template>
             <template v-else>
-              <UploadMaterialSlot v-model="files" prototype title="注册证" :required="domesticRequired" hint="选择文件" :error-message="primaryMaterialError"/>
+              <UploadMaterialSlot v-model="files" prototype title="注册证（选传）" hint="选择文件"/>
               <div class="upload-category">
                 <div class="upload-category__heading">补充材料 <span class="upload-category__hint">支持多选或拖拽</span></div>
                 <div class="upload-category__rows">
-                  <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表" :required="domesticRequired" :error-message="domesticModelError"/>
-                  <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" :required="domesticRequired" :error-message="domesticTechnicalError"/>
-                  <UploadMaterialSlot grouped v-model="domesticInstructionFiles" title="说明书" :required="domesticRequired" :error-message="domesticInstructionError"/>
-                  <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他" :required="domesticRequired" :error-message="domesticOtherError"/>
+                  <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表"/>
+                  <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求"/>
+                  <UploadMaterialSlot grouped v-model="domesticInstructionFiles" title="说明书"/>
+                  <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他"/>
                 </div>
               </div>
             </template>
@@ -144,7 +144,6 @@ let originalMaterials: { scope: string; files: typeof retainedFiles.value } | un
 const restoreRetainedFiles = () => {
  if (originalMaterials) retainedFiles.value = originalMaterials.scope === materialScope(facts.value) ? originalMaterials.files : []
 }
-const projectSelect = ref<{ focus: () => void }>()
 const facts=ref(emptyFacts()), productName=ref(''), companyId=ref<number|string>(), projectCodeIds=ref<Array<number|string>>([])
 const filing = computed(() => isFiling(facts.value))
 const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrustedEnterpriseIds=ref<Array<number|string>>([])
@@ -199,29 +198,16 @@ const materialSlots = {
 const clearFiles = () => { for (const slot of Object.values(materialSlots)) slot.value = [] }
 const materialValidationAttempted=ref(false)
 const selectedCompany = computed(() => companies.value.find(c => String(c.id) === String(companyId.value)))
-const domesticRequired = computed(() => !filing.value && facts.value.certificateType === 'DOMESTIC'
-  && selectedCompany.value?.name?.trim() === '上海瑛泰医疗器械股份有限公司')
-const primaryRequired = computed(() => !filing.value && !isFdaExempt(facts.value) && (facts.value.certificateType !== 'DOMESTIC' || domesticRequired.value))
+const primaryRequired = computed(() => facts.value.certificateType !== 'DOMESTIC' && !isFdaExempt(facts.value))
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&primaryRequired.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
 const hasRetained=(kind:string)=>retainedFiles.value.some(f=>f.retained&&f.fileKind===kind)
 const summaryMaterialError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='FDA'&&!fdaSummaryFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY')?'请上传Summary':'')
 const labelingMaterialError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='FDA'&&!fdaLabelingFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_LABELING')?'请上传Labeling':'')
 
-const domesticMaterials = [
-  { files: domesticModelFiles, kind: 'DOMESTIC_MODEL_SPECIFICATION', title: '型号规格表' },
-  { files: domesticTechnicalFiles, kind: 'DOMESTIC_TECHNICAL_REQUIREMENTS', title: '技术要求' },
-  { files: domesticInstructionFiles, kind: 'DOMESTIC_INSTRUCTIONS', title: '说明书' },
-  { files: domesticOtherFiles, kind: 'DOMESTIC_OTHER_FILE', title: '其他' }
-]
-const domesticChecks = computed(() => domesticMaterials.map(item => !!item.files.value.length || hasRetained(item.kind)))
-const [domesticModelError, domesticTechnicalError, domesticInstructionError, domesticOtherError] =
-  domesticMaterials.map((item, index) => computed(() => materialValidationAttempted.value && domesticRequired.value &&
-    !domesticChecks.value[index] ? '请上传' + item.title : ''))
 const indicationsMaterialError=computed(()=>materialValidationAttempted.value&&is510k(facts.value)&&!fdaIndicationsFiles.value.length&&!hasRetained('FDA_INDICATIONS_FOR_USE')?'请上传Indications for Use':'')
 const missingMaterial = computed(() => {
   if (filing.value || isFdaExempt(facts.value)) return ''
-  const missing = primaryMaterialError.value || domesticModelError.value || domesticTechnicalError.value ||
-    domesticInstructionError.value || domesticOtherError.value || indicationsMaterialError.value
+  const missing = primaryMaterialError.value || indicationsMaterialError.value
   if (missing) return missing
   if (summaryMaterialError.value) return 'FDA产品描述文件缺少Summary'
   if (!is510k(facts.value) && labelingMaterialError.value) return 'FDA产品描述文件缺少Labeling'
@@ -231,9 +217,6 @@ const missingMaterial = computed(() => {
 watch(missingMaterial, (message, previous) => {
   if (previous && error.value === previous) error.value = message
 })
-const hasSelectedProjects = computed(() =>
- projectCodeIds.value.length > 0 && projectCodeIds.value.every(id => id != null && !!String(id).trim())
-)
 const completion = computed(() => {
  const f = facts.value
  const checks: Array<[string, boolean]> = []
@@ -241,7 +224,7 @@ const completion = computed(() => {
  check('注册证类型', f.certificateType)
  check('产品归属', f.ownProduct)
  check('数据所属公司', companyId.value)
- checks.push(['系统项目代码', hasSelectedProjects.value])
+ if (taskProjectId.value != null) checks.push(['任务所属项目', projectCodeIds.value.some(id => String(id) === String(taskProjectId.value))])
  if (f.certificateType === 'DOMESTIC') check('产品中文名称', productName.value)
  for (const field of requiredFields(f)) {
   const label = filing.value && field === 'certificateNo' ? '备案编号' : certificateFactLabel(f, field)
@@ -267,25 +250,16 @@ const completion = computed(() => {
    if (is510k(f)) material('Indications for Use', fdaIndicationsFiles.value, 'FDA_INDICATIONS_FOR_USE')
    else material('Labeling', fdaLabelingFiles.value, 'FDA_PRODUCT_DESCRIPTION_LABELING')
   }
-  if (domesticRequired.value) {
-   for (const item of domesticMaterials) material(item.title, item.files.value, item.kind)
-  }
  }
  const missing = checks.filter(([, present]) => !present).map(([name]) => name)
  return { completed: checks.length - missing.length, total: checks.length, missing }
 })
 
 const invalidDates = computed(() => dateOrderError(facts.value, true))
-const missingCompanyName = computed(() => !filing.value && facts.value.certificateType === 'DOMESTIC'
- && selectedCompany.value && !selectedCompany.value.name?.trim()
- ? '数据所属公司名称缺失，无法判断附件要求，请重新选择公司' : '')
 const formHint = computed(() => {
- if (missingCompanyName.value) return missingCompanyName.value
  if (invalidDates.value) return invalidDates.value
  const missing = completion.value.missing
  if (missing.length) return '待补齐：' + missing.slice(0, 4).join('、') + (missing.length > 4 ? ' 等' + missing.length + '项' : '')
- if (taskProjectId.value != null && !projectCodeIds.value.some(id => String(id) === String(taskProjectId.value)))
-  return '必须保留任务所属项目'
  try {
   validateCreationFacts({ ...facts.value })
   return ''
@@ -558,17 +532,11 @@ const submit=async()=>{
  materialValidationAttempted.value=true
  error.value=''
  try{
-  if (!hasSelectedProjects.value) {
-    projectSelect.value?.focus()
-    document.getElementById('creation-project')?.scrollIntoView({ block: 'center' })
-    throw new Error('请选择系统项目代码')
-  }
   validateCreationFacts(facts.value)
   // 后端用首项目绑定办理任务，申请中的项目顺序和 multipart 主项目必须一致。
   const selectedProjects = selectedProjectIds()
   if(productName.value.trim().length>255)throw new Error(facts.value.certificateType === 'DOMESTIC' ? '产品中文名称不能超过255个字符' : '产品名称备注不能超过255个字符')
   if(!companyId.value)throw new Error('请选择数据所属公司')
-  if (missingCompanyName.value) throw new Error(missingCompanyName.value)
   if(facts.value.certificateType === 'DOMESTIC' && !productName.value.trim())throw new Error('请填写产品中文名称')
   if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined))throw new Error('请选择是否委托生产和是否自行生产')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
@@ -586,7 +554,7 @@ const submit=async()=>{
   }
   payload.append('companyId', String(companyId.value))
   payload.append('productName', productName.value.trim())
-  payload.append('projectCodeId', String(selectedProjects[0]))
+  if (selectedProjects.length) payload.append('projectCodeId', String(selectedProjects[0]))
   const submittedFacts = submittedValues(selectedProjects)
   payload.append('factsJson',JSON.stringify(submittedFacts));payload.append('classification',facts.value.classification)
   for (const field of ['certificateNo','firstObtainedDate','effectiveDate','expiryDate','remark']) if (submittedFacts[field]) payload.append(field, submittedFacts[field])

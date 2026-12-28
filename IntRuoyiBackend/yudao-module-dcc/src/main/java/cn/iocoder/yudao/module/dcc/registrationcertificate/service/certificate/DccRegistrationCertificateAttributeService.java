@@ -149,7 +149,10 @@ public class DccRegistrationCertificateAttributeService {
             // Preserve original projectProducts/projectProduct and catalogDetailIds snapshots.
             facts.put("projectCode",after.projectCode());
         }
-        DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(facts)).validate();
+        var target = DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(facts));
+        target.validate();
+        if (!target.isFda() && !target.isFiling())
+            facts.put("certificateStatus", target.statusOn(clock.businessDate()));
         for(String field:List.of("ownerCompanyId","projectCodeId","productMasterId")) facts.remove(field);
         var next=new DccRegistrationCertificateSnapshotDO();
         org.springframework.beans.BeanUtils.copyProperties(original,next);
@@ -199,11 +202,15 @@ public class DccRegistrationCertificateAttributeService {
     }
 
     Selection resolve(Long tenant,Long actor,Long id,Input input,Selection before) {
+        return resolve(tenant, actor, id, input, before, false);
+    }
+
+    Selection resolve(Long tenant, Long actor, Long id, Input input, Selection before, boolean allowUnassigned) {
         String companyName=company(tenant,input.ownerCompanyId());
         List<Long> ids=input.projectCodeIds()==null?List.of():input.projectCodeIds();
         String code=normalize(input.projectCode());
         validator.validateCompanyScope(actor, input.ownerCompanyId());
-        if(ids.isEmpty()) throw invalidParamException("请选择系统项目代码");
+        if(ids.isEmpty() && !allowUnassigned) throw invalidParamException("请选择系统项目代码");
         if(ids.size()>100 || ids.stream().anyMatch(Objects::isNull) || new HashSet<>(ids).size()!=ids.size())
             throw invalidParamException("请选择1至100个不重复的系统项目代码");
         if(Boolean.TRUE.equals(input.ownProduct()) && code!=null && !Objects.equals(normalize(before.projectCode()),code)) throw invalidParamException("瑛泰产品不填写实际项目代码");

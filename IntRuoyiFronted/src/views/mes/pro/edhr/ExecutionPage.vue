@@ -259,6 +259,13 @@
                     show-icon
                   />
                   <el-alert
+                    v-if="!isReadonly && hasSlotContextBlockers"
+                    :title="`暂时无法提交。${slotContextBlockers.join('；')}，请联系管理员核对表单配置。`"
+                    type="warning"
+                    :closable="false"
+                    show-icon
+                  />
+                  <el-alert
                     v-if="fieldAuditSaveError"
                     :title="fieldAuditSaveError"
                     type="error"
@@ -1756,6 +1763,7 @@ type NormalizedSnapshotField = {
   attachmentRule?: SnapshotAttachmentRule
   unit?: string
   defaultValue: DraftFieldValue
+  nullDefault: boolean
   expectedOldValueHash?: string
   signatureMarker?: NormalizedSignatureCellMarker
   signatureActionType?: string
@@ -1921,6 +1929,8 @@ const draftAttachmentValues = ref<Record<string, DraftAttachmentValue>>({})
 const draftImageAttachmentValues = ref<Record<string, string>>({})
 const attachmentMetadataByUrl = ref<Record<string, EdhrAttachmentPrepareUploadRespVO>>({})
 const baselineFieldValues = ref<Record<string, DraftFieldValue>>({})
+// 输入控件用空串或未勾选显示空值，审计仍须区分 null、空串和 false。
+const nullBaselineFields = ref(new Set<string>())
 const baselineFieldValueHashes = ref<Record<string, string>>({})
 const draftRemark = ref('')
 const submitDialogVisible = ref(false)
@@ -2493,12 +2503,15 @@ const resolveSnapshotComponentKind = (
   return 'text'
 }
 
+const snapshotSeed = (field: ProFeedbackEdhrSnapshotFieldVO) =>
+  field.defaultValue === undefined ? field.value : field.defaultValue
+
 const resolveSnapshotDefaultValue = (
   field: ProFeedbackEdhrSnapshotFieldVO,
   componentKind: NormalizedSnapshotField['componentKind'],
   options: SnapshotFieldOption[] = []
 ): DraftFieldValue => {
-  const seed = field.defaultValue ?? field.value ?? ''
+  const seed = snapshotSeed(field) ?? ''
   if (componentKind === 'radio') {
     return seed == null ? '' : String(seed)
   }
@@ -2560,7 +2573,7 @@ const resolveSnapshotFieldContractError = (
     return `第 ${index + 1} 个字段缺少 fieldPath，不能保存字段审计。`
   }
   const componentKind = resolveSnapshotComponentKind(field)
-  const seed = field.defaultValue ?? field.value ?? ''
+  const seed = snapshotSeed(field) ?? ''
   if (
     componentKind === 'number' &&
     seed != null &&
@@ -2654,6 +2667,7 @@ const normalizeSnapshotField = (
     attachmentRule: resolveSnapshotAttachmentRule(field),
     unit: typeof field.unit === 'string' && field.unit.trim() ? field.unit.trim() : undefined,
     defaultValue: resolveSnapshotDefaultValue(field, componentKind, options),
+    nullDefault: snapshotSeed(field) == null,
     expectedOldValueHash:
       typeof field.expectedOldValueHash === 'string' ? field.expectedOldValueHash : undefined,
     signatureMarker,
@@ -3630,23 +3644,9 @@ const formatFieldPosition = (row: Pick<PendingFieldChange, 'rowIndex' | 'columnI
 const resolveExpectedOldTypedJsonValue = (
   field: NormalizedSnapshotField
 ): EdhrFieldTypedJsonValue => {
-  const savedHash = baselineFieldValueHashes.value[field.fieldIdentity]
-  if (savedHash) {
-    return resolveTypedJsonValue(baselineFieldValues.value[field.fieldIdentity], field)
-  }
-  if (
-    field.valueType === 'NUMBER' ||
-    field.valueType === 'DATE' ||
-    field.valueType === 'DATETIME' ||
-    field.valueType === 'NULL' ||
-    field.valueType === 'JSON'
-  ) {
-    return null
-  }
-  if (field.valueType === 'BOOLEAN') {
-    return false
-  }
-  return resolveTypedJsonValue(field.defaultValue, field)
+  const baseline = baselineFieldValues.value[field.fieldIdentity]
+  if (nullBaselineFields.value.has(field.fieldIdentity) || baseline == null) return null
+  return resolveTypedJsonValue(baseline, field)
 }
 
 const readNumberConstraint = (field: NormalizedSnapshotField, key: string) => {
@@ -4495,6 +4495,7 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
   const nextDraftAttachmentValues: Record<string, DraftAttachmentValue> = {}
   const nextDraftImageAttachmentValues: Record<string, string> = {}
   const nextFieldHashes: Record<string, string> = {}
+  const nextNullFields = new Set<string>()
   for (const field of snapshotFields.value) {
     const cellKey = buildCellValueKey(field.rowIndex, field.columnIndex)
     if (isAttachmentComponentKind(field.componentKind)) {
@@ -4509,8 +4510,11 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
       continue
     }
     const storedValue = cellValueMap.get(cellKey)
-    if (storedValue?.value != null) {
-      const hydratedStoredValue = hydrateStoredDraftValue(storedValue.value, field)
+    if (storedValue) {
+      if (storedValue.value == null) nextNullFields.add(field.fieldIdentity)
+      const hydratedStoredValue = storedValue.value == null
+        ? null
+        : hydrateStoredDraftValue(storedValue.value, field)
       nextDraftValues[field.fieldIdentity] = hydratedStoredValue
       nextBaselineValues[field.fieldIdentity] = hydratedStoredValue
       if (storedValue.valueHash) {
@@ -4518,6 +4522,7 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
       }
       continue
     }
+    if (field.nullDefault) nextNullFields.add(field.fieldIdentity)
     nextBaselineValues[field.fieldIdentity] = field.defaultValue
     nextDraftValues[field.fieldIdentity] = field.defaultValue
   }
@@ -4526,6 +4531,7 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
   draftImageAttachmentValues.value = nextDraftImageAttachmentValues
   attachmentMetadataByUrl.value = {}
   baselineFieldValues.value = nextBaselineValues
+  nullBaselineFields.value = nextNullFields
   baselineFieldValueHashes.value = nextFieldHashes
   draftRemark.value = detail.remark || ''
   fieldAuditSaveError.value = ''
@@ -4730,7 +4736,6 @@ const handleSaveFieldAuditChanges = async () => {
   if (fieldAuditSaveLoading.value || changeSignVisible.value) return
   if (fieldAuditSaveGateError.value) {
     fieldAuditSaveError.value = fieldAuditSaveGateError.value
-    message.error(fieldAuditSaveGateError.value)
     return
   }
   if (workTaskId.value === undefined) {
@@ -4764,7 +4769,6 @@ const handleSaveFieldAuditChanges = async () => {
   } catch (error) {
     if (!isCurrent()) throw error
     fieldAuditSaveError.value = resolveErrorMessage(error, '字段变更保存失败，请联系管理员。')
-    message.error(fieldAuditSaveError.value)
   } finally {
     fieldAuditSaveLoading.value = false
   }
@@ -4879,18 +4883,24 @@ const handleSubmitExecution = async () => {
     message.error('请先保存字段或附件变更，再提交。')
     return
   }
+  let request: Parameters<typeof ProFeedbackApi.submitEdhrExecution>[0]
+  try {
+    if (!workTaskId.value) throw new Error('缺少 eDHR 工作任务上下文，不能提交。')
+    request = {
+      id: execution.value.id,
+      workTaskId: workTaskId.value,
+      ...submitFields.capture(),
+      password: submitForm.password,
+      reviewAssigneeSelections: buildSubmitReviewAssigneeSelections()
+    }
+  } catch (error) {
+    message.error(resolveErrorMessage(error, '请核对当前任务、签名和审批人。'))
+    return
+  }
   const isCurrent = captureExecutionContext()
   submitLoading.value = true
   try {
-    if (!workTaskId.value) {
-      throw new Error('缺少 eDHR 工作任务上下文，不能提交。')
-    }
-    const submitted = await ProFeedbackApi.submitEdhrExecution({
-      id: execution.value.id,
-      workTaskId: workTaskId.value,
-      ...submitFields.capture(), password: submitForm.password,
-      reviewAssigneeSelections: buildSubmitReviewAssigneeSelections()
-    })
+    const submitted = await ProFeedbackApi.submitEdhrExecution(request)
     if (!isCurrent()) return
     if (submitted !== true) throw new Error('未确认执行已提交，请刷新核对。')
     submitDialogVisible.value = false
@@ -4899,8 +4909,9 @@ const handleSubmitExecution = async () => {
     await loadExecution()
   } catch (error) {
     if (!isCurrent()) throw error
-    const submitErrorMessage = resolveErrorMessage(error, 'eDHR 执行提交失败，请联系管理员。')
-    message.error(submitErrorMessage)
+    const submitErrorMessage = String((error as { code?: unknown })?.code) === '1040750251'
+      ? '批记录的追溯资料不完整，未提交。请联系管理员核对工单、工序、表单和批号关联，补齐后再提交。'
+      : resolveErrorMessage(error, 'eDHR 执行提交失败，请联系管理员。')
     showFillActionResultDialog('submit-failed', submitErrorMessage)
   } finally {
     submitLoading.value = false
@@ -5272,6 +5283,7 @@ const loadExecution = async () => {
       draftImageAttachmentValues.value = {}
       attachmentMetadataByUrl.value = {}
       baselineFieldValues.value = {}
+      nullBaselineFields.value.clear()
       baselineFieldValueHashes.value = {}
       draftRemark.value = ''
       loadError.value = resolveErrorMessage(error, '工序预览加载失败，请联系管理员。')
@@ -5320,6 +5332,7 @@ const loadExecution = async () => {
     draftImageAttachmentValues.value = {}
     attachmentMetadataByUrl.value = {}
     baselineFieldValues.value = {}
+    nullBaselineFields.value.clear()
     baselineFieldValueHashes.value = {}
     draftRemark.value = ''
     loadError.value = resolveErrorMessage(error, 'eDHR 执行页加载失败，请联系管理员。')

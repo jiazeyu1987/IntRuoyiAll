@@ -150,9 +150,11 @@ export const ensureSameSourceDraftCandidateForProductionConfig = async (
   if (!parsePositiveRouteQueryId(routeId)) {
     throw new Error(`${actionName}失败：缺少有效路线编号，无法进入候选版本。`)
   }
+  // 读取路线、读取版本和创建草稿属于一次操作，由入口统一提示失败。
+  const requestOptions = { ignoreErrorMessage: true }
   const [routeInfo, routeVersions] = await Promise.all([
-    ProRouteApi.getRoute(routeId),
-    ProRouteApi.getRouteVersionList(routeId)
+    ProRouteApi.getRoute(routeId, requestOptions),
+    ProRouteApi.getRouteVersionList(routeId, requestOptions)
   ])
   const existingDraftCandidate = resolveSameSourceDraftCandidateForProductionConfig(
     routeInfo,
@@ -181,7 +183,7 @@ export const ensureSameSourceDraftCandidateForProductionConfig = async (
     routeId,
     sourceRouteVersionId: routeInfo.activeRouteVersionId,
     changeReason: options.changeReason
-  })
+  }, requestOptions)
   const draftCandidate = requireDraftCandidateVersion(candidate, actionName)
   if (options.success && options.createdSuccessMessage) {
     options.success(options.createdSuccessMessage)

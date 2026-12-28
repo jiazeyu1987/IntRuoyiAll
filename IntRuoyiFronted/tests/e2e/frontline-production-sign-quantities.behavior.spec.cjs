@@ -3,14 +3,19 @@ const { test } = require('node:test')
 const { loadPanelFunctions } = require('./frontline-production-panel.cjs')
 
 // Exercise the panel's real quantity, confirmation and request builders without sending a request.
-function prepare({ output, defects = {}, materials = [], anyOutput = false }) {
+function prepare({ output, losses = [], reasonIds = ['-1'], defects = {}, materials = [], anyOutput = false }) {
   const state = {
     computed: get => ({ get value() { return get() } }),
     submittedProductionQuantity: { value: output },
+    captureInputLosses: require('../../src/views/mes/pro/feedback/inputLoss.ts').captureInputLosses,
+    inputLossRows: { value: losses },
+    inputLossReasonIds: { value: reasonIds },
     productionDefectDraft: defects,
     configuredDefectReasons: { value: [
       { key: '1', reasonId: 1, label: '其他损耗' },
       { key: '2', reasonId: 2, label: '划伤' },
+      { key: '5', reasonId: 5, label: '脱管' },
+      { key: '-1', reasonId: -1, label: '其他损耗' },
       { key: '3', reasonId: 3, reasonCode: 'R03' },
       { key: '4', reasonId: 4 }
     ] },
@@ -74,9 +79,24 @@ function prepare({ output, defects = {}, materials = [], anyOutput = false }) {
   }
 }
 
-test('普通报工只展示完成数量，等待签名时草稿变化不改写产出和损耗', () => {
+test('组装配件损耗在签名前固定，产量和不合格数量保持独立', () => {
+  const losses = [{ materialId: '7', materialName: '弹簧', materialCode: 'A',
+    quantity: 10, unitName: '个' }, { materialId: '8', materialName: '套筒', materialCode: 'B', quantity: 3, unitName: '支' }]
+  const reasonIds = ['2', '5', '-1']
+  const { text, signedPayload } = prepare({ output: 1000, losses, reasonIds })
+  assert.match(text, /配件损耗 弹簧 \/ A · 10个\n配件损耗 套筒 \/ B · 3支\n本次配件损耗原因：划伤、脱管、其他损耗$/)
+  losses[0].quantity = 99
+  reasonIds.pop()
+  const result = signedPayload()
+  assert.equal(result.feedbackPayload.outputQuantity, 1000)
+  assert.equal(result.feedbackPayload.lossQuantity, 0)
+  assert.deepEqual(Array.from(result.rawPayload.inputLossReasonIds), ['2', '5', '-1'])
+  assert.deepEqual(result.rawPayload.inputLosses, [{ materialId: '7', quantity: 10 }, { materialId: '8', quantity: 3 }])
+})
+
+test('普通报工同时展示完成量与成品损耗，等待签名时草稿变化不改写产出和损耗', () => {
   const { state, text, signedPayload } = prepare({ output: 116, defects: { 1: 1, 2: 0, 99: 100 } })
-  assert.equal(text, '完成数量：116支')
+  assert.equal(text, '完成数量：116支\n成品损耗 1支 · 其他损耗')
   state.submittedProductionQuantity.value = 999
   state.productionDefectDraft[1] = 88
   state.draft.fieldValues.output = 999
@@ -89,12 +109,12 @@ test('普通报工只展示完成数量，等待签名时草稿变化不改写�
   assert.equal(payload.recordbookPayload.entryContent.defects[1], 1)
 })
 
-test('零损耗和多项损耗均不展示，签名后仍按实际损耗提交', () => {
+test('不展示零损耗，多项成品损耗分别列出并按实际损耗提交', () => {
   const zero = prepare({ output: 15 })
   assert.equal(zero.text, '完成数量：15支')
   assert.equal(zero.signedPayload().feedbackPayload.lossDetails.length, 0)
   const multiple = prepare({ output: 1, defects: { 2: 1, 3: 4, 4: 2 } })
-  assert.equal(multiple.text, '完成数量：1支')
+  assert.equal(multiple.text, '完成数量：1支\n成品损耗 1支 · 划伤\n成品损耗 4支\n成品损耗 2支')
   assert.equal(multiple.signedPayload().feedbackPayload.lossQuantity, 7)
 })
 

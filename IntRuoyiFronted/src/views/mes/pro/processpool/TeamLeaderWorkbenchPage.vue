@@ -601,10 +601,11 @@
       @multi-filter-remove="removeSubmissionMultiFilterCondition"
       @column-change="saveSubmissionColumnConfig"
       @column-reset="resetSubmissionColumnConfig"
-      @pagination="getSubmissionList"
+      @pagination="refreshSubmissionList"
       server-filter
       :server-filter-query="getSubmissionList"
       :server-filter-query-version="() => submissionReadGeneration"
+      :consume-displayed-filter-error="consumeDisplayedSubmissionError"
       :column-filter-definitions="listColumnFilterDefinitions3"
     >
       <template #after-column-settings>
@@ -641,7 +642,7 @@
         <el-button
           v-if="showProductionReportModule || showProductionReportHistoryModule || activeLeaderTab === 'PQC'"
           :loading="loading"
-          @click="getSubmissionList"
+          @click="refreshSubmissionList"
         >
           <Icon v-if="!loading" icon="ep:refresh" class="mr-5px" />
           刷新
@@ -3588,7 +3589,7 @@
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
     @withdrawn="refreshBatchApprovedSubmissions"
-    @rejected="getSubmissionList"
+    @rejected="refreshSubmissionList"
   />
 
   <ElectronicSignatureDialog
@@ -3601,10 +3602,19 @@
     :signature="reviewFields"
     :confirm-action="submitReview"
     :loading="reviewSubmitting"
-    :blocked="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed"
+    :blocked="reviewBlocked"
     :input-attrs="{ 'data-team-leader-review-signature-password': true }"
-    :input-disabled="reviewSubmitting || (reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed)"
+    :input-disabled="reviewSubmitting || reviewBlocked"
   >
+    <el-alert
+      v-if="reviewForm.problem"
+      type="error"
+      :closable="false"
+      show-icon
+      class="mb-12px"
+      data-team-leader-review-problem
+      :title="reviewForm.problem.message"
+    />
     <template v-if="(reviewDialogMode === 'WITHDRAWAL' || reviewDialogMode === 'CLOSE_WRONG_EMPLOYEE') && reviewEvent">
       <el-descriptions :column="2" border class="mb-12px">
         <el-descriptions-item label="生产订单">{{ reviewEvent.workOrderCode }}</el-descriptions-item>
@@ -3629,7 +3639,7 @@
         title="仅撤回这条报工的批准。系统将扣回这条报工计入的生产进度，保留原批准记录。一线生产修改并签名重提后，需要你重新审批。"
       />
     </template>
-    <el-form :model="reviewForm" label-width="92px">
+    <el-form :model="reviewForm" label-width="92px" :disabled="reviewSubmitting || reviewForm.problem?.blocked">
       <el-form-item v-if="reviewDialogMode === 'REVIEW'" label="判定结果">
         <el-select v-model="reviewForm.reviewStatus" data-team-leader-review-status>
           <el-option label="正确" value="APPROVED" />
@@ -3680,11 +3690,11 @@
         v-if="reviewDialogMode === 'APPROVAL'"
         v-model="reviewForm.clearanceConfirmed"
         class="float-left"
-        :disabled="reviewSubmitting"
+        :disabled="reviewSubmitting || reviewForm.problem?.blocked"
         data-team-leader-clearance-confirmed
       >已确认清场</el-checkbox>
       <el-button :disabled="pending" @click="reviewVisible = false">取消</el-button>
-      <el-button type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="confirm">{{
+      <el-button type="primary" :loading="reviewSubmitting" :disabled="reviewBlocked" data-team-leader-review-submit @click="confirm">{{
         reviewDialogSubmitText
       }}</el-button>
     </template>
@@ -4161,6 +4171,7 @@ import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
+import { submissionListProblem, submissionReviewProblem, type ReviewProblem } from './components/submissionReviewProblem'
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
 import ActiveOrderCompletionExceptions from './components/ActiveOrderCompletionExceptions.vue'
@@ -5196,7 +5207,7 @@ const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) => {
   return inApprovalRange(row) && isSubmissionHead(row) && canReviewSubmission(row)
 }
 const refreshBatchApprovedSubmissions = async () => {
-  await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
+  await Promise.all([refreshSubmissionList(), ...(isProductionLeader.value ? [handleRefreshActiveOrders()] : [])])
 }
 const resetBatchApproval = () => {
   pqcApprovalRange.value = ALL_PQC_RANGES
@@ -5398,9 +5409,12 @@ const submissionMultiFilterDefinitions = computed<ListMultiFilterDefinition[]>((
 const reviewForm = reactive({
   reviewStatus: 'APPROVED' as 'APPROVED' | 'REJECTED',
   reviewRemark: '',
+  problem: undefined as ReviewProblem | undefined,
   clearanceConfirmed: true,
   reviewSignaturePassword: ''
 })
+const reviewBlocked = computed(() => !!reviewForm.problem?.blocked ||
+  (reviewDialogMode.value === 'APPROVAL' && !reviewForm.clearanceConfirmed))
 
 const correctionForm = reactive({
   correctionMode: 'PRODUCTION' as 'PRODUCTION' | 'PQC',
@@ -8131,8 +8145,26 @@ const resolveSubmissionLossQuantityValue = (row: ProcessPoolTimelineEventVO) => 
     : readSubmissionPayloadValue(rootPayload, ['lossQuantity', 'SCRAP_QUANTITY'])
 }
 
-const resolveSubmissionLossQuantity = (row: ProcessPoolTimelineEventVO) =>
-  formatSubmissionQuantity(resolveSubmissionLossQuantityValue(row))
+// 配件与成品分别计量，同一配件的多个原因不重复计算数量。
+const submissionInputLossItems = (payload?: PqcSubmissionPayloadRecord): SubmissionStructuredItem[] => {
+  if (!Array.isArray(payload?.inputLosses)) return []
+  return payload.inputLosses.filter(isRecord).map((loss, index) => {
+    const unit = String(loss.unitName ?? '').trim() || '支'
+    return {
+      key: `input-loss-${index}`,
+      label: String(loss.materialName || loss.materialCode || '配件'),
+      valueText: loss.quantity == null ? '--' : `${loss.quantity} ${unit}`
+    }
+  })
+}
+
+const resolveSubmissionLossQuantity = (row: ProcessPoolTimelineEventVO) => {
+  const quantity = formatSubmissionQuantity(resolveSubmissionLossQuantityValue(row))
+  if (isPqcSubmissionRow(row)) return quantity
+  const inputs = submissionInputLossItems(resolvePqcPayloadPair(row).rootPayload)
+  if (!inputs.length) return quantity
+  return [`成品 ${quantity}`, ...inputs.map(item => `${item.label} ${item.valueText}`)].join('，')
+}
 
 const normalizeSubmissionArray = (value: unknown) => (Array.isArray(value) ? value : [])
 
@@ -8186,9 +8218,8 @@ const resolveSubmissionLossBreakdownItems = (
       }
     })
     .filter((item): item is SubmissionStructuredItem => Boolean(item))
-  if (details.length) {
-    return details
-  }
+  const inputs = submissionInputLossItems(rootPayload)
+  if (details.length) return [...details, ...inputs]
   const reasonName = readSubmissionPayloadValue(rootPayload, [
     'lossReasonNameSnapshot',
     'lossReasonCodeSnapshot'
@@ -8198,7 +8229,8 @@ const resolveSubmissionLossBreakdownItems = (
       key: 'production-loss',
       label: formatSubmissionText(reasonName, '损耗原因'),
       valueText: formatSubmissionQuantity(lossQuantity)
-    }
+    },
+    ...inputs
   ]
 }
 
@@ -8844,13 +8876,26 @@ const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
   try {
     await deleteTeamLeaderOrphanSubmission(row.id)
     ElMessage.success('报工记录已删除')
-    await getSubmissionList()
+    await refreshSubmissionList()
   } finally {
     deletingSubmissionId.value = undefined
   }
 }
 
 let submissionReadGeneration = 0
+// 依赖方需要原始失败信号来回滚筛选。仅在交互入口接住已由本列表展示的那一次读取异常。
+const displayedSubmissionFailures = new WeakSet<Error>()
+function consumeDisplayedSubmissionError(error: unknown) {
+  return error instanceof Error && displayedSubmissionFailures.delete(error)
+}
+function handleDisplayedSubmissionFailure(error: unknown) {
+  if (!consumeDisplayedSubmissionError(error)) throw error
+  return false
+}
+function refreshSubmissionList() {
+  return getSubmissionList().catch(handleDisplayedSubmissionFailure)
+}
+
 async function getSubmissionList() {
   clearApprovalSelection()
   const generation = ++submissionReadGeneration
@@ -8877,6 +8922,7 @@ async function getSubmissionList() {
     console.warn('[PQC_LIST] still_pending', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt })
   }, 30000)
   loadError.value = ''
+  let readCompleted = false
   try {
     const data = await getTeamLeaderSubmissionPage(params)
     if (!isCurrent()) {
@@ -8885,6 +8931,7 @@ async function getSubmissionList() {
     }
     const list = data.list || []
     await enrichSubmissionMaterialNames(list)
+    readCompleted = true
     if (!isCurrent()) return false
     submissionList.value = list
     if (activeLeaderTab.value === 'PQC' && pqcApprovalRange.value !== ALL_PQC_RANGES &&
@@ -8895,12 +8942,13 @@ async function getSubmissionList() {
     console.info('[PQC_LIST] success', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, rowCount: list.length, total: data.total || 0 })
     return true
   } catch (error) {
+    if (readCompleted) throw error
     console.error('[PQC_LIST] error', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, stale: !isCurrent() })
     if (!isCurrent()) return false
     submissionList.value = []
     submissionTotal.value = 0
-    loadError.value = `${listName}读取失败，${resolveErrorMessage(error, '提交列表读取失败')}`
-    ElMessage.error(loadError.value)
+    loadError.value = submissionListProblem(error, listName)
+    if (error instanceof Error) displayedSubmissionFailures.add(error)
     throw error
   } finally {
     window.clearTimeout(slowTimer)
@@ -8985,7 +9033,7 @@ const clearInitialSubmissionVisibleDefaultFilter = () => {
 }
 
 const applySubmissionMultiFilter = async () => {
-  await applySubmissionMultiFilterState()
+  await applySubmissionMultiFilterState().catch(handleDisplayedSubmissionFailure)
 }
 
 const resetSubmissionMultiFilter = async () => {
@@ -8997,7 +9045,7 @@ const resetSubmissionMultiFilter = async () => {
   submissionList.value = []
   submissionTotal.value = 0
   loadError.value = ''
-  await getSubmissionList()
+  await getSubmissionList().catch(handleDisplayedSubmissionFailure)
 }
 
 watch(() => route.query.workbenchTab, (tab) => {
@@ -9032,7 +9080,7 @@ watch(activePqcModuleTab, async (tab, previousTab) => {
     queryParams.pageNo = 1
     queryParams.submissionReviewStatus = tab === 'history' ? 'APPROVED' : undefined
     clearInitialSubmissionVisibleDefaultFilter()
-    await getSubmissionList()
+    await getSubmissionList().catch(handleDisplayedSubmissionFailure)
   }
 })
 
@@ -9042,7 +9090,7 @@ watch(activeProductionModuleTab, async (tab) => {
     queryParams.pageNo = 1
     queryParams.submissionReviewStatus = undefined
     clearInitialSubmissionVisibleDefaultFilter()
-    await getSubmissionList()
+    await getSubmissionList().catch(handleDisplayedSubmissionFailure)
   }
   if (tab === 'personnel' && activeLeaderTab.value === 'PRODUCTION') {
     await refreshProductionPersonnel()
@@ -9124,6 +9172,7 @@ const leaderReviewGuard = createFormalActionGuard(() => JSON.stringify([approval
 const resetLeaderReviewContext = () => {
   leaderReviewGuard.invalidate()
   reviewSubmitting.value = false
+  reviewForm.problem = undefined
   reviewForm.reviewSignaturePassword = ''
   reviewForm.clearanceConfirmed = true
 }
@@ -9233,14 +9282,15 @@ const requireProductionDisplayedReview = () => {
       context.eventId !== reviewEvent.value?.id || !context.payloadHash ||
       context.revisionId == null || context.reviewId == null || context.reviewRound == null ||
       !context.reviewStatus || context.allocationVersion == null) {
-    throw new Error('生产记录缺少复核上下文，请刷新后重新复核')
+    throw new Error('生产记录缺少复核信息，请刷新后重新复核')
   }
   return structuredClone(toRaw(context))
 }
 
 const submitReview = async () => {
   if (!requireWritableHandoff()) return
-  if (reviewSubmitting.value) return
+  if (reviewSubmitting.value || reviewForm.problem?.blocked) return
+  reviewForm.problem = undefined
   let isCurrent = leaderReviewGuard.capture()
   const mode = reviewDialogMode.value
   if (mode === 'APPROVAL' && !reviewForm.clearanceConfirmed) {
@@ -9254,7 +9304,7 @@ const submitReview = async () => {
     ElMessage.error('当前报工不能撤回批准，请刷新后核对')
     return
   }
-  const eventId = requirePositiveNumber(reviewEvent.value?.id, '工序池提交事件编号不能为空')
+  const eventId = requirePositiveNumber(reviewEvent.value?.id, '原记录信息不完整，请刷新后重新选择')
   const approvalEvent = approvalInvalidation.captureHandoffSourceSuccess('PROCESS_POOL_EVENT', eventId)
   if (mode !== 'CLOSE_WRONG_EMPLOYEE' && status === 'REJECTED' && !reviewForm.reviewRemark.trim()) {
     ElMessage.error(withdrawing ? '请填写撤回原因，说明需要修改的内容' : '退回复核必须填写复核说明')
@@ -9262,12 +9312,18 @@ const submitReview = async () => {
   }
   reviewSubmitting.value = true
   let writeCompleted = false
+  let awaitingReceipt = false
+  // 仅在签名前置校验已通过、写请求已发起后才可能丢失回执。
+  const waitForReceipt = <T,>(request: Promise<T>) => {
+    awaitingReceipt = true
+    return request
+  }
   try {
     const leaderType = resolveCurrentLeaderType()
     const reviewRemark = reviewForm.reviewRemark.trim() || undefined
     if (mode === 'APPROVAL') {
       const expectedReview = requireProductionDisplayedReview()
-      await approveTeamLeaderProductionReport({
+      await waitForReceipt(approveTeamLeaderProductionReport({
         eventId,
         leaderType: 'PRODUCTION',
         expectedReview,
@@ -9281,14 +9337,14 @@ const submitReview = async () => {
         }),
         reviewRemark,
         ...buildReviewSignaturePayload()
-      })
+      }))
     } else if (mode === 'CLOSE_WRONG_EMPLOYEE') {
       const expectedReview = requireProductionDisplayedReview()
       if (!reviewEvent.value || !canCloseWrongEmployeeReturn(reviewEvent.value) ||
           expectedReview.reviewStatus !== 'REJECTED' || !(expectedReview.reviewId > 0)) {
         throw new Error('原驳回记录已变化，请刷新后核对')
       }
-      const closed = await closeWrongEmployeeReturn({ eventId, expectedReview, ...buildReviewSignaturePayload() })
+      const closed = await waitForReceipt(closeWrongEmployeeReturn({ eventId, expectedReview, ...buildReviewSignaturePayload() }))
       if (closed !== true) throw new Error('未确认整改已结束，请刷新核对')
     } else if (mode === 'REJECTION' || withdrawing) {
       // 撤回追加一轮签名退回，保留原批准和本次查看的版本，避免撤回已变化的报工。
@@ -9297,25 +9353,26 @@ const submitReview = async () => {
         throw new Error('原批准记录已变化，请刷新后核对')
       }
       const reviewSignaturePayload = buildReviewSignaturePayload()
-      await reviewTeamLeaderSubmission({
+      await waitForReceipt(reviewTeamLeaderSubmission({
         leaderType: 'PRODUCTION',
         eventId,
         reviewStatus: 'REJECTED',
         expectedReview,
         reviewRemark,
         ...reviewSignaturePayload
-      })
+      }, { ignoreErrorMessage: true }))
     } else {
       const reviewSignaturePayload = buildReviewSignaturePayload()
-      await reviewTeamLeaderSubmission({
+      await waitForReceipt(reviewTeamLeaderSubmission({
         leaderType,
         eventId,
         reviewStatus: status,
         expectedReviews: reviewEvent.value?.expectedReviews,
         reviewRemark,
         ...reviewSignaturePayload
-      })
+      }, { ignoreErrorMessage: true }))
     }
+    awaitingReceipt = false
     writeCompleted = true
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
     if (!isCurrent()) return
@@ -9339,14 +9396,22 @@ const submitReview = async () => {
     }
   } catch (error) {
     if (!isCurrent()) return
-    const failureMessage = {
-      APPROVAL: writeCompleted ? '生产报工已批准，但列表刷新失败' : '生产报工批准失败',
-      WITHDRAWAL: writeCompleted ? '已撤回批准，但列表刷新失败' : '撤回批准失败',
-      CLOSE_WRONG_EMPLOYEE: writeCompleted ? '误报整改已结束，但列表刷新失败' : '结束误报整改失败',
-      REJECTION: writeCompleted ? '生产报工已驳回，但列表刷新失败' : '生产报工驳回失败',
-      REVIEW: writeCompleted ? '复核已提交，但列表刷新失败' : '复核提交失败'
+    if (awaitingReceipt) {
+      reviewForm.reviewSignaturePassword = ''
+      reviewForm.problem = submissionReviewProblem(error, {
+        action: withdrawing ? '撤回' : mode === 'CLOSE_WRONG_EMPLOYEE' ? '结束整改' : status === 'REJECTED' ? '驳回' : '批准',
+        production: productionLeader,
+        canReplayApproval: mode === 'APPROVAL',
+        record: reviewEvent.value
+      })
+    } else if (writeCompleted) {
+      // 列表读取失败已在页内常驻提示。只有其他更新失败需另行提醒。
+      const listFailureShown = error instanceof Error && displayedSubmissionFailures.delete(error)
+      reviewVisible.value = false
+      if (!listFailureShown) ElMessage.error('本次操作已生效，但列表更新失败。请刷新核对，勿重复提交。')
+    } else {
+      ElMessage.error(resolveErrorMessage(error, '未能核对原记录，尚未提交，请刷新后核对'))
     }
-    ElMessage.error(resolveErrorMessage(error, failureMessage[mode]))
   } finally {
     if (isCurrent()) reviewSubmitting.value = false
   }
@@ -10749,7 +10814,8 @@ const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) =>
     applied = true
     if (count > 0) outputRuleEvents.emit(MES_OUTPUT_RULES_RECALCULATED, id)
     await loadActiveOrders()
-    ElMessage.success(`已更新 ${count} 道工序的产出判定方式`)
+    if (count === 0) ElMessage.info('订单已采用当前产出判定规则，无需更新')
+    else ElMessage.success(`已更新 ${count} 道工序的产出判定方式`)
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
     ElMessage.error(resolveErrorMessage(error, applied ? '已重算，但列表刷新失败' : '重算产出进度失败'))
@@ -11221,7 +11287,7 @@ onMounted(() => {
       queryParams.leaderType = 'PRODUCTION'
       queryParams.submissionReviewStatus = undefined
       clearInitialSubmissionVisibleDefaultFilter()
-      getSubmissionList()
+      void getSubmissionList().catch(handleDisplayedSubmissionFailure)
     }
   } else {
     if (!showPqcModuleTabs.value || activePqcModuleTab.value === 'personnel') {
@@ -11233,7 +11299,7 @@ onMounted(() => {
       activePqcModuleTab.value === 'history'
     ) {
       clearInitialSubmissionVisibleDefaultFilter()
-      getSubmissionList()
+      void getSubmissionList().catch(handleDisplayedSubmissionFailure)
     }
   }
 })

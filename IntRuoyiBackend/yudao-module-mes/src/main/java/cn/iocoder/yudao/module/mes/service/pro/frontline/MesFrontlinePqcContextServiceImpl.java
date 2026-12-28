@@ -1384,6 +1384,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 .filter(Objects::nonNull)
                 .max(Integer::compareTo)
                 .orElse(0);
+        commonPackagingProcesses.sort((a, b) -> QaProcessDisplayName.compareCommon(
+                a.getQaProcessName(), a.getQaProcessId(), b.getQaProcessName(), b.getQaProcessId()));
         int nextSort = productMaxSort;
         for (MesFrontlinePqcProcessRespVO process : commonPackagingProcesses) {
             process.setQaProcessSort(++nextSort);
@@ -1635,6 +1637,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        // 与放行签署一致，先锁租户审批权限，再锁订单，避免并发评审刷新活跃订单时反向等待。
+        signatureService.lockPqcSigningAuthority();
         var first = commands.get(0);
         activeOrderMapper.selectByIdForUpdate(first.getActiveOrderId());
         // 整组在第一次写入前校验，同一工序内的检验总数均以提交前的订单记录为依据。

@@ -884,28 +884,36 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     private static Set<String> displayedLossMaterialCodes(MesTeamLeaderActiveOrderDetail detail) {
         if (detail.getFormalLossSummary() == null || "INVALID".equals(detail.getFormalLossSummary().getStatus())) return Set.of();
         Set<String> codes = new LinkedHashSet<>();
+        record LossReason(Long id, String code, String name) {}
         for (var source : detail.getFormalLossSummary().getSources()) {
+            // 一笔报工可按物料分别上报同一原因。只在当前事件内汇总，核对后再查领料单位。
+            Map<LossReason, BigDecimal> expected = new LinkedHashMap<>();
+            for (var reason : source.getLossDetails()) {
+                if (reason.getQuantity() == null || reason.getQuantity().signum() <= 0) continue;
+                expected.merge(new LossReason(reason.getReasonId(), reason.getReasonCode(), reason.getReasonName()),
+                        reason.getQuantity(), BigDecimal::add);
+            }
             for (var process : detail.getProcesses()) {
                 if (!Objects.equals(source.getRouteProcessId(), process.getRouteProcessId())
                         || !Objects.equals(source.getProcessId(), process.getProcessId())) continue;
                 for (var submission : process.getSubmissions()) {
                     if (submission.getEventId() == null || !submission.getEventId().toString().equals(source.getEventId())) continue;
-                    for (var reason : source.getLossDetails()) {
-                        if (reason.getQuantity() == null || reason.getQuantity().signum() <= 0) continue;
+                    for (var entry : expected.entrySet()) {
+                        var reason = entry.getKey();
                         Set<String> reasonCodes = new LinkedHashSet<>();
                         BigDecimal total = BigDecimal.ZERO;
                         for (var material : submission.getMaterials()) {
                             for (var loss : material.getLossDetails()) {
-                                if (!Objects.equals(reason.getReasonId(), loss.getReasonId())
-                                        || !Objects.equals(reason.getReasonCode(), loss.getReasonCode())
-                                        || !Objects.equals(reason.getReasonName(), loss.getReasonName())
+                                if (!Objects.equals(reason.id(), loss.getReasonId())
+                                        || !Objects.equals(reason.code(), loss.getReasonCode())
+                                        || !Objects.equals(reason.name(), loss.getReasonName())
                                         || loss.getQuantity() == null || loss.getQuantity().signum() < 0) continue;
                                 total = total.add(loss.getQuantity());
                                 String code = trimToNull(material.getMaterialCode());
                                 if (code != null) reasonCodes.add(code);
                             }
                         }
-                        if (total.compareTo(reason.getQuantity()) == 0) codes.addAll(reasonCodes);
+                        if (total.compareTo(entry.getValue()) == 0) codes.addAll(reasonCodes);
                     }
                 }
             }
@@ -1341,8 +1349,10 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                         Comparator.nullsLast(Long::compareTo))
                 .thenComparing(PqcSubmissionAccumulator::firstTaskId,
                         Comparator.nullsLast(Long::compareTo)));
-        commonPackagingProcesses.sort(Comparator
-                .comparing(PqcSubmissionAccumulator::firstTaskId,
+        Comparator<PqcSubmissionAccumulator> packagingOrder = (a, b) -> QaProcessDisplayName.compareCommon(
+                a.qaProcessDisplayName, a.qaProcessId(), b.qaProcessDisplayName, b.qaProcessId());
+        commonPackagingProcesses.sort(packagingOrder
+                .thenComparing(PqcSubmissionAccumulator::firstTaskId,
                         Comparator.nullsLast(Long::compareTo))
                 .thenComparingInt(submission -> requireQaProcessSort(submission, activeOrderId))
                 .thenComparing(PqcSubmissionAccumulator::qaProcessId,
@@ -1628,6 +1638,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setMaterialId(material.materialId())
                 .setMaterialCode(material.materialCode())
                 .setMaterialName(material.materialName())
+                .setBalanceClass(material.balanceClass())
+                .setBalanceUnit(material.inputUnitName())
+                .setBomQuantity(material.bomQuantity())
                 .setMaterialSpecification(material.materialSpecification())
                 .setBatchCodes(List.copyOf(material.batchCodes()))
                 .setRequestedQuantity(material.requestedQuantity())
@@ -2116,7 +2129,16 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     || originalPayload.get("lossQuantity") == null) {
                 throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
             }
+            var inputLosses = originalPayload.get("inputLosses");
+            var inputLossReasons = originalPayload.get("inputLossReasons");
             submissions.add(new MesTeamLeaderActiveOrderDetail.SubmissionDetail()
+                    .setInputLossReasons(inputLossReasons == null ? List.of() : JsonUtils.parseArray(
+                            JsonUtils.toJsonString(inputLossReasons),
+                            cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.Reason.class))
+                    .setInputLosses(inputLosses == null ? List.of() :
+                            JsonUtils.parseArray(
+                                    JsonUtils.toJsonString(inputLosses),
+                                    cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.class))
                     .setEventId(row.getEventId())
                     .setOriginalBusinessIdentityJson(new MesSubmissionBusinessIdentityReader(eventMapper, businessReviewMapper).read(row.getEventId(), row.getReviewerSignatureId()))
                     .setSubmittedQuantity(row.getSubmittedQuantity())

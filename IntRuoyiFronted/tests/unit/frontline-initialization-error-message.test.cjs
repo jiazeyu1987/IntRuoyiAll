@@ -24,9 +24,23 @@ const { toChineseErrorMessage } = loadMessages('../../src/utils/errorMessage.ts'
 })
 const context = { toChineseErrorMessage }
 vm.runInNewContext(ts.transpileModule(source.slice(start, end) +
-  '\nglobalThis.resolve = resolveErrorMessage', {
+  '\nglobalThis.resolve = resolveErrorMessage\nglobalThis.receiptError = productionReceiptErrorMessage', {
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
 }).outputText, context)
+
+test('报工异常和回执查询分开说明，不能把查无回执说成失败或允许重报', () => {
+  const message = context.receiptError({ msg: '系统异常' }, { message: '尚未查到有效报工回执。' })
+  assert.match(message, /待核实.*禁止重复提交.*系统处理报工时出现异常.*尚未查到有效报工回执。请点击“核对原报工”/)
+  assert.match(message, /订单、工序和提交时间.*管理员/)
+  assert.doesNotMatch(message, /系统未返回具体原因|报工失败|重新提交|。。/)
+  assert.equal(message.split('组长').length, 2)
+})
+
+test('报工具体原因保留，查询服务异常不误称没有报工记录', () => {
+  const message = context.receiptError({ msg: '报工状态已变化' }, { response: { data: { msg: '操作失败，系统异常！' } } })
+  assert.match(message, /报工状态已变化.*系统查询报工记录时出现异常/)
+  assert.doesNotMatch(message, /查无记录|尚未查到|重新提交/)
+})
 
 test('initialization system errors say loading failed; submission errors retain their context', () => {
   for (const error of [{ message: '系统异常' }, { response: { data: { msg: '操作失败，系统异常！' } } }]) {

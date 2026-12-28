@@ -428,10 +428,18 @@ export const EDHR_HASH_STATUS_TAG_TYPE_MAP: Record<EdhrHashVerificationStatus, s
 }
 
 export const saveEdhrFieldChanges = async (data: EdhrFieldChangeSaveReqVO) => {
-  return await request.put<EdhrFieldChangeSaveRespVO>({
-    url: '/mes/pro/batch-record-execution/field-audit/save-changes',
-    data
-  })
+  try {
+    return await request.put<EdhrFieldChangeSaveRespVO>({
+      url: '/mes/pro/batch-record-execution/field-audit/save-changes',
+      data,
+      ignoreErrorMessage: true // 草稿在表单内提示，签署变更在签名弹窗内提示。
+    })
+  } catch (error) {
+    if (String((error as { code?: unknown })?.code) === '1040750235') {
+      throw new Error('原字段值与当前记录不一致，变更未保存。请保留填写内容，刷新后核对原记录再修改。', { cause: error })
+    }
+    throw error
+  }
 }
 
 export const getEdhrFieldAuditPage = async (params: EdhrFieldAuditPageReqVO) => {

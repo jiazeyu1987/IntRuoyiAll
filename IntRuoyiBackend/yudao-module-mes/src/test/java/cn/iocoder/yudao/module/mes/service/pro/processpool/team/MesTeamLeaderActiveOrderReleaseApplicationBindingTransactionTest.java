@@ -3,9 +3,12 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import org.h2.jdbcx.JdbcDataSource;
@@ -31,6 +34,15 @@ import static org.mockito.Mockito.*;
 
 /** Real Spring transaction boundary and isolated H2 writes; no external database. */
 class MesTeamLeaderActiveOrderReleaseApplicationBindingTransactionTest {
+
+    @org.junit.jupiter.api.Test
+    void completionUsesReadCommittedWithoutChangingTheCallerIsolation() {
+        Fixture f = new Fixture(false, false, false);
+        assertNull(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+        f.invoke(false);
+        assertEquals(java.sql.Connection.TRANSACTION_READ_COMMITTED, f.bindingIsolation);
+        assertNull(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -121,6 +133,7 @@ class MesTeamLeaderActiveOrderReleaseApplicationBindingTransactionTest {
                 mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper.class);
         final List<GxpAuditCommand> audits = new ArrayList<>();
         final AtomicInteger bindingAttempts = new AtomicInteger();
+        Integer bindingIsolation;
         final AtomicInteger auditCalls = new AtomicInteger();
 
         Fixture(boolean bound, boolean stale, boolean auditFails) {
@@ -155,6 +168,7 @@ class MesTeamLeaderActiveOrderReleaseApplicationBindingTransactionTest {
             var applications = mock(MesProcessPoolActiveOrderReleaseApplicationMapper.class);
             when(applications.bindP3BatchExecution(any(), any(), any())).thenAnswer(invocation -> {
                 assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+                bindingIsolation = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
                 bindingAttempts.incrementAndGet();
                 return jdbc.update("UPDATE application SET batch_execution_id=?, version=version+1 WHERE id=? AND version=? AND batch_execution_id IS NULL AND application_status='PQC_RELEASE_PENDING'",
                         invocation.getArgument(2), invocation.getArgument(0), invocation.getArgument(1));
@@ -174,6 +188,11 @@ class MesTeamLeaderActiveOrderReleaseApplicationBindingTransactionTest {
                     mock(MesTeamLeaderActiveOrderCompletionService.class), receipts, batches, applications,
                     mock(MesTeamLeaderActiveOrderCompletionBatchExecutionService.class), origins);
             { org.springframework.test.util.ReflectionTestUtils.setField(target, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
+            var orders = mock(MesProcessPoolActiveOrderMapper.class);
+            when(orders.selectByIdForUpdate(10L)).thenReturn(
+                    MesProcessPoolActiveOrderDO.builder().id(10L).leaderUserId(20L).build());
+            ReflectionTestUtils.setField(target, "activeOrderMapper", orders);
+            ReflectionTestUtils.setField(target, "affectedStates", mock(MesReleaseAffectedStateCollector.class));
             ReflectionTestUtils.setField(target, "gxpAuditService", audit);
             if (missingPolicy) {
                 var realAudit = new cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditServiceImpl();

@@ -240,6 +240,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private final MesProWorkOrderService workOrderService;
     private final MesProWorkOrderMapper workOrderMapper;
     private final MesMdItemMapper itemMapper;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper balanceUnits;
     private final MesProcessPoolTeamMaintenanceAuditMapper auditMapper;
     private final MesProScheduleOrderMapper scheduleOrderMapper;
     private final MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
@@ -2065,7 +2067,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 throw invalidParamException("{}：原工序快照与订单不一致", process.getProcessName());
             }
             String previousMode = config.getString(MesOutputCompletionRule.MODE);
-            if (!groupedOutput && mode.equals(previousMode)) continue;
+            if (!groupedOutput && mode.equals(previousMode)) {
+                alreadyFrozen = true;
+                continue;
+            }
             MesRouteMaterialGroups.validateSnapshot(config, frozen);
             if (groupedOutput && config.get(MesRouteMaterialGroups.OUTPUT) != null) {
                 requireSameFrozenOutputGroups(config, rule, frozen.getProcessNameSnapshot());
@@ -5500,6 +5505,32 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             MesRouteMaterialGroups.freeze(routeMaterials, snapshot, routeVersion.getId(), activeOrder.getWorkOrderId(),
                     process.getProcessName(), pending, productSpecification, itemMapper::selectListByIds,
                     () -> simulationMaterialListMapper.selectListByWorkOrderId(activeOrder.getWorkOrderId()));
+        }
+        var inputIds = snapshot.getJSONArray("inputMaterialIds").toJavaList(Long.class);
+        snapshot.put("inputBalanceClasses", cn.iocoder.yudao.module.mes.service.pro.route.InputBalanceClasses
+                .read(routeMaterials, inputIds));
+        if (!inputIds.isEmpty()) {
+            Map<String, String> units = new LinkedHashMap<>();
+            for (var item : itemMapper.selectListByIds(inputIds)) {
+                var unit = item.getUnitMeasureId() == null ? null : balanceUnits.selectById(item.getUnitMeasureId());
+                if (unit != null && unit.getName() != null) units.put(item.getId().toString(), unit.getName());
+            }
+            snapshot.put("inputUnits", units);
+            var work = workOrderMapper.selectById(activeOrder.getWorkOrderId());
+            Map<String, BigDecimal> perProduct = new LinkedHashMap<>();
+            if (work != null && work.getQuantity() != null && work.getQuantity().signum() > 0) {
+                var rows = workOrderBomMapper.selectListByWorkOrderId(work.getId());
+                for (Long id : inputIds) {
+                    var matches = rows.stream().filter(row -> id.equals(row.getItemId())).toList();
+                    if (matches.size() != 1) continue;
+                    var quantity = matches.get(0).getQuantity();
+                    if (quantity != null && quantity.signum() > 0) {
+                        perProduct.put(id.toString(), quantity.divide(work.getQuantity(), 12,
+                                java.math.RoundingMode.HALF_UP).stripTrailingZeros());
+                    }
+                }
+            }
+            snapshot.put("inputBomQuantities", perProduct);
         }
         String outputMode = MesOutputCompletionRule.mode(routeMaterials);
         if (MesOutputCompletionRule.ANY.equals(outputMode)) {

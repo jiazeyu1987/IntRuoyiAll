@@ -6,6 +6,7 @@
   >
     <template #table>
       <el-alert v-if="unitSource" :title="unitSource.message"
+        :description="unitSource.status === 'AVAILABLE' ? undefined : '未找到领料单位的物料损耗默认按“支”显示。单位冲突会单独标明。'"
         :type="unitSource.status === 'AVAILABLE' ? 'info' : 'warning'" :closable="false" show-icon />
       <el-table :data="lossRows" :empty-text="emptyText" data-user-table-column-explicit border stripe>
         <el-table-column label="工序" prop="processName" min-width="150" />

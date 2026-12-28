@@ -2,7 +2,8 @@
 type CompletionException = { code: string; message: string }
 
 function withProcess(name: string | undefined, reason: string) {
-  const label = name?.replace(/编码|编号|[^\p{Script=Han}]/gu, '')
+  // “组装Ⅰ工序”和“组装Ⅱ工序”是不同工序，名称中的罗马数字属于正式名称。
+  const label = name?.replace(/编码|编号|[^\p{Script=Han}Ⅰ-Ⅻ]/gu, '')
   return label ? `${label}：${reason}` : reason
 }
 
@@ -77,7 +78,7 @@ export function formatCompletionException({ code, message }: CompletionException
     )
     .replace('当前有个报工被修改，无法完工。请驳回或者批准此项修改', '报工修改还在等待审核，请先审核这次修改。')
     .replace(/<[^>]*>/g, '')
-    .replace(/编码|编号|[^\p{Script=Han}“”，。：；、！？（）]/gu, '')
+    .replace(/编码|编号|[^\p{Script=Han}Ⅰ-Ⅻ“”，。：；、！？（）]/gu, '')
     .replace(/（）/g, '')
   return /\p{Script=Han}/u.test(reason) ? reason : '无法识别异常原因，请联系管理员核实。'
 }

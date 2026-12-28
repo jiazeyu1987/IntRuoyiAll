@@ -1,7 +1,7 @@
 import type { CatalogDirectory, CatalogNode } from '@/api/dcc/registrationCertificate/catalog'
 
 export const root: CatalogNode = { id: 0, parentId: 0, depth: 0, name: '全部产品' }
-export const levelNames = ['全部产品', '来源', '一级类别', '二级类别', '产品']
+export const levelNames = ['全部产品', '', '产品类别Ⅰ', '产品类别Ⅱ', '产品']
 export const nodeLabel = (node: CatalogNode) =>
   [node.productSequence, node.name].filter(Boolean).join(' ')
 

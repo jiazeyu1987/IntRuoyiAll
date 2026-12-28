@@ -1,35 +1,186 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript')
-const { ref, reactive, computed, watch } = require('vue')
-const deferred = () => { let resolve, reject; const promise = new Promise((a,b)=>{resolve=a;reject=b}); return {promise,resolve,reject} }
-const tick = async () => { for(let i=0;i<8;i++) await Promise.resolve() }
-function execute(relative, names, context, exports) {
- const text=fs.readFileSync(path.resolve(__dirname,'../..',relative),'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
- const file=ts.createSourceFile('component.ts',text,ts.ScriptTarget.Latest,true)
- const selected=file.statements.filter(s=>ts.isVariableStatement(s)?s.declarationList.declarations.some(d=>names.includes(d.name.getText(file))):ts.isExpressionStatement(s)&&((names[0].endsWith('DialogVisible')&&s.getText(file).startsWith('watch(')&&s.getText(file).includes(names[0]))||s.getText(file).startsWith('onBeforeUnmount(')))
- const unmount=[];Object.assign(context,{ref,reactive,computed,watch,onBeforeUnmount:fn=>unmount.push(fn)})
- const script=selected.map(s=>s.getText(file)).join('\n')+'\nglobalThis.api={'+exports.join(',')+'}'
- vm.runInNewContext(ts.transpileModule(script,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.None}}).outputText,context)
- return {...context.api,unmount:()=>unmount.forEach(fn=>fn())}
+const fs = require('node:fs')
+const path = require('node:path')
+const ts = require('typescript')
+const { ref, reactive, watch } = require('vue')
+const { parse } = require('vue/compiler-sfc')
+const page = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/production-release/PqcProductionReleasePage.vue'), 'utf8')
+const file = ts.createSourceFile('page.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
+
+const names = new Set([
+  'releaseDialogVisible', 'releaseSubmitting', 'releaseError', 'selectedRow', 'releaseResult',
+  'releaseOutcomeUncertain', 'releaseRequestOwner', 'releaseIdempotencyKeys', 'releaseRequestStates',
+  'releaseDialogGeneration', 'pqcReleaseRouteGeneration', 'captureReleaseContext', 'openReleaseDialog',
+  'resetReleaseDialog', 'getOrCreateReleaseIdempotencyKey', 'assertReleasedReceipt', 'applyReleaseSuccess',
+  'recoverUncertainRelease', 'submitRelease', 'releaseForm', 'releaseRequestScopeKey', 'freezeReleaseRequest',
+  'isExactPositiveId', 'isFormalSignedTime', 'requirePqcReleaseAuthority', 'confirmReleasedReceipt',
+  'confirmedReleaseRejection', 'isReleaseTransportTimeout', 'pqcReleasePayloadHash', 'signedDecisionHash',
+  'invalidatePqcReleasePage', 'selectionNavigationGeneration', 'selectionNavigationPending',
+  'listRequestSequence', 'loading', 'loadError', 'list', 'total', 'pendingCount', 'clearOrderDetail',
+  'detailRequestSequence', 'detailVisible', 'detailLoading', 'detailError', 'detailRow', 'detailApplicationId',
+  'detailReadOnly', 'rejectedDecision', 'orderDetail', 'getList', 'queryParams'
+])
+const statements = file.statements.filter(s => ts.isVariableStatement(s)
+  ? s.declarationList.declarations.some(d => names.has(d.name.getText(file)))
+  : /^(if \(!releaseRequestOwner\.pqcReleaseRequests|watch\(releaseDialogVisible,|onBeforeUnmount\(invalidatePqcReleasePage)/.test(s.getText(file)))
+const code = ts.transpileModule(statements.map(s => s.getText(file)).join('\n'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }
+}).outputText
+
+function harness() {
+  const messages = [], writes = [], reads = [], refreshes = [], events = []
+  let unmount
+  const queue = collection => request => {
+    const pending = Promise.withResolvers()
+    collection.push({ request, ...pending })
+    return pending.promise
+  }
+  const context = {
+    ref, reactive, watch, onBeforeUnmount: fn => { unmount = fn },
+    approvalInvalidation: {
+      syncSession: () => ({ key: 'session', loginUserId: '7' }),
+      isCurrent: key => key === 'session', captureEdhrSuccess: event => event,
+      publishEdhrSuccess: event => events.push(event)
+    },
+    route: { fullPath: '/pqc', query: {} }, CryptoJS: require('crypto-js'),
+    releaseFields: { capture: () => ({}) }, createSecureUuid: () => 'sample',
+    activeView: ref('PENDING'), PQC_RELEASE_VIEW_PENDING: 'PENDING', PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED',
+    message: { success: text => messages.push(text), warning: text => messages.push(text), error: text => messages.push(text) },
+    approvePqcProductionRelease: queue(writes), getPqcProductionRelease: queue(reads),
+    getPqcProductionReleasePage: queue(refreshes), resolveErrorMessage: error => error.message
+  }
+  const api = Function(...Object.keys(context), code + '\nreturn {' + [...names].join(',') + '}')(...Object.values(context))
+  const open = id => {
+    api.openReleaseDialog({ applicationId: id, pqcReleaseWorkTaskId: '2' + id, version: 1 })
+    api.releaseForm.signaturePassword = 'sample'
+  }
+  const submit = async id => {
+    open(id)
+    const done = api.submitRelease()
+    await new Promise(resolve => setImmediate(resolve))
+    const write = writes.at(-1)
+    assert.equal(write?.request.applicationId, id, api.releaseError.value)
+    const frozen = [...api.releaseRequestOwner.pqcReleaseRequests.requests.values()].find(r => r.applicationId === id)
+    assert.ok(frozen)
+    assert.equal('signaturePassword' in frozen, false)
+    const receipt = { applicationId: id, pqcReleaseWorkTaskId: '2' + id, decision: 'APPROVE',
+      status: 'REPORT_UPLOAD_PENDING', version: 3, batchExecutionId: '4' + id, signatureId: '5' + id,
+      decidedBy: '7', decidedAt: 1791232971334, sourceSnapshotHash: 'a'.repeat(64),
+      decisionIdempotencyKey: write.request.idempotencyKey, decisionPayloadHash: frozen.payloadHash }
+    return { done, write, receipt }
+  }
+  return { ...api, open, submit, unmount, messages, events, writes, reads, refreshes }
 }
 
-const row=id=>({applicationId:id,pqcReleaseWorkTaskId:'task'+id,version:1})
-const receipt=id=>({applicationId:id,decision:'APPROVE',status:'REPORT_UPLOAD_PENDING',batchExecutionId:'batch'+id,signatureId:'sig'})
-function harness(overrides={}) {
- const messages=[]
- const context={message:{error:x=>messages.push(x),success:x=>messages.push(x),warning:x=>messages.push(x)},crypto:{randomUUID:()=> 'key'},activeView:ref('PENDING'),queryParams:reactive({pageNo:1}),getList:async()=>{},getPqcProductionRelease:async id=>receipt(id),approvePqcProductionRelease:async data=>receipt(data.applicationId),resolveErrorMessage:(e,d)=>e?.message||d,PQC_RELEASE_VIEW_CONCESSION_RELEASED:'CONCESSION',PQC_RELEASE_VIEW_RELEASED:'RELEASED',PQC_RELEASE_VIEW_REWORKED:'REWORKED',PQC_RELEASE_VIEW_VOIDED:'VOIDED',...overrides}
- const names=['releaseDialogVisible','releaseSubmitting','releaseError','selectedRow','releaseResult','releaseOutcomeUncertain','releaseIdempotencyKeys','releaseDialogGeneration','pqcReleaseRouteGeneration','captureReleaseContext','openReleaseDialog','resetReleaseDialog','getOrCreateReleaseIdempotencyKey','isDefinitiveReleaseBusinessFailure','assertReleasedReceipt','applyReleaseSuccess','recoverUncertainRelease','submitRelease','releaseForm']
- const h=execute('src/views/mes/pro/production-release/PqcProductionReleasePage.vue',names,context,names.filter(n=>!['releaseDialogGeneration','pqcReleaseRouteGeneration','captureReleaseContext'].includes(n)))
- const open=id=>{h.openReleaseDialog(row(id));Object.assign(h.releaseForm,{signaturePassword:'p',udiControlDocumentNo:'udi',approvalOpinion:id})}
- return {...h,open,messages,context}
-}
-for(const same of [false,true]) test(`PQC old success cannot complete ${same?'reopened same':'different'} order`,async()=>{const d=deferred();const h=harness({approvePqcProductionRelease:()=>d.promise});h.open('A');const a=h.submitRelease();h.releaseDialogVisible.value=false;h.open(same?'A':'B');d.resolve(receipt('A'));await a;assert.equal(h.releaseResult.value,undefined);assert.equal(h.releaseForm.signaturePassword,'p');assert.equal(h.messages.length,0)})
-test('PQC old error/finally do not clear current submitting state',async()=>{const a=deferred(),b=deferred();let n=0;const h=harness({approvePqcProductionRelease:()=>++n===1?a.promise:b.promise});h.open('A');const p=h.submitRelease();h.releaseDialogVisible.value=false;h.open('B');const q=h.submitRelease();a.reject({code:10,message:'old failure'});await p;assert.equal(h.releaseError.value,'');assert.equal(h.releaseSubmitting.value,true);b.resolve(receipt('B'));await q;assert.equal(h.releaseResult.value.applicationId,'B')})
-test('PQC late recovery cannot replace current dialog',async()=>{const read=deferred();const h=harness({approvePqcProductionRelease:async()=>{throw Error('network')},getPqcProductionRelease:()=>read.promise});h.open('A');const p=h.submitRelease();await tick();h.releaseDialogVisible.value=false;h.open('B');read.resolve(receipt('A'));await p;assert.equal(h.releaseResult.value,undefined);assert.equal(h.releaseForm.signaturePassword,'p')})
-test('PQC current failure remains visible and ordinary success works',async()=>{const h=harness({approvePqcProductionRelease:async()=>{throw {code:10,message:'current failure'}}});h.open('A');await h.submitRelease();assert.equal(h.releaseError.value,'current failure');assert.equal(h.releaseSubmitting.value,false);const ok=harness();ok.open('A');await ok.submitRelease();assert.equal(ok.releaseResult.value.applicationId,'A')})
-test('PQC unmount invalidates success',async()=>{const d=deferred();const h=harness({approvePqcProductionRelease:()=>d.promise});h.open('A');const p=h.submitRelease();h.unmount();d.resolve(receipt('A'));await p;assert.equal(h.releaseResult.value,undefined);assert.equal(h.messages.length,0)})
-test('PQC late list refresh cannot announce old completion',async()=>{const d=deferred();const h=harness({getList:()=>d.promise});h.open('A');const p=h.submitRelease();await tick();h.releaseDialogVisible.value=false;h.open('B');d.resolve();await p;assert.equal(h.messages.length,0);assert.equal(h.releaseResult.value,undefined)})
+for (const same of [false, true]) test('生产放行旧成功回执不覆盖' + (same ? '同单重开' : '新单'), async () => {
+  const h = harness()
+  const old = await h.submit('1')
+  h.releaseDialogVisible.value = false
+  h.open(same ? '1' : '2')
+  if (same) {
+    await h.submitRelease()
+    assert.equal(h.writes.length, 1)
+    assert.equal(h.releaseOutcomeUncertain.value, true)
+  }
+  old.write.resolve(old.receipt)
+  await old.done
+  assert.equal(h.releaseResult.value, undefined)
+  assert.equal(h.releaseForm.signaturePassword, 'sample')
+  assert.equal(h.messages.length, 0)
+  assert.deepEqual(h.events.map(e => e.sourceTaskId), ['21'])
+})
 
-test('PQC late recovery failure cannot mark new session uncertain',async()=>{const d=deferred();const h=harness({approvePqcProductionRelease:async()=>{throw Error('network')},getPqcProductionRelease:()=>d.promise});h.open('A');const p=h.submitRelease();await tick();h.releaseDialogVisible.value=false;h.open('B');d.reject(Error('old read'));await p;assert.equal(h.releaseError.value,'');assert.equal(h.releaseOutcomeUncertain.value,false);assert.equal(h.messages.length,0)})
-test('PQC actual list query discards closed dialog result and failure',async()=>{for(const fails of [false,true]){const d=deferred();let current=true;const context={loading:ref(false),loadError:ref(''),list:ref(['new']),total:ref(1),queryParams:reactive({pageNo:1,pageSize:10,workOrderCode:'',batchCode:''}),activeView:ref('PENDING'),getPqcProductionReleasePage:()=>d.promise,resolveErrorMessage:e=>e.message};const h=execute('src/views/mes/pro/production-release/PqcProductionReleasePage.vue',['getList','listRequestSequence'],context,['getList']);const p=h.getList(()=>current);current=false;fails?d.reject(Error('old')):d.resolve({list:['old'],total:2});await p;assert.equal(context.list.value[0],'new');assert.equal(context.loadError.value,'')}})
+test('旧报错不会解除新单提交锁', async () => {
+  const h = harness()
+  const first = await h.submit('1')
+  h.releaseDialogVisible.value = false
+  const second = await h.submit('2')
+  first.write.reject(Error('old'))
+  await first.done
+  assert.equal(h.releaseError.value, '')
+  assert.equal(h.releaseSubmitting.value, true)
+  second.write.resolve(second.receipt)
+  await new Promise(resolve => setImmediate(resolve))
+  h.refreshes[0].resolve({ list: [], total: 0 })
+  await second.done
+  assert.equal(h.releaseResult.value.applicationId, '2')
+})
+
+for (const fails of [false, true]) test('生产放行超时后旧单回查不影响新单，查询' + (fails ? '失败' : '成功'), async () => {
+  const h = harness()
+  const old = await h.submit('1')
+  old.write.reject({ isAxiosError: true, request: {}, code: 'ETIMEDOUT' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.reads[0].request, '1')
+  h.releaseDialogVisible.value = false
+  h.open('2')
+  if (fails) h.reads[0].reject(Error('late'))
+  else h.reads[0].resolve(old.receipt)
+  await old.done
+  assert.equal(h.releaseResult.value, undefined)
+  assert.equal(h.releaseForm.signaturePassword, 'sample')
+  assert.equal(h.releaseError.value, '')
+  assert.equal(h.releaseOutcomeUncertain.value, false)
+  assert.equal(h.messages.length, 0)
+  assert.equal(h.events.length, fails ? 0 : 1)
+})
+
+test('当前失败可见且阻止重复提交，正常放行只提示一次', async () => {
+  const h = harness()
+  const first = await h.submit('1')
+  first.write.reject(Error('current failure'))
+  await first.done
+  assert.match(h.releaseError.value, /current failure/)
+  assert.equal(h.releaseSubmitting.value, false)
+  await h.submitRelease()
+  assert.equal(h.writes.length, 1)
+  const second = await h.submit('2')
+  second.write.resolve(second.receipt)
+  await new Promise(resolve => setImmediate(resolve))
+  h.refreshes[0].resolve({ list: [], total: 0 })
+  await second.done
+  assert.equal(h.releaseResult.value.applicationId, '2')
+  assert.deepEqual(h.messages, ['生产放行完成'])
+})
+
+test('生产放行卸载后不显示旧结果', async () => {
+  const h = harness()
+  const old = await h.submit('1')
+  h.unmount()
+  old.write.resolve(old.receipt)
+  await old.done
+  assert.equal(h.releaseResult.value, undefined)
+  assert.equal(h.messages.length, 0)
+  assert.equal(h.refreshes.length, 0)
+})
+
+test('旧放行列表刷新不能在新单重复提示成功或覆盖结果', async () => {
+  const h = harness()
+  const old = await h.submit('1')
+  old.write.resolve(old.receipt)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(h.messages, ['生产放行完成'])
+  h.releaseDialogVisible.value = false
+  h.open('2')
+  h.refreshes[0].resolve({ list: ['old'], total: 1 })
+  await old.done
+  assert.deepEqual(h.messages, ['生产放行完成'])
+  assert.equal(h.releaseResult.value, undefined)
+  assert.deepEqual(h.list.value, [])
+})
+
+test('生产放行列表丢弃过期成功和失败响应', async () => {
+  for (const fails of [false, true]) {
+    const h = harness()
+    h.list.value = ['new']
+    let current = true
+    const pending = h.getList(() => current)
+    current = false
+    if (fails) h.refreshes[0].reject(Error('old'))
+    else h.refreshes[0].resolve({ list: ['old'], total: 2 })
+    await pending
+    assert.deepEqual(h.list.value, ['new'])
+    assert.equal(h.loadError.value, '')
+  }
+})

@@ -35,6 +35,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private String productSpecification;
     private LocalDateTime erpCreateTime;
     private String routeName;
+    private boolean completionPickSnapshotPresent;
     private List<InputMaterialDetail> inputMaterialUsages;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.ReviewPickTrace reviewPickTrace;
@@ -89,6 +90,9 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     @Data
     @Accessors(chain = true)
     public static class InputMaterialDetail {
+        private String balanceClass;
+        private String balanceUnit;
+        private BigDecimal bomQuantity;
         private Long materialId;
         private String materialCode;
         private String materialName;
@@ -142,6 +146,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     @Data
     @Accessors(chain = true)
     public static class SubmissionDetail {
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss> inputLosses;
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.Reason> inputLossReasons;
         private List<LossDetail> lossDetails = List.of();
         private Long eventId;
         private String originalBusinessIdentityJson;

@@ -33,7 +33,7 @@ export function useWorkflowInteractionLog(scope: WorkflowLogScope | (() => Workf
     } finally { saving.value-- }
   }
   const blocked = (reason='页面校验未通过') => {
-    const detail=reason.replace(/\s+/g,' ').replace(/\d{5,}/g,'某编号').trim().slice(0,60)
+    const detail=actionLabel(reason.replace(/\s+/g,' ').replace(/\d{5,}/g,'某编号').replace(/[；;]/g,'，'),60)
     if(installed)void record('BLOCKED',detail || '页面校验未通过')
   }
   const isVisible = (element: HTMLElement) => element.isConnected && element.getClientRects().length>0
@@ -44,7 +44,7 @@ export function useWorkflowInteractionLog(scope: WorkflowLogScope | (() => Workf
     return false
   }
   // Titles and button labels describe the action; never collect input values or dialog body text.
-  const actionLabel = (text?: string | null) => text?.replace(/[^\p{Script=Han}A-Za-z0-9（）()：:、，。/＋+·\s-]/gu,'').trim().slice(0,50)
+  const actionLabel = (text?: string | null, limit = 50) => text?.replace(/[^\p{Script=Han}A-Za-z0-9（）()：:、，。/＋+·\s-]/gu,'').trim().slice(0,limit)
   const cancel = async (dialog?: HTMLElement) => {
     const session=currentSession()
     const action=actionLabel(dialog?.querySelector?.('.el-dialog__title,.el-message-box__title,.el-drawer__title,h3')?.textContent)
@@ -98,7 +98,8 @@ export function useWorkflowInteractionLog(scope: WorkflowLogScope | (() => Workf
   const observer=new MutationObserver(records=>{
     const toast=records.flatMap(r=>Array.from(r.addedNodes)).flatMap(node=>node instanceof Element
       ? [ ...(node.matches('.el-message--error,.el-notification--error,.el-message--warning,.el-notification--warning')?[node]:[]),
-          ...Array.from(node.querySelectorAll('.el-message--error,.el-notification--error,.el-message--warning,.el-notification--warning')) ] : [])[0]
+          ...Array.from(node.querySelectorAll('.el-message--error,.el-notification--error,.el-message--warning,.el-notification--warning')) ] : [])
+      .find(node => !node.matches('.workflow-submitted-warning'))
     if(toast)blocked(toast.textContent || '页面校验未通过')
   })
   const install=()=>{
