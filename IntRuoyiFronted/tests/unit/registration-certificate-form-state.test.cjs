@@ -52,7 +52,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
  return {props:reactive,state,app,messages}
 }
 const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'第二类',certificateNo:'原证号',approvalDate:'2024-01-01',projectCode:'CUSTOMER-PRJ-01',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
-test('domestic files follow the selected company independently of product ownership and search results',async()=>{
+test('domestic files stay optional after changing company',async()=>{
  const owner={id:22,name:'上海瑛泰医疗器械股份有限公司'}
  const other={id:10,name:'上海瑛泰医疗器械股份有限公司分公司'}
  const calls=[]
@@ -70,19 +70,6 @@ test('domestic files follow the selected company independently of product owners
   const total=s.completion.total
   s.companyId='22'
   await s.searchOwnerCompanies('分公司')
-  assert.equal(s.completion.total,total+5)
-  await s.submit()
-  assert.equal(calls.length,0)
-  assert.match(s.primaryMaterialError,/注册证/)
-  assert.match(s.domesticModelError,/型号规格表/)
-  assert.match(s.domesticTechnicalError,/技术要求/)
-  assert.match(s.domesticInstructionError,/说明书/)
-  assert.match(s.domesticOtherError,/其他/)
-  s.retainedFiles=['REGISTRATION_CERTIFICATE','DOMESTIC_MODEL_SPECIFICATION','DOMESTIC_TECHNICAL_REQUIREMENTS','DOMESTIC_INSTRUCTIONS','DOMESTIC_OTHER_FILE'].map(fileKind=>({fileKind,retained:true}))
-  assert.equal(s.missingMaterial,'')
-  s.retainedFiles=[]
-  s.companyId=10
-  await drain()
   assert.equal(s.missingMaterial,'')
   assert.equal(s.completion.total,total)
   await s.submit()
@@ -226,7 +213,10 @@ test('real upload rejects PMA missing either required file and accepts its two d
   await c.state.submit();assert.match(c.state.error,/批准信函/);assert.equal(calls.length,0)
    c.state.files=[raw('letter.pdf')];await c.state.submit();assert.match(c.state.error,/Summary/);assert.equal(calls.length,0)
    c.state.fdaSummaryFiles=[raw('summary.pdf')];await c.state.submit();assert.match(c.state.error,/Labeling/);assert.equal(calls.length,0)
+  c.state.projectCodeIds=[]
    c.state.fdaLabelingFiles=[raw('labeling.pdf')];await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
+  assert.equal(calls[0].has('projectCodeId'),false)
+  assert.deepEqual(JSON.parse(calls[0].get('factsJson')).projectCodeIds,[])
    assert.equal(calls[0].getAll('file').length,1);assert.equal(calls[0].getAll('fdaSummaryFiles').length,1);assert.equal(calls[0].getAll('fdaLabelingFiles').length,1);assert.equal(calls[0].get('entrustedProduction'),'false')
  }finally{c.app.unmount()}
 })
@@ -234,8 +224,11 @@ test('new CE upload requires a certificate number and preserves the optional iss
  const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
  try{c.props.modelValue=true;await drain();c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,{certificateType:'CE',ownProduct:false,certificateStatus:'SUSPENDED',classification:'Class IIa',approvalDate:'2026-01-01',expiryDate:'2030-01-01',productNameEn:'CE Device',notifiedBodyCode:'0123',ceCertificates:[{revision:'Rev.00',certificateNo:'',issueDate:''}]});c.state.files=[raw('ce.pdf')]
   await c.state.submit();assert.match(c.state.error,/证书编号/);assert.equal(calls.length,0)
+  c.state.projectCodeIds=[]
   c.state.facts.ceCertificates[0].certificateNo='CE-1'
   await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
+  assert.equal(calls[0].has('projectCodeId'),false)
+  assert.deepEqual(JSON.parse(calls[0].get('factsJson')).projectCodeIds,[])
   assert.deepEqual(JSON.parse(calls[0].get('factsJson')).ceCertificates,c.state.facts.ceCertificates)
   assert.equal(JSON.parse(calls[0].get('factsJson')).approvalDate,'2026-01-01')
  }finally{c.app.unmount()}
@@ -244,8 +237,6 @@ test('rejected upload prefill retains actual facts, company, production choices 
  const calls=[],facts=domestic(),c=mount('upload/UploadDialog.vue',{modelValue:false,requestId:'42'},uploadApi({getMyRegistrationCertificateUpload:async()=>({request:{status:'REJECTED',detailJson:JSON.stringify({factsJson:JSON.stringify(facts),ownerCompanyName:'原公司',draft:{productName:'原产品',ownerCompanyId:20,projectCodeId:null,entrustedProduction:false,selfProduction:true,entrustedEnterpriseIds:[]}})},files:[{id:1,fileKind:'REGISTRATION_CERTIFICATE',originalName:'原证.pdf'},{id:2,fileKind:'CERTIFICATE_ATTACHMENT',originalName:'原附件.pdf'}]}),submitRegistrationCertificateUpload:async data=>calls.push(data)}))
  try{c.props.modelValue=true;await drain();assert.deepEqual(c.state.facts,facts);assert.equal(c.state.productName,'原产品');assert.equal(c.state.companyId,20);assert.equal(c.state.selfProduction,true);assert.equal(c.state.retainedFiles.length,2)
   assert.deepEqual(c.state.projectCodeIds,[])
-  await c.state.submit();assert.equal(c.state.error,'请选择系统项目代码');assert.equal(calls.length,0)
-  c.state.projectCodeIds=[11]
   c.state.retainedFiles[1].retained=false;await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls[0].get('sourceRequestId'),'42');assert.deepEqual(calls[0].getAll('retainedFileIds'),['1']);assert.equal(calls[0].get('file'),null)
  }finally{c.app.unmount()}
 })
@@ -752,7 +743,7 @@ test('filing keeps owner, projects and production while removing dates, files an
       s.facts.classification=back;await drain()
       assert.equal(s.facts.approvalDate,undefined)
       await s.submit();assert.ok(s.error);assert.equal(submitted.length,0)
-      Object.assign(s.facts,{...domestic(),classification:back});await s.submit();assert.match(s.error,/上传/);assert.equal(submitted.length,0)
+      Object.assign(s.facts,{...domestic(),classification:back});await drain();assert.equal(s.missingMaterial,'');assert.equal(s.formHint,'')
     }
     s.facts.classification='第一类';await drain()
     Object.assign(s.facts,{...filingExample(),certificateNo:'  备-001  ',expiryDate:'2020-01-01',remark:'隐藏内容'})
@@ -813,7 +804,7 @@ test('filing changes prefill entrusted enterprises and send only the edited fact
   }
 })
 
-test('new upload blocks a missing or cleared project for every type without creating a request',async()=>{
+test('clearing optional projects leaves required progress unchanged for every type',async()=>{
   for(const [certificateType,classification] of [['DOMESTIC','第一类'],['DOMESTIC','第二类'],['DOMESTIC','第三类'],['CE','Class III'],['FDA','Class II']]) {
     const submitted=[]
     const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>submitted.push(data)}))
@@ -828,12 +819,12 @@ test('new upload blocks a missing or cleared project for every type without crea
       assert.deepEqual(s.projectCodeIds,[])
       const {completed,total}=s.completion
       s.projectCodeIds=['11']
-      assert.equal(s.completion.completed,completed+1)
+      assert.equal(s.completion.completed,completed)
       assert.equal(s.completion.total,total)
       s.projectCodeIds=[]
       await s.submit()
       assert.equal(s.completion.completed,completed)
-      assert.equal(s.error,'请选择系统项目代码')
+      assert.doesNotMatch(s.error,/项目代码/)
       assert.equal(submitted.length,0)
     } finally {c.app.unmount()}
   }

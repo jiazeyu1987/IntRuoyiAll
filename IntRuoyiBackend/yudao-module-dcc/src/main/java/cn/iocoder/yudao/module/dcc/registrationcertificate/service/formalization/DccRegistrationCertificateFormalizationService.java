@@ -58,10 +58,9 @@ public class DccRegistrationCertificateFormalizationService {
         assertResolvedProjection(state, resolved);
         var facts = DccRegistrationCertificateFacts.parse(state.snapshot().getFactsJson());
         if (facts.isFiling() && businessFileId != null) throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
-        boolean withoutPrimary = facts.isFiling() || businessFileId == null
-                && (facts.isFdaExempt() || facts.allowsOptionalDomesticFiles(resolved.ownerCompanyName()));
-        DccRegistrationCertificateFileDO file = withoutPrimary ? null : requireStagedFile(
-                tenantId, state.version().getId(), businessFileId);
+        boolean withoutPrimary = facts.isFiling() || businessFileId == null && facts.isFdaExempt();
+        DccRegistrationCertificateFileDO file = withoutPrimary ? null : resolveStagedFile(
+                tenantId, state.version().getId(), businessFileId, facts.allowsOptionalDomesticFiles());
         boolean immediate = state.version().getEffectiveDate() == null
                 || !state.version().getEffectiveDate().isAfter(businessClock.businessDate());
         String versionStatus = immediate ? "CURRENT" : "PENDING_EFFECTIVE";
@@ -134,7 +133,8 @@ public class DccRegistrationCertificateFormalizationService {
                 state.certificate().getId(), state.version().getId(), state.snapshot().getId(), file == null ? null : file.getId());
     }
 
-    private DccRegistrationCertificateFileDO requireStagedFile(Long tenantId, Long versionId, Long businessFileId) {
+    private DccRegistrationCertificateFileDO resolveStagedFile(
+            Long tenantId, Long versionId, Long businessFileId, boolean optional) {
         DccRegistrationCertificateFileDO file;
         if (businessFileId == null) {
             List<DccRegistrationCertificateFileDO> candidates = fileMapper.selectList(
@@ -144,6 +144,7 @@ public class DccRegistrationCertificateFormalizationService {
                             .eq(DccRegistrationCertificateFileDO::getOwnerId, versionId)
                             .eq(DccRegistrationCertificateFileDO::getFileKind, "REGISTRATION_CERTIFICATE")
                             .eq(DccRegistrationCertificateFileDO::getStatus, "STAGED"));
+            if (optional && candidates != null && candidates.isEmpty()) return null;
             if (candidates == null || candidates.isEmpty()) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
             }
