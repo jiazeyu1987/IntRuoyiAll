@@ -55,7 +55,7 @@ class DccRegistrationCertificateCorrectionServiceTest {
         when(certificates.selectByIdForUpdate(1L)).thenReturn(certificate);when(versions.selectById(10L)).thenReturn(version);
         when(snapshots.selectById(100L)).thenReturn(snapshot);
         when(attributes.company(7L,5L)).thenReturn("Company");when(attributes.projectCodes(7L,List.of(30L))).thenReturn(List.of("P30"));
-        when(attributes.resolve(eq(7L),eq(99L),eq(1L),any(),any())).thenReturn(new DccRegistrationCertificateAttributeService.Selection(5L,"Company",false,List.of(30L),"P30",null,List.of("P30")));
+        when(attributes.resolve(eq(7L),eq(99L),eq(1L),any(),any(),eq(true))).thenReturn(new DccRegistrationCertificateAttributeService.Selection(5L,"Company",false,List.of(30L),"P30",null,List.of("P30")));
         when(attributes.normalizeFactsChanges(any(),anyMap(),eq(true))).thenAnswer(inv->inv.getArgument(1));
         when(materials.replace(eq(7L),eq(99L),anyLong(),any(),anyMap(),anyMap())).thenReturn(List.of());
         when(snapshots.insert(any(DccRegistrationCertificateSnapshotDO.class))).thenAnswer(inv->{inv.<DccRegistrationCertificateSnapshotDO>getArgument(0).setId(101L);return 1;});
@@ -66,6 +66,14 @@ class DccRegistrationCertificateCorrectionServiceTest {
     DccRegistrationCertificateAttributeService.Input input(Map<String,Object> facts){return new DccRegistrationCertificateAttributeService.Input(3,5L,false,List.of(30L),"P30","修正录入错误",null,facts,Map.of("productName","After"));}
     DccRegistrationCertificateCorrectionService.Result save(){return service.save(7L,99L,1L,version.getId(),snapshot.getId(),"key",input(Map.of()),Map.of());}
     void pending(){version.setId(20L);version.setStatus("PENDING_EFFECTIVE");snapshot.setVersionId(20L);when(versions.selectById(20L)).thenReturn(version);when(snapshots.selectListByVersionId(20L)).thenReturn(List.of(snapshot));}
+    @Test void adminCanClearExistingProject() {
+        certificate.setProjectCodeId(30L);
+        when(attributes.resolve(eq(7L),eq(99L),eq(1L),any(),any(),eq(true)))
+                .thenReturn(new DccRegistrationCertificateAttributeService.Selection(5L,"Company",false,List.of(),"P30",null,List.of()));
+        var input = new DccRegistrationCertificateAttributeService.Input(3,5L,false,List.of(),"P30","修正名称",null,Map.of(),Map.of("productName","After"));
+        assertNotNull(service.save(7L,99L,1L,10L,100L,"key",input,Map.of()));
+        verify(audits).insert(any(DccRegistrationCertificateAuditDO.class));
+    }
     @Test void roleIsCheckedBeforeReadingOrWritingCertificate(){when(permissions.hasAnyRoles(99L,"super_admin","tenant_admin")).thenReturn(false);assertThrows(ServiceException.class,this::save);verifyNoInteractions(certificates,materials,audits);}
     @Test void reasonIsRequiredBeforeAnyMutation(){assertThrows(ServiceException.class,()->service.save(7L,99L,1L,10L,100L,"key",new DccRegistrationCertificateAttributeService.Input(3,5L,false,List.of(30L),"P30"," ",null),Map.of()));verifyNoInteractions(certificates,materials,audits);}
     @Test void versionMustBelongToSameCertificateAndTenant(){version.setCertificateId(2L);assertThrows(ServiceException.class,this::save);version.setCertificateId(1L);version.setTenantId(8L);assertThrows(ServiceException.class,this::save);verifyNoInteractions(materials);}

@@ -224,11 +224,12 @@ public class DccRegistrationCertificateActivationService {
                 """, Long.class, command.tenantId(), command.certificateId(), command.pendingVersionId());
         if (!owners.isEmpty()) {
             var facts = DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
-            if (facts.boundProjectCodeIds().isEmpty() || owners.get(0) == null)
+            var projects = facts.boundProjectCodeIds();
+            if (owners.get(0) == null)
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
             update.set(DccRegistrationCertificateDO::getOwnerCompanyId, owners.get(0))
                     .set(DccRegistrationCertificateDO::getFirstObtainedDate, facts.getFirstObtainedDate())
-                    .set(DccRegistrationCertificateDO::getProjectCodeId, facts.boundProjectCodeIds().get(0));
+                    .set(DccRegistrationCertificateDO::getProjectCodeId, projects.isEmpty() ? null : projects.get(0));
             certificate.setOwnerCompanyId(owners.get(0));
         }
         return update;

@@ -5,9 +5,6 @@
     :title="requestId ? '修改驳回重提' : filing ? '修改备案凭证' : '修改注册证'"
     :certificate-type="certificateType" :ready="!!detail && !loading" :loading="loading" :saving="saving"
   >
-    <template #version>
-      <span v-if="detail" class="certificate-section-subtitle">第 {{ detail.versionNo }} 版 · 快照 {{ detail.snapshotRevision }}</span>
-    </template>
     <el-form v-if="detail && !loading" label-position="top" :disabled="saving" novalidate @submit.prevent>
       <section class="certificate-section">
         <div class="certificate-section-heading">
@@ -29,11 +26,11 @@
               <el-option v-for="item in companies" :key="item.id" :value="String(item.id)" :label="item.name" />
             </el-select>
           </el-form-item>
-          <el-form-item label="系统项目代码" required :error="projectError" class="field-wrap">
-            <span v-if="!canChange">{{ detail.projectCode || '未填写，请联系有修改权限的人员补选' }}</span>
+          <el-form-item label="系统项目代码" :error="projectError" class="field-wrap">
+            <span v-if="!canChange">{{ detail.projectCode || '未填写' }}</span>
             <el-select
               v-else id="modify-system-project" ref="projectSelect" v-model="projectIds"
-              clearable multiple filterable remote :remote-method="searchProjects" :loading="resolving"
+              placeholder="选填，可清空" clearable multiple filterable remote :remote-method="searchProjects" :loading="resolving"
             >
               <el-option
                 v-for="item in projects" :key="item.id" :value="String(item.id)"
@@ -539,8 +536,10 @@ const submit = async () => {
   error.value = ''
   try {
     if (!companyId.value) throw new Error('请选择数据所属公司')
-    if (!projectIds.value.length || projectIds.value.some(id => !id?.trim()) || projectError.value) {
-      if (!projectIds.value.length || projectIds.value.some(id => !id?.trim())) projectError.value = '请选择系统项目代码'
+    if (projectIds.value.some(id => !id?.trim())) {
+      projectError.value = '请选择系统项目代码'
+    }
+    if (projectError.value) {
       document.getElementById('modify-system-project')?.scrollIntoView({block:'center'})
       projectSelect.value?.focus()
       throw new Error(projectError.value)
