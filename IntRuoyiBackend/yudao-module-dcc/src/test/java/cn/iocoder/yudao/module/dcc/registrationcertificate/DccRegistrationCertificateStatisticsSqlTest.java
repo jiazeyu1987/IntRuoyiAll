@@ -20,27 +20,20 @@ public class DccRegistrationCertificateStatisticsSqlTest {
         db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:rcstats_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1","sa",""));
         db.execute("CREATE ALIAS JSON_EXTRACT FOR 'cn.iocoder.yudao.module.dcc.registrationcertificate.DccRegistrationCertificateStatisticsSqlTest.jsonExtract'");
         db.execute("CREATE ALIAS JSON_UNQUOTE FOR 'cn.iocoder.yudao.module.dcc.registrationcertificate.DccRegistrationCertificateStatisticsSqlTest.jsonUnquote'");
-        db.execute("CREATE ALIAS JSON_CONTAINS FOR 'cn.iocoder.yudao.module.dcc.registrationcertificate.DccRegistrationCertificateStatisticsSqlTest.jsonContains'");
-        db.execute("CREATE TABLE dcc_registration_certificate_product(tenant_id BIGINT,certificate_id BIGINT,product_catalog_id BIGINT,state VARCHAR)");
-        db.execute("CREATE TABLE dcc_product_catalog(tenant_id BIGINT,id BIGINT,deleted INT)");
         db.execute("CREATE TABLE dcc_registration_certificate(id BIGINT,tenant_id BIGINT,status VARCHAR,current_version_id BIGINT,current_snapshot_id BIGINT,deleted INT)");
         db.execute("CREATE TABLE dcc_registration_certificate_version(id BIGINT,tenant_id BIGINT,certificate_id BIGINT,status VARCHAR,deleted INT)");
-        db.execute("CREATE TABLE dcc_registration_certificate_snapshot(id BIGINT,tenant_id BIGINT,version_id BIGINT,facts_json VARCHAR,deleted INT)");
+        db.execute("CREATE TABLE dcc_registration_certificate_snapshot(id BIGINT,tenant_id BIGINT,version_id BIGINT,facts_json VARCHAR,deleted INT,product_name VARCHAR)");
         db.execute("CREATE TABLE dcc_registration_certificate_entrusted_name(id BIGINT AUTO_INCREMENT PRIMARY KEY,tenant_id BIGINT,certificate_type VARCHAR,normalized_name VARCHAR,display_name VARCHAR,source_snapshot_id BIGINT,UNIQUE(tenant_id,certificate_type,normalized_name))");
     }
     public static String jsonExtract(String json, String path) {
         Object value = JsonUtils.parseObject(json, Map.class).get(path.substring(2));
         return value instanceof List<?> ? JsonUtils.toJsonString(value) : (String) value;
     }
-    public static int jsonContains(String values, String key) {
-        return values != null && JsonUtils.parseObject(values, List.class).stream()
-                .anyMatch(x -> Objects.equals(JsonUtils.toJsonString(x), key.strip())) ? 1 : 0;
-    }
     public static String jsonUnquote(String value) { return value; }
     void certificate(long id,long tenant,String category,String state,String version,String expiry) {
         db.update("INSERT INTO dcc_registration_certificate VALUES(?,?,?,?,?,0)",id,tenant,state,id,id);
         db.update("INSERT INTO dcc_registration_certificate_version VALUES(?,?,?,?,0)",id,tenant,id,version);
-        db.update("INSERT INTO dcc_registration_certificate_snapshot VALUES(?,?,?,?,0)",id,tenant,id,
+        db.update("INSERT INTO dcc_registration_certificate_snapshot VALUES(?,?,?,?,0,NULL)",id,tenant,id,
             "{\"certificateType\":\"DOMESTIC\",\"classification\":\""+category+"\",\"expiryDate\":\""+expiry+"\"}");
     }
     @Test void actualStatisticsSqlCountsThreePlusThreeWithTenantAndPointerIsolation() throws Exception {
@@ -54,28 +47,61 @@ public class DccRegistrationCertificateStatisticsSqlTest {
         certificate(8,11,"第二类","PENDING_FIRST_EFFECTIVE","PENDING_EFFECTIVE","2031-12-28");
         certificate(9,22,"第二类","ACTIVE","CURRENT","2027-01-01");
         // Historical snapshot and pending continuation both share business identity, but neither is a current pointer.
-        db.update("INSERT INTO dcc_registration_certificate_snapshot SELECT 101,tenant_id,version_id,facts_json,deleted FROM dcc_registration_certificate_snapshot WHERE id=1");
+        db.update("INSERT INTO dcc_registration_certificate_snapshot SELECT 101,tenant_id,version_id,facts_json,deleted,product_name FROM dcc_registration_certificate_snapshot WHERE id=1");
         db.update("INSERT INTO dcc_registration_certificate_version VALUES(102,11,1,'PENDING_EFFECTIVE',0)");
-        db.update("INSERT INTO dcc_registration_certificate_snapshot SELECT 102,tenant_id,102,facts_json,deleted FROM dcc_registration_certificate_snapshot WHERE id=1");
-        String sql=DccRegistrationCertificateStatisticsMapper.class.getMethod("selectFormalObjects",Long.class,LocalDate.class).getAnnotation(Select.class).value()[0]
-            .replace("#{today}","?").replace("#{tenantId}","?");
-        var result=DccRegistrationCertificateStatisticsController.count(db.queryForList(sql,LocalDate.of(2026,12,28),11L));
+        db.update("INSERT INTO dcc_registration_certificate_snapshot SELECT 102,tenant_id,102,facts_json,deleted,product_name FROM dcc_registration_certificate_snapshot WHERE id=1");
+        var result=statistics();
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(2,1,3),result.get("second"));
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(1,2,3),result.get("third"));
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(3,3,6),result.get("total"));
         assertEquals("@ss.hasPermission('dcc:registration-certificate:query-current')",DccRegistrationCertificateStatisticsController.class.getMethod("statistics").getAnnotation(PreAuthorize.class).value());
     }
+    private Map<String,DccRegistrationCertificateStatisticsController.Counts> statistics() throws Exception {
+        String sql=DccRegistrationCertificateStatisticsMapper.class.getMethod("selectFormalObjects",Long.class,LocalDate.class)
+            .getAnnotation(Select.class).value()[0].replace("#{today}","?").replace("#{tenantId}","?");
+        return DccRegistrationCertificateStatisticsController.count(db.queryForList(sql,LocalDate.of(2026,12,28),11L));
+    }
+
+    @Test void dateOverridesStaleAutomaticStatusButNotManualStatesOrVoiding() throws Exception {
+        String[] statuses = {"EXPIRED","EXPIRED","VALID","SUSPENDED","REVOKED","VALID"};
+        String[] dates = {"2034-12-31","2026-12-28","2026-12-27","2030-01-01","2030-01-01","2030-01-01"};
+        for (int i=0;i<statuses.length;i++) {
+            certificate(i+1,11,"",i==5?"VOIDED":"ACTIVE",i==5?"VOIDED":"CURRENT",dates[i]);
+            String facts = JsonUtils.toJsonString(Map.of("certificateType","CE","classification","Class IIa",
+                    "productNameEn","Device "+i,"certificateStatus",statuses[i],"expiryDate",dates[i]));
+            db.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",facts,i+1);
+            var view = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                    .withStatusOn(facts,LocalDate.of(2026,12,28));
+            assertEquals(i<2?"VALID":i==2?"EXPIRED":statuses[i],JsonUtils.parseObject(view,Map.class).get("certificateStatus"));
+        }
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(2,4,6),statistics().get("ceTotal"));
+    }
+
+    @Test void unboundCeNamesCountWithoutProjectsOrCatalogEntries() throws Exception {
+        String[] names = {"Endoscopic Visualization System", "Guiding Catheter", "Introducer Set", "  "};
+        for (int i = 0; i < names.length; i++) {
+            certificate(i+1,11,"","ACTIVE","CURRENT","2030-01-01");
+            String facts = JsonUtils.toJsonString(Map.of("certificateType","CE","classification",
+                    i == 1 ? "Class III" : "Class IIa", "productNameEn", names[i]));
+            db.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", facts, i+1);
+        }
+        var counts = statistics();
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(2,0,2),counts.get("ceSecond"));
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(1,0,1),counts.get("ceThird"));
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(3,0,3),counts.get("ceTotal"));
+        db.update("UPDATE dcc_registration_certificate_snapshot SET product_name='中文产品' WHERE id=4");
+        assertEquals(4,statistics().get("ceTotal").total());
+    }
+
     @Test void currentSnapshotProductsAndKNumbersUseIndependentDistinctKeys() throws Exception {
-        db.update("INSERT INTO dcc_product_catalog VALUES(11,1,0),(11,2,0),(11,3,0),(11,4,1),(22,5,0)");
-        db.update("INSERT INTO dcc_registration_certificate_product VALUES(11,3,3,'BOUND'),(11,4,2,'BOUND'),(11,5,2,'RESERVED'),(22,5,3,'BOUND')");
         String[] facts = {
-            "\"certificateType\":\"CE\",\"classification\":\"IIa\",\"catalogDetailIds\":[1,\"2\",4,5],\"certificateStatus\":\"REVOKED\"",
-            "\"certificateType\":\"CE\",\"classification\":\"Class IIb\",\"catalogDetailIds\":[1]",
-            "\"certificateType\":\"CE\",\"classification\":\"III\"",
-            "\"certificateType\":\"CE\",\"classification\":\"III\",\"catalogDetailIds\":[]",
-            "\"certificateType\":\"CE\",\"classification\":\"IIa\"",
-            "\"certificateType\":\"CE\",\"classification\":\"III\",\"catalogDetailIds\":[2]",
-            "\"certificateType\":\"CE\",\"classification\":\"I\",\"catalogDetailIds\":[3]",
+            "\"certificateType\":\"CE\",\"productNameEn\":\"Device A\",\"classification\":\"IIa\",\"catalogDetailIds\":[1,\"2\",4,5],\"certificateStatus\":\"REVOKED\"",
+            "\"certificateType\":\"CE\",\"productNameEn\":\" device  A \",\"classification\":\"Class IIb\",\"catalogDetailIds\":[1]",
+            "\"certificateType\":\"CE\",\"productNameEn\":\"Device B\",\"classification\":\"III\"",
+            "\"certificateType\":\"CE\",\"productNameEn\":\"Device C\",\"classification\":\"III\",\"catalogDetailIds\":[]",
+            "\"certificateType\":\"CE\",\"productNameEn\":\"Device C\",\"classification\":\"IIa\",\"expiryDate\":\"2026-12-27\"",
+            "\"certificateType\":\"CE\",\"productNameEn\":\"Device B\",\"classification\":\"III\",\"catalogDetailIds\":[2]",
+            "\"certificateType\":\"CE\",\"productNameEn\":\"Device D\",\"classification\":\"I\",\"catalogDetailIds\":[3]",
             "\"certificateType\":\"FDA\",\"submissionType\":\"SPECIAL_510K\",\"kpNumber\":\" k123456 \",\"expiryDate\":\"2026-12-10\"",
             "\"certificateType\":\"FDA\",\"submissionType\":\"TRADITIONAL_510K\",\"kpNumber\":\"K123456\",\"approvalLetterStatus\":\"REVOKED\"",
             "\"certificateType\":\"FDA\",\"submissionType\":\"ABBREVIATED_510K\",\"kpNumber\":\"K222222\"",
@@ -88,9 +114,7 @@ public class DccRegistrationCertificateStatisticsSqlTest {
             certificate(i,11,"",voided?"VOIDED":"ACTIVE",voided?"VOIDED":"CURRENT","2030-01-01");
             db.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", "{"+facts[i-1]+"}", i);
         }
-        String sql=DccRegistrationCertificateStatisticsMapper.class.getMethod("selectFormalObjects",Long.class,LocalDate.class)
-            .getAnnotation(Select.class).value()[0].replace("#{today}","?").replace("#{tenantId}","?");
-        var result=DccRegistrationCertificateStatisticsController.count(db.queryForList(sql,LocalDate.of(2026,12,28),11L));
+        var result=statistics();
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(1,1,2),result.get("ceSecond"));
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(2,0,2),result.get("ceThird"));
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(3,0,3),result.get("ceTotal"));

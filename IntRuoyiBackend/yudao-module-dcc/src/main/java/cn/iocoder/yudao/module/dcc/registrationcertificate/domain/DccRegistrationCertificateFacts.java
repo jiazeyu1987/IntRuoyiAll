@@ -334,6 +334,23 @@ public class DccRegistrationCertificateFacts {
         return "DOMESTIC".equals(certificateType) && !isFiling();
     }
 
+    /** Automatic states describe the business date, not the date when the snapshot was saved. */
+    public String statusOn(LocalDate date) {
+        if (isFda() || isFiling() || "REVOKED".equals(certificateStatus) || "SUSPENDED".equals(certificateStatus))
+            return certificateStatus;
+        return isExpired(date) ? "EXPIRED" : "VALID";
+    }
+
+    public static String withStatusOn(String json, LocalDate date) {
+        var facts = parse(json);
+        String status = facts.statusOn(date);
+        if (Objects.equals(status, facts.getCertificateStatus())) return json;
+        // Keep fields from older snapshots that are not in the current DTO.
+        java.util.Map<String, Object> values = JsonUtils.parseObject(json, java.util.Map.class);
+        values.put("certificateStatus", status);
+        return JsonUtils.toJsonString(values);
+    }
+
     public boolean isExpired(LocalDate at) { return !isFda() && !isFiling() && expiryDate != null && expiryDate.isBefore(at); }
     public String toJson() { return JsonUtils.toJsonString(this); }
     @com.fasterxml.jackson.annotation.JsonIgnore

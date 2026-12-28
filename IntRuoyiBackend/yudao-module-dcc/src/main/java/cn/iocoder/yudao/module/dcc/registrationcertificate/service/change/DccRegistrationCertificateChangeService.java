@@ -1260,7 +1260,7 @@ public class DccRegistrationCertificateChangeService {
             ps.setBoolean(12, Boolean.TRUE.equals(snapshot.entrustedProduction()));
             ps.setBoolean(13, Boolean.TRUE.equals(snapshot.selfProduction()));
             ps.setString(14, snapshot.entrustedEnterprisesJson());
-            ps.setString(15, snapshot.factsJson());
+            ps.setString(15, DccRegistrationCertificateFacts.withStatusOn(snapshot.factsJson(), businessClock.businessDate()));
             ps.setObject(16, effectiveAt);
             ps.setObject(17, sourceChangeId);
         });

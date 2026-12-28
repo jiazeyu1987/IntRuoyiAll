@@ -224,11 +224,12 @@ public class DccRegistrationCertificateActivationService {
                 """, Long.class, command.tenantId(), command.certificateId(), command.pendingVersionId());
         if (!owners.isEmpty()) {
             var facts = DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
-            if (facts.boundProjectCodeIds().isEmpty() || owners.get(0) == null)
+            var projects = facts.boundProjectCodeIds();
+            if (owners.get(0) == null)
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
             update.set(DccRegistrationCertificateDO::getOwnerCompanyId, owners.get(0))
                     .set(DccRegistrationCertificateDO::getFirstObtainedDate, facts.getFirstObtainedDate())
-                    .set(DccRegistrationCertificateDO::getProjectCodeId, facts.boundProjectCodeIds().get(0));
+                    .set(DccRegistrationCertificateDO::getProjectCodeId, projects.isEmpty() ? null : projects.get(0));
             certificate.setOwnerCompanyId(owners.get(0));
         }
         return update;
@@ -246,8 +247,8 @@ public class DccRegistrationCertificateActivationService {
         List<Long> retainedChanges = domestic ? changes.stream().filter(DccRegistrationCertificateRenewalChange::isApplied)
                 .map(DccRegistrationCertificateRenewalChange::id)
                 .filter(id -> !voidSelection.voidChangeIds().contains(id)).toList() : List.of();
-        boolean expiredAtActivation = domestic && pendingFacts.isExpired(businessClock.businessDate());
-        if (changeRows.isEmpty() && !expiredAtActivation && (!domestic || (retainedChanges.isEmpty()
+        String activationStatus = pendingFacts.statusOn(businessClock.businessDate());
+        if (changeRows.isEmpty() && Objects.equals(activationStatus, pendingFacts.getCertificateStatus()) && (!domestic || (retainedChanges.isEmpty()
                 && (pendingFacts.getDomesticChangeIds() == null || pendingFacts.getDomesticChangeIds().isEmpty())))) {
             return pendingSnapshot;
         }
@@ -267,7 +268,7 @@ public class DccRegistrationCertificateActivationService {
         replayFacts.setCertificateNo(pendingFacts.getCertificateNo());replayFacts.setClassification(pendingFacts.getClassification());
         replayFacts.setFirstObtainedDate(pendingFacts.getFirstObtainedDate());replayFacts.setApprovalDate(pendingFacts.getApprovalDate());
         replayFacts.setEffectiveDate(pendingFacts.getEffectiveDate());replayFacts.setExpiryDate(pendingFacts.getExpiryDate());
-        replayFacts.setCertificateStatus(expiredAtActivation ? "EXPIRED" : pendingFacts.getCertificateStatus());
+        replayFacts.setCertificateStatus(activationStatus);
         if ("CE".equals(replayFacts.getCertificateType()) && replayFacts.getCeCertificates() != null
                 && !replayFacts.getCeCertificates().isEmpty())
             replayFacts.getCeCertificates().get(replayFacts.getCeCertificates().size()-1).setCertificateNo(pendingFacts.getCertificateNo());

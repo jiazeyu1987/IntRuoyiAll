@@ -7,7 +7,7 @@
       <el-button v-if="isAdministrator && certificate.pendingVersionId && String(certificate.pendingVersionId) !== String(certificate.versionId)" @click="selectVersion(certificate.pendingVersionId)">办理待生效证</el-button>
       <section v-if="summary" class="registration-detail-prototype handling-summary">
         <div class="header"><h1>{{ summary.title }}</h1><p v-if="summary.subtitle">{{ summary.subtitle }}</p>
-          <div class="row"><span v-if="summary.number">{{ summary.numberLabel }}：{{ summary.number }}</span><span class="chip">{{ summary.status }}</span><strong>{{ certificate.status === 'PENDING_EFFECTIVE' ? '待生效证' : '现行证' }} · 第 {{ certificate.versionNo }} 版</strong></div>
+          <div class="row"><span v-if="summary.number">{{ summary.numberLabel }}：{{ summary.number }}</span><span v-if="summary.status" class="chip">{{ summary.status }}</span></div>
           <div v-for="(row,index) in summary.summaryRows" :key="index" class="facts"><div v-for="item in row" :key="item.key" class="fact"><span class="label">{{ item.label }}</span><strong><a v-if="item.link" :href="item.link" target="_blank" rel="noopener noreferrer">查看链接 ↗</a><template v-else>{{ item.text }}</template></strong></div></div>
         </div>
       </section>
