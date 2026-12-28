@@ -277,8 +277,7 @@ public class DccRegistrationCertificateCorrectionService {
             target.hiddenFdaFields().forEach(facts::remove);
             if (!target.is510k()) facts.remove("fdaFileReferences");
         } else if (!target.isFiling()) {
-            if (target.getCertificateStatus() == null || Set.of("VALID", "EXPIRED").contains(target.getCertificateStatus()))
-                facts.put("certificateStatus", target.isExpired(clock.businessDate()) ? "EXPIRED" : "VALID");
+            facts.put("certificateStatus", target.statusOn(clock.businessDate()));
             if ("CE".equals(target.getCertificateType()) && target.getCeCertificates() != null && !target.getCeCertificates().isEmpty()) {
                 target.setCertificateNo(target.getCeCertificates().get(target.getCeCertificates().size() - 1).getCertificateNo());
                 facts.put("certificateNo", target.getCertificateNo());

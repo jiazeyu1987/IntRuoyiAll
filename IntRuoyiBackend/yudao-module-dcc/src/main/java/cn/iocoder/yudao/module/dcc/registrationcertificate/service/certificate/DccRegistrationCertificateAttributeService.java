@@ -149,7 +149,10 @@ public class DccRegistrationCertificateAttributeService {
             // Preserve original projectProducts/projectProduct and catalogDetailIds snapshots.
             facts.put("projectCode",after.projectCode());
         }
-        DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(facts)).validate();
+        var target = DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(facts));
+        target.validate();
+        if (!target.isFda() && !target.isFiling())
+            facts.put("certificateStatus", target.statusOn(clock.businessDate()));
         for(String field:List.of("ownerCompanyId","projectCodeId","productMasterId")) facts.remove(field);
         var next=new DccRegistrationCertificateSnapshotDO();
         org.springframework.beans.BeanUtils.copyProperties(original,next);

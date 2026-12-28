@@ -243,7 +243,12 @@ public class DccRegistrationCertificateCommandTransactionService {
         DccRegistrationCertificateResolvedDraft resolved = prerequisiteValidator.validate(
                 metadata.tenantId(), validationActorId, stored);
         var products = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(stored.factsJson()).getProjectProducts();
-        productBindings.confirm(metadata.tenantId(), certificateId, products == null ? java.util.List.of() : products, metadata.actorId());
+        if ("FORMALIZE_APPROVED_UPLOAD".equals(metadata.commandKind()) && (products == null || products.isEmpty())) {
+            // 新建申请没有选品，不能把之前预留的关系转成正式绑定。
+            productBindings.releasePending(metadata.tenantId(), certificateId);
+        } else {
+            productBindings.confirm(metadata.tenantId(), certificateId, products == null ? java.util.List.of() : products, metadata.actorId());
+        }
         DccRegistrationCertificateFormalizationResult result = formalizationService.formalize(
                 state, resolved, metadata.tenantId(), metadata.actorId(), expectedRowVersion, businessFileId);
         auditService.recordSuccess(metadata, context, result.versionId(), result.snapshotId(), result.businessFileId());

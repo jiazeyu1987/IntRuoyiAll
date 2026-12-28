@@ -159,9 +159,9 @@
                   <template #default="{ row }">
                     <el-tag
                       v-if="column.key === 'status'"
-                      :type="getRegistrationCertificateStatusTagType(row.status, row.visualState)"
+                      :type="getRegistrationCertificateStatusTagType(row.status, row.visualState, undefined, parseFacts(row.factsJson).certificateStatus)"
                     >
-                      {{ formatRegistrationCertificateStatus(row.status, row.visualState) }}
+                      {{ formatRegistrationCertificateStatus(row.status, row.visualState, undefined, parseFacts(row.factsJson).certificateStatus) }}
                     </el-tag>
                     <el-tag
                       v-else-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
@@ -378,7 +378,8 @@ const appliedExportQuery = ref<DccRegistrationCertificatePageReqVO>({})
 const canReadDirectory = computed(() =>
   checkPermi(['dcc:registration-certificate:query-current']) &&
   userStore.getRoles.some(role =>
-    role === REGISTRATION_CERTIFICATE_MANAGER_ROLE || role === 'dcc_project_code_admin'
+    role === REGISTRATION_CERTIFICATE_MANAGER_ROLE || role === 'dcc_project_code_admin' ||
+    role === 'tenant_admin' || role === 'super_admin'
   )
 )
 const layout = useCatalogLayout(appliedExportQuery)
@@ -723,7 +724,7 @@ const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO, reset
         }
         view.opened = view.opened.filter(key => tree.value.nodes.has(key))
         if (!initialized.value && !layout.restored)
-          view.opened = (tree.value.children.get(0) ?? []).map(source => source.id)
+          view.opened = []
         query.directoryId = queryParams.directoryId = id
         query.directoryAncestors = queryParams.directoryAncestors = ancestors
         query.pageNo = result.pageNo

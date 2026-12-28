@@ -415,12 +415,8 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
     }
 
     private String displayFactsJson(String factsJson) {
-        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(factsJson);
-        if (facts.isFiling() || facts.isFda() || "REVOKED".equals(facts.getCertificateStatus())
-                || "SUSPENDED".equals(facts.getCertificateStatus())) return factsJson;
-        Map<String, Object> displayFacts = new LinkedHashMap<>(JsonUtils.parseObject(factsJson, Map.class));
-        displayFacts.put("certificateStatus", facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
-        return JsonUtils.toJsonString(displayFacts);
+        return cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                .withStatusOn(factsJson, businessClock.businessDate());
     }
 
     private DccRegistrationCertificateReminderEvaluation reminderState(

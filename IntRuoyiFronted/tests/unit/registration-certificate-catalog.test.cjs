@@ -8,31 +8,31 @@ const { cellValue, productNames, rowKey } = load(base + 'index/listModel.ts', {
   '../shared/state': load(base + 'shared/state.ts')
 })
 
-test('source, sequence, name and text code search retain separate ancestry and zero-certificate products', () => {
+test('类别Ⅰ直接位于全部产品下，编码搜索和移动保留完整路径', () => {
   const data = { nodes: [], details: [] }
   for (const offset of [0, 10]) {
-    const branch = [offset === 0 ? '含璞慧' : '子公司', '器械', '鞘', '长鞘']
+    const branch = [offset === 0 ? '器械' : '未分类', '鞘', '长鞘']
     data.nodes.push(...branch.map((name, i) => ({
-      id: offset + i + 1, depth: i + 1, parentId: i ? offset + i : 0,
-      name, productSequence: i === 3 ? '01' : undefined
+      id: offset + i + 2, depth: i + 2, parentId: i ? offset + i + 1 : 0,
+      name, productSequence: i === 2 ? '01' : undefined
     })))
   }
   data.details.push({ id: 1, nodeId: 4, productCode: '0313140101' },
     { id: 2, nodeId: 4, productCode: '0313140102' }, { id: 3, nodeId: 14, productCode: 'A103' })
   const tree = buildDirectory(data)
-  assert.equal(tree.fullPath(4), '全部产品 / 含璞慧 / 器械 / 鞘 / 01 长鞘')
-  assert.deepEqual(tree.ancestors(14), [11, 12, 13])
-  for (const term of ['0313140101', '0313140102', '含璞慧'])
-    assert.deepEqual([...tree.search(term)], [0, 1, 2, 3, 4])
-  assert.deepEqual([...tree.search('a103')], [0, 11, 12, 13, 14])
-  assert.equal(tree.search('01 长鞘').size, 9)
+  assert.equal(tree.fullPath(4), '全部产品 / 器械 / 鞘 / 01 长鞘')
+  assert.deepEqual(tree.ancestors(14), [12, 13])
+  for (const term of ['0313140101', '0313140102', '器械'])
+    assert.deepEqual([...tree.search(term)], [0, 2, 3, 4])
+  assert.deepEqual([...tree.search('a103')], [0, 12, 13, 14])
+  assert.equal(tree.search('01 长鞘').size, 7)
   assert.equal(tree.search(''), undefined)
-  data.nodes[0].name = '新来源'
-  data.nodes[3].parentId = 13
+  data.nodes[0].name = '新类别'
+  data.nodes[2].parentId = 13
   const moved = buildDirectory(data)
-  assert.deepEqual(moved.ancestors(4), [11, 12, 13])
-  assert.equal(moved.search('含璞慧').size, 1)
-  assert.deepEqual([...moved.search('0313140102')], [0, 11, 12, 13, 4])
+  assert.deepEqual(moved.ancestors(4), [12, 13])
+  assert.equal(moved.search('器械').size, 1)
+  assert.deepEqual([...moved.search('0313140102')], [0, 12, 13, 4])
 })
 
 test('row identity is independent of printed number, code and exemption labels', () => {

@@ -62,6 +62,21 @@ public class DccRegistrationCertificateStatisticsSqlTest {
         return DccRegistrationCertificateStatisticsController.count(db.queryForList(sql,LocalDate.of(2026,12,28),11L));
     }
 
+    @Test void dateOverridesStaleAutomaticStatusButNotManualStatesOrVoiding() throws Exception {
+        String[] statuses = {"EXPIRED","EXPIRED","VALID","SUSPENDED","REVOKED","VALID"};
+        String[] dates = {"2034-12-31","2026-12-28","2026-12-27","2030-01-01","2030-01-01","2030-01-01"};
+        for (int i=0;i<statuses.length;i++) {
+            certificate(i+1,11,"",i==5?"VOIDED":"ACTIVE",i==5?"VOIDED":"CURRENT",dates[i]);
+            String facts = JsonUtils.toJsonString(Map.of("certificateType","CE","classification","Class IIa",
+                    "productNameEn","Device "+i,"certificateStatus",statuses[i],"expiryDate",dates[i]));
+            db.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",facts,i+1);
+            var view = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                    .withStatusOn(facts,LocalDate.of(2026,12,28));
+            assertEquals(i<2?"VALID":i==2?"EXPIRED":statuses[i],JsonUtils.parseObject(view,Map.class).get("certificateStatus"));
+        }
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(2,4,6),statistics().get("ceTotal"));
+    }
+
     @Test void unboundCeNamesCountWithoutProjectsOrCatalogEntries() throws Exception {
         String[] names = {"Endoscopic Visualization System", "Guiding Catheter", "Introducer Set", "  "};
         for (int i = 0; i < names.length; i++) {

@@ -337,10 +337,7 @@ public class DccRegistrationCertificateUploadService {
         if (!Objects.equals(facts.getClassification(), command.classification())) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("提交的产品分类与注册证信息不一致");
         }
-        if (!facts.isFda() && !facts.isFiling() && (facts.getCertificateStatus() == null
-                || java.util.Set.of("VALID", "EXPIRED").contains(facts.getCertificateStatus()))) {
-            facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
-        }
+        facts.setCertificateStatus(facts.statusOn(businessClock.businessDate()));
         if ("CE".equals(facts.getCertificateType())) {
             var records = facts.getCeCertificates();
             facts.setCertificateNo(records == null || records.isEmpty() ? null : records.get(records.size() - 1).getCertificateNo());
@@ -360,6 +357,8 @@ public class DccRegistrationCertificateUploadService {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码与所选项目不一致");
         facts.setProjectProduct(null);
         facts.setProjectProducts(List.of());
+        // 空数组表示明确不归档。字段缺失仅供旧证按历史绑定查询。
+        facts.setCatalogDetailIds(List.of());
         boolean hasCeClassifiedFiles = !command.ceProductListProofFiles().isEmpty() || !command.ceProductProofFiles().isEmpty() || !command.ceDocFiles().isEmpty()
                 || !command.ceIfuFiles().isEmpty() || !command.ceOtherFiles().isEmpty();
         if (!"CE".equals(facts.getCertificateType()) && hasCeClassifiedFiles) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);

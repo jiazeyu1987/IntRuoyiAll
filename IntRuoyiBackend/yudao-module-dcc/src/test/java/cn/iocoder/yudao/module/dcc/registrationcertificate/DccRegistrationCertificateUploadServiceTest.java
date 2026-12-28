@@ -294,6 +294,8 @@ class DccRegistrationCertificateUploadServiceTest {
         assertEquals(9001L, result.certificateId());
         assertEquals(9301L, result.businessFileId());
         assertNull(draft.getValue().productMasterId());
+        assertEquals(List.of(), cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                .parse(draft.getValue().factsJson()).getCatalogDetailIds());
         verify(projectProductService, never()).resolve(any());
         assertEquals(Boolean.TRUE, cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
                 .parse(draft.getValue().factsJson()).getOwnProduct());

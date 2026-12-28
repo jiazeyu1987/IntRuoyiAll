@@ -27,11 +27,11 @@
     append-to-body class="registration-filter-dialog" :close-on-click-modal="false">
       <el-form class="filter-form" label-width="var(--filter-label-width)" @submit.prevent="apply">
         <div class="fields">
-          <el-form-item v-if="tree" label="来源">
+          <el-form-item v-if="tree" label="产品类别Ⅰ">
             <el-select
               :model-value="tree.path(query.directoryId ?? 0)[1]?.id ?? 0"
               @change="(id: number) => { query.directoryId = id; query.directoryAncestors = [] }">
-              <el-option label="全部来源" :value="0" />
+              <el-option label="全部类别" :value="0" />
               <el-option v-for="source in tree.children.get(0)" :key="source.id" :value="source.id" :label="source.name" />
             </el-select>
           </el-form-item>

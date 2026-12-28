@@ -47,7 +47,7 @@ class DccRegistrationCertificateDirectoryAccessTest {
     }
 
     @Test void onlyExplicitDirectoryRolesCanReadAndFilterExport() {
-        for (String role : List.of(MANAGER, ADMIN)) {
+        for (String role : List.of(MANAGER, ADMIN, "tenant_admin", "super_admin")) {
             var roles = Set.of(role, "other");
             assertTrue(allowed(QUERY, "getCatalogPage", roles, Set.of(READ), 0L));
             assertTrue(allowed(EXPORT, "getExportRows", roles, Set.of(READ), 23L));
@@ -57,7 +57,7 @@ class DccRegistrationCertificateDirectoryAccessTest {
     }
 
     @Test void wildcardAndProjectQueryDoNotGrantDirectoryOrBreakOrdinaryList() {
-        for (String role : List.of("tenant_admin", "super_admin", "doc_control", "dcc_project_leader",
+        for (String role : List.of("doc_control", "dcc_project_leader",
                 "dcc_registration_certificate_upload", "dcc_project_viewer", "REGISTRATION_CERTIFICATE_ADMIN")) {
             var roles = Set.of(role);
             for (var permissions : List.of(Set.of(READ, PROJECT), Set.of("*:*:*"))) {
@@ -78,7 +78,8 @@ class DccRegistrationCertificateDirectoryAccessTest {
             };
             assertFalse(allowed(EDIT, method, Set.of(MANAGER), Set.of(READ, PROJECT), null));
             assertFalse(allowed(EDIT, method, Set.of(MANAGER), Set.of(READ, action), null));
-            assertFalse(allowed(EDIT, method, Set.of("tenant_admin"), Set.of("*:*:*"), null));
+            assertTrue(allowed(EDIT, method, Set.of("tenant_admin"), Set.of("*:*:*"), null));
+            assertFalse(allowed(EDIT, method, Set.of("tenant_admin"), Set.of(READ), null));
             assertTrue(allowed(EDIT, method, Set.of(ADMIN), Set.of(READ, PROJECT, action), null));
         }
     }

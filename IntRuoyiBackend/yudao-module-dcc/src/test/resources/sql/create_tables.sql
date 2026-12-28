@@ -3005,6 +3005,15 @@ CREATE TABLE IF NOT EXISTS dcc_project_product_identity_claim (
     PRIMARY KEY (id)
 );
 
+CREATE TABLE IF NOT EXISTS dcc_registration_folder (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
+ depth INT NOT NULL, name VARCHAR(512) NOT NULL, product_sequence VARCHAR(64), sort_order BIGINT NOT NULL,
+ creator VARCHAR(64), updater VARCHAR(64)
+);
+CREATE TABLE IF NOT EXISTS dcc_registration_folder_code (
+ id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL, directory_node_id BIGINT NOT NULL, product_code VARCHAR(128)
+);
+
 CREATE TABLE IF NOT EXISTS dcc_product_catalog_node (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
   depth INT NOT NULL, name VARCHAR(512) NOT NULL, product_sequence VARCHAR(64), source_key VARCHAR(64),
