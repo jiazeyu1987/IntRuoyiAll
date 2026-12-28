@@ -406,11 +406,12 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @Test
-    void submitUploadForApprovalRejectsMissingSystemProjectCode() {
+    void submitUploadRejectsInconsistentProjectSelection() {
         mockOwnedCompany();
+        mockProjectCode();
         var error = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "missing-project", "trace", uploadCommand(null, "产品", false, true, List.of())));
-        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("请选择系统项目代码"));
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("系统项目代码与所选项目不一致"));
         org.mockito.Mockito.verifyNoInteractions(commandService, fileService);
     }
 
@@ -698,24 +699,27 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @Test
-    void shanghaiCompanyRequiresModelEvenForOtherProducts() {
+    void domesticUploadWithoutFilesOrProjectWorksForShanghaiCompany() {
         mockOwnedCompany("上海瑛泰医疗器械股份有限公司");
-        mockProjectCode();
-        var command = uploadCommand(1001L, 501L, "产品", false, true, List.of(), null, false);
-        var error = assertThrows(ServiceException.class, () ->
-                uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "model", "trace", command));
-        assertEquals("请上传型号规格表", error.getMessage());
-        org.mockito.Mockito.verifyNoInteractions(commandService, fileService);
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(uploadFacts(false));
+        facts.setProjectCodeIds(List.of());
+        facts.setProjectCode(null);
+        submitWithoutFiles(null, facts.toJson());
     }
 
     @Test
     void otherCompanyCanSubmitWithoutAnyFiles() {
         mockOwnedCompany();
         mockProjectCode();
+        submitWithoutFiles(1001L, uploadFacts(true));
+    }
+
+    private void submitWithoutFiles(Long projectId, String factsJson) {
+        when(registrationHandlingTasks.resolveUploadTaskId(null, null)).thenReturn(null);
         var base = uploadCommand(1001L, "产品", false, true, List.of());
-        var command = new DccRegistrationCertificateUploadCommand(1001L, 501L, "产品", base.certificateNo(),
+        var command = new DccRegistrationCertificateUploadCommand(projectId, 501L, "产品", base.certificateNo(),
                 base.firstObtainedDate(), base.effectiveDate(), base.expiryDate(), base.classification(),
-                false, true, List.of(), null, null, base.factsJson(), List.of(), List.of(), null, List.of(), null);
+                false, true, List.of(), null, null, factsJson, List.of(), List.of(), null, List.of(), null);
         when(commandService.createDraft(eq(TENANT_ID), eq(ACTOR_ID), eq("optional"), eq("trace"), any())).thenReturn(9002L);
         var version = DccRegistrationCertificateVersionDO.builder().id(9102L).certificateId(9002L).status("DRAFT").build();
         version.setTenantId(TENANT_ID);

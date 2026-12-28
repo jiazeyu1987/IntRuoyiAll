@@ -19,8 +19,7 @@ import static org.springframework.format.annotation.DateTimeFormat.ISO.DATE;
 @Data
 public class DccRegistrationCertificateUploadSubmitReqVO {
 
-    @Schema(description = "实际项目代码编号", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotNull(message = "请选择系统项目代码")
+    @Schema(description = "系统项目代码编号（选填）")
     @Positive(message = "请选择系统项目代码")
     private Long projectCodeId;
 
@@ -68,7 +67,7 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
     @Size(max = 1024, message = "备注长度不能超过1024个字符")
     private String remark;
 
-    @Schema(description = "注册证文件，国内注册证按数据所属公司判断是否必填")
+    @Schema(description = "注册证文件，国内注册证选传")
     private MultipartFile file;
     private List<MultipartFile> additionalPrimaryFiles;
     @NotBlank(message = "请选择注册证类型并填写完整证件信息")
