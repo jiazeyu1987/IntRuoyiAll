@@ -52,6 +52,7 @@ function panelTest(mode, name, verify) {
       onBeforeRouteLeave() {}, onBeforeRouteUpdate() {}, onActivated() {},
       useUserStore: () => ({ getUser: { id: 1 } }),
       getTenantId: () => 1, getVisitTenantId: () => undefined,
+      preferencesEnabled: vue.ref(false), readPreference: () => undefined, rememberPreference() {},
       ALL_PQC_RANGES,
       useWorkflowInteractionLog: () => ({ saveError: vue.ref(''), saving: vue.ref(false) }),
       useApprovalCenterInvalidationStore: () => ({ syncSession: () => ({ key: 'test-session' }) }),

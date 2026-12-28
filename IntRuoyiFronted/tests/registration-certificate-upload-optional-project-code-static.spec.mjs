@@ -68,5 +68,6 @@ assert.match(serialized, /projectCodeIds: selected }/)
 for (const key of ['catalogDetailIds', 'projectProduct', 'projectProducts', 'projectCode']) {
   assert.ok(serialized.includes('delete values.' + key + '\n'))
 }
-assert.match(submitBlock, /submitRegistrationCertificateUpload\(payload,submissionKey\.get\(\)\)/)
+assert.match(uploadDialog, /const recovery\s*=\s*useInterruptedSubmission\(submissionKey,/)
+assert.match(submitBlock, /await recovery\.send\(\(id,\s*attempt\)\s*=>\s*submitRegistrationCertificateUpload\(payload,\s*id,\s*attempt\)\);\s*submissionKey\.clear\(\)/)
 console.log('PASS: upload requires an authorized project and excludes product associations')

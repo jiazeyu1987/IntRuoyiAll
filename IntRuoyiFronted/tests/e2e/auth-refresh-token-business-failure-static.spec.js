@@ -19,42 +19,18 @@ assert.equal(
   'package.json must expose the refresh-token business failure static gate'
 )
 
-assert.match(
-  axiosService,
-  /const\s+refreshTokenPayload\s*=\s*refreshTokenRes\.data/,
-  'refresh-token response must be normalized before persisting renewed tokens'
-)
-assert.match(
-  axiosService,
-  /const\s+refreshCode\s*=\s*refreshTokenPayload\?\.code\s*\?\?\s*result_code/,
-  'refresh-token business code must be read from the raw axios response'
-)
-assert.match(
-  axiosService,
-  /if\s*\(\s*refreshCode\s*!==\s*0\s*&&\s*refreshCode\s*!==\s*200\s*\)/,
-  'refresh-token business failure must be handled before token persistence'
-)
-assert.match(
-  axiosService,
-  /throw\s+createApiError\(\s*refreshTokenPayload\?\.msg\s*\|\|\s*refreshTokenPayload\?\.message\s*\|\|\s*t\('sys\.api\.timeoutMessage'\)/,
-  'refresh-token business failure must throw a structured API error for handleAuthorized'
-)
-assert.match(
-  axiosService,
-  /setRefreshedToken\(\s*refreshTokenPayload\.data\s*\)/,
-  'token persistence must use the validated payload data'
-)
-assert.match(
-  axiosService,
-  /const handleAuthorized[\s\S]*?deleteUserCache\(\)[\s\S]*?removeToken\(\)[\s\S]*?window\.location\.href\s*=\s*['"]\/login\?redirect=['"]\s*\+\s*encodeURIComponent\(window\.location\.pathname\s*\+\s*window\.location\.search\)/,
-  'refresh failures must clear stale tokens and redirect directly to login'
-)
-
-const validationIndex = axiosService.indexOf('refreshCode !== 0 && refreshCode !== 200')
-const persistenceIndex = axiosService.indexOf('setRefreshedToken(refreshTokenPayload.data)')
-assert.ok(
-  validationIndex >= 0 && persistenceIndex > validationIndex,
-  'business failure validation must run before setRefreshedToken'
-)
-
-console.log('PASS: refresh-token business failures route to re-login before renewed token persistence')
+const permission = readUtf8('src/permission.ts')
+const store = readUtf8('src/store/modules/user.ts')
+const renewal = axiosService.slice(axiosService.indexOf('async function renewSession('))
+assert.match(renewal, /payload = response\.data/)
+assert.match(renewal, /if \(payload\?\.code === 401\) return expired\(session\)/)
+assert.match(renewal, /!\[0, 200\]\.includes\(payload\?\.code\)/)
+assert.match(renewal, /!payload\.data\.accessToken\.trim\(\)[\s\S]*!payload\.data\.refreshToken\.trim\(\)/)
+const validationIndex = renewal.indexOf('throw createApiError(reason, payload?.code')
+const persistenceIndex = renewal.indexOf('setRefreshedToken(payload.data)')
+assert.ok(validationIndex >= 0 && persistenceIndex > validationIndex,
+  'business failure validation must run before setRefreshedToken')
+assert.match(axiosService, /ElMessageBox\.confirm[\s\S]*session === getAuthSessionId\(\)[\s\S]*sessionExit\.finish\('expired'\)/)
+assert.match(permission, /sessionExit\.finish = async[\s\S]*clearSession\(\)[\s\S]*router\.replace\(\{ path: '\/login', query: \{ redirect \} \}\)/)
+assert.match(store, /clearSession\(\)\s*\{[\s\S]*removeToken\(\)[\s\S]*deleteUserCache\(\)/)
+console.log('PASS: only validated renewal data is saved; confirmed expiry clears the session before redirect')

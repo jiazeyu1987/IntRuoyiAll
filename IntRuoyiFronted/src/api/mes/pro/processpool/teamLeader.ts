@@ -615,6 +615,7 @@ export interface TeamLeaderActiveOrderSubmissionMaterialDetailRespVO {
   materialSpecification?: string
   outputQuantity: number | string
   lossQuantity: number | string
+  lossDetails?: TeamLeaderActiveOrderLossDetail[]
   devices: TeamLeaderActiveOrderSubmissionDeviceDetailRespVO[]
   deviceParameters: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO[]
   clearanceConfirmations?: TeamLeaderActiveOrderClearanceConfirmationRespVO[]
@@ -629,7 +630,7 @@ export interface TeamLeaderActiveOrderLossDetail {
 export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
   reviewStatus?: string
   lossDetails?: TeamLeaderActiveOrderLossDetail[]
-  eventId: number
+  eventId: number | string
   originalBusinessIdentityJson?: string
   /** 当前订单分配数量，用于进度；不等于事件原始生产数量。 */
   submittedQuantity: number | string
@@ -637,6 +638,8 @@ export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
   currentLossQuantity?: number | string | null
   originalOutputQuantity: number | string
   originalLossQuantity: number | string
+  /** 已签冻结配置明确为产品报工时的产品损耗单位。 */
+  productLossQuantityUnit?: string
   submitterName: string
   reviewerName?: string
   submittedAt: string | number
@@ -654,6 +657,8 @@ export interface TeamLeaderActiveOrderInputMaterialDetailRespVO {
   materialCode: string
   materialName: string
   materialSpecification?: string
+  unitName?: string
+  unitConflict?: boolean
   batchCodes: string[]
   requestedQuantity?: number | string
   actualQuantity?: number | string
@@ -780,7 +785,7 @@ export interface FormalProductionLossSummary {
   sources: Array<{
     routeProcessId: number
     processId: number
-    eventId: string
+    eventId: number | string
     feedbackId: string
     reviewId: string
     lossQuantity: number | string
@@ -796,7 +801,20 @@ export interface FormalProductionLossSummary {
   }>
 }
 
+export interface FormalLossMaterialUnit {
+  materialCode: string
+  unitName?: string | null
+  unitConflict: boolean
+}
+export interface FormalLossMaterialUnitSource {
+  source: 'CURRENT_PICK' | 'COMPLETION_FROZEN' | 'UNVERIFIED'
+  status: 'AVAILABLE' | 'UNVERIFIED'
+  message: string
+  units: FormalLossMaterialUnit[]
+}
+
 export interface TeamLeaderActiveOrderDetailRespVO {
+  materialLossUnitSource?: FormalLossMaterialUnitSource
   formalLossSummary?: FormalProductionLossSummary
   activeOrderId: number
   version: number

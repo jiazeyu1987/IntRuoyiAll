@@ -37,7 +37,7 @@ test('检验驳回理由显示在该次复核下，不生成不合格评审卡�
   assert.equal(showQa({ ...review, operationType: 'NONCONFORMANCE_REVIEW_CREATE' }), true)
 })
 
-test('签名台账保留旧签原文，新签业务记录和签名摘要均注明撤回批准', () => {
+test('签名台账保留首次、更正后与旧签的业务名称和签署原文', () => {
   const folder = path.resolve(__dirname, '../../../signature-governance/components')
   const display = fs.readFileSync(path.join(folder, 'signatureRecordDisplay.ts'), 'utf8')
   const pane = parse(fs.readFileSync(path.join(folder, 'SignatureGovernanceRecordsPane.vue'), 'utf8')).descriptor.scriptSetup.content
@@ -54,7 +54,10 @@ test('签名台账保留旧签原文，新签业务记录和签名摘要均注�
     comment: '组长驳回生产报工:PRODUCTION:333695' }
   const withdrawal = { ...original, businessRecordName: '撤回批准 #7301（生产报工）',
     comment: '组长撤回生产报工批准:PRODUCTION:333695' }
-  for (const row of [original, withdrawal]) {
+  const inspectionReviews = ['组长复核通过', '组长复核驳回', '更正后组长复核通过', '更正后组长复核驳回']
+    .map((businessRecordName) => ({ ...original, businessRecordName,
+      comment: `组长复核:PQC:334060:${businessRecordName.endsWith('通过') ? 'APPROVED' : 'REJECTED'}` }))
+  for (const row of [original, withdrawal, ...inspectionReviews]) {
     assert.equal(record(row), row.businessRecordName)
     assert.equal(summary(row), row.comment)
   }

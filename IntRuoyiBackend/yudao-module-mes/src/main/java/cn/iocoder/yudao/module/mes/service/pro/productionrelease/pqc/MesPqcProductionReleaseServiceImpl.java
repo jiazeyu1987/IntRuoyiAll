@@ -242,10 +242,10 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
             MesPqcProductionReleaseApproveCommand command, cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner signer) {
         MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
-        MesWorkflowDiagnostics.stage("TENANT_AUTHORITY_LOCK");
-        approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
         MesWorkflowDiagnostics.stage("SIGNER_REVALIDATE");
         signatureAuthentication.lockAndRevalidate(signer, clock.instant());
+        MesWorkflowDiagnostics.stage("TENANT_AUTHORITY_LOCK");
+        approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
         String idempotencyKey = MesReleaseFlowIdempotency.requireKey(command.getIdempotencyKey());
         String opinion = trimAndValidateOptionalText(command.getApprovalOpinion(), "approvalOpinion");
         String payloadHash = decisionPayloadHash("APPROVE", command.getApplicationId(),

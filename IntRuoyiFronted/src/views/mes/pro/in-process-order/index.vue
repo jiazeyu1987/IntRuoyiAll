@@ -68,7 +68,9 @@
               <span v-else-if="column.key === 'joinedAt'">{{ formatDate(row.joinedAt) }}</span>
               <WorkOrderCodeLink :code="row.workOrderCode" v-else-if="column.key === 'workOrderCode'" />
               <ProductCodeLink v-else-if="column.key === 'productCode'" :code="row.productCode" />
-              <span v-else-if="column.key === 'quantity'">{{ displayDecimal(row.quantity) }}</span>
+              <span v-else-if="column.key === 'quantity'" :title="row.quantityUnit?.trim()">
+                {{ displayDecimal(row.quantity) }} {{ productQuantityUnit(row.quantityUnit) }}
+              </span>
               <span v-else>{{ row[column.key] }}</span>
             </template>
           </el-table-column>
@@ -107,6 +109,7 @@ import {
 } from '@/hooks/web/useUserTableColumns'
 import { getInProcessOrderPage, type InProcessOrder } from '@/api/mes/pro/inProcessOrder'
 import { resolveInProcessOrderStatus } from './inProcessOrderStatus'
+import { productQuantityUnit } from './productQuantityUnit'
 import { formatDate } from '@/utils/formatTime'
 
 defineOptions({ name: 'MesInProcessOrder' })

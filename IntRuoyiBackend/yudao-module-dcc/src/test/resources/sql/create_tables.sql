@@ -300,6 +300,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `dcc_project_code_id` BIGINT NULL,
   `file_type_taxonomy_leaf_id` BIGINT NULL,
   `normalized_file_number` VARCHAR(128) NULL,
+  `import_variant` CHAR(64) NOT NULL DEFAULT '',
   `current_active_controlled_file_id` BIGINT NULL,
   `latest_controlled_file_id` BIGINT NULL,
   `status` VARCHAR(32) NOT NULL,
@@ -3120,6 +3121,7 @@ CREATE TABLE IF NOT EXISTS dcc_distribution_dispatch_attempt (
 CREATE TABLE IF NOT EXISTS dcc_controlled_file_name_claim (
  id BIGINT AUTO_INCREMENT PRIMARY KEY,
  tenant_id BIGINT NOT NULL, master_id BIGINT NOT NULL,
+ import_master_id BIGINT NOT NULL DEFAULT 0,
  normalized_name VARCHAR(256) NOT NULL, source_original_file_name VARCHAR(256),
  source_name_key VARBINARY(1024) AS (CAST(source_original_file_name AS VARBINARY)),
  dcc_project_code_id BIGINT, file_type_taxonomy_leaf_id BIGINT, normalized_file_number VARCHAR(128),
@@ -3127,8 +3129,8 @@ CREATE TABLE IF NOT EXISTS dcc_controlled_file_name_claim (
  obsolete_time DATETIME, retain_until DATETIME,
  create_time DATETIME, update_time DATETIME, creator VARCHAR(64), updater VARCHAR(64), deleted TINYINT DEFAULT 0 NOT NULL,
  active_unique_flag BIGINT AS (CASE WHEN deleted=0 THEN 1 ELSE NULL END),
- UNIQUE KEY uk_dcc_c_source_name (tenant_id, source_name_key, active_unique_flag),
- UNIQUE KEY uk_dcc_c_number (tenant_id, dcc_project_code_id, file_type_taxonomy_leaf_id, number_key, active_unique_flag)
+ UNIQUE KEY uk_dcc_c_source_name (tenant_id, source_name_key, active_unique_flag, import_master_id),
+ UNIQUE KEY uk_dcc_c_number (tenant_id, dcc_project_code_id, file_type_taxonomy_leaf_id, number_key, active_unique_flag, import_master_id)
 );
 
 CREATE TABLE IF NOT EXISTS dcc_project_file_placement (

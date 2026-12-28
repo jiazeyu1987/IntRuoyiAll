@@ -161,3 +161,8 @@ body .w-e-text-container [data-slate-editor] kbd {
 :is(.el-dialog, .el-drawer, .dcc-detail-surface, [data-testid='dcc-detail-attachments']) .user-table-column-global-managed {
   padding-top: 54px;
 }
+
+// 独立创建的登录失效弹窗必须位于使用全局层级的业务表单之上。
+.el-overlay.session-expiry-overlay {
+  z-index: 100000 !important;
+}

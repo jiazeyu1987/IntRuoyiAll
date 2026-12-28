@@ -11,6 +11,20 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.
 
 @Mapper
 public interface MesInProcessOrderMapper {
+    @Select("""
+        <script>
+        SELECT a.id, u.name AS quantity_unit
+        FROM mes_pro_process_pool_active_order a
+        JOIN mes_pro_work_order w ON w.id=a.work_order_id AND w.tenant_id=a.tenant_id AND w.deleted=0
+        JOIN mes_md_item p ON p.id=w.product_id AND p.tenant_id=a.tenant_id AND p.deleted=0
+        JOIN mes_md_unit_measure u ON u.id=p.unit_measure_id AND u.tenant_id=a.tenant_id AND u.deleted=0
+        WHERE a.tenant_id=#{tenantId} AND a.deleted=0 AND a.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </script>
+        """)
+    List<cn.iocoder.yudao.module.mes.controller.admin.pro.inprocess.vo.MesInProcessOrderRespVO> selectQuantityUnits(
+            @Param("tenantId") Long tenantId, @Param("ids") java.util.Collection<Long> ids);
+
     /** Apply before counting, offset paging and live keyset scanning alike. */
     static void excludeCompleted(QueryWrapper<Object> filters, java.util.Set<Long> completedActiveOrderIds) {
         if (!completedActiveOrderIds.isEmpty()) filters.notIn("a.id", completedActiveOrderIds);

@@ -103,13 +103,50 @@ class CrossModuleSignatureExportTest extends SignatureExportDatabase {
     }
 
     @ParameterizedTest
-    @CsvSource({"APPROVED,false", "REJECTED,false", "APPROVED,true", "REJECTED,true", "CLOSE,false"})
+    @CsvSource({"APPROVED,false", "REJECTED,false", "APPROVED,true", "REJECTED,true"})
     void teamReviewDisplaysDecisionWithoutInternalPayload(String decision, boolean corrected) throws Exception {
-        var label = decision.equals("CLOSE") ? "生产组长结束误报整改" : "生产报工组长复核";
-        var title = corrected ? new MesTeamLeaderReviewSignatureContext(58L, decision, HASH, 4L, 8L, 10L).sourceName() : label;
-        String expected = corrected ? (decision.equals("APPROVED") ? "更正后组长复核通过" : "更正后组长复核驳回") : label;
+        var title = new MesTeamLeaderReviewSignatureContext(58L, decision, HASH,
+                corrected ? 4L : null, corrected ? 8L : null, corrected ? 10L : null).sourceName();
+        String expected = (corrected ? "更正后" : "") + (decision.equals("APPROVED") ? "组长复核通过" : "组长复核驳回");
         mes("TEAM_LEADER_REVIEW", 0, MesTeamLeaderReviewSignatureContext.SOURCE_TYPE, 58L, title,
-                corrected ? decision : null, true, false, new Expected("MES", "58", 58L, expected, REASON));
+                decision, true, false, new Expected("MES", "58", 58L, expected, REASON));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"APPROVED", "REJECTED"})
+    void initialTeamReviewWithExplicitNullLinksIsNotCorrected(String decision) throws Exception {
+        String title = """
+                {"eventId":58,"reviewStatus":"%s","payloadHash":"%s",
+                 "revisionId":null,"revisionSignatureId":null,"supersededReviewId":null}
+                """.formatted(decision, HASH).replace("\n", "");
+        String expected = decision.equals("APPROVED") ? "组长复核通过" : "组长复核驳回";
+        mes("TEAM_LEADER_REVIEW", 0, MesTeamLeaderReviewSignatureContext.SOURCE_TYPE, 58L, title,
+                decision, true, false, new Expected("MES", "58", 58L, expected, REASON));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"APPROVED,组长复核通过", "REJECTED,组长复核驳回", ",生产报工组长复核", "CLOSE,生产组长结束误报整改"})
+    void legacyTeamReviewDoesNotInventCorrectionLinks(String decision, String expected) throws Exception {
+        var title = "CLOSE".equals(decision) ? "生产组长结束误报整改" : "生产报工组长复核";
+        String id = mes("TEAM_LEADER_REVIEW", 0, MesTeamLeaderReviewSignatureContext.SOURCE_TYPE, 58L, title,
+                decision, true, false, new Expected("MES", "58", 58L, expected, REASON));
+        assertStoredSignature(id, expected, title);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"APPROVED", "REJECTED"})
+    void correctionReviewKeepsTheOriginalRejectionAndEvidence(String correctedDecision) throws Exception {
+        var original = new MesTeamLeaderReviewSignatureContext(58L, "REJECTED", HASH, null, null, null);
+        String originalId = mes("TEAM_LEADER_REVIEW", 0, MesTeamLeaderReviewSignatureContext.SOURCE_TYPE,
+                58L, original.sourceName(), "REJECTED", true, false,
+                new Expected("MES", "58", 58L, "组长复核驳回", REASON));
+        var corrected = new MesTeamLeaderReviewSignatureContext(58L, correctedDecision, HASH, 4L, 8L, 10L);
+        String correctedName = correctedDecision.equals("APPROVED") ? "更正后组长复核通过" : "更正后组长复核驳回";
+        String correctedId = mes("TEAM_LEADER_REVIEW", 0, MesTeamLeaderReviewSignatureContext.SOURCE_TYPE,
+                58L, corrected.sourceName(), correctedDecision, true, false,
+                new Expected("MES", "58", 58L, correctedName, REASON));
+        assertStoredSignature(originalId, "组长复核驳回", original.sourceName());
+        assertStoredSignature(correctedId, correctedName, corrected.sourceName());
     }
 
     @ParameterizedTest

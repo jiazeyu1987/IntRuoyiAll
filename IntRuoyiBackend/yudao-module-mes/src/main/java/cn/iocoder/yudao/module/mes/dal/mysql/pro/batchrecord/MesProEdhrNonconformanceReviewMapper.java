@@ -82,6 +82,11 @@ public interface MesProEdhrNonconformanceReviewMapper extends BaseMapperX<MesPro
     MesProEdhrNonconformanceReviewDO selectByTenantAndIdempotencyKeyForUpdate(
             @Param("tenantId") Long tenantId, @Param("idempotencyKey") String idempotencyKey);
 
+    @Select("SELECT * FROM mes_pro_edhr_nonconformance_review "
+            + "WHERE tenant_id = #{tenantId} AND idempotency_key = #{idempotencyKey} AND deleted = b'0'")
+    MesProEdhrNonconformanceReviewDO selectByTenantAndIdempotencyKey(
+            @Param("tenantId") Long tenantId, @Param("idempotencyKey") String idempotencyKey);
+
     @Update("UPDATE mes_pro_edhr_nonconformance_review "
             + "SET qa_create_signature_id = #{signatureId}, qa_signature = #{signature}, qa_user_id = #{qaUserId} "
             + "WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = b'0'")

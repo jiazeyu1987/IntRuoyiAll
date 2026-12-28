@@ -52,6 +52,10 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MesProEdhrNcrManagerDispositionTest {
+    private static final cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner SIGNER =
+            new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(122L, "SYSTEM_USER", 900L, 900L,
+                    "00000000-0000-0000-0000-000000000001", 1L, "ncr-test");
+    @Mock private cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService workflowSignatureLocks;
     @org.mockito.Mock private cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService handoffService;
 
     @Mock
@@ -137,7 +141,7 @@ class MesProEdhrNcrManagerDispositionTest {
 
     @Test
     void disposeRejectsForgedFileIdAndUrl() {
-        when(reviewMapper.selectByIdForUpdate(1001L)).thenReturn(new MesProEdhrNonconformanceReviewDO()
+        when(reviewMapper.selectById(1001L)).thenReturn(new MesProEdhrNonconformanceReviewDO()
                 .setId(1001L).setReviewStatus(STATUS_PENDING_REVIEW));
         MesProEdhrNonconformanceReviewDisposeReqVO.ReviewMaterialReqVO material =
                 new MesProEdhrNonconformanceReviewDisposeReqVO.ReviewMaterialReqVO()
@@ -155,7 +159,7 @@ class MesProEdhrNcrManagerDispositionTest {
                 .PRO_EDHR_NONCONFORMANCE_REVIEW_REQUIRED.getCode(), failure.getCode());
         verify(fileMapper).selectById(70002L);
         verify(reviewMapper, never()).updateById(any(MesProEdhrNonconformanceReviewDO.class));
-        verify(signatureService, never()).recordQaDispositionSignature(any(), any(), any(), any(), any());
+        verify(signatureService, never()).recordAuthenticatedQaDispositionSignature(any(), any(), any(), any(), any());
         verify(reworkCycleService, never()).start(any(), any(), any(), any());
     }
 
@@ -210,6 +214,7 @@ class MesProEdhrNcrManagerDispositionTest {
         assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL, transaction.getReleaseStatus());
         assertEquals(4, transaction.getVersion());
 
+        when(signatureService.authenticateNonconformance(any(), any(), any())).thenReturn(SIGNER);
         when(reviewMapper.selectByIdForUpdate(review.getId())).thenReturn(review);
         when(reviewMapper.selectById(review.getId())).thenReturn(review);
         when(reviewMapper.updateById(any(MesProEdhrNonconformanceReviewDO.class))).thenAnswer(invocation -> {
@@ -259,7 +264,7 @@ class MesProEdhrNcrManagerDispositionTest {
             workOrder.setTemporaryFrozen(invocation.getArgument(1));
             return 1;
         });
-        when(signatureService.recordQaDispositionSignature(eq(900L), eq(review.getId()), eq("qa-password"),
+        when(signatureService.recordAuthenticatedQaDispositionSignature(eq(900L), eq(review.getId()), eq(SIGNER),
                 eq("QA disposition"), any())).thenAnswer(call -> {
                     String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(
                             0L, "QA_DISPOSITION", null, null, null, null, null, null, null,

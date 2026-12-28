@@ -31,7 +31,7 @@ const provideViteEnv = (context) => {
 }
 
 function session({ visitTenant = true, authenticatedCache = true, refreshPayload, refreshError, holdRefresh = false, sharedValues,
-  randomSource = { getRandomValues: values => require('node:crypto').webcrypto.getRandomValues(values) } } = {}) {
+  randomSource = { getRandomValues: values => require('node:crypto').webcrypto.getRandomValues(values) }, initializeSession = true } = {}) {
   const values = sharedValues || new Map()
   const mutations = []
   const businessCalls = []
@@ -74,7 +74,7 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
         visit: request.headers.get('visit-tenant-id')
       })
       return response(request, seen === 0
-        ? { code: 401, msg: 'unit expired access token' }
+        ? { code: 401, msg: '访问令牌已过期' }
         : { code: 0, data: { url: request.url } })
     }
   })
@@ -91,6 +91,7 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
     '../config/axios/errorCode': 'src/config/axios/errorCode.ts',
     '@/utils/serviceAvailability': 'src/utils/serviceAvailability.ts',
     '@/hooks/web/useCache': 'src/hooks/web/useCache.ts',
+    '@/utils/sessionExit': 'src/utils/sessionExit.ts',
     '@/utils/auth': 'src/utils/auth.ts',
     '@/utils/uuid': 'src/utils/uuid.ts',
     '@/config/axios/config': 'src/config/axios/config.ts',
@@ -166,12 +167,13 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
     cache.set(keys.ROLE_ROUTERS, routes)
     if (visitTenant) cache.set(keys.VisitTenantId, '20000000000000017')
   }
+  if (initializeSession) auth.getAuthSessionId()
   const before = new Map(values)
   mutations.length = 0
   const api = load('src/config/axios/service.ts')
 
   return {
-    ...api, auth, cache, keys, protectedKeys, before, mutations, businessCalls, refreshCalls,
+    ...api, sessionExit: load('src/utils/sessionExit.ts').sessionExit, auth, cache, keys, protectedKeys, before, mutations, businessCalls, refreshCalls,
     prompts, location, refreshStarted, refreshGate,
     request: (name = 'protected', options) => api.service.get(`/session-fixture/${name}`, options)
   }
@@ -262,7 +264,7 @@ test('HTTP login creates and reuses UUID v4 session identity; refresh preserves 
 test('session identity creation propagates unavailable or failing secure random sources without storing an ID', () => {
   const failure = new Error('unit secure random failure')
   for (const randomSource of [{}, { getRandomValues: () => { throw failure } }]) {
-    const h = session({ randomSource })
+    const h = session({ randomSource, initializeSession: false })
     assert.throws(() => h.auth.getAuthSessionId(), randomSource.getRandomValues ? failure : /不支持安全随机数/)
     assert.equal(h.cache.get('AUTH_SESSION_ID'), undefined)
   }
@@ -292,17 +294,18 @@ for (const [name, payload] of [
   ['success missing refreshToken', { code: 0, data: { accessToken: newTokens.accessToken } }],
   ['success missing accessToken', { code: 200, data: { refreshToken: newTokens.refreshToken } }]
 ]) {
-  test(`actual refresh ${name} clears the invalid session and redirects without confirmation`, async () => {
+  test(name + ' rejects renewal without persisting invalid data or logging out', async () => {
     const h = session({ refreshPayload: payload })
-    await assert.rejects(h.request(), (reason) => reason === 'sys.api.timeoutMessage')
+    await assert.rejects(h.request(), error => error.message.includes('登录续期响应异常'))
     assert.equal(h.refreshCalls.length, 1)
-    assert.equal(h.businessCalls.length, 1, 'the failed current request must not be replayed')
-    assert.equal(h.prompts.length, 0)
-    for (const key of [...h.protectedKeys, 'ACCESS_TOKEN', 'REFRESH_TOKEN']) assert.equal(h.cache.get(key), undefined)
-    assert.equal(h.isRelogin.show, false)
-    assert.strictEqual(h.cache.get(h.keys.TenantId), h.before.get(h.keys.TenantId))
-    assert.equal(h.mutations.filter((entry) => entry.operation === 'set').length, 0)
-    assert.equal(h.location.href, '/login?redirect=' + encodeURIComponent(h.location.pathname + h.location.search))
+    assert.equal(h.businessCalls.length, 1)
+    assert.equal(h.prompts.length, 1)
+    assert.equal(h.prompts[0].decision, undefined)
+    assert.equal(h.sessionExit.pending, false)
+    assert.equal(h.auth.getAccessToken(), oldTokens.accessToken)
+    assert.equal(h.auth.getRefreshToken(), oldTokens.refreshToken)
+    assert.deepEqual(h.mutations, [])
+    assertPreservedIdentity(h)
   })
 }
 
@@ -313,22 +316,20 @@ test('late 401 after logout on the login page neither opens a modal nor redirect
   h.location.search = '?redirect=/user/profile'
   h.location.href = 'https://session-fixture.invalid/login?redirect=/user/profile'
   const loginUrl = h.location.href
-  await assert.rejects(h.request(), (reason) => reason === 'sys.api.timeoutMessage')
+  await assert.rejects(h.request('login', { ignoreErrorMessage: true }), reason => reason.code === 401)
   assert.equal(h.refreshCalls.length, 0)
   assert.equal(h.prompts.length, 0)
   assert.equal(h.location.href, loginUrl)
   assert.equal(h.auth.getAccessToken(), undefined)
 })
 
-test('already active relogin still clears invalid session and redirects on refresh business failure', async () => {
-  const h = session({ refreshPayload: { code: 1002001, msg: 'unit refresh rejected', data: newTokens } })
-  h.isRelogin.show = true
-  await assert.rejects(h.request(), (reason) => reason === 'sys.api.timeoutMessage')
-  for (const key of [...h.protectedKeys, 'ACCESS_TOKEN', 'REFRESH_TOKEN']) assert.equal(h.cache.get(key), undefined)
-  assert.equal(h.mutations.filter((entry) => entry.operation === 'set').length, 0)
+test('a write that needs renewal is not automatically repeated', async () => {
+  const h = session()
+  await assert.rejects(h.service.post('/session-fixture/approval', { approval: true }),
+    error => error.code === 401 && error.message.includes('未自动重试'))
   assert.equal(h.businessCalls.length, 1)
-  assert.equal(h.prompts.length, 0)
-  assert.equal(h.location.href, '/login?redirect=' + encodeURIComponent(h.location.pathname + h.location.search))
+  assertNewTokenPair(h)
+  assertPreservedIdentity(h)
 })
 
 test('successful refresh never fabricates absent user identity or permissions', async () => {
@@ -362,11 +363,19 @@ for (const [name, options] of [
   })
 }
 
-test('confirmed expired refresh token still clears the session', async () => {
+test('confirmed expiry asks once before handing off to the session exit handler', async () => {
   const h = session({ refreshPayload: { code: 401, msg: '刷新令牌已过期' } })
-  await assert.rejects(h.request())
-  assert.equal(h.auth.getAccessToken(), undefined)
-  assert.equal(h.auth.getRefreshToken(), undefined)
+  const exits = []
+  h.sessionExit.finish = async reason => { exits.push(reason) }
+  await assert.rejects(h.request(), error => error.code === 'SESSION_EXPIRED')
+  await assert.rejects(h.request('other'), error => error.code === 401)
+  assert.equal(h.prompts.length, 1)
+  assert.equal(h.refreshCalls.length, 1)
+  assert.equal(h.sessionExit.pending, true)
+  assert.deepEqual(exits, [])
+  h.prompts[0].decision.resolve()
+  await flush()
+  assert.deepEqual(exits, ['expired'])
 })
 
 test('independent tabs can store the same backend renewal result without invalidating each other', async () => {

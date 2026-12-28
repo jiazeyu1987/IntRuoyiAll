@@ -335,9 +335,13 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
                     ? signatureService.recordTeamLeaderReviewSignature(99L, "unit-only-credential", "组长复核:" + action,
                         new MesTeamLeaderReviewSignatureContext(1001L, "APPROVED", "a".repeat(64), null, null, null))
                     : "NONCONFORMANCE_REVIEW_CREATE".equals(action)
-                    ? signatureService.recordNonconformanceReviewCreateSignature(99L, 90L, "unit-only-credential", "软件测试发起评审", "a".repeat(64))
+                    ? signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(99L, 90L,
+                        signatureService.authenticateNonconformance(99L, "unit-only-credential", "create-request"),
+                        "软件测试发起评审", "a".repeat(64))
                     : "QA_DISPOSITION".equals(action)
-                    ? signatureService.recordQaDispositionSignature(99L, 90L, "unit-only-credential", "符合要求", "a".repeat(64))
+                    ? signatureService.recordAuthenticatedQaDispositionSignature(99L, 90L,
+                        signatureService.authenticateNonconformance(99L, "unit-only-credential", "dispose-request"),
+                        "符合要求", "a".repeat(64))
                     : "PQC_RELEASE".equals(action)
                     ? signatureService.recordPqcReleaseSignature(99L, 900L, 700L, "unit-only-credential", "符合要求")
                     : signatureService.recordMarketReleaseSignature(99L, 900L, 700L, "unit-only-credential", "符合要求");

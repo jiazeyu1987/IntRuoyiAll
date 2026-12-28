@@ -21,6 +21,8 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
 import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
 import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
+import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.session.Configuration;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -103,6 +105,47 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
             }
         } finally {
             TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void reviewLedgerParsesWithTenantScopeAndPaginationForEverySearchEntry() throws Exception {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
+                ElectronicSignatureRecordDO.class);
+        Configuration configuration = new Configuration();
+        String resource = "mapper/signature/governance/SignatureGovernanceRecordMapper.xml";
+        try (var input = getClass().getClassLoader().getResourceAsStream(resource)) {
+            new XMLMapperBuilder(input, configuration, resource, configuration.getSqlFragments()).parse();
+        }
+        var byId = new SignatureGovernanceRecordPageReqVO();
+        byId.setSignatureId("77061");
+        var byName = new SignatureGovernanceRecordPageReqVO();
+        byName.setKeyword("更正后组长复核通过");
+        byName.setSourceCodes(List.of("MES"));
+        var tenant = new TenantLineInnerInterceptor(new TenantDatabaseInterceptor(new TenantProperties()));
+        var pagination = new PaginationInnerInterceptor();
+        Long previousTenant = TenantContextHolder.getTenantId();
+        TenantContextHolder.setTenantId(183L);
+        try {
+            for (var request : List.of(new SignatureGovernanceRecordPageReqVO(), byId, byName)) {
+                String sql = configuration.getMappedStatement(SignatureGovernanceRecordMapper.class.getName()
+                                + ".selectSignatureRecordPage").getBoundSql(Map.of("reqVO", request)).getSql();
+                CCJSqlParserUtil.parse(sql);
+                String scoped = tenant.parserSingle(sql, null);
+                assertTrue(scoped.contains("sig.tenant_id = 183"));
+                assertTrue(scoped.contains("sig.deleted = B'0'"));
+                String count = pagination.autoCountSql(new Page<>(1, 20), scoped);
+                CCJSqlParserUtil.parse(count);
+                assertTrue(count.contains("COUNT(*)"));
+                assertTrue(count.contains("sig.tenant_id = 183"));
+                if (request == byName) {
+                    assertTrue(scoped.contains("fact.business_record_name LIKE"));
+                    assertTrue(count.contains("fact.business_record_name LIKE"));
+                }
+            }
+        } finally {
+            if (previousTenant == null) TenantContextHolder.clear();
+            else TenantContextHolder.setTenantId(previousTenant);
         }
     }
 

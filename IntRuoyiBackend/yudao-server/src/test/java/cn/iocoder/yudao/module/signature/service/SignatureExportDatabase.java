@@ -24,6 +24,8 @@ import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -81,6 +83,16 @@ public abstract class SignatureExportDatabase {
         return json == null ? null : JsonUtils.parseTree(json).asText();
     }
 
+    public static boolean valid(String json) {
+        if (json == null) return false;
+        try {
+            return JsonUtils.getObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(json) != null;
+        } catch (JsonProcessingException invalidJson) {
+            return false;
+        }
+    }
+
     @BeforeEach
     void openDb() throws Exception {
         TenantContextHolder.setTenantId(1L);
@@ -118,6 +130,7 @@ public abstract class SignatureExportDatabase {
         jdbc.update("INSERT INTO ACT_HI_TASKINST VALUES('1','pr1','t1','部门审批'),('2','pr1','t1','FOREIGN')");
         jdbc.execute("CREATE ALIAS SIG_EXTRACT FOR '" + SignatureExportDatabase.class.getName() + ".extract'");
         jdbc.execute("CREATE ALIAS SIG_UNQUOTE FOR '" + SignatureExportDatabase.class.getName() + ".unquote'");
+        jdbc.execute("CREATE ALIAS SIG_VALID FOR '" + SignatureExportDatabase.class.getName() + ".valid'");
 
         var config = new MybatisConfiguration();
         config.setMapUnderscoreToCamelCase(true);
@@ -142,6 +155,7 @@ public abstract class SignatureExportDatabase {
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8)
                     .replace("CONVERT(", "(").replace(" USING utf8mb4)", ")")
                     .replace("JSON_EXTRACT(", "SIG_EXTRACT(").replace("JSON_UNQUOTE(", "SIG_UNQUOTE(")
+                    .replace("JSON_VALID(", "SIG_VALID(")
                     .replace(" AS UNSIGNED", " AS BIGINT").replace(" AS BINARY)", " AS VARBINARY)")
                     .replace(" AS CHAR)", " AS VARCHAR)").replace("b'0'", "FALSE");
             new XMLMapperBuilder(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), config, file,
@@ -211,6 +225,7 @@ public abstract class SignatureExportDatabase {
         assertEquals(SIGNED, receipt.signedAt());
         String id = "UNIFIED-" + receipt.signatureId();
         var search = new SignatureGovernanceRecordPageReqVO();
+        search.setSignatureId(String.valueOf(receipt.signatureId()));
         search.setKeyword(expected.code() == null ? id : expected.code());
         search.setActionCode(action.actionCode());
         search.setSourceCodes(List.of(expected.source()));
@@ -277,6 +292,20 @@ public abstract class SignatureExportDatabase {
             }
         }
         return id;
+    }
+
+    void assertStoredSignature(String id, String expectedName, String expectedReviewSourceName) {
+        var search = new SignatureGovernanceRecordPageReqVO();
+        search.setSignatureId(id.substring("UNIFIED-".length()));
+        var page = service.getPage(search);
+        assertEquals(1, page.getTotal());
+        assertEquals(expectedName, page.getList().get(0).getBusinessRecordName());
+        assertEquals(expectedName, records.selectSignatureRecordByGlobalId(id).getBusinessRecordName());
+        var detail = service.getEvidence(id);
+        assertEquals(expectedReviewSourceName, JsonUtils.parseTree(detail.evidence().canonicalContentJson())
+                .path("reviewSourceName").asText());
+        assertEquals(SIGNED, detail.evidence().signedAt());
+        assertEquals("VALID", detail.verification().verificationStatus());
     }
 
     void requireValidEvidenceForExport(String id) {

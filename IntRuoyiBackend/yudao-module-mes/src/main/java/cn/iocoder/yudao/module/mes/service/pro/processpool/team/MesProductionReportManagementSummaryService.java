@@ -57,14 +57,27 @@ public class MesProductionReportManagementSummaryService {
         updateSummary(event);
     }
 
-    public void refreshByReleaseTransactionId(Long releaseTransactionId) {
-        for (Long eventId : listEventIdsByReleaseTransactionId(releaseTransactionId)) {
-            MesProProcessPoolEventDO event = eventMapper.selectByIdForUpdate(eventId);
-            if (event == null) {
-                throw new IllegalStateException("Missing production report event: " + eventId);
+    /** 订单已锁定。以当前读核对候选事件，发生变更则中止，关单后不得再追加事件锁。 */
+    public List<MesProProcessPoolEventDO> lockReleaseReports(List<Long> activeOrderIds) {
+        List<Long> expected = eventIds(allocationMapper.selectListByActiveOrderIds(activeOrderIds));
+        var reports = expected.stream().map(id -> {
+            var event = eventMapper.selectByIdForUpdate(id);
+            if (!isProductionEvent(event) || !id.equals(event.getId())) {
+                throw new IllegalStateException("Missing production report event: " + id);
             }
-            refreshProductionEvent(event);
+            return event;
+        }).toList();
+        var current = activeOrderIds.stream().sorted()
+                .flatMap(id -> allocationMapper.selectListByActiveOrderIdForUpdate(id).stream()).toList();
+        if (!expected.equals(eventIds(current))) {
+            throw new IllegalStateException("Release production reports changed while locking");
         }
+        return reports;
+    }
+
+    private static List<Long> eventIds(List<MesProcessPoolReportAllocationDO> allocations) {
+        return allocations.stream().map(row -> Objects.requireNonNull(row.getEventId(), "Missing report event id"))
+                .distinct().sorted().toList();
     }
 
     public void lockProductionEventsByReleaseTransactionId(Long releaseTransactionId) {

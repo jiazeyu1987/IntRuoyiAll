@@ -17,6 +17,9 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -116,6 +119,47 @@ class MesProductionReportManagementSummaryServiceTest {
                 event.getReportReleaseStatus());
         assertEquals(MesProProcessPoolEventDO.REPORT_MANAGEMENT_STATUS_PENDING_RELEASE,
                 event.getReportManagementStatus());
+    }
+
+    @Test
+    void locksDistinctEventsInOrderAndChecksCurrentAllocationsBeforeReturning() {
+        var orders = List.of(101L);
+        var first = productionEvent();
+        var second = productionEvent().setId(2L);
+        var allocations = List.of(allocation(101L, "2").setEventId(2L),
+                allocation(101L, "3"), allocation(101L, "1").setEventId(2L));
+        when(allocationMapper.selectListByActiveOrderIds(orders)).thenReturn(allocations);
+        when(eventMapper.selectByIdForUpdate(1L)).thenReturn(first);
+        when(eventMapper.selectByIdForUpdate(2L)).thenReturn(second);
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(101L)).thenReturn(allocations);
+        assertEquals(List.of(first, second), service.lockReleaseReports(orders));
+        var sequence = inOrder(eventMapper, allocationMapper);
+        sequence.verify(eventMapper).selectByIdForUpdate(1L);
+        sequence.verify(eventMapper).selectByIdForUpdate(2L);
+        sequence.verify(allocationMapper).selectListByActiveOrderIdForUpdate(101L);
+        sequence.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void rejectsChangedEventSetWithoutTakingLateLocksOrUpdatingSummary() {
+        var orders = List.of(101L);
+        when(allocationMapper.selectListByActiveOrderIds(orders)).thenReturn(List.of(allocation(101L, "1")));
+        when(eventMapper.selectByIdForUpdate(1L)).thenReturn(productionEvent());
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(101L))
+                .thenReturn(List.of(allocation(101L, "1").setEventId(2L)));
+        assertThrows(IllegalStateException.class, () -> service.lockReleaseReports(orders));
+        verify(eventMapper, never()).selectByIdForUpdate(2L);
+        verify(eventMapper, never()).updateById(any(MesProProcessPoolEventDO.class));
+    }
+
+    @Test
+    void rejectsMissingOrNonProductionReportBeforeFinalization() {
+        var orders = List.of(101L);
+        when(allocationMapper.selectListByActiveOrderIds(orders)).thenReturn(List.of(allocation(101L, "1")));
+        when(eventMapper.selectByIdForUpdate(1L)).thenReturn(null, productionEvent().setEventType("PQC_INSPECTION"));
+        assertThrows(IllegalStateException.class, () -> service.lockReleaseReports(orders));
+        assertThrows(IllegalStateException.class, () -> service.lockReleaseReports(orders));
+        verify(allocationMapper, never()).selectListByActiveOrderIdForUpdate(101L);
     }
 
     private static MesProProcessPoolEventDO productionEvent() {

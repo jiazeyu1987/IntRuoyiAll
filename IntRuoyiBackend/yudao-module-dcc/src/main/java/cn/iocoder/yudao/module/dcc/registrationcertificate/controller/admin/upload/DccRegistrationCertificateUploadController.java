@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.uplo
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upload.vo.DccRegistrationCertificateUploadSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalStartCommand;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.RegistrationUploadAttempts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadSubmitResult;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
@@ -145,6 +146,35 @@ public class DccRegistrationCertificateUploadController {
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadDraftService drafts;
+
+    @jakarta.annotation.Resource
+    private RegistrationUploadAttempts attempts;
+
+    @PostMapping("/attempt")
+    @Operation(summary = "领取一次性注册证提交编号")
+    @PreAuthorize(MY_APPLICATIONS)
+    public CommonResult<String> beginAttempt(@RequestParam("key") String key) {
+        return success(attempts.begin(TenantContextHolder.getRequiredTenantId(), getLoginUserId(), key));
+    }
+
+    @PostMapping("/receipt")
+    @Operation(summary = "核实中断的上传并关闭未使用的提交编号")
+    @PreAuthorize(MY_APPLICATIONS)
+    public CommonResult<RegistrationUploadAttempts.Result> reconcile(
+            @RequestParam("key") String key, @RequestParam("attempt") String attempt) {
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        Long actor = getLoginUserId();
+        return success(attempts.reconcile(tenant, actor, key, attempt,
+                () -> uploadService.findUploadReceipt(tenant, actor, key)));
+    }
+
+    @GetMapping("/receipt")
+    @Operation(summary = "按提交编号核实本人注册证上传结果")
+    @PreAuthorize(MY_APPLICATIONS)
+    public CommonResult<String> receipt(@RequestParam("key") String key) {
+        return success(uploadService.findUploadReceipt(
+                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), key));
+    }
 
     @PostMapping
     @Operation(summary = "提交注册证上传审批")

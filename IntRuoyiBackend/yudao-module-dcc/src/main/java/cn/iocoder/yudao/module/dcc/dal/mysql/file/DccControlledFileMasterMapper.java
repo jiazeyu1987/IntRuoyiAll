@@ -25,10 +25,19 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
             SELECT id FROM dcc_controlled_file_master
             WHERE tenant_id = #{tenantId} AND dcc_project_code_id = #{projectId}
               AND file_type_taxonomy_leaf_id = #{leafId} AND normalized_file_number = #{number}
-              AND deleted = 1
+              AND deleted = 1 AND import_variant = ''
             """)
     DccControlledFileMasterDO selectDeletedIdentity(@Param("tenantId") Long tenantId, @Param("projectId") Long projectId,
                                                     @Param("leafId") Long leafId, @Param("number") String number);
+
+    @Select("""
+            SELECT id FROM dcc_controlled_file_master
+            WHERE tenant_id=#{tenant} AND dcc_project_code_id=#{project}
+              AND file_type_taxonomy_leaf_id=#{leaf} AND normalized_file_number=#{number}
+              AND import_variant=#{variant} AND deleted=1 FOR UPDATE
+            """)
+    Long lockDeletedImport(@Param("tenant") Long tenant, @Param("project") Long project,
+                           @Param("leaf") Long leaf, @Param("number") String number, @Param("variant") String variant);
 
     @Select("""
             SELECT id, normalized_file_number FROM dcc_controlled_file_master
@@ -56,9 +65,16 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
 
     default DccControlledFileMasterDO selectByCategoryIdAndDirectoryIdAndFileName(
             Long categoryId, Long directoryId, String fileName) {
-        return selectOne(DccControlledFileMasterDO::getCategoryId, categoryId,
-                DccControlledFileMasterDO::getDirectoryId, directoryId,
-                DccControlledFileMasterDO::getFileName, fileName);
+        var matches = selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<DccControlledFileMasterDO>()
+                .eq(DccControlledFileMasterDO::getCategoryId, categoryId)
+                .eq(DccControlledFileMasterDO::getDirectoryId, directoryId)
+                .eq(DccControlledFileMasterDO::getFileName, fileName).last("LIMIT 2"));
+        // Name-only operations must not pick an arbitrary chain when uploads share a basename.
+        if (matches.size() > 1) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                    cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NAME_EXISTS);
+        }
+        return matches.isEmpty() ? null : matches.get(0);
     }
 
     default List<DccControlledFileMasterDO> selectListByFileNumber(String fileNumber) {
@@ -82,6 +98,7 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
                    dcc_project_code_id,
                    file_type_taxonomy_leaf_id,
                    normalized_file_number,
+                   import_variant,
                    current_active_controlled_file_id,
                    latest_controlled_file_id,
                    status,
@@ -113,6 +130,7 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
                    dcc_project_code_id,
                    file_type_taxonomy_leaf_id,
                    normalized_file_number,
+                   import_variant,
                    current_active_controlled_file_id,
                    latest_controlled_file_id,
                    status,

@@ -57,9 +57,12 @@ class MesInProcessOrderServiceTest {
         var leader = new AdminUserRespDTO(); leader.setTenantId(1L); leader.setId(30L); leader.setNickname("组长丙");
         when(users.getUserMap(List.of(30L))).thenReturn(Map.of(30L,leader));
         when(activeOrders.projectActiveOrders(List.of(third))).thenReturn(List.of(new MesTeamLeaderActiveOrderRow().setId(3L).setLeaderUserId(30L)));
+        var quantityUnit = new MesInProcessOrderRespVO(); quantityUnit.setId(3L); quantityUnit.setQuantityUnit("盒");
+        when(mapper.selectQuantityUnits(1L, List.of(3L))).thenReturn(List.of(quantityUnit));
         var result = service.page(request);
         assertEquals(2L,result.getTotal()); assertEquals(3L,result.getList().get(0).getId());
         assertEquals("组长丙",result.getList().get(0).getLeaderName());
+        assertEquals("盒", result.getList().get(0).getQuantityUnit());
         verify(activeOrders).projectActiveOrders(List.of(third));
     }
 

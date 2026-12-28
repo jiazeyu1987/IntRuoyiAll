@@ -1844,11 +1844,14 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"0, false", "10, false", "10, true"})
     // Formal V1/V2 columns: 20261010_edhr_approval_content_v2_draft.sql:2-3.
-    // Keep both nullable, without a default; H2's existence guard supports reused test schemas.
+    // The detail query also reads the review columns from the 20260803 signature and
+    // 20260825 simulation migrations, absent from this method's compact H2 schema.
     @org.springframework.test.context.jdbc.Sql(scripts = {"/sql/pqc-signature-contract.sql", "/sql/sa07-read-contract.sql"},
             statements = {
                     "ALTER TABLE system_electronic_signature ADD COLUMN IF NOT EXISTS evidence_format_version varchar(8) NULL",
-                    "ALTER TABLE system_electronic_signature ADD COLUMN IF NOT EXISTS command_hash_version varchar(8) NULL"
+                    "ALTER TABLE system_electronic_signature ADD COLUMN IF NOT EXISTS command_hash_version varchar(8) NULL",
+                    "ALTER TABLE mes_pro_process_pool_submission_review ADD COLUMN IF NOT EXISTS simulated boolean NOT NULL DEFAULT false",
+                    "ALTER TABLE mes_pro_process_pool_submission_review ADD COLUMN IF NOT EXISTS review_signature_snapshot_json varchar(1000000000) NULL"
             })
     @org.springframework.test.context.jdbc.Sql(scripts = {"/sql/pqc-signature-contract-clean.sql", "/sql/sa07-read-contract-clean.sql"},
             statements = {"DELETE FROM mes_pro_process_pool_active_order_release_application WHERE id = 5081",
@@ -2008,10 +2011,17 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                                 .setId(9081L).setActiveOrderId(8081L).setWorkOrderId(batch.getWorkOrderId())
                                 .setSourceSnapshotHash(request.getSourceSnapshotHash()))));
         var active = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO()
-                .setId(8081L).setLeaderUserId(10001L).setWorkOrderId(batch.getWorkOrderId()).setRouteId(batch.getRouteId()).setActiveStatus("ACTIVE");
+                .setId(8081L).setLeaderUserId(10001L).setWorkOrderId(batch.getWorkOrderId()).setRouteId(batch.getRouteId())
+                .setActiveStatus("ACTIVE").setVersion(5);
         active.setTenantId(1L);
+        actualActiveOrders.insert(active);
+        var persistedActive = actualActiveOrders.selectById(active.getId());
+        assertNotNull(persistedActive);
+        assertEquals(application.getActiveOrderId(), persistedActive.getId());
+        assertEquals(application.getTenantId(), persistedActive.getTenantId());
+        assertEquals(application.getWorkOrderId(), persistedActive.getWorkOrderId());
+        assertEquals(application.getVersion(), persistedActive.getVersion());
         if (missingPick) {
-            actualActiveOrders.insert(active.setVersion(5));
             org.mockito.Mockito.doAnswer(call -> {
                 realManager.preflightApprovalCenterReview(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3));
                 return null;
@@ -2218,7 +2228,6 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         var formalAudit = actualOperationAudits.selectSuccessfulListByActiveOrderId(8081L).stream()
                 .filter(a -> "BATCH_RECORD_RELEASE_APPROVED".equals(a.getOperationType())).findFirst().orElseThrow();
         assertEquals(signatureId,JSON.parseObject(formalAudit.getMetadataJson()).getLong("signatureId"));
-        if (!missingPick) actualActiveOrders.insert(active);
         jdbc.update("INSERT INTO mes_pro_process_pool_active_order_process_snapshot(active_order_id,work_order_id,route_id,route_version_id,route_process_id,process_id,erp_fixed_quantity_snapshot,production_quantity_factor_snapshot,planned_quantity_snapshot,process_name_snapshot,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 8081L,batch.getWorkOrderId(),batch.getRouteId(),1L,41L,30L,10,1,10,"Process",1L);
         jdbc.update("INSERT INTO mes_pro_process(id,tenant_id,name) VALUES(30,1,'Process')");

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionPayloadId;
@@ -26,7 +27,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
-import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditEvidence;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditRelation;
@@ -35,6 +35,9 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditStateEnvelope;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -99,7 +102,9 @@ public class MesReportAllocationCommandService {
     @Resource
     private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService signatureQueryService;
     @Resource
-    private AdminUserApi adminUserApi;
+    private MesWorkflowSignatureLockService workflowSignatureLockService;
+    @Resource
+    private PlatformTransactionManager transactionManager;
     @Resource
     private GxpAuditService gxpAuditService;
     @Resource
@@ -342,12 +347,22 @@ public class MesReportAllocationCommandService {
         MesWorkflowDiagnostics.reference("expectedVersion", command == null ? null : command.getExpectedVersion());
 
         validateCommand(command);
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        gxpAuditService.acquireLedgerLock();
-        // Serialize the signer before taking review gap locks, including when GxP audit is disabled.
-        MesWorkflowDiagnostics.stage("SIGNER_IDENTITY_LOCK");
-        adminUserApi.lockSignatureIdentity(command.getLeaderUserId());
+        ProductionLockContext lockContext = discoverProductionLockContext(command.getEventId());
+        Set<Long> discoveredIds = allocationOrderIds(lockContext.current(), false);
+        if (Boolean.TRUE.equals(command.getDirectOrderApproval())) {
+            discoveredIds.add(requireSubmittedActiveOrderId(lockContext.event()));
+        } else if (command.getAllocations() != null) {
+            command.getAllocations().stream().filter(Objects::nonNull)
+                    .filter(line -> line.getAllocatedQuantity() != null && line.getAllocatedQuantity().signum() != 0)
+                    .map(MesReportAllocationSaveLine::getActiveOrderId).filter(Objects::nonNull)
+                    .forEach(discoveredIds::add);
+        }
+        addPayloadSourceOrder(lockContext.event(), discoveredIds);
+        workflowSignatureLockService.acquire(command.getLeaderUserId());
+        Map<Long, MesProcessPoolActiveOrderDO> lockedOrders = lockProductionOrders(discoveredIds);
+        MesWorkflowDiagnostics.stage("PRODUCTION_EVENT_LOCK");
         MesProProcessPoolEventDO event = requireEvent(command.getEventId(), true);
+        assertDiscoveredEventUnchanged(lockContext, event);
         if (Boolean.TRUE.equals(command.getDirectOrderApproval())
                 && (!MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION.equals(command.getLeaderType())
                     || !MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType()))) {
@@ -359,6 +374,7 @@ public class MesReportAllocationCommandService {
         BigDecimal pool = poolQuantityService.requirePoolQuantity(event);
         MesProcessPoolReportAllocationStateDO state = readStateForReview(event);
         List<MesProcessPoolReportAllocationDO> current = allocationMapper.selectListByEventIdForUpdate(event.getId());
+        assertDiscoveredAllocationUnchanged(lockContext, state, current);
         int currentVersion = state.getCurrentVersion() == null ? 0 : state.getCurrentVersion();
         List<Map<String, Object>> beforeAllocationSnapshot = allocationAuditSnapshot(current);
         String requestHash = requestHash(command);
@@ -397,7 +413,7 @@ public class MesReportAllocationCommandService {
                 }
             }
         }
-        // Lock the submitted order and existing rows in primary-key order.
+        // Reuse the orders locked before the event. Apply the original allocation eligibility checks here.
         Set<Long> requiredIds = new java.util.TreeSet<>(currentIds);
         if (directOrderApproval) {
             requiredIds.add(submittedActiveOrderId);
@@ -408,19 +424,11 @@ public class MesReportAllocationCommandService {
                     .forEach(requiredIds::add);
         }
         Set<Long> allocationOrderIds = new LinkedHashSet<>(requiredIds);
-        if (StrUtil.isNotBlank(event.getRawPayload())) {
-            var payload = JsonUtils.parseTree(event.getRawPayload());
-            if (payload != null) {
-                var sourceOrderNode = payload.path("activeOrderProcess").path("activeOrderId");
-                if (!sourceOrderNode.isMissingNode() && !sourceOrderNode.isNull()) {
-                    requiredIds.add(requireSubmittedActiveOrderId(event));
-                }
-            }
-        }
+        addPayloadSourceOrder(event, requiredIds);
         boolean packagingLeader = packagingAccess.isPackagingLeader(command.getLeaderUserId());
         Map<Long, MesProcessPoolActiveOrderDO> activeById = new LinkedHashMap<>();
         for (Long id : requiredIds) {
-            MesProcessPoolActiveOrderDO order = activeOrderMapper.selectByIdForUpdate(id);
+            MesProcessPoolActiveOrderDO order = lockedOrders.get(id);
             if (!allocationOrderIds.contains(id)) continue; // Source compatibility is checked separately below.
             if (order == null || (!currentIds.contains(id) &&
                     (!"ACTIVE".equals(order.getActiveStatus()) ||
@@ -697,11 +705,14 @@ public class MesReportAllocationCommandService {
         MesWorkflowDiagnostics.reference("reviewId", expectedReview == null ? null : expectedReview.getReviewId());
 
         validateRejectCommand(eventId, leaderUserId, rejectReason, signaturePassword);
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        gxpAuditService.acquireLedgerLock();
-        MesWorkflowDiagnostics.stage("SIGNER_IDENTITY_LOCK");
-        adminUserApi.lockSignatureIdentity(leaderUserId);
+        ProductionLockContext lockContext = discoverProductionLockContext(eventId);
+        Set<Long> discoveredIds = allocationOrderIds(lockContext.current(), true);
+        addPayloadSourceOrder(lockContext.event(), discoveredIds);
+        workflowSignatureLockService.acquire(leaderUserId);
+        Map<Long, MesProcessPoolActiveOrderDO> lockedOrders = lockProductionOrders(discoveredIds);
+        MesWorkflowDiagnostics.stage("PRODUCTION_EVENT_LOCK");
         MesProProcessPoolEventDO event = requireEvent(eventId, true);
+        assertDiscoveredEventUnchanged(lockContext, event);
         if (!MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionSubmitEvent");
         }
@@ -709,6 +720,7 @@ public class MesReportAllocationCommandService {
         assertScope(event, leaderUserId, MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION);
         MesProcessPoolReportAllocationStateDO state = readStateForReview(event);
         List<MesProcessPoolReportAllocationDO> current = allocationMapper.selectListByEventIdForUpdate(eventId);
+        assertDiscoveredAllocationUnchanged(lockContext, state, current);
         int currentVersion = state.getCurrentVersion() == null ? 0 : state.getCurrentVersion();
         List<Map<String, Object>> beforeAllocationSnapshot = allocationAuditSnapshot(current);
         MesProcessPoolSubmissionReviewDO existingReview = reviewMapper.selectLatestByEventIdForUpdate(eventId);
@@ -740,20 +752,28 @@ public class MesReportAllocationCommandService {
         }
 
         validateDisplayedProductionContext(event, state, expectedReview);
-        nonconformanceReviewService.ensureWorkOrderNotFrozen(event.getWorkOrderId(), "生产报工退回");
         Set<Long> activeOrderIds = current.stream()
                 .filter(line -> line.getAllocatedQuantity() != null && line.getAllocatedQuantity().signum() > 0)
                 .map(MesProcessPoolReportAllocationDO::getActiveOrderId)
                 .filter(Objects::nonNull)
+                .sorted()
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        assertActiveOrdersOpenForProduction(activeOrderIds, Map.of());
-        for (Long activeOrderId : activeOrderIds.stream().sorted().toList()) {
-            var order = activeOrderMapper.selectByIdForUpdate(activeOrderId);
-            if (order == null || !Objects.equals(order.getTenantId(), event.getTenantId())
+        Map<Long, MesProcessPoolActiveOrderDO> activeById = new LinkedHashMap<>();
+        for (Long activeOrderId : activeOrderIds) {
+            activeById.put(activeOrderId, lockedOrders.get(activeOrderId));
+        }
+        assertActiveOrdersOpenForProduction(activeOrderIds, activeById);
+        for (var order : activeById.values()) {
+            if (!Objects.equals(order.getTenantId(), event.getTenantId())
                     || order.getWorkOrderId() == null) {
                 throw new IllegalStateException("生产退回目标缺少正式同租户工单");
             }
-            nonconformanceReviewService.ensureWorkOrderNotFrozen(order.getWorkOrderId(), "生产报工退回");
+        }
+        Set<Long> workOrderIds = new java.util.TreeSet<>();
+        workOrderIds.add(event.getWorkOrderId());
+        activeById.values().stream().map(MesProcessPoolActiveOrderDO::getWorkOrderId).forEach(workOrderIds::add);
+        for (Long workOrderId : workOrderIds) {
+            nonconformanceReviewService.ensureWorkOrderNotFrozen(workOrderId, "生产报工退回");
         }
         Set<Long> releasedActiveOrderIds = releaseStateService.findReleasedActiveOrderIdsForUpdate(activeOrderIds);
         if (!releasedActiveOrderIds.isEmpty()) {
@@ -827,25 +847,33 @@ public class MesReportAllocationCommandService {
     @Transactional(rollbackFor = Exception.class)
     public void closeWrongEmployeeReturn(Long eventId, Long leaderUserId, MesSubmissionReviewExpectedContext expected,
                                          String signaturePassword) {
-        gxpAuditService.acquireLedgerLock();
-        adminUserApi.lockSignatureIdentity(leaderUserId);
+        ProductionLockContext lockContext = discoverProductionLockContext(eventId);
+        Set<Long> discoveredIds = allocationOrderIds(lockContext.current(), false);
+        discoveredIds.add(requireSubmittedActiveOrderId(lockContext.event()));
+        workflowSignatureLockService.acquire(leaderUserId);
+        Map<Long, MesProcessPoolActiveOrderDO> lockedOrders = lockProductionOrders(discoveredIds);
+        MesWorkflowDiagnostics.stage("PRODUCTION_EVENT_LOCK");
         var event = requireEvent(eventId, true);
+        assertDiscoveredEventUnchanged(lockContext, event);
         if (!MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionSubmitEvent");
         }
         scopeService.assertCanAccessEmployee(leaderUserId, "PRODUCTION", event.getActualEmployeeId());
         assertScope(event, leaderUserId, "PRODUCTION");
-        validateDisplayedProductionContext(event, readStateForReview(event), expected);
+        var state = readStateForReview(event);
+        var current = allocationMapper.selectListByEventIdForUpdate(eventId);
+        assertDiscoveredAllocationUnchanged(lockContext, state, current);
+        validateDisplayedProductionContext(event, state, expected);
         var review = reviewMapper.selectLatestByEventIdForUpdate(eventId);
         if (review == null || !"REJECTED".equals(review.getReviewStatus())
                 || !Integer.valueOf(0).equals(review.getReviewRound()) || review.getSupersededReviewId() != null
                 || !Objects.equals(leaderUserId, review.getLeaderUserId())
                 || returnCorrectionResolver.find(event, review) != null
-                || !allocationMapper.selectListByEventIdForUpdate(eventId).isEmpty()) {
+                || !current.isEmpty()) {
             throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "生产");
         }
+        assertActiveOrdersOpenForProduction(Set.of(requireSubmittedActiveOrderId(event)), lockedOrders);
         nonconformanceReviewService.ensureWorkOrderNotFrozen(event.getWorkOrderId(), "结束误报整改");
-        assertActiveOrdersOpenForProduction(Set.of(requireSubmittedActiveOrderId(event)), Map.of());
         var task = handoffService.requireWrongEmployeeReturn(event, review, leaderUserId);
         Long signatureId = signatureService.recordTeamLeaderReviewSignature(leaderUserId, signaturePassword,
                 "员工选错，结束报工整改。报工编号 " + eventId + "，驳回编号 " + review.getId() + "，待办编号 " + task.getId(),
@@ -1367,6 +1395,74 @@ public class MesReportAllocationCommandService {
         return state == null || state.getCurrentVersion() == null ? 0 : state.getCurrentVersion();
     }
 
+    private record ProductionLockContext(MesProProcessPoolEventDO event,
+                                         List<MesProcessPoolReportAllocationDO> current,
+                                         String eventJson, String allocationJson, int version) { }
+
+    private ProductionLockContext discoverProductionLockContext(Long eventId) {
+        // Discovery must not establish the command transaction's repeatable-read snapshot before
+        // it waits for order locks. The three entry paths perform no ordinary reads before this call.
+        // Suspend before acquiring signing locks. Only nonlocking mapper reads belong in this callback.
+        TransactionTemplate discovery = new TransactionTemplate(transactionManager);
+        discovery.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+        return discovery.execute(status -> {
+            var event = requireEvent(eventId, false);
+            var current = allocationMapper.selectListByEventId(eventId);
+            var state = stateMapper.selectByEventId(eventId);
+            return new ProductionLockContext(event, current, JsonUtils.toJsonString(event),
+                    JsonUtils.toJsonString(current), state == null || state.getCurrentVersion() == null
+                    ? 0 : state.getCurrentVersion());
+        });
+    }
+
+    private Set<Long> allocationOrderIds(List<MesProcessPoolReportAllocationDO> current, boolean positiveOnly) {
+        return current.stream()
+                .filter(row -> !positiveOnly || row.getAllocatedQuantity() != null && row.getAllocatedQuantity().signum() > 0)
+                .map(MesProcessPoolReportAllocationDO::getActiveOrderId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(java.util.TreeSet::new));
+    }
+
+    private void addPayloadSourceOrder(MesProProcessPoolEventDO event, Set<Long> ids) {
+        if (StrUtil.isNotBlank(event.getRawPayload())) {
+            var payload = JsonUtils.parseTree(event.getRawPayload());
+            if (payload != null) {
+                var source = payload.path("activeOrderId");
+                var nestedSource = payload.path("activeOrderProcess").path("activeOrderId");
+                if ((!source.isMissingNode() && !source.isNull())
+                        || (!nestedSource.isMissingNode() && !nestedSource.isNull())) {
+                    // Handoff also locks the top-level source. Validate both IDs together, and keep
+                    // this source-only lock outside the set of editable allocation targets.
+                    ids.add(requireSubmittedActiveOrderId(event));
+                }
+            }
+        }
+    }
+
+    private Map<Long, MesProcessPoolActiveOrderDO> lockProductionOrders(Set<Long> ids) {
+        MesWorkflowDiagnostics.stage("ACTIVE_ORDER_LOCK");
+        Map<Long, MesProcessPoolActiveOrderDO> result = new LinkedHashMap<>();
+        for (Long id : new java.util.TreeSet<>(ids)) {
+            var order = activeOrderMapper.selectByIdForUpdate(id);
+            result.put(id, order);
+        }
+        return result;
+    }
+
+    private void assertDiscoveredEventUnchanged(ProductionLockContext context, MesProProcessPoolEventDO event) {
+        if (!Objects.equals(context.eventJson(), JsonUtils.toJsonString(event))) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "生产");
+        }
+    }
+
+    private void assertDiscoveredAllocationUnchanged(ProductionLockContext context,
+            MesProcessPoolReportAllocationStateDO state, List<MesProcessPoolReportAllocationDO> current) {
+        int version = state.getCurrentVersion() == null ? 0 : state.getCurrentVersion();
+        if (context.version() != version || !Objects.equals(context.allocationJson(), JsonUtils.toJsonString(current))) {
+            // Never acquire newly discovered orders while already holding event/review/work-order locks.
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "生产");
+        }
+    }
+
     private MesProProcessPoolEventDO requireEvent(Long eventId, boolean forUpdate) {
         MesProProcessPoolEventDO event = forUpdate ? eventMapper.selectByIdForUpdate(eventId)
                 : eventMapper.selectById(eventId);
@@ -1397,7 +1493,7 @@ public class MesReportAllocationCommandService {
         }
         for (Long activeOrderId : activeOrderIds) {
             MesProcessPoolActiveOrderDO activeOrder = activeById.get(activeOrderId);
-            if (activeOrder == null) {
+            if (activeOrder == null && !activeById.containsKey(activeOrderId)) {
                 activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
             }
             if (activeOrder == null) {

@@ -24,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -80,6 +79,19 @@ public class DccControlledFileIdentityService {
                 && reservations.countAffectedLegacyEvidence(tenant, master.getId(), id, numberChanged) > 0) {
             throw exception(CONTROLLED_FILE_IDENTITY_UPDATE_INVALID, "该编号或版本号已用于历史原件核验，不能直接修改");
         }
+        boolean scopedImport = StrUtil.isNotBlank(master.getImportVariant())
+                && DccControlledFileHistoricalImportService.SOURCE.equals(before.getImportSource());
+        String variant = null;
+        if (scopedImport && (numberChanged || changes.getVersionNo() != null)) {
+            String name = before.getSourceOriginalFileName();
+            String number = numberChanged ? changes.getFileNumber() : before.getFileNumber();
+            String version = changes.getVersionNo() == null ? before.getVersionNo() : changes.getVersionNo();
+            if (files.lockUploadCandidates(tenant, master.getDccProjectCodeId(), master.getFileTypeTaxonomyLeafId(), name)
+                    .stream().anyMatch(row -> !id.equals(row.getId())
+                            && DccControlledImportIdentity.matches(row, number, version, name)))
+                throw exception(CONTROLLED_IMPORT_DUPLICATE);
+            variant = DccControlledImportIdentity.variant(version, name);
+        }
         if (changes.getFileName() != null) {
             validateName(tenant, master, changes.getFileName());
         }
@@ -90,10 +102,10 @@ public class DccControlledFileIdentityService {
             if (numberChanged) {
                 updateNumberClaim(tenant, actor, master, changes.getFileNumber());
             }
-            if (changes.getFileName() != null || numberChanged) {
+            if (changes.getFileName() != null || numberChanged || variant != null) {
                 var masterChanges = DccControlledFileMasterDO.builder().id(master.getId())
                         .fileName(changes.getFileName()).fileNumber(changes.getFileNumber())
-                        .normalizedFileNumber(changes.getFileNumber()).build();
+                        .normalizedFileNumber(changes.getFileNumber()).importVariant(variant).build();
                 if (masters.updateById(masterChanges) != 1) {
                     throw exception(CONTROLLED_FILE_IDENTITY_UPDATE_INVALID, "文件主记录保存失败");
                 }
@@ -127,7 +139,7 @@ public class DccControlledFileIdentityService {
         if (!Objects.equals(before.getFileNumber(), request.getFileNumber())) {
             String input = StrUtil.trim(request.getFileNumber());
             // Historical imports may have mixed-case numbers. Normalize only a new number.
-            String number = Objects.equals(input, before.getFileNumber()) ? input : StrUtil.nullToEmpty(input).toUpperCase(Locale.ROOT);
+            String number = Objects.equals(input, before.getFileNumber()) ? input : DccControlledImportIdentity.normalize(input);
             if (StrUtil.isBlank(number) || number.length() > 64 || number.chars().anyMatch(Character::isISOControl)) {
                 throw exception(CONTROLLED_FILE_IDENTITY_UPDATE_INVALID, "请填写有效的文件编号");
             }
@@ -136,7 +148,7 @@ public class DccControlledFileIdentityService {
             }
         }
         if (!Objects.equals(before.getVersionNo(), request.getVersionNo())) {
-            var version = versionPolicy.parse(request.getVersionNo());
+            var version = versionPolicy.parse(DccControlledImportIdentity.normalize(request.getVersionNo()));
             if (version == null || version.isWorkingIteration() || version.display().length() > 64
                     || version.majorIdentity().length() > 8) {
                 throw exception(CONTROLLED_FILE_IDENTITY_UPDATE_INVALID, "请填写正式版本号，例如 A/1，主版本最多 8 个字符");

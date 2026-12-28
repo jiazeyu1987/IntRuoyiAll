@@ -1,8 +1,7 @@
-import { isServiceUnavailable } from '@/utils/serviceAvailability'
 import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
 import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 
-import { ElMessage, ElNotification } from 'element-plus'
+import { ElMessage, ElNotification, ElMessageBox } from 'element-plus'
 import qs from 'qs'
 import { config } from '@/config/axios/config'
 import {
@@ -11,23 +10,17 @@ import {
   getRefreshToken,
   getTenantId,
   getVisitTenantId,
-  removeToken,
+  getAuthSessionId,
   setRefreshedToken
 } from '@/utils/auth'
 import errorCode from './errorCode'
 
-import { deleteUserCache } from '@/hooks/web/useCache'
+import { sessionExit } from '@/utils/sessionExit'
 import { ApiEncrypt } from '@/utils/encrypt'
 
 const tenantEnable = import.meta.env.VITE_APP_TENANT_ENABLE
 const { result_code, base_url, request_timeout } = config
 
-// 需要忽略的提示。忽略后，自动 Promise.reject('error')
-const ignoreMsgs = [
-  '无效的刷新令牌', // 刷新令牌被删除时，不用提示
-  '刷新令牌已过期' // 使用刷新令牌，刷新获取新的访问令牌时，结果因为过期失败，此时需要忽略。否则，会导致继续 401，无法跳转到登出界面
-]
-// 路由初始化期间的认证处理标记
 export const isRelogin = { show: false }
 // 同一登录和租户下共享刷新结果。页面是否仍有效由每个请求独立判断。
 let activeRefresh: {
@@ -51,6 +44,8 @@ type RequestCustomConfig = InternalAxiosRequestConfig & {
   returnOriginalResponse?: boolean
   skipAuthRefreshReplay?: boolean
   authRevision?: number
+  authSession?: string
+  authRetried?: boolean
 }
 
 const assertRequestContextCurrent = (config?: RequestCustomConfig) => {
@@ -145,6 +140,9 @@ service.interceptors.request.use(
       isToken = false
     }
     if (getAccessToken() && isToken) {
+      const request = config as RequestCustomConfig
+      if (request.authSession && request.authSession !== getAuthSessionId()) throw changedSession()
+      request.authSession = getAuthSessionId()
       headers.Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义 token
     }
     // 设置租户
@@ -227,7 +225,6 @@ service.interceptors.response.use(
       }
     }
 
-    const { t } = useI18n()
     // 未设置状态码则默认成功状态
     // 二进制数据则直接返回，例如说 Excel 导出
     const responseType = response.config.responseType || response.request?.responseType
@@ -260,17 +257,33 @@ service.interceptors.response.use(
     // 获取错误信息
     const rawMsg = data.msg || data.message || errorCode[code] || errorCode['default']
     const msg = toChineseErrorMessage(String(rawMsg), code)
-    if (ignoreMsgs.indexOf(msg) !== -1) {
-      // 如果是忽略的错误码，直接返回 msg 异常
-      return Promise.reject(msg)
-    } else if (code === 401) {
-      if (config.skipAuthRefreshReplay) {
-        return Promise.reject(createApiError(String(rawMsg), code, data))
+    if (code === 401) {
+      assertAuthRevision(config)
+      if (config.authSession && config.authSession !== getAuthSessionId()) throw changedSession()
+      if (config.skipAuthRefreshReplay) throw createApiError(String(rawMsg), code, data)
+    }
+    if (code === 401 && sessionExit.active && !getAccessToken() && rawMsg === '账号未登录') {
+      return expired(undefined)
+    }
+    // Only the authentication entry point and token validator identify a lost session.
+    if (code === 401 && config.authSession &&
+        ['账号未登录', '访问令牌已过期', '访问令牌不存在'].includes(String(rawMsg))) {
+      const session = config.authSession
+      if (sessionExit.pending || config.authRetried) throw createApiError(msg, code, data)
+      // A late response may still carry the previous access token.
+      if (config.headers.Authorization === 'Bearer ' + getAccessToken()) {
+        await refreshForRequest(config, session)
       }
-      await refreshForRequest(config)
+      assertAuthRevision(config)
       assertRequestContextCurrent(config)
+      if (sessionExit.pending || session !== getAuthSessionId()) throw changedSession()
+      if (!['get', 'head'].includes(config.method || '')) {
+        const reason = '登录已续期，本次操作未自动重试，请核对结果后再操作'
+        if (!ignoreErrorMessage) ElMessage.warning(reason)
+        throw createApiError(reason, code, data)
+      }
+      config.authRetried = true
       const headers = config.headers as RequestCustomHeaders
-      headers.Authorization = 'Bearer ' + getAccessToken()
       if (headers.isEncrypt) headers.isEncrypted = true
       return service(config)
     } else if (code === 500) {
@@ -278,7 +291,7 @@ service.interceptors.response.use(
         if (isModuleDisabledReminder(msg)) {
           ElMessage.warning(msg)
         } else {
-          ElMessage.error(msg || t('sys.api.errMsg500'))
+          ElMessage.error('系统暂时无法连接')
         }
       }
       return Promise.reject(createApiError(String(rawMsg), code, data))
@@ -286,18 +299,9 @@ service.interceptors.response.use(
       if (!ignoreErrorMessage) ElMessage.error('当前为演示环境，不能保存、修改或删除资料。请联系管理员确认可操作的环境。')
       return Promise.reject(createApiError(String(rawMsg), code, data))
     } else if (code !== 0 && code !== 200) {
-      if (msg === '无效的刷新令牌') {
-        // hard coding：忽略这个提示，直接登出
-        console.log(msg)
-        return handleAuthorized(config)
-      } else {
-        if (!ignoreErrorMessage) {
-          if (isModuleDisabledReminder(msg)) {
-            ElMessage.warning(msg)
-          } else {
-            ElNotification.error({ title: msg })
-          }
-        }
+      if (!ignoreErrorMessage) {
+        if (isModuleDisabledReminder(msg)) ElMessage.warning(msg)
+        else ElNotification.error({ title: failureMessage(code) || msg })
       }
       return Promise.reject(createApiError(String(rawMsg), code, data))
     } else {
@@ -314,7 +318,7 @@ service.interceptors.response.use(
     }
     const ignoreErrorMessage = (error.config as RequestCustomConfig | undefined)?.ignoreErrorMessage === true
     localizeRequestError(error)
-    const { message } = error
+    const message = failureMessage(error.response?.status ?? error.code) || error.message
     if (!ignoreErrorMessage) {
       ElMessage.error(message)
     }
@@ -328,10 +332,10 @@ const assertAuthRevision = (config: RequestCustomConfig) => {
   }
 }
 
-const refreshForRequest = (config: RequestCustomConfig) => {
+const refreshForRequest = (config: RequestCustomConfig, session: string) => {
   assertAuthRevision(config)
   const credential = getRefreshToken()
-  if (!credential) return handleAuthorized(config)
+  if (!credential) return expired(session)
   if (activeRefresh?.isCurrent()) {
     activeRefresh.requests.push(config)
     return activeRefresh.result
@@ -341,6 +345,7 @@ const refreshForRequest = (config: RequestCustomConfig) => {
   const visitTenant = getVisitTenantId()
   const requests = [config]
   const isCurrent = () =>
+    session === getAuthSessionId() && !sessionExit.pending &&
     authContextRevision.value === revision &&
     getRefreshToken() === credential &&
     getTenantId() === tenant &&
@@ -352,55 +357,59 @@ const refreshForRequest = (config: RequestCustomConfig) => {
     }
     return live
   }
-  const result = renewSession(getLiveRequest).finally(() => {
+  const result = renewSession(session, credential, getLiveRequest).finally(() => {
     if (activeRefresh?.requests === requests) activeRefresh = undefined
   })
   activeRefresh = { isCurrent, requests, result }
-  // 只由发起方处理一次提示或退出。其余等待者收到刷新错误原有的业务码。
-  return result.catch((error) => {
-    const live = getLiveRequest()
-    if (isServiceUnavailable(error)) {
-      if (!live.ignoreErrorMessage) ElMessage.error('服务暂时不可用，登录信息已保留，请稍后重试。')
-      throw error
-    }
-    return handleAuthorized(live)
-  })
+  return result
 }
 
-const renewSession = async (assertCurrent: () => void) => {
-  const { t } = useI18n()
-  const refreshTokenRes = await refreshToken()
-  assertCurrent()
-  const refreshTokenPayload = refreshTokenRes.data
-  const refreshCode = refreshTokenPayload?.code ?? result_code
-  if (refreshCode !== 0 && refreshCode !== 200) {
-    throw createApiError(
-      refreshTokenPayload?.msg || refreshTokenPayload?.message || t('sys.api.timeoutMessage'),
-      refreshCode,
-      refreshTokenPayload
-    )
-  }
-  if (!refreshTokenPayload?.data?.accessToken || !refreshTokenPayload?.data?.refreshToken) {
-    throw createApiError(t('sys.api.timeoutMessage'), refreshCode, refreshTokenPayload)
-  }
-  setRefreshedToken(refreshTokenPayload.data)
+const changedSession = () =>
+  createApiError('登录信息已变化，请在当前页面重新操作', 'REQUEST_CONTEXT_EXPIRED', null)
+
+const failureMessage = (code?: string | number) => {
+  if (code === 403) return '当前账号无权执行操作'
+  if ([408, 'ECONNABORTED', 'ETIMEDOUT'].includes(code ?? '')) return '请求超时，可重新尝试'
+  if (['ERR_NETWORK', 'ECONNRESET', 'ECONNREFUSED'].includes(String(code))) return '网络连接异常'
+  if (typeof code === 'number' && code >= 500 && code < 600) return '系统暂时无法连接'
 }
 
-const refreshToken = () =>
-  axios.post(base_url + '/system/auth/refresh-token?refreshToken=' + getRefreshToken(), null, {
-    headers: { 'tenant-id': getTenantId() },
-    timeout: request_timeout
-  })
-
-const handleAuthorized = (config?: RequestCustomConfig) => {
-  assertRequestContextCurrent(config)
-  const { t } = useI18n()
-  // 认证失效直接回到登录页，避免退出后的在途请求留下重新登录弹框。
-  deleteUserCache()
-  removeToken()
-  if (window.location.pathname !== '/login') {
-    window.location.href = '/login?redirect=' + encodeURIComponent(window.location.pathname + window.location.search)
+const expired = (session: string | undefined): never => {
+  if (!sessionExit.pending) {
+    sessionExit.pending = true
+    void ElMessageBox.confirm('当前登录状态已过期或失效，请重新登录后继续使用。', '登录状态已失效', {
+      modalClass: 'session-expiry-overlay',
+      confirmButtonText: '重新登录', showCancelButton: false, showClose: false,
+      closeOnClickModal: false, closeOnPressEscape: false, closeOnHashChange: false
+    }).then(() => {
+      if (session === getAuthSessionId()) return sessionExit.finish('expired')
+      sessionExit.pending = false
+    })
   }
-  return Promise.reject(t('sys.api.timeoutMessage'))
+  throw createApiError('登录状态已失效', 'SESSION_EXPIRED', null)
 }
+
+async function renewSession(session: string, credential: string, getLiveRequest: () => RequestCustomConfig) {
+  const tenant = getTenantId()
+  let payload
+  try {
+    const response = await axios.post(base_url + '/system/auth/refresh-token?refreshToken=' +
+      encodeURIComponent(credential), null, { timeout: request_timeout, headers: { 'tenant-id': tenant } })
+    payload = response.data
+  } catch (error) {
+    const failure = error as AxiosError
+    if (!getLiveRequest().ignoreErrorMessage) ElMessage.error(failureMessage(failure.response?.status ?? failure.code) || '登录续期请求失败，请稍后重试')
+    throw error
+  }
+  const live = getLiveRequest()
+  if (payload?.code === 401) return expired(session)
+  if (![0, 200].includes(payload?.code) || typeof payload.data?.accessToken !== 'string' ||
+    !payload.data.accessToken.trim() || typeof payload.data.refreshToken !== 'string' || !payload.data.refreshToken.trim()) {
+    const reason = failureMessage(payload?.code) || '登录续期响应异常，请稍后重试'
+    if (!live.ignoreErrorMessage) ElMessage.error(reason)
+    throw createApiError(reason, payload?.code || 'INVALID_REFRESH_RESPONSE', null)
+  }
+  setRefreshedToken(payload.data)
+}
+
 export { service }

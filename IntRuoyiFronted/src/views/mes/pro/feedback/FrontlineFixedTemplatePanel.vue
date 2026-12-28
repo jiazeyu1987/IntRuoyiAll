@@ -82,13 +82,15 @@
           @click="samplingStandardDialog?.open()"
         >抽样标准</el-button>
         <div class="frontline-pqc-batch-signature-actions" data-pqc-batch-signature-actions>
-          <template v-if="pqcRangeNames.length">
+          <template v-if="pqcRangeNames.length || pqcRangePreferenceError">
             <span>检验范围</span>
             <el-select v-model="selectedPqcRange" aria-label="检验范围"
-              style="width: 200px" :disabled="isPqcProcessNavigationBlocked || pqcBatchSignatureValidating">
+              style="width: 200px" :disabled="isPqcProcessNavigationBlocked || pqcBatchSignatureValidating"
+              @change="rememberPqcRangePreference">
               <el-option label="全部" :value="ALL_PQC_RANGES" />
               <el-option v-for="name in pqcRangeNames" :key="name" :label="name" :value="name" />
             </el-select>
+            <span v-if="pqcRangePreferenceError" role="alert" data-pqc-range-preference-error>{{ pqcRangePreferenceError }}</span>
           </template>
           <el-button
             type="success"
@@ -339,7 +341,7 @@
           <el-table
             ref="pqcInspectionTableRef"
             @row-click="rememberInspectionPosition"
-            v-if="pqcRouteInspectionRows.length"
+            v-if="pqcRouteInspectionRows.length && !pqcRangePreferenceError"
             :data="pqcRouteInspectionRows"
             border
             stripe
@@ -692,7 +694,7 @@
           </el-table>
           <el-empty
             v-else
-            :description="selectedActiveOrder ? '当前没有可显示的检验任务，请核对订单的检验任务和规程。' : '请选择生产订单'"
+            :description="pqcRangePreferenceError || (selectedActiveOrder ? '当前没有可显示的检验任务，请核对订单的检验任务和规程。' : '请选择生产订单')"
           />
 
         </section>
@@ -2020,7 +2022,7 @@ import {
 import { useUserStore } from '@/store/modules/user'
 import { useAppStore } from '@/store/modules/app'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
-import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
+import { preferencesEnabled, readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { handoffNavigationContext, myHandoffs, type HandoffTask } from '@/api/mes/pro/handoff'
 import { resolveActiveOrderHandoffTarget } from '@/utils/activeOrderHandoffNavigation'
 import {
@@ -4292,6 +4294,7 @@ const selectedPqcDailyProcesses = computed(() => allSwitchablePqcProcessOptions.
   })))
 
 const selectedPqcRange = ref<string | typeof ALL_PQC_RANGES>(ALL_PQC_RANGES)
+const pqcRangePreferenceError = ref('')
 const pqcRangeNames = computed(() => [...new Set(allSwitchablePqcProcessOptions.value
   .map(process => process.batchRangeName).filter((name): name is string => Boolean(name)))])
 
@@ -4328,8 +4331,9 @@ const pqcRouteInspectionRows = computed<PqcRouteInspectionRow[]>(() =>
             return {
               inspectionDay,
               dailySource,
-              outsideBatchRange: Boolean(process.batchRangeName && selectedPqcRange.value !== ALL_PQC_RANGES &&
-                process.batchRangeName !== selectedPqcRange.value),
+              outsideBatchRange: Boolean(pqcRangePreferenceError.value ||
+                (process.batchRangeName && selectedPqcRange.value !== ALL_PQC_RANGES &&
+                  process.batchRangeName !== selectedPqcRange.value)),
               rowKey: `${process.regulationVersionId}:${process.qaProcessId}:${sourceItem.itemCode}:${ruleKey}:${taskOption?.pqcTaskId}`,
               ruleKey,
               process,
@@ -4642,14 +4646,36 @@ const resetPqcBatchSignatureState = () => {
   void nextTick(() => pqcInspectionTableRef.value?.clearSelection())
 }
 
+const restorePqcRangePreference = () => {
+  if (!isPqcMode.value) return
+  const savedRange = readPreference('inspection.range')
+  if (isPqcSpecificTaskEntry.value || !currentLoginUserId.value || !selectedActiveOrder.value || savedRange === undefined) {
+    selectedPqcRange.value = ALL_PQC_RANGES
+    pqcRangePreferenceError.value = ''
+    return
+  }
+  // 订单先选中，工序与范围稍后才返回，加载中不能判断已记住的范围是否有效。
+  if (activeOrderSelectionLoading.value || deviceState.loadingProcesses) return
+  selectedPqcRange.value = savedRange === String(ALL_PQC_RANGES) ? ALL_PQC_RANGES : savedRange
+  pqcRangePreferenceError.value = selectedPqcRange.value !== ALL_PQC_RANGES &&
+    !pqcRangeNames.value.includes(savedRange)
+    ? `已记住的检验范围“${savedRange}”在当前订单不可用，请重新选择检验范围。`
+    : ''
+}
+const rememberPqcRangePreference = (range: string | typeof ALL_PQC_RANGES) => {
+  if (range !== ALL_PQC_RANGES && !pqcRangeNames.value.includes(range)) return
+  pqcRangePreferenceError.value = ''
+  if (!isPqcMode.value || isPqcSpecificTaskEntry.value || !selectedActiveOrder.value ||
+      activeOrderSelectionLoading.value || deviceState.loadingProcesses) return
+  rememberPreference('inspection.range', String(range))
+}
 watch([
-  currentLoginUserId, isPqcSpecificTaskEntry,
+  currentLoginUserId, isPqcSpecificTaskEntry, preferencesEnabled,
   () => selectedActiveOrder.value?.activeOrderId,
+  () => activeOrderSelectionLoading.value || deviceState.loadingProcesses,
   () => JSON.stringify(pqcRangeNames.value)
-], () => {
-  selectedPqcRange.value = ALL_PQC_RANGES
-})
-watch(selectedPqcRange, () => resetPqcBatchSignatureState(), { flush: 'sync' })
+], restorePqcRangePreference, { flush: 'sync' })
+watch([selectedPqcRange, pqcRangePreferenceError], () => resetPqcBatchSignatureState(), { flush: 'sync' })
 
 const inspectionPosition = (row: PqcRouteInspectionRow) =>
   `${row.process.regulationVersionId}:${row.process.qaProcessId}`

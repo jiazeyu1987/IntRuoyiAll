@@ -16,6 +16,7 @@ export interface InProcessOrder {
   }[]
   routeName: string
   quantity: number
+  quantityUnit?: string
   productionProgressPercent: number | null
   inspectionProgressPercent: number | null
   joinedAt: string

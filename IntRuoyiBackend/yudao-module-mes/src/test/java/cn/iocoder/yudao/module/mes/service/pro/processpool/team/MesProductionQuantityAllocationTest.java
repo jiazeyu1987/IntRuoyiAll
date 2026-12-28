@@ -35,7 +35,7 @@ class MesProductionQuantityAllocationTest {
         a=order(10L,30L);b=order(11L,31L);
         event=MesProProcessPoolEventDO.builder().id(100L).eventType("PRODUCTION_SUBMIT").eventIdempotencyKey("quantity-test")
             .actualEmployeeId(40L).signatureId(400L).deviceAccountId(40L).workOrderId(30L).routeId(50L).routeProcessId(60L).processId(70L)
-            .reportOutputQuantity(qty("600")).rawPayload("{\"activeOrderProcess\":{\"activeOrderId\":10},\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":600}]}").build();
+            .reportOutputQuantity(qty("600")).rawPayload("{\"activeOrderId\":10,\"activeOrderProcess\":{\"activeOrderId\":10},\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":600}]}").build();
         state=MesProcessPoolReportAllocationStateDO.builder().id(200L).eventId(100L).currentVersion(1).build();
         when(dependency("eventMapper",MesProProcessPoolEventMapper.class).selectByIdForUpdate(100L)).thenReturn(event);
         when(dependency("poolQuantityService",MesReportAllocationPoolQuantityService.class).requirePoolQuantity(event)).thenReturn(qty("600"));
@@ -75,7 +75,7 @@ class MesProductionQuantityAllocationTest {
     MesProWorkOrderDO work(long id){return MesProWorkOrderDO.builder().id(id).productId(90L).materialSpecification("SAME").code("QTY-"+id).quantity(qty("1000")).build();}
     MesProcessPoolActiveOrderProcessSnapshotDO snapshot(long id){return MesProcessPoolActiveOrderProcessSnapshotDO.builder().activeOrderId(id).workOrderId(id==10?30L:31L)
         .routeId(50L).routeVersionId(51L).routeProcessId(60L).processId(70L).erpFixedQuantitySnapshot(qty("1000"))
-        .productionQuantityFactorSnapshot(qty("1.1")).plannedQuantitySnapshot(qty("1100")).productionConfigSnapshotJson("{\"outputMaterialIds\":[501]}").build();}
+        .productionQuantityFactorSnapshot(qty("1.1")).plannedQuantitySnapshot(qty("1100")).productionConfigSnapshotJson("{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1},\"lossCoefficient\":1.1}").build();}
     MesReportAllocationSaveCommand command(String x,String y){return MesReportAllocationSaveCommand.builder().eventId(100L).leaderUserId(20L).leaderType("PRODUCTION")
         .expectedVersion(1).allocationMode("MANUAL").idempotencyKey("correction-1").signaturePassword("test-password").reason("核对错单后更正原始600的归属")
         .allocations(List.of(MesReportAllocationSaveLine.builder().activeOrderId(10L).allocatedQuantity(qty(x)).build(),
@@ -133,10 +133,16 @@ class MesProductionQuantityAllocationTest {
         assertEquals(0, qty("50").compareTo(result.getLines().get(0).getOverageQuantity()));
 
     }
-    @Test void differentProductIsRejectedBeforeAnyAllocationWrites(){
-        when(dependency("workOrderMapper",MesProWorkOrderMapper.class).selectById(30L)).thenReturn(work(30L).setProductId(91L));
-        assertThrows(IllegalArgumentException.class,()->MesProductionDisplayedContextFixture.save(service,command("400","200")));
-        verify(dependency("allocationMapper",MesProcessPoolReportAllocationMapper.class),never()).supersedeCurrentRows(anyCollection(),any());
+    @Test void directApprovalRejectsManualSplitAcrossOrdersBeforeAnyAllocationWrites(){
+        var approval = command("400","200");
+        approval.setDirectOrderApproval(true);
+        approval.setAllocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED);
+        var failure = assertThrows(IllegalArgumentException.class,
+                () -> MesProductionDisplayedContextFixture.save(service, approval));
+        assertEquals("批准生产报工不能提交订单或数量明细", failure.getMessage());
+        var allocations = dependency("allocationMapper", MesProcessPoolReportAllocationMapper.class);
+        verify(allocations, never()).supersedeCurrentRows(anyCollection(), any());
+        verify(allocations, never()).insertBatch(anyCollection());
     }
     @Test void targetOverageCountsOtherSubmissionsWithoutBlockingAllocation(){
         var allocations=dependency("allocationMapper",MesProcessPoolReportAllocationMapper.class);

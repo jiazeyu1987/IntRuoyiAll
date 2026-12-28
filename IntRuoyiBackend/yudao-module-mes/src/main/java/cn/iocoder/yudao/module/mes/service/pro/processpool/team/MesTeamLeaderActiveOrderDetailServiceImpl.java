@@ -94,6 +94,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper formalLossReceiptMapper;
 
     @jakarta.annotation.Resource private MesLocalTestRunSourceGuard localSources;
+    @jakarta.annotation.Resource private MesFormalProductionPickListSourceResolver lossUnitPickSources;
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAccess marketReleaseAccess;
 
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
@@ -321,6 +322,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setOperationFacts(resolveOperationFacts(activeOrderId))
                 .setReworkSource(resolveReworkSource(activeOrder));
         if (signatureId == null) attachFormalLossSummary(detail, activeOrder, rows);
+        detail.setMaterialLossUnitSource(resolveMaterialLossUnitSource(activeOrder, detail, archivedFormalSource));
         attachPickListMetadata(detail, OrderPickSelection.read(activeOrder.getPickSelectionJson()),
                 usagesByCode, inputSourceSnapshot != null);
         attachPqcProductionRelease(detail, application, signaturePurpose);
@@ -829,6 +831,86 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setStatus(application.getApplicationStatus())
                 .setStatusLabel("已生产放行")
                 .setSignature(MesActiveOrderSignatureEvidenceService.pqcReadProjection(signature, verification)));
+    }
+
+    private MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource resolveMaterialLossUnitSource(
+            MesProcessPoolActiveOrderDO order, MesTeamLeaderActiveOrderDetail detail, boolean archivedFormalSource) {
+        Set<String> codes = displayedLossMaterialCodes(detail);
+        if (codes.isEmpty()) return null;
+        if (detail.isCompletionPickSnapshotPresent()) {
+            var units = codes.stream().map(code -> {
+                var item = detail.getInputMaterialUsages().stream().filter(usage -> code.equals(usage.getMaterialCode())).findFirst();
+                return new MesTeamLeaderActiveOrderDetail.MaterialLossUnit(code, item.map(usage -> usage.getUnitName()).orElse(null),
+                        item.map(usage -> Boolean.TRUE.equals(usage.getUnitConflict())).orElse(false));
+            }).toList();
+            boolean unverified = units.stream().anyMatch(unit -> unit.unitName() == null || unit.unitConflict());
+            return new MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource("COMPLETION_FROZEN", unverified ? "UNVERIFIED" : "AVAILABLE",
+                    unverified ? "完工冻结领料中的损耗物料单位缺失、未匹配或冲突，未能核对" : "物料损耗单位取自完工冻结领料", units);
+        }
+        if (archivedFormalSource || !"ACTIVE".equals(order.getActiveStatus()) || !"ACTIVE".equals(order.getBusinessStatus())) {
+            return new MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource("UNVERIFIED", "UNVERIFIED",
+                    "缺少完工冻结领料，历史物料损耗单位未能核对", List.of());
+        }
+        // This existing inspection is local and read-only. No completion prerequisite or ERP sync is requested.
+        // Identity, tenant and technical failures propagate. Only returned business exceptions are displayed here.
+        var inspected = lossUnitPickSources.inspectForCompletion(order, false);
+        if (!inspected.exceptions().isEmpty()) {
+            String message = inspected.exceptions().stream().map(item -> switch (item.code()) {
+                case "PICK_LIST_UNAPPROVED" -> "当前领料存在未审核单据，物料损耗单位未能核对";
+                case "PICK_LIST_MATERIAL_MISSING" -> "当前领料缺少物料编码，物料损耗单位未能核对";
+                default -> throw new IllegalStateException("Unexpected loss unit source issue: " + item.code());
+            }).distinct().collect(Collectors.joining("；"));
+            return new MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource("CURRENT_PICK", "UNVERIFIED", message, List.of());
+        }
+        return currentPickLossUnits(codes, inspected.sources());
+    }
+
+    private static MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource currentPickLossUnits(Set<String> codes,
+            List<MesFormalProductionPickListSourceResolver.Source> sources) {
+        List<MesTeamLeaderActiveOrderDetail.MaterialLossUnit> units = codes.stream().map(code -> {
+            var items = sources.stream().flatMap(source -> source.items().stream())
+                    .filter(item -> code.equals(trimToNull(item.getMaterialNumber()))).toList();
+            var names = items.stream().map(item -> trimToNull(item.getUnitName()))
+                    .filter(Objects::nonNull).distinct().toList();
+            boolean missing = items.isEmpty() || items.stream().anyMatch(item -> trimToNull(item.getUnitName()) == null);
+            return new MesTeamLeaderActiveOrderDetail.MaterialLossUnit(code,
+                    !missing && names.size() == 1 ? names.get(0) : null, names.size() > 1);
+        }).toList();
+        boolean unverified = units.stream().anyMatch(unit -> unit.unitName() == null || unit.unitConflict());
+        return new MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource("CURRENT_PICK", unverified ? "UNVERIFIED" : "AVAILABLE",
+                unverified ? "当前正式领料中的损耗物料单位缺失、未匹配或冲突，未能核对" : "在制物料损耗单位取自当前正式领料", units);
+    }
+
+    private static Set<String> displayedLossMaterialCodes(MesTeamLeaderActiveOrderDetail detail) {
+        if (detail.getFormalLossSummary() == null || "INVALID".equals(detail.getFormalLossSummary().getStatus())) return Set.of();
+        Set<String> codes = new LinkedHashSet<>();
+        for (var source : detail.getFormalLossSummary().getSources()) {
+            for (var process : detail.getProcesses()) {
+                if (!Objects.equals(source.getRouteProcessId(), process.getRouteProcessId())
+                        || !Objects.equals(source.getProcessId(), process.getProcessId())) continue;
+                for (var submission : process.getSubmissions()) {
+                    if (submission.getEventId() == null || !submission.getEventId().toString().equals(source.getEventId())) continue;
+                    for (var reason : source.getLossDetails()) {
+                        if (reason.getQuantity() == null || reason.getQuantity().signum() <= 0) continue;
+                        Set<String> reasonCodes = new LinkedHashSet<>();
+                        BigDecimal total = BigDecimal.ZERO;
+                        for (var material : submission.getMaterials()) {
+                            for (var loss : material.getLossDetails()) {
+                                if (!Objects.equals(reason.getReasonId(), loss.getReasonId())
+                                        || !Objects.equals(reason.getReasonCode(), loss.getReasonCode())
+                                        || !Objects.equals(reason.getReasonName(), loss.getReasonName())
+                                        || loss.getQuantity() == null || loss.getQuantity().signum() < 0) continue;
+                                total = total.add(loss.getQuantity());
+                                String code = trimToNull(material.getMaterialCode());
+                                if (code != null) reasonCodes.add(code);
+                            }
+                        }
+                        if (total.compareTo(reason.getQuantity()) == 0) codes.addAll(reasonCodes);
+                    }
+                }
+            }
+        }
+        return codes;
     }
 
     private FormalInputSourceSnapshot resolveInputSourceSnapshot(MesProcessPoolActiveOrderDO activeOrder,
@@ -1721,6 +1803,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         private String materialName;
         private String materialSpecification;
         private String sourceSnapshotHash;
+        private boolean missingUnit;
         private final LinkedHashSet<String> batchCodes = new LinkedHashSet<>();
         private final LinkedHashSet<Long> pickListIds = new LinkedHashSet<>();
         private final LinkedHashSet<String> pickListNos = new LinkedHashSet<>();
@@ -1749,6 +1832,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 throw invalidCompletedInput(activeOrderId, "同一领料单来源单号不一致：" + pickListId);
             }
             String unit = trimToNull(item.getString("unitName"));
+            missingUnit |= unit == null;
             if (unit != null) {
                 if (issue.explicitUnit != null && !issue.explicitUnit.equals(unit)) {
                     throw invalidCompletedInput(activeOrderId, "同单同物料实发计量单位冲突：" + sourceBillNo + "/"
@@ -1784,8 +1868,12 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
 
         private MesTeamLeaderActiveOrderDetail.InputMaterialDetail toDetail() {
+            var units = issuesByDocument.values().stream().map(issue -> issue.explicitUnit)
+                    .filter(Objects::nonNull).distinct().toList();
             return new MesTeamLeaderActiveOrderDetail.InputMaterialDetail()
                     .setMaterialCode(materialCode)
+                    .setUnitName(!missingUnit && units.size() == 1 ? units.get(0) : null)
+                    .setUnitConflict(units.size() > 1)
                     .setMaterialName(materialName)
                     .setMaterialSpecification(materialSpecification)
                     .setBatchCodes(batchCodes.stream().filter(Objects::nonNull).sorted().toList())
@@ -2035,6 +2123,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setReviewStatus(row.getReviewStatus())
                     .setOriginalOutputQuantity(bigDecimalValue(originalPayload.get("outputQuantity"), activeOrderId))
                     .setOriginalLossQuantity(bigDecimalValue(originalPayload.get("lossQuantity"), activeOrderId))
+                    .setProductLossQuantityUnit(resolveProductLossQuantityUnit(originalPayload, row, activeOrderId))
                     .setSubmitterName(row.getSubmitterName())
                     .setReviewerName(row.getReviewerName())
                     .setSubmittedAt(row.getSubmittedAt())
@@ -2093,6 +2182,43 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
     }
 
+    /** Classify the signed product branch independently from missing material attribution. */
+    private static String resolveProductLossQuantityUnit(Map<?, ?> payload,
+            MesTeamLeaderActiveOrderDetailReadDO row, Long activeOrderId) {
+        if (!(payload.get("materialDetails") instanceof List<?> materials) || !materials.isEmpty()
+                || !(payload.get("activeOrderProcess") instanceof Map<?, ?> identity)
+                || !(payload.get("productionSubmitContext") instanceof Map<?, ?> context)) {
+            return null;
+        }
+        if (!sameSignedId(identity.get("activeOrderId"), activeOrderId)
+                || !sameSignedId(identity.get("routeProcessId"), row.getRouteProcessId())
+                || !sameSignedId(identity.get("processId"), row.getProcessId())
+                || !sameSignedId(identity.get("activeOrderProcessSnapshotId"), row.getSnapshotId())
+                || !sameSignedId(context.get("activeOrderProcessSnapshotId"), row.getSnapshotId())
+                || !(context.get("productionConfigSnapshotJson") instanceof String configJson)
+                || configJson.isBlank()
+                || !MesDeviceSelectionSnapshotCodec.sha256(configJson)
+                    .equals(context.get("productionConfigSnapshotSha256"))) {
+            return null;
+        }
+        Map<?, ?> config = parseOriginalPayload(configJson, activeOrderId);
+        if (config == null || !(config.get("outputMaterialIds") instanceof List<?> outputs)
+                || !outputs.isEmpty()) {
+            return null;
+        }
+        // Reuse the existing frozen output rule so grouped/candidate outputs cannot become products.
+        if (!cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule
+                .candidates(JSON.parseObject(configJson), List.of()).isEmpty()) {
+            return null;
+        }
+        return "支";
+    }
+
+    private static boolean sameSignedId(Object value, Long expected) {
+        return value != null && expected != null && expected > 0
+                && expected.toString().equals(value.toString());
+    }
+
     private static List<MesTeamLeaderActiveOrderDetail.SubmissionDeviceDetail> resolveSubmissionDevices(
             MesTeamLeaderActiveOrderDetailReadDO row, Long activeOrderId) {
         Map<String, MesTeamLeaderActiveOrderDetail.SubmissionDeviceDetail> devices = new LinkedHashMap<>();
@@ -2111,8 +2237,13 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     private static List<MesTeamLeaderActiveOrderDetail.LossDetail> resolveSubmissionLossDetails(
             MesTeamLeaderActiveOrderDetailReadDO row, Long activeOrderId) {
         Map<?, ?> payload = parseOriginalPayload(row.getOriginalPayloadJson(), activeOrderId);
-        if (payload == null || payload.get("lossDetails") == null) return List.of();
-        if (!(payload.get("lossDetails") instanceof List<?> details))
+        return resolveSubmissionLossDetails(payload == null ? null : payload.get("lossDetails"), activeOrderId);
+    }
+
+    private static List<MesTeamLeaderActiveOrderDetail.LossDetail> resolveSubmissionLossDetails(
+            Object value, Long activeOrderId) {
+        if (value == null) return List.of();
+        if (!(value instanceof List<?> details))
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
         List<MesTeamLeaderActiveOrderDetail.LossDetail> result = new ArrayList<>();
         for (Object raw : details) {
@@ -2164,6 +2295,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setMaterialSpecification(stringValue(detail.get("materialSpecification")))
                     .setOutputQuantity(bigDecimalValue(detail.get("outputQuantity"), activeOrderId))
                     .setLossQuantity(bigDecimalValue(detail.get("lossQuantity"), activeOrderId))
+                    .setLossDetails(resolveSubmissionLossDetails(detail.get("lossDetails"), activeOrderId))
                     .setDevices(List.copyOf(devices.values()))
                     .setDeviceParameters(resolveSubmissionDeviceParameters(detail.get("deviceParameterReadings"),
                             activeOrderId))

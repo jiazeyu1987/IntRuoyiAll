@@ -50,6 +50,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -705,6 +706,21 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private record ApprovalReviewGraph(Long tenantId, MesProEdhrWorkTaskDO task,
             MesProEdhrReleaseTransactionDO transaction, MesProEdhrBatchExecutionDO batch) {}
 
+    // 完工回填会先锁报工，再写完成记录并触发活跃订单汇总。上市也须在写申请、关单前锁定来源。
+    private List<MesProProcessPoolEventDO> lockReportSources(Long releaseTransactionId) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        var applications = releaseApplicationMapper.selectListByReleaseTransactionId(releaseTransactionId);
+        if (applications.size() != 1 || applications.get(0).getActiveOrderId() == null) {
+            throw new IllegalStateException("MANAGED_APPLICATION_REQUIRED");
+        }
+        Long orderId = applications.get(0).getActiveOrderId();
+        var order = approvalActiveOrders.selectByIdForUpdate(orderId);
+        if (order == null || !Objects.equals(order.getId(), orderId) || !Objects.equals(order.getTenantId(), tenantId)) {
+            throw new IllegalStateException("APPROVAL_ACTIVE_ORDER_REQUIRED");
+        }
+        return reportManagementSummaryService.lockReleaseReports(List.of(orderId));
+    }
+
     @Override
     public cn.iocoder.yudao.module.mes.approval.content.MesEdhrApprovalFinalizationGraph readForApproval(Long workTaskId, Long actorId, boolean locked) {
         ApprovalReviewDiagnostics.checkpoint("TASK_AND_RELEASE_AUTHORITY");
@@ -712,7 +728,11 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         if (locked) {
             ApprovalReviewDiagnostics.checkpoint("LOCK_AND_RECHECK_TASK");
             gxpAuditService.acquireLedgerLock();
-        approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
+            approvalAuthority.lockTenantApprovalAuthority(observed.tenantId());
+            if (managerApprovalService.isManagedReleaseTransaction(observed.transaction().getId())) {
+                ApprovalReviewDiagnostics.checkpoint("LOCK_REPORT_SOURCES");
+                lockReportSources(observed.transaction().getId());
+            }
             batchExecutionMapper.selectByTenantIdAndIdForUpdate(observed.tenantId(), observed.batch().getId());
             requireTransactionForUpdate(observed.transaction().getId());
             workTaskMapper.selectByIdAndTenantForUpdate(workTaskId, observed.tenantId());
@@ -1037,6 +1057,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProEdhrReleaseTransactionDO observed = requireTransaction(command.getReleaseTransactionId());
         Long batchExecutionId = observed.getBatchExecutionId();
+        diagnostic.stage("LOCK_REPORT_SOURCES");
+        boolean managed = managerApprovalService.isManagedReleaseTransaction(observed.getId());
+        var reports = managed ? lockReportSources(observed.getId()) : List.<MesProProcessPoolEventDO>of();
         diagnostic.stage("BATCH_ROW_LOCK");
         MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectByTenantIdAndIdForUpdate(
                 tenantId, batchExecutionId);
@@ -1054,7 +1077,10 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         lifecycleGuard.requireReleaseAllowed(batchExecutionId);
         // Both deviation creation and final market release lock the batch first, then the release transaction.
         deviationService.ensureNoOpenDeviationForMarketRelease(tenantId, batchExecutionId);
-        if (managerApprovalService.isManagedReleaseTransaction(command.getReleaseTransactionId())) {
+        if (managed != managerApprovalService.isManagedReleaseTransaction(command.getReleaseTransactionId())) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
+        if (managed) {
             MesProEdhrReleaseApproveReqVO approve = new MesProEdhrReleaseApproveReqVO()
                     .setReleaseTransactionId(command.getReleaseTransactionId())
                     .setReleaseApplicationId(command.getReleaseApplicationId())
@@ -1127,7 +1153,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             diagnostic.stage("CLOSE_UPSTREAM");
             closeUpstreamAfterRelease(command, released, decision);
             diagnostic.stage("REFRESH_REPORT_SUMMARY");
-            reportManagementSummaryService.refreshByReleaseTransactionId(command.getReleaseTransactionId());
+            reports.forEach(reportManagementSummaryService::refreshProductionEvent);
             diagnostic.stage("APPEND_MARKET_RELEASE_AUDIT");
             appendMarketReleaseGxpAudit(command, released, decision, auditBefore);
             return toResp(result.getBatchExecution(), released);

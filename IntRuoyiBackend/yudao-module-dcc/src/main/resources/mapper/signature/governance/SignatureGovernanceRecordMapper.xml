@@ -45,6 +45,18 @@
         AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.rehearsalOnly')) = 'true'
     </sql>
 
+    <!-- Read only this signature's frozen correction links. Older source names can be plain text. -->
+    <sql id="signedTeamLeaderCorrectionJson">
+        CASE WHEN JSON_VALID(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')))
+            THEN JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')) ELSE NULL END
+    </sql>
+
+    <sql id="signedTeamLeaderCorrection">
+        JSON_UNQUOTE(JSON_EXTRACT(<include refid="signedTeamLeaderCorrectionJson" />, '$.revisionId')) REGEXP '^[1-9][0-9]*$'
+        AND JSON_UNQUOTE(JSON_EXTRACT(<include refid="signedTeamLeaderCorrectionJson" />, '$.revisionSignatureId')) REGEXP '^[1-9][0-9]*$'
+        AND JSON_UNQUOTE(JSON_EXTRACT(<include refid="signedTeamLeaderCorrectionJson" />, '$.supersededReviewId')) REGEXP '^[1-9][0-9]*$'
+    </sql>
+
     <sql id="signatureFacts">
             SELECT
                 CONVERT(CONCAT('UNIFIED-', sig.id) USING utf8mb4) AS global_id,
@@ -80,9 +92,10 @@
                             WHEN sig.action_code = 'TEAM_LEADER_REVIEW'
                                 AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceType')) = 'PROCESS_POOL_EVENT'
                                 AND JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalResult')) IN ('APPROVED','REJECTED')
-                                THEN CASE JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalResult'))
-                                    WHEN 'APPROVED' THEN '更正后组长复核通过'
-                                    WHEN 'REJECTED' THEN '更正后组长复核驳回' END
+                                THEN CONCAT(CASE WHEN <include refid="signedTeamLeaderCorrection" /> THEN '更正后' ELSE '' END,
+                                    CASE JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.approvalResult'))
+                                        WHEN 'APPROVED' THEN '组长复核通过'
+                                        WHEN 'REJECTED' THEN '组长复核驳回' END)
                             ELSE NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')), 'null')
                         END
                     WHEN <include refid="mesCorrectionSubject" />

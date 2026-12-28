@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
@@ -22,10 +23,13 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHasher;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService;
+import cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -74,11 +78,13 @@ class MesReportAllocationCommandServiceTest {
     @Mock private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService signatureQueryService;
     @Mock private GxpAuditService gxpAuditService;
     @Mock private cn.iocoder.yudao.module.system.api.user.AdminUserApi adminUserApi;
+    @Mock private ApprovalAuthorityApi approvalAuthority;
 
     private MesReportAllocationCommandService service;
 
     @BeforeEach
     void setUp() {
+        TenantContextHolder.setTenantId(1L);
         service = new MesReportAllocationCommandService(scopeService, eventMapper, activeOrderMapper, workOrderMapper,
                 allocationMapper, stateMapper, auditMapper, reviewMapper, poolQuantityService, releaseStateService,
                 targetService, fifoService, routeStartAuthorizationService, quantityFragmentService,
@@ -98,7 +104,6 @@ class MesReportAllocationCommandServiceTest {
         ReflectionTestUtils.setField(service, "signatureQueryService", signatureQueryService);
         ReflectionTestUtils.setField(service, "revisionMapper", revisionMapper);
         ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
-        ReflectionTestUtils.setField(service, "adminUserApi", adminUserApi);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectById(9001L))
                 .thenReturn(workOrder(9001L, "SOURCE"));
         org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(8101L))
@@ -116,6 +121,8 @@ class MesReportAllocationCommandServiceTest {
                 .thenReturn(new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSignatureResult()
                         .setSignatureId(9902L).setActorId(3001L).setPasswordVerified(true).setSignedAt(LocalDateTime.now()));
         MesProductionDisplayedContextFixture.attach(service);
+        ReflectionTestUtils.setField(service, "workflowSignatureLockService",
+                new MesWorkflowSignatureLockService(gxpAuditService, adminUserApi, approvalAuthority));
         // Use the same revision source for displayed context and correction assertions.
         ReflectionTestUtils.setField(service, "revisionMapper", revisionMapper);
         org.mockito.Mockito.lenient().when(signatureService.recordTeamLeaderReviewSignature(any(), any(), any(),
@@ -140,6 +147,11 @@ class MesReportAllocationCommandServiceTest {
                 .thenAnswer(invocation -> frozenSnapshot(invocation.getArgument(1)));
     }
 
+    @AfterEach
+    void clearTenant() {
+        TenantContextHolder.clear();
+    }
+
     private MesProcessPoolActiveOrderProcessSnapshotDO frozenSnapshot(Long routeProcessId) {
         return MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                 .routeProcessId(routeProcessId)
@@ -153,41 +165,374 @@ class MesReportAllocationCommandServiceTest {
     }
 
     @Test
-    void saveLocksSignerBeforeEventAndReviewEvenWithAuditDisabled() {
+    void saveLocksSignerAndAuthorityBeforeEventAndReviewEvenWithAuditDisabled() {
+        org.mockito.Mockito.lenient().when(eventMapper.selectById(1001L)).thenReturn(event());
+        when(eventMapper.selectByIdForUpdate(1001L)).thenThrow(new ServiceException(1, "stop after event lock"));
         assertThrows(ServiceException.class, () -> service.save(saveCommand(0, List.of())));
-        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, eventMapper);
+        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, approvalAuthority, eventMapper);
         order.verify(gxpAuditService).acquireLedgerLock();
         order.verify(adminUserApi).lockSignatureIdentity(3001L);
+        order.verify(approvalAuthority).lockTenantApprovalAuthority(1L);
         order.verify(eventMapper).selectByIdForUpdate(1001L);
         org.mockito.Mockito.verifyNoInteractions(reviewMapper, signatureService);
     }
 
     @Test
-    void rejectionLocksSignerBeforeEventAndReviewEvenWithAuditDisabled() {
+    void rejectionLocksSignerAndAuthorityBeforeEventAndReviewEvenWithAuditDisabled() {
+        org.mockito.Mockito.lenient().when(eventMapper.selectById(1001L)).thenReturn(event());
+        when(eventMapper.selectByIdForUpdate(1001L)).thenThrow(new ServiceException(1, "stop after event lock"));
         assertThrows(ServiceException.class, () -> service.rejectProductionSubmission(
                 1001L, 3001L, "Incorrect quantity", "pin", null));
-        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, eventMapper);
+        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, approvalAuthority, eventMapper);
         order.verify(gxpAuditService).acquireLedgerLock();
         order.verify(adminUserApi).lockSignatureIdentity(3001L);
+        order.verify(approvalAuthority).lockTenantApprovalAuthority(1L);
         order.verify(eventMapper).selectByIdForUpdate(1001L);
         org.mockito.Mockito.verifyNoInteractions(reviewMapper, signatureService);
+    }
+
+    @Test
+    void wrongEmployeeReturnLocksAuthorityBeforeBusinessRows() {
+        org.mockito.Mockito.lenient().when(eventMapper.selectById(1001L)).thenReturn(event());
+        when(eventMapper.selectByIdForUpdate(1001L)).thenThrow(new ServiceException(1, "stop after event lock"));
+        assertThrows(ServiceException.class, () -> service.closeWrongEmployeeReturn(
+                1001L, 3001L, null, "pin"));
+        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, approvalAuthority, eventMapper);
+        order.verify(gxpAuditService).acquireLedgerLock();
+        order.verify(adminUserApi).lockSignatureIdentity(3001L);
+        order.verify(approvalAuthority).lockTenantApprovalAuthority(1L);
+        order.verify(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.verifyNoInteractions(reviewMapper, signatureService);
+    }
+
+    @Test
+    void authorityLockFailureStopsBeforeBusinessLocksOrSignature() {
+        org.mockito.Mockito.lenient().when(eventMapper.selectById(1001L)).thenReturn(event());
+        org.mockito.Mockito.doThrow(new IllegalStateException("authority unavailable"))
+                .when(approvalAuthority).lockTenantApprovalAuthority(1L);
+        assertThrows(IllegalStateException.class, () -> service.save(saveCommand(0, List.of())));
+        verify(eventMapper, never()).selectByIdForUpdate(any());
+        verify(stateMapper, never()).selectByEventIdForUpdate(any());
+        verify(allocationMapper, never()).selectListByEventIdForUpdate(any());
+        org.mockito.Mockito.verifyNoInteractions(activeOrderMapper, reviewMapper, signatureService);
     }
 
     @Test
     void identityLockFailureStopsBeforeBusinessLocksOrSignature() {
+        org.mockito.Mockito.lenient().when(eventMapper.selectById(1001L)).thenReturn(event());
         org.mockito.Mockito.doThrow(new IllegalStateException("identity unavailable"))
                 .when(adminUserApi).lockSignatureIdentity(3001L);
         assertThrows(IllegalStateException.class, () -> service.save(saveCommand(0, List.of())));
-        org.mockito.Mockito.verifyNoInteractions(eventMapper, reviewMapper, signatureService);
+        verify(eventMapper, never()).selectByIdForUpdate(any());
+        org.mockito.Mockito.verifyNoInteractions(activeOrderMapper, reviewMapper, signatureService);
     }
 
     @Test
     void crossTeamOrderAccessDoesNotPermitReviewOfAnotherLeadersEmployee() {
+        org.mockito.Mockito.lenient().when(eventMapper.selectById(1001L)).thenReturn(event());
         var event=event();when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
         org.mockito.Mockito.doThrow(new IllegalStateException("员工不属于当前组长"))
             .when(scopeService).assertCanAccessEmployee(3001L,"PRODUCTION",4001L);
         assertThrows(IllegalStateException.class,()->service.save(saveCommand(0,List.of())));
-        org.mockito.Mockito.verifyNoInteractions(signatureService, allocationMapper, reviewMapper);
+        verify(allocationMapper, never()).selectListByEventIdForUpdate(any());
+        org.mockito.Mockito.verifyNoInteractions(signatureService, reviewMapper);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"APPROVE", "REJECT", "CLOSE"})
+    void productionCommandsLockAllOrdersBeforeEventAndNeverHoldAWorkOrderWhileWaiting(String action) {
+        var event = event();
+        when(eventMapper.selectById(1001L)).thenReturn(event);
+        when(allocationMapper.selectListByEventId(1001L)).thenReturn(List.of(
+                allocation(2L, 8103L, 9003L, 5001L, "100"), allocation(1L, 8101L, 9001L, 5001L, "100")));
+        when(activeOrderMapper.selectByIdForUpdate(8103L)).thenReturn(activeOrder(8103L, 9003L));
+        var stopped = new IllegalStateException("stop at event lock");
+        when(eventMapper.selectByIdForUpdate(1001L)).thenThrow(stopped);
+
+        assertEquals(stopped, assertThrows(IllegalStateException.class, () -> invokeProductionCommand(action, null)));
+
+        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, approvalAuthority,
+                activeOrderMapper, eventMapper);
+        order.verify(gxpAuditService).acquireLedgerLock();
+        order.verify(adminUserApi).lockSignatureIdentity(3001L);
+        order.verify(approvalAuthority).lockTenantApprovalAuthority(1L);
+        order.verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        order.verify(activeOrderMapper).selectByIdForUpdate(8103L);
+        order.verify(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.verifyNoInteractions(ReflectionTestUtils.getField(service, "nonconformanceReviewService"),
+                reviewMapper, signatureService, quantityFragmentService, completionService);
+        var transactions = (org.springframework.transaction.PlatformTransactionManager)
+                ReflectionTestUtils.getField(service, "transactionManager");
+        var definition = ArgumentCaptor.forClass(org.springframework.transaction.TransactionDefinition.class);
+        verify(transactions).getTransaction(definition.capture());
+        assertEquals(org.springframework.transaction.TransactionDefinition.PROPAGATION_NOT_SUPPORTED,
+                definition.getValue().getPropagationBehavior());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "APPROVE,EVENT", "APPROVE,PAYLOAD", "APPROVE,ALLOCATION", "APPROVE,VERSION",
+            "REJECT,EVENT", "REJECT,PAYLOAD", "REJECT,ALLOCATION", "REJECT,VERSION",
+            "CLOSE,EVENT", "CLOSE,PAYLOAD", "CLOSE,ALLOCATION", "CLOSE,VERSION"})
+    void productionCommandsRejectChangedDiscoveryBeforeWritesWithoutAddingOrderLocks(String action, String changed) {
+        var discovered = event();
+        var locked = event();
+        if ("EVENT".equals(changed)) locked.setWorkOrderId(9003L);
+        if ("PAYLOAD".equals(changed)) locked.setRawPayload(locked.getRawPayload().replace("8101", "8103"));
+        when(eventMapper.selectById(1001L)).thenReturn(discovered);
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(locked);
+        org.mockito.Mockito.lenient().when(stateMapper.selectByEventId(1001L)).thenReturn(
+                MesProcessPoolReportAllocationStateDO.builder().eventId(1001L).currentVersion(1).build());
+        org.mockito.Mockito.lenient().when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(
+                MesProcessPoolReportAllocationStateDO.builder().eventId(1001L)
+                        .currentVersion("VERSION".equals(changed) ? 2 : 1).build());
+        var original = List.of(allocation(1L, 8101L, 9001L, 5001L, "100"));
+        when(allocationMapper.selectListByEventId(1001L)).thenReturn(original);
+        org.mockito.Mockito.lenient().when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(
+                "ALLOCATION".equals(changed) ? List.of(allocation(2L, 8103L, 9003L, 5001L, "100")) : original);
+
+        var error = assertThrows(ServiceException.class, () -> invokeProductionCommand(action, null));
+
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED.getCode(), error.getCode());
+        verify(activeOrderMapper, never()).selectByIdForUpdate(8103L);
+        verify(stateMapper, never()).insert(any(MesProcessPoolReportAllocationStateDO.class));
+        verify(stateMapper, never()).updateById(any(MesProcessPoolReportAllocationStateDO.class));
+        verify(allocationMapper, never()).supersedeCurrentRows(any(), any());
+        verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureService, quantityFragmentService, completionService,
+                ReflectionTestUtils.getField(service, "nonconformanceReviewService"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void rejectionAndWithdrawalLockPositiveTargetsOnceBeforeEventAndAllWorkOrders(boolean approved) {
+        var event = event();
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(
+                MesProcessPoolReportAllocationStateDO.builder().eventId(1001L).currentVersion(1).build());
+        when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(
+                allocation(2L, 8103L, 9003L, 5001L, "100"), allocation(1L, 8101L, 9001L, 5001L, "100"),
+                allocation(3L, 8104L, 9004L, 5001L, "0")));
+        when(activeOrderMapper.selectByIdForUpdate(8103L)).thenReturn(activeOrder(8103L, 9003L));
+        if (approved) when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(
+                MesProcessPoolSubmissionReviewDO.builder().id(7301L).reviewRound(0).reviewStatus("APPROVED").build());
+        var expected = MesProductionDisplayedContextFixture.displayed(service, 1001L);
+        org.mockito.Mockito.clearInvocations(eventMapper, stateMapper, allocationMapper, reviewMapper, activeOrderMapper);
+        var freeze = (cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService)
+                ReflectionTestUtils.getField(service, "nonconformanceReviewService");
+        var stopped = new IllegalStateException("stop at freeze check");
+        org.mockito.Mockito.doThrow(stopped).when(freeze).ensureWorkOrderNotFrozen(9001L, "生产报工退回");
+
+        assertEquals(stopped, assertThrows(IllegalStateException.class, () -> service.rejectProductionSubmission(
+                1001L, 3001L, "Incorrect quantity", "pin", expected)));
+
+        var order = org.mockito.Mockito.inOrder(activeOrderMapper, eventMapper, freeze);
+        order.verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        order.verify(activeOrderMapper).selectByIdForUpdate(8103L);
+        order.verify(eventMapper).selectByIdForUpdate(1001L);
+        order.verify(freeze).ensureWorkOrderNotFrozen(9001L, "生产报工退回");
+        verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        verify(activeOrderMapper).selectByIdForUpdate(8103L);
+        verify(activeOrderMapper, never()).selectByIdForUpdate(8104L);
+        org.mockito.Mockito.verifyNoInteractions(signatureService, quantityFragmentService, completionService);
+        verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"APPROVE", "REJECT", "CLOSE"})
+    void orderLockFailureStopsBeforeEventWorkOrderOrSignature(String action) {
+        when(eventMapper.selectById(1001L)).thenReturn(event());
+        var unavailable = new IllegalStateException("order lock unavailable");
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenThrow(unavailable);
+        assertEquals(unavailable, assertThrows(IllegalStateException.class, () -> invokeProductionCommand(action, null)));
+        verify(eventMapper, never()).selectByIdForUpdate(any());
+        verify(stateMapper, never()).selectByEventIdForUpdate(any());
+        verify(allocationMapper, never()).selectListByEventIdForUpdate(any());
+        org.mockito.Mockito.verifyNoInteractions(signatureService, quantityFragmentService, completionService,
+                reviewMapper, ReflectionTestUtils.getField(service, "nonconformanceReviewService"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void rejectionLocksTopLevelSourceBeforeEventEvenWhenCurrentAllocationsDoNotContainIt(boolean otherTarget) {
+        var event = event();
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(event.getRawPayload());
+        payload.remove("activeOrderProcess");
+        event.setRawPayload(JsonUtils.toJsonString(payload));
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(otherTarget
+                ? List.of(allocation(2L, 8103L, 9003L, 5001L, "100")) : List.of());
+        if (otherTarget) when(activeOrderMapper.selectByIdForUpdate(8103L)).thenReturn(activeOrder(8103L, 9003L));
+        var expected = MesProductionDisplayedContextFixture.displayed(service, 1001L);
+        org.mockito.Mockito.clearInvocations(eventMapper, activeOrderMapper);
+        var freeze = (cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService)
+                ReflectionTestUtils.getField(service, "nonconformanceReviewService");
+        var stopped = new IllegalStateException("stop after top-level source lock");
+        org.mockito.Mockito.doThrow(stopped).when(freeze).ensureWorkOrderNotFrozen(9001L, "生产报工退回");
+
+        assertEquals(stopped, assertThrows(IllegalStateException.class, () -> service.rejectProductionSubmission(
+                1001L, 3001L, "Incorrect quantity", "pin", expected)));
+
+        var order = org.mockito.Mockito.inOrder(activeOrderMapper, eventMapper, freeze);
+        order.verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        if (otherTarget) order.verify(activeOrderMapper).selectByIdForUpdate(8103L);
+        order.verify(eventMapper).selectByIdForUpdate(1001L);
+        order.verify(freeze).ensureWorkOrderNotFrozen(9001L, "生产报工退回");
+        verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        org.mockito.Mockito.verifyNoInteractions(signatureService, quantityFragmentService, completionService);
+    }
+
+    @Test
+    void manualSaveLocksTopLevelSourceWithoutAddingItToEditableAllocationTargets() {
+        var event = event();
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(event.getRawPayload());
+        payload.remove("activeOrderProcess");
+        event.setRawPayload(JsonUtils.toJsonString(payload));
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(
+                activeOrder(8101L, 9001L).setActiveStatus("CLOSED").setLeaderUserId(999L));
+        when(activeOrderMapper.selectByIdForUpdate(8103L)).thenReturn(activeOrder(8103L, 9003L));
+        var command = saveCommand(0, List.of(MesReportAllocationSaveLine.builder().activeOrderId(8103L)
+                .allocatedQuantity(BigDecimal.ONE.negate()).build()));
+        command.setExpectedReview(MesProductionDisplayedContextFixture.displayed(service, 1001L));
+        org.mockito.Mockito.clearInvocations(eventMapper, activeOrderMapper);
+
+        var error = assertThrows(ServiceException.class, () -> service.save(command));
+
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED.getCode(), error.getCode());
+        var order = org.mockito.Mockito.inOrder(activeOrderMapper, eventMapper);
+        order.verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        order.verify(activeOrderMapper).selectByIdForUpdate(8103L);
+        order.verify(eventMapper).selectByIdForUpdate(1001L);
+        verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        org.mockito.Mockito.verifyNoInteractions(signatureService, quantityFragmentService, completionService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"APPROVE", "MANUAL", "REJECT", "CLOSE"})
+    void productionCommandsRejectContradictorySourceIdsBeforeAcquiringLocks(String action) {
+        var event = event();
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(event.getRawPayload());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) payload.path("activeOrderProcess")).put("activeOrderId", 8103L);
+        event.setRawPayload(JsonUtils.toJsonString(payload));
+        when(eventMapper.selectById(1001L)).thenReturn(event);
+
+        var error = assertThrows(ServiceException.class, () -> invokeProductionCommand(action, null));
+
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED.getCode(), error.getCode());
+        verify(eventMapper, never()).selectByIdForUpdate(any());
+        org.mockito.Mockito.verifyNoInteractions(gxpAuditService, adminUserApi, approvalAuthority, activeOrderMapper,
+                reviewMapper, signatureService, quantityFragmentService, completionService);
+    }
+
+    @Test
+    void discoverySuspendsOuterTransactionBeforeReadingAndRestoresItBeforeOrderLocks() {
+        var transactions = new DiscoveryTestTransactionManager();
+        ReflectionTestUtils.setField(service, "transactionManager", transactions);
+        when(eventMapper.selectById(1001L)).thenAnswer(call -> {
+            org.junit.jupiter.api.Assertions.assertFalse(
+                    org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return event();
+        });
+        when(allocationMapper.selectListByEventId(1001L)).thenAnswer(call -> {
+            org.junit.jupiter.api.Assertions.assertFalse(
+                    org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return List.of();
+        });
+        when(stateMapper.selectByEventId(1001L)).thenAnswer(call -> {
+            org.junit.jupiter.api.Assertions.assertFalse(
+                    org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        });
+        var stopped = new IllegalStateException("stop at restored transaction order lock");
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenAnswer(call -> {
+            assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            throw stopped;
+        });
+        new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status -> {
+            assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            assertEquals(stopped, assertThrows(IllegalStateException.class, () -> invokeProductionCommand("REJECT", null)));
+            assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        });
+        assertEquals(1, transactions.suspensions);
+        assertEquals(1, transactions.resumptions);
+        verify(eventMapper, never()).selectByIdForUpdate(any());
+    }
+
+    @Test
+    void simulatedOrderLockWaitAcquiresNeitherEventNorSharedWorkOrder() throws Exception {
+        when(eventMapper.selectById(1001L)).thenReturn(event());
+        var waiting = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var stopped = new IllegalStateException("stop at event after order wait");
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenAnswer(call -> {
+            waiting.countDown();
+            if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new IllegalStateException("test order wait timed out");
+            }
+            return activeOrder(8101L, 9001L);
+        });
+        when(eventMapper.selectByIdForUpdate(1001L)).thenThrow(stopped);
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var result = executor.submit(() -> {
+                TenantContextHolder.setTenantId(1L);
+                try {
+                    return assertThrows(IllegalStateException.class, () -> invokeProductionCommand("REJECT", null));
+                } finally {
+                    TenantContextHolder.clear();
+                }
+            });
+            assertTrue(waiting.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            verify(eventMapper, never()).selectByIdForUpdate(any());
+            org.mockito.Mockito.verifyNoInteractions(reviewMapper, signatureService,
+                    ReflectionTestUtils.getField(service, "nonconformanceReviewService"));
+            release.countDown();
+            assertEquals(stopped, result.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private static final class DiscoveryTestTransactionManager
+            extends org.springframework.transaction.support.AbstractPlatformTransactionManager {
+        private boolean active;
+        private int suspensions;
+        private int resumptions;
+        @Override protected Object doGetTransaction() { return new Object(); }
+        @Override protected boolean isExistingTransaction(Object transaction) { return active; }
+        @Override protected void doBegin(Object transaction, org.springframework.transaction.TransactionDefinition definition) {
+            active = true;
+        }
+        @Override protected Object doSuspend(Object transaction) {
+            active = false;
+            suspensions++;
+            return Boolean.TRUE;
+        }
+        @Override protected void doResume(Object transaction, Object resources) {
+            active = true;
+            resumptions++;
+        }
+        @Override protected void doCommit(org.springframework.transaction.support.DefaultTransactionStatus status) { }
+        @Override protected void doRollback(org.springframework.transaction.support.DefaultTransactionStatus status) { }
+        @Override protected void doCleanupAfterCompletion(Object transaction) { active = false; }
+    }
+
+    private void invokeProductionCommand(String action, MesSubmissionReviewExpectedContext expected) {
+        if ("APPROVE".equals(action) || "MANUAL".equals(action)) {
+            var command = saveCommand(1, List.of());
+            command.setDirectOrderApproval("APPROVE".equals(action))
+                    .setAllocationMode("APPROVE".equals(action) ? MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED
+                            : MesProcessPoolReportAllocationDO.MODE_MANUAL).setExpectedReview(expected);
+            service.save(command);
+        } else if ("REJECT".equals(action)) {
+            service.rejectProductionSubmission(1001L, 3001L, "Incorrect quantity", "pin", expected);
+        } else {
+            service.closeWrongEmployeeReturn(1001L, 3001L, expected, "pin");
+        }
     }
 
     @Test
@@ -910,7 +1255,7 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("6000"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L))
-                .thenReturn(List.of(currentWithoutReview), List.of(currentWithReview));
+                .thenReturn(List.of(currentWithoutReview), List.of(currentWithoutReview), List.of(currentWithReview));
         org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
         for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
             org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
@@ -977,7 +1322,7 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("6000"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L))
-                .thenReturn(List.of(currentWithoutReview), List.of(currentWithReview));
+                .thenReturn(List.of(currentWithoutReview), List.of(currentWithoutReview), List.of(currentWithReview));
         org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
         for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
             org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
@@ -1347,7 +1692,9 @@ class MesReportAllocationCommandServiceTest {
         var event = event();
         var state = MesProcessPoolReportAllocationStateDO.builder().id(7201L).eventId(1001L).currentVersion(2).build();
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(eventMapper.selectById(1001L)).thenReturn(event);
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
+        when(stateMapper.selectByEventId(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
         var expected = new MesSubmissionReviewExpectedContext();
         expected.setEventId(1001L);
@@ -1590,6 +1937,7 @@ class MesReportAllocationCommandServiceTest {
             ReflectionTestUtils.setField(service,"handoffService",handoff);
             when(signatureQueryService.getById(9901L)).thenReturn(originalReviewEvidence(null, "Asia/Shanghai"));
             var displayed = MesProductionDisplayedContextFixture.displayed(service,1001L);
+            when(allocationMapper.selectListByEventId(1001L)).thenAnswer(call -> currentRows.get());
             assertEquals(7401L,service.rejectProductionSubmission(1001L,3001L,"数量与现场不符","reject-pass", displayed));
             assertTrue(currentRows.get().isEmpty());assertEquals("SUPERSEDED",current.getLifecycleStatus());assertEquals(2,state.getCurrentVersion());
             assertAmount("0",fragment.getAllocatedQuantity());assertAmount("300",fragment.getAvailableQuantity());verify(lines).supersedeCurrentRows(List.of(8001L),2);
@@ -1724,6 +2072,7 @@ class MesReportAllocationCommandServiceTest {
     void shouldBlockAllocationAfterProductionSubmissionWasRejected() {
         MesProProcessPoolEventDO event = event();
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(eventMapper.selectById(1001L)).thenReturn(event);
         when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(
                 MesProcessPoolSubmissionReviewDO.builder().reviewRound(0).id(7401L).eventId(1001L)
                         .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_REJECTED).build());
@@ -1773,7 +2122,7 @@ class MesReportAllocationCommandServiceTest {
         prepareLockScopeTest(List.of());
         var source = event().setRawPayload("{invalid-json");
         org.mockito.Mockito.doReturn(source).when(eventMapper).selectByIdForUpdate(1001L);
-        org.mockito.Mockito.doReturn(new BigDecimal("300")).when(poolQuantityService).requirePoolQuantity(source);
+        org.mockito.Mockito.lenient().doReturn(new BigDecimal("300")).when(poolQuantityService).requirePoolQuantity(source);
         var command = saveCommand(1, "MANUAL", List.of());
         command.setExpectedReview(MesProductionDisplayedContextFixture.displayed(service, 1001L));
         assertThrows(RuntimeException.class, () -> service.save(command));

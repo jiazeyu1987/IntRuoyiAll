@@ -263,6 +263,38 @@ public class MesProBatchRecordExecutionSignatureService {
                 "EDHR_NONCONFORMANCE_REVIEW", reviewId, "eDHR不合格评审创建", aggregateHash).signatureId();
     }
 
+    // Complete the independent credential transaction before the caller acquires any workflow locks.
+    public AuthenticatedSigner authenticateNonconformance(Long actorId, String credential, String requestKey) {
+        return authentication.authenticate(actorId, credential, requestKey);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long recordAuthenticatedNonconformanceReviewCreateSignature(Long actorId, Long reviewId,
+            AuthenticatedSigner signer, String comment, String aggregateHash) {
+        return recordAuthenticatedNonconformanceSignature(actorId, reviewId, signer, comment, aggregateHash,
+                ACTION_NONCONFORMANCE_REVIEW_CREATE, "eDHR不合格评审创建");
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long recordAuthenticatedQaDispositionSignature(Long actorId, Long reviewId,
+            AuthenticatedSigner signer, String comment, String aggregateHash) {
+        return recordAuthenticatedNonconformanceSignature(actorId, reviewId, signer, comment, aggregateHash,
+                ACTION_QA_DISPOSITION, "eDHR不合格评审处置");
+    }
+
+    private Long recordAuthenticatedNonconformanceSignature(Long actorId, Long reviewId,
+            AuthenticatedSigner signer, String comment, String aggregateHash, String action, String title) {
+        if (reviewId == null || reviewId <= 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
+        }
+        String subjectId = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, action,
+                null, null, null, null, null, null, null, "EDHR_NONCONFORMANCE_REVIEW", reviewId,
+                title, action, null, null, aggregateHash, null);
+        String reason = StrUtil.blankToDefault(StrUtil.trim(comment), action);
+        return writeSnapshot(actorId, signer, action, subjectId, "EDHR_NONCONFORMANCE_REVIEW", reviewId,
+                reason, aggregateHash).signatureId();
+    }
+
     // Deviation initiation can lock the receiver's user row before it writes the signature.
     public AuthenticatedSigner authenticateDeviation(Long actorId, String credential, String requestKey) {
         return authentication.authenticate(actorId, credential, requestKey);

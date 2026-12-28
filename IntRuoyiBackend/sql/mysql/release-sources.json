@@ -1363,6 +1363,7 @@
     "20261226_mes_signature_personnel_snapshot.sql",
     "20261226_mes_record_change_signature_trace.sql",
     "20261227_mes_pqc_production_mapping.sql",
+    "20261227_dcc_controlled_import_identity.sql",
     "20261212_mes_feedback_approval_event.sql",
     "20261212_mes_puhui_schedule_retire.sql"
   ],

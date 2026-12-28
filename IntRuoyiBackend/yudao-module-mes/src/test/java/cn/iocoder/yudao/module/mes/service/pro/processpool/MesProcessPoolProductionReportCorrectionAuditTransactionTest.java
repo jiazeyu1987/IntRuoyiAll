@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand;
 import cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureQueryServiceImpl;
+import cn.iocoder.yudao.module.signature.service.ElectronicSignatureV2Protocol;
 import cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.*;
 import cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.*;
 import cn.iocoder.yudao.module.system.service.gxpaudit.*;
@@ -665,35 +666,41 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
         var adapter = new MesBatchRecordSignatureSubjectAdapter();
         var snapshot = adapter.loadAndAuthorize(new SignatureSubjectCommand(actor, "MES", action,
                 "MES_BATCH_RECORD", subject, version, input.getReasonText()));
-        String canonical = JsonUtils.toJsonString(sorted(JsonUtils.parseTree(snapshot.canonicalContentJson())));
         var definition = adapter.supportedActions().stream().filter(a -> action.equals(a.actionCode())).findFirst().orElseThrow();
         var time = roundTrip ? LocalDateTime.now().withNano(0) : LocalDateTime.of(2026, 9, 29, 7, 0);
+        // The current correction challenge is V3 and is issued with frozen signature format V2.
+        // Keep the real signature verifier active with a complete matching persisted envelope.
+        var content = (ObjectNode) JsonUtils.parseTree(snapshot.canonicalContentJson());
+        content.put("evidenceFormatVersion", "V2").put("commandHashVersion", "V2");
+        content.putObject("signatureIdentity").put("domain", "SYSTEM_USER").put("tenantId", "1")
+                .put("signerId", Long.toString(actor)).put("operatorId", Long.toString(actor))
+                .put("displayName", "correction-test");
+        String timeText = time.format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss"));
+        content.putObject("signatureTime").put("localDateTime", timeText).put("zoneId", "Asia/Shanghai")
+                .put("precision", "SECOND").put("source", "SERVER_CLOCK");
+        content.putObject("signatureImage").put("state", "CAPTURED").putObject("snapshot")
+                .put("imageId", "1").put("versionNo", "1").put("fileId", "1")
+                .put("contentType", "image/png").put("fileSize", "1").put("sha256", "a".repeat(64))
+                .put("imageStatus", "ACTIVE").put("verifiedStatus", "VALID");
+        content.putObject("nodePosition").put("applicability", "NOT_APPLICABLE")
+                .putNull("taskId").putNull("nodeCode").putNull("processInstanceId");
+        String canonical = ElectronicSignatureV2Protocol.canonical(content);
         var record = ElectronicSignatureRecordDO.builder().id(9102L).moduleCode("MES").actionCode(action)
                 .subjectType("MES_BATCH_RECORD").subjectId(subject).subjectVersion(version).actorId(actor)
                 .meaningCode(definition.meaningCode()).meaningLabel(definition.meaningLabel()).reason(input.getReasonText())
-                .signedAt(time).timeEvidenceId("SERVER_CLOCK:" + time).authenticationMethod("SESSION_PLUS_PASSWORD")
+                .signedAt(time).timeEvidenceId("SERVER_CLOCK:" + timeText).authenticationMethod("SESSION_PLUS_PASSWORD")
                 .canonicalContentJson(canonical).contentHash(DigestUtil.sha256Hex(canonical)).algorithm("SHA-256")
-                .keyVersion("system-local-v1").policyVersion(definition.policyVersion()).verificationStatus("VALID").idempotencyKey("correction-signature-fixture").build();
+                .keyVersion("digest-format-v2").policyVersion(definition.policyVersion()).verificationStatus("VALID")
+                .evidenceFormatVersion("V2").commandHashVersion("V2").commandHash("b".repeat(64))
+                .idempotencyKey("correction-signature-fixture").build();
         record.setTenantId(1L);
-        record.setEvidenceHash(DigestUtil.sha256Hex(String.join("|", "1", Long.toString(actor), "MES", action,
-                "MES_BATCH_RECORD", subject, version, record.getMeaningCode(), record.getMeaningLabel(), record.getReason(),
-                time.toString(), record.getTimeEvidenceId(), "SESSION_PLUS_PASSWORD", record.getContentHash(),
-                "", "", "", "", "", "SHA-256", "system-local-v1", record.getPolicyVersion(), "VALID")));
+        record.setEvidenceHash(ElectronicSignatureV2Protocol.hash(ElectronicSignatureV2Protocol.evidence(record, content)));
         if ("tenant".equals(signatureDefect)) record.setTenantId(2L);
         if ("content".equals(signatureDefect)) record.setCanonicalContentJson("{\"altered\":true}");
         if ("evidence".equals(signatureDefect)) record.setEvidenceHash("0".repeat(64));
         if (!"missing".equals(signatureDefect)) signatures.insert(record);
         if ("valid".equals(signatureDefect)) assertEquals("VALID", signatureQuery.verifyEvidence(9102L).verificationStatus());
         return new MesProBatchRecordExecutionFieldAuditSignatureResult().setSignatureId(9102L).setActorId(3001L).setActorName("correction-test").setSignedAt(time);
-    }
-
-    private static JsonNode sorted(JsonNode node) {
-        if (!node.isObject()) return node;
-        ObjectNode result = JsonUtils.getObjectMapper().createObjectNode();
-        TreeSet<String> keys = new TreeSet<>();
-        node.fieldNames().forEachRemaining(keys::add);
-        keys.forEach(key -> result.set(key, sorted(node.get(key))));
-        return result;
     }
 
     private void assertUnchanged() {

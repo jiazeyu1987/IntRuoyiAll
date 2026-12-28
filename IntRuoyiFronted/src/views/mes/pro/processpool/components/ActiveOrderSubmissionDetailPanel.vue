@@ -284,6 +284,8 @@
           <ActiveOrderFormalLossSummary
             :summary="detail.formalLossSummary"
             :processes="detail.processes"
+            :input-materials="detail.materialLossUnitSource?.units"
+            :unit-source="detail.materialLossUnitSource"
           />
         </el-tab-pane>
         <el-tab-pane
@@ -3129,7 +3131,7 @@ interface ActiveOrderPqcInspectionRecordRow {
 
 interface ActiveOrderProductionSubmissionRow {
   key: string
-  eventId: number
+  eventId: TeamLeaderActiveOrderSubmissionDetailRespVO['eventId']
   originalBusinessIdentityJson?: string
   materialId?: number
   materialCode?: string

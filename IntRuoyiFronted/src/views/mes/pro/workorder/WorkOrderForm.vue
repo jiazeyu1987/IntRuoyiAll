@@ -264,7 +264,7 @@
 
 <script setup lang="ts">
 import type { FormRules } from 'element-plus'
-import { formatDate, toDateTimeValue } from '@/utils/formatTime'
+import { formatDate, formatDateTimeValue, toDateTimeValue } from '@/utils/formatTime'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { ProWorkOrderApi, ProWorkOrderVO } from '@/api/mes/pro/workorder'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'

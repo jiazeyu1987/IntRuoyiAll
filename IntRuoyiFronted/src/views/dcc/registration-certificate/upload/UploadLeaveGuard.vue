@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import { sessionExit } from '@/utils/sessionExit'
 import { onBeforeUnmount, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 
@@ -61,7 +62,7 @@ const requestLeave = async () => {
   return true
 }
 defineExpose({ requestLeave })
-onBeforeRouteLeave(requestLeave)
+onBeforeRouteLeave(to => to.path === '/login' && sessionExit.pending ? true : requestLeave())
 onBeforeRouteUpdate(requestLeave)
 
 // 刷新、关闭标签页等整页卸载只能由浏览器提供原生提醒。

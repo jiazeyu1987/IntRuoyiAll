@@ -48,6 +48,10 @@ import static org.mockito.Mockito.lenient;
 @ExtendWith(MockitoExtension.class)
 class MesProEdhrDeviationNcrIntegrationTest {
 
+    private static final cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner SIGNER =
+            new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(71L, "SYSTEM_USER", 501L, 501L,
+                    "46bcfeb1-bd42-4536-973f-51a73ce8ed80", 1L, "ncr-test-request");
+
     @Mock private MesProEdhrNonconformanceReviewMapper reviewMapper;
     @Mock private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Mock private MesProcessPoolActiveOrderReleaseApplicationMapper releaseApplicationMapper;
@@ -65,6 +69,7 @@ class MesProEdhrDeviationNcrIntegrationTest {
     @Mock private MesProEdhrDeviationMapper deviationMapper;
 
     @Mock private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService unifiedAudit;
+    @Mock private cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService workflowSignatureLocks;
     @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewCounterMapper reviewCounterMapper;
     private MesProEdhrNonconformanceReviewServiceImpl service;
 
@@ -81,6 +86,8 @@ class MesProEdhrDeviationNcrIntegrationTest {
                 new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewCounterDO()
                         .setTenantId(71L).setCurrentSerial(1L));
         ReflectionTestUtils.setField(service, "unifiedAudit", unifiedAudit);
+        ReflectionTestUtils.setField(service, "workflowSignatureLocks", workflowSignatureLocks);
+        lenient().when(signatureService.authenticateNonconformance(eq(501L), any(), any())).thenReturn(SIGNER);
         ReflectionTestUtils.setField(service, "reviewMapper", reviewMapper);
         ReflectionTestUtils.setField(service, "batchExecutionMapper", batchExecutionMapper);
         ReflectionTestUtils.setField(service, "releaseApplicationMapper", releaseApplicationMapper);
@@ -118,7 +125,7 @@ class MesProEdhrDeviationNcrIntegrationTest {
         when(reviewMapper.insert(org.mockito.ArgumentMatchers.<MesProEdhrNonconformanceReviewDO>any())).thenAnswer(call -> {
             call.<MesProEdhrNonconformanceReviewDO>getArgument(0).setId(7001L); return 1;
         });
-        when(signatureService.recordNonconformanceReviewCreateSignature(eq(501L), eq(7001L), any(), any(), any())).thenReturn(99001L);
+        when(signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(eq(501L), eq(7001L), any(), any(), any())).thenReturn(99001L);
         when(reviewMapper.attachCreateSignature(eq(71L), eq(7001L), eq(99001L), any(), eq(501L))).thenReturn(1);
         when(deviationMapper.closeToNonconformance(eq(71L), org.mockito.ArgumentMatchers.isNull(), eq(6001L),
                 eq(List.of(3001L)), eq(7001L), any())).thenReturn(1);
@@ -144,14 +151,15 @@ class MesProEdhrDeviationNcrIntegrationTest {
                 .thenReturn(critical(3001L).setBatchExecutionId(null).setActiveOrderId(6002L));
         assertThrows(ServiceException.class, () -> service.createCriticalDeviationReview(501L,
                 request("wrong-order").setBatchExecutionId(null).setActiveOrderId(6001L).setDeviationIds(List.of(3001L))));
-        verify(signatureService, never()).recordNonconformanceReviewCreateSignature(any(), any(), any(), any(), any());
+        verify(signatureService, never()).recordAuthenticatedNonconformanceReviewCreateSignature(any(), any(), any(), any(), any());
     }
 
     @Test
-    void ledgerLockPrecedesBusinessLocks() {
+    void authenticationAndWorkflowLocksPrecedeBusinessLocks() {
         assertThrows(ServiceException.class, () -> service.createCriticalDeviationReview(501L, request("lock-order")));
-        var order = org.mockito.Mockito.inOrder(unifiedAudit, batchExecutionMapper);
-        order.verify(unifiedAudit).acquireLedgerLock();
+        var order = org.mockito.Mockito.inOrder(signatureService, workflowSignatureLocks, batchExecutionMapper);
+        order.verify(signatureService).authenticateNonconformance(eq(501L), any(), any());
+        order.verify(workflowSignatureLocks).acquire(501L);
         order.verify(batchExecutionMapper).selectByIdForUpdate(9001L);
     }
 
@@ -164,8 +172,8 @@ class MesProEdhrDeviationNcrIntegrationTest {
             invocation.<MesProEdhrNonconformanceReviewDO>getArgument(0).setId(7001L);
             return 1;
         });
-        when(signatureService.recordNonconformanceReviewCreateSignature(
-                eq(501L), eq(7001L), eq("  signature  "), any(), any())).thenReturn(8101L);
+        when(signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(
+                eq(501L), eq(7001L), any(), any(), any())).thenReturn(8101L);
         when(reviewMapper.attachCreateSignature(any(), eq(7001L), eq(8101L), eq("QA电子签名#8101"), eq(501L)))
                 .thenReturn(1);
         when(batchExecutionMapper.updateById(org.mockito.ArgumentMatchers.<MesProEdhrBatchExecutionDO>any()))
@@ -178,8 +186,9 @@ class MesProEdhrDeviationNcrIntegrationTest {
         var result = service.createCriticalDeviationReview(501L, request("ncr-1").setSignaturePassword("  signature  "));
 
         assertEquals(7001L, result.getId());
-        verify(signatureService).recordNonconformanceReviewCreateSignature(
-                eq(501L), eq(7001L), eq("  signature  "), any(), any());
+        verify(signatureService).recordAuthenticatedNonconformanceReviewCreateSignature(
+                eq(501L), eq(7001L), eq(SIGNER), any(), any());
+        verify(signatureService).authenticateNonconformance(eq(501L), eq("  signature  "), any());
         verify(deviationMapper).closeToNonconformance(any(), eq(9001L), org.mockito.ArgumentMatchers.isNull(), eq(List.of(3001L, 3002L)), eq(7001L), any());
         for (Long deviationId : List.of(3001L, 3002L)) {
             verify(workTaskService).completeDeviationTask(deviationId,
@@ -212,7 +221,8 @@ class MesProEdhrDeviationNcrIntegrationTest {
         verify(batchExecutionMapper, never()).updateById(org.mockito.ArgumentMatchers.<MesProEdhrBatchExecutionDO>any());
         verify(workOrderMapper, never()).updateTemporaryFrozenByIds(any(), any());
         verify(deviationMapper, never()).closeToNonconformance(any(), any(), any(), anyCollection(), any(), any());
-        verifyNoInteractions(signatureService, operationAuditService);
+        verify(signatureService, never()).recordAuthenticatedNonconformanceReviewCreateSignature(any(), any(), any(), any(), any());
+        verifyNoInteractions(operationAuditService);
     }
 
     @Test
@@ -224,8 +234,8 @@ class MesProEdhrDeviationNcrIntegrationTest {
             invocation.<MesProEdhrNonconformanceReviewDO>getArgument(0).setId(7006L);
             return 1;
         });
-        when(signatureService.recordNonconformanceReviewCreateSignature(
-                eq(501L), eq(7006L), eq("signature"), any(), any())).thenReturn(8106L);
+        when(signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(
+                eq(501L), eq(7006L), eq(SIGNER), any(), any())).thenReturn(8106L);
         when(reviewMapper.attachCreateSignature(any(), eq(7006L), eq(8106L), eq("QA电子签名#8106"), eq(501L)))
                 .thenReturn(1);
         when(batchExecutionMapper.updateById(org.mockito.ArgumentMatchers.<MesProEdhrBatchExecutionDO>any()))
@@ -254,7 +264,7 @@ class MesProEdhrDeviationNcrIntegrationTest {
         assertThrows(ServiceException.class,
                 () -> service.createCriticalDeviationReview(501L, request("ncr-2")));
         verify(reviewMapper, never()).insert(org.mockito.ArgumentMatchers.<MesProEdhrNonconformanceReviewDO>any());
-        verify(signatureService, never()).recordNonconformanceReviewCreateSignature(any(), any(), any(), any(), any());
+        verify(signatureService, never()).recordAuthenticatedNonconformanceReviewCreateSignature(any(), any(), any(), any(), any());
         verify(deviationMapper, never()).closeToNonconformance(any(), any(), any(),
                 org.mockito.ArgumentMatchers.<java.util.Collection<Long>>any(), any(), any());
     }
@@ -326,6 +336,7 @@ class MesProEdhrDeviationNcrIntegrationTest {
                 .setQaUserId(501L).setIdempotencyKey(request.getIdempotencyKey()).setPayloadHash(payload);
         when(reviewMapper.selectByTenantAndIdempotencyKeyForUpdate(any(), eq(request.getIdempotencyKey())))
                 .thenReturn(review);
+        when(reviewMapper.selectByTenantAndIdempotencyKey(any(), eq(request.getIdempotencyKey()))).thenReturn(review);
         JSONObject aggregate = new JSONObject(true);
         aggregate.put("reviewId", review.getId());
         aggregate.put("reviewCode", review.getReviewCode());
@@ -367,10 +378,22 @@ class MesProEdhrDeviationNcrIntegrationTest {
         MesProEdhrNonconformanceReviewDO existing = new MesProEdhrNonconformanceReviewDO()
                 .setId(7004L).setIdempotencyKey("ncr-6").setPayloadHash("different");
         when(reviewMapper.selectByTenantAndIdempotencyKeyForUpdate(any(), eq("ncr-6"))).thenReturn(existing);
+        when(reviewMapper.selectByTenantAndIdempotencyKey(any(), eq("ncr-6"))).thenReturn(existing);
 
         assertThrows(ServiceException.class,
                 () -> service.createCriticalDeviationReview(501L, request("ncr-6")));
         verifyNoInteractions(deviationMapper, signatureService);
+    }
+
+    @Test
+    void discoveredReplayThatDisappearsDoesNotAuthenticateWhileHoldingLocks() {
+        stubBatchAndWorkOrder();
+        when(reviewMapper.selectByTenantAndIdempotencyKey(71L, "ncr-disappeared"))
+                .thenReturn(new MesProEdhrNonconformanceReviewDO().setId(7004L));
+        assertEquals(MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_NONCONFORMANCE_REVIEW_DEVIATION_IDEMPOTENCY_CONFLICT.getCode(),
+                assertThrows(ServiceException.class, () -> service.createCriticalDeviationReview(501L, request("ncr-disappeared"))).getCode());
+        verifyNoInteractions(signatureService, deviationMapper);
+        verify(reviewMapper, never()).insert(org.mockito.ArgumentMatchers.<MesProEdhrNonconformanceReviewDO>any());
     }
 
     @Test
@@ -384,7 +407,7 @@ class MesProEdhrDeviationNcrIntegrationTest {
         });
         when(deviationMapper.selectByTenantAndIdForUpdate(any(), eq(3001L))).thenReturn(critical(3001L));
         when(deviationMapper.selectByTenantAndIdForUpdate(any(), eq(3002L))).thenReturn(critical(3002L));
-        when(signatureService.recordNonconformanceReviewCreateSignature(
+        when(signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(
                 any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("signature failed"));
 
         assertThrows(IllegalStateException.class,

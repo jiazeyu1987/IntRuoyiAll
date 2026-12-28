@@ -45,6 +45,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import { sessionExit } from '@/utils/sessionExit'
 import { computed, ref, reactive, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
@@ -115,8 +116,9 @@ watch(() => route.query.action, key => {
   active.value = selected && !selected.disabled ? selected.key : ''
   error.value = active.value ? '' : selected?.hint || '该版本没有可办理业务，请返回列表刷新权限与状态'
 })
-const mayDiscard=async()=>{if(saving.value || busy.value){error.value='正在读取或提交业务，请完成后再离开';return false}if(!dirty.value)return true;try{await ElMessageBox.confirm('有未保存的输入或附件选择，离开将丢弃这些内容。是否继续？','未保存提醒');return true}catch{return false}}
-onBeforeRouteLeave(mayDiscard)
+const mayDiscard=async()=>{
+  if(saving.value || busy.value){error.value='正在读取或提交业务，请完成后再离开';return false}if(!dirty.value)return true;try{await ElMessageBox.confirm('有未保存的输入或附件选择，离开将丢弃这些内容。是否继续？','未保存提醒');return true}catch{return false}}
+onBeforeRouteLeave(to => to.path === '/login' && sessionExit.pending ? true : mayDiscard())
 onBeforeRouteUpdate(async to=>String(to.params.id)===String(route.params.id)&&String(to.query.versionId)===String(route.query.versionId)?true:mayDiscard())
 const beforeUnload=(event:BeforeUnloadEvent)=>{if(dirty.value||busy.value){event.preventDefault();event.returnValue=''}}
 window.addEventListener('beforeunload',beforeUnload)

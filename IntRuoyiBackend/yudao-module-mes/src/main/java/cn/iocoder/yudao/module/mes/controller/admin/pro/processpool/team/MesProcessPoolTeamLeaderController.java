@@ -1247,6 +1247,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setPqcSubmissions(detail.getPqcSubmissions().stream()
                         .map(MesProcessPoolTeamLeaderController::toActiveOrderPqcSubmissionDetailRespVO).toList())
                 .setFormalLossSummary(detail.getFormalLossSummary())
+                .setMaterialLossUnitSource(detail.getMaterialLossUnitSource())
                 .setActiveOrderStatus(toActiveOrderStatusSummaryRespVO(detail.getActiveOrderStatus()))
                 .setPqcProductionRelease(toActiveOrderPqcProductionReleaseSummaryRespVO(
                         detail.getPqcProductionRelease()))
@@ -1304,6 +1305,8 @@ public class MesProcessPoolTeamLeaderController {
     private static MesTeamLeaderActiveOrderDetailRespVO.InputMaterialDetail toActiveOrderInputMaterialDetailRespVO(
             MesTeamLeaderActiveOrderDetail.InputMaterialDetail material) {
         return new MesTeamLeaderActiveOrderDetailRespVO.InputMaterialDetail()
+                .setUnitName(material.getUnitName())
+                .setUnitConflict(material.getUnitConflict())
                 .setSourceMatchWarning(material.getSourceMatchWarning())
                 .setRouteOutputProcessNames(material.getRouteOutputProcessNames())
                 .setMaterialId(material.getMaterialId())
@@ -1357,6 +1360,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setReviewStatus(submission.getReviewStatus())
                 .setOriginalOutputQuantity(submission.getOriginalOutputQuantity())
                 .setOriginalLossQuantity(submission.getOriginalLossQuantity())
+                .setProductLossQuantityUnit(submission.getProductLossQuantityUnit())
                 .setSubmitterName(submission.getSubmitterName())
                 .setReviewerName(submission.getReviewerName())
                 .setSubmittedAt(submission.getSubmittedAt())
@@ -1392,6 +1396,13 @@ public class MesProcessPoolTeamLeaderController {
                         .setMaterialSpecification(material.getMaterialSpecification())
                         .setOutputQuantity(material.getOutputQuantity())
                         .setLossQuantity(material.getLossQuantity())
+                        .setLossDetails(material.getLossDetails().stream()
+                                .map(reason -> new MesTeamLeaderActiveOrderDetailRespVO.LossDetail()
+                                        .setReasonId(reason.getReasonId())
+                                        .setReasonCode(reason.getReasonCode())
+                                        .setReasonName(reason.getReasonName())
+                                        .setQuantity(reason.getQuantity()))
+                                .toList())
                         .setDevices(material.getDevices().stream()
                                 .map(MesProcessPoolTeamLeaderController::toActiveOrderSubmissionDeviceDetailRespVO)
                                 .toList())

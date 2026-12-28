@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -10,6 +11,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamLeaderScopeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper;
@@ -74,7 +76,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
     @Resource
     private GxpAuditService gxpAuditService;
     @Resource
-    private cn.iocoder.yudao.module.system.api.user.AdminUserApi adminUserApi;
+    private MesWorkflowSignatureLockService workflowSignatureLockService;
 
     @Resource
     private MesReleaseAffectedStateCollector affectedStateCollector;
@@ -110,24 +112,28 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
         MesWorkflowDiagnostics.reference("eventId", reqBO == null ? null : reqBO.getEventId());
 
         validateReq(reqBO);
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        gxpAuditService.acquireLedgerLock();
-        MesWorkflowDiagnostics.stage("SIGNER_IDENTITY_LOCK");
-        adminUserApi.lockSignatureIdentity(reqBO.getLeaderUserId());
         if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION.equals(reqBO.getLeaderType())
                 && MesProcessPoolSubmissionReviewDO.STATUS_REJECTED.equals(reqBO.getReviewStatus())) {
+            // The production command discovers its lock targets before acquiring the signing locks.
             return reportAllocationCommandService.rejectProductionSubmission(
                     reqBO.getEventId(), reqBO.getLeaderUserId(), reqBO.getReviewRemark(),
                     reqBO.getSignaturePassword(), reqBO.getExpectedReview());
         }
-        List<MesProProcessPoolEventDO> members = lockReviewMembers(reqBO.getEventId());
+        workflowSignatureLockService.acquire(reqBO.getLeaderUserId());
+        MesProProcessPoolEventDO observedEvent = eventMapper.selectById(reqBO.getEventId());
+        if (observedEvent == null) {
+            throw exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, reqBO.getEventId());
+        }
+        PqcReviewOrder order = lockPqcReviewOrder(observedEvent);
+        MesWorkflowDiagnostics.stage("SUBMISSION_GROUP_LOCK");
+        List<MesProProcessPoolEventDO> members = lockReviewMembers(observedEvent);
         MesProProcessPoolEventDO event = members.stream()
                 .filter(member -> Objects.equals(reqBO.getEventId(), member.getId()))
                 .findFirst()
                 .orElseThrow(() -> exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, reqBO.getEventId()));
         // Validate the whole group before creating any signature, review or aggregate.
         List<ReviewContext> contexts = MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())
-                ? preparePqcReviews(reqBO, event, members) : List.of(prepareReview(reqBO, event));
+                ? preparePqcReviews(reqBO, event, members, order) : List.of(prepareReview(reqBO, event));
         Long requestedReviewId = null;
         for (ReviewContext context : contexts) {
             Long reviewId = reviewMember(reqBO, context);
@@ -138,15 +144,38 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
         return requestedReviewId;
     }
 
+    private PqcReviewOrder lockPqcReviewOrder(MesProProcessPoolEventDO observedEvent) {
+        if (!MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(observedEvent.getEventType())) {
+            return null;
+        }
+        // Ordinary reads only discover the lock target. Locked tasks below must confirm its ownership.
+        Long activeOrderId = resolvePqcInspectionTask(observedEvent).getActiveOrderId();
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+        MesWorkflowDiagnostics.stage("ACTIVE_ORDER_LOCK");
+        return new PqcReviewOrder(activeOrderId, activeOrderMapper.selectByIdForUpdate(activeOrderId));
+    }
+
+    private record PqcReviewOrder(Long activeOrderId, MesProcessPoolActiveOrderDO order) {
+    }
+
     private List<ReviewContext> preparePqcReviews(MesTeamLeaderSubmissionReviewReqBO request,
                                                    MesProProcessPoolEventDO event,
-                                                   List<MesProProcessPoolEventDO> members) {
+                                                   List<MesProProcessPoolEventDO> members,
+                                                   PqcReviewOrder lockedOrder) {
         // 纠轮会保留提交组号。锁完整组后按正式任务确定本次签名范围，不能按前端勾选或办理人权限裁剪。
-        Long activeOrderId = resolvePqcInspectionTask(event).getActiveOrderId();
-        var order = activeOrderMapper.selectByIdForUpdate(activeOrderId);
+        if (lockedOrder == null) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "PQC任务归属已变化，");
+        }
+        Long activeOrderId = lockedOrder.activeOrderId();
+        var order = lockedOrder.order();
+        MesWorkflowDiagnostics.stage("PQC_TASK_LOCK");
         Map<Long, MesPqcInspectionTaskDO> tasks = new LinkedHashMap<>();
         for (var member : members) {
             var task = pqcTaskMapper.selectInitialByIdForUpdate(member.getFeedbackSourceId());
+            if (task != null && !Objects.equals(member.getId(), event.getId())
+                    && !Objects.equals(task.getActiveOrderId(), activeOrderId)) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.memberContext");
+            }
             if (task != null && "MES_PQC_INSPECTION_TASK".equals(member.getFeedbackSourceType())
                     && Objects.equals(task.getActiveOrderId(), activeOrderId)
                     && Objects.equals(task.getSubmittedEventId(), member.getId())
@@ -159,7 +188,8 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
         }
         var currentMembers = members.stream().filter(member -> tasks.containsKey(member.getId())).toList();
         validateDisplayedContexts(request, currentMembers);
-        var contexts = currentMembers.stream().map(member -> prepareReview(request, member)).toList();
+        var contexts = currentMembers.stream()
+                .map(member -> prepareReview(request, member, tasks.get(member.getId()))).toList();
         if (contexts.stream().noneMatch(ReviewContext::requiresWrite)) {
             return contexts; // 已签名的终态重放只返回原复核编号。
         }
@@ -210,12 +240,9 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                 JsonUtils.parseTree(JsonUtils.toJsonString(request.getExpectedReviews())));
     }
 
-    private List<MesProProcessPoolEventDO> lockReviewMembers(Long eventId) {
+    private List<MesProProcessPoolEventDO> lockReviewMembers(MesProProcessPoolEventDO observedEvent) {
         // Discover the group without locking the requested member ahead of its siblings.
-        MesProProcessPoolEventDO observedEvent = eventMapper.selectById(eventId);
-        if (observedEvent == null) {
-            throw exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, eventId);
-        }
+        Long eventId = observedEvent.getId();
         String groupId = submissionGroupId(observedEvent);
         if (groupId == null) {
             MesProProcessPoolEventDO lockedEvent = eventMapper.selectByIdForUpdate(eventId);
@@ -224,6 +251,11 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
             }
             if (submissionGroupId(lockedEvent) != null) {
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.changed");
+            }
+            if (!Objects.equals(observedEvent.getEventType(), lockedEvent.getEventType())
+                    || !Objects.equals(observedEvent.getFeedbackSourceType(), lockedEvent.getFeedbackSourceType())
+                    || !Objects.equals(observedEvent.getFeedbackSourceId(), lockedEvent.getFeedbackSourceId())) {
+                throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "PQC来源已变化，");
             }
             return List.of(lockedEvent);
         }
@@ -248,7 +280,6 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.members");
         }
         // 同一次巡检可以提交多个 QA 工序，每条记录仍须有自己的工序。
-        Long activeOrderId = resolvePqcInspectionTask(event).getActiveOrderId();
         for (MesProProcessPoolEventDO member : members) {
             if (!Objects.equals(observedEvent.getTenantId(), member.getTenantId())
                     || !Objects.equals(groupId, submissionGroupId(member))
@@ -256,8 +287,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                     || !Objects.equals(event.getRouteId(), member.getRouteId())
                     || member.getQaProcessId() == null
                     || !Objects.equals(event.getActualEmployeeId(), member.getActualEmployeeId())
-                    || !Objects.equals(event.getFeedbackSourceType(), member.getFeedbackSourceType())
-                    || !Objects.equals(activeOrderId, resolvePqcInspectionTask(member).getActiveOrderId())) {
+                    || !Objects.equals(event.getFeedbackSourceType(), member.getFeedbackSourceType())) {
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.memberContext");
             }
         }
@@ -280,6 +310,11 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
     }
 
     private ReviewContext prepareReview(MesTeamLeaderSubmissionReviewReqBO reqBO, MesProProcessPoolEventDO event) {
+        return prepareReview(reqBO, event, null);
+    }
+
+    private ReviewContext prepareReview(MesTeamLeaderSubmissionReviewReqBO reqBO, MesProProcessPoolEventDO event,
+                                       MesPqcInspectionTaskDO pqcTask) {
         if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())
                 && !MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC.equals(reqBO.getLeaderType())) {
             throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_PQC_LEADER_REQUIRED,
@@ -301,7 +336,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
             boolean alreadyApprovedGroupMember = !Objects.equals(reqBO.getEventId(), event.getId())
                     && MesProcessPoolSubmissionReviewDO.STATUS_APPROVED.equals(existingReview.getReviewStatus());
             if (alreadyApprovedGroupMember || isIdempotentReplay(reqBO, existingReview)) {
-                return new ReviewContext(event, existingReview, null);
+                return new ReviewContext(event, existingReview, null, pqcTask);
             }
             throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_TERMINAL_EXISTS,
                     event.getId(), existingReview.getReviewStatus());
@@ -310,7 +345,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                 && MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
             throw exception(PRO_PROCESS_POOL_PRODUCTION_REVIEW_ALLOCATION_REQUIRED, reqBO.getEventId());
         }
-        return new ReviewContext(event, existingReview, correction);
+        return new ReviewContext(event, existingReview, correction, pqcTask);
     }
 
     private Long reviewMember(MesTeamLeaderSubmissionReviewReqBO reqBO, ReviewContext context) {
@@ -340,7 +375,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                 && MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())) {
             processInspectionAggregationService.aggregateApprovedPqcSubmission(event.getId(), review.getId());
         }
-        appendPqcReviewGxpAudit(event, review, affectedRowsBefore);
+        appendPqcReviewGxpAudit(event, review, affectedRowsBefore, context.pqcTask());
         handoffService.reviewed(event.getId(), review.getId());
         return review.getId();
     }
@@ -352,7 +387,8 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
 
     private record ReviewContext(MesProProcessPoolEventDO event,
                                  MesProcessPoolSubmissionReviewDO existingReview,
-                                 MesProProcessPoolEventRevisionDO correction) {
+                                 MesProProcessPoolEventRevisionDO correction,
+                                 MesPqcInspectionTaskDO pqcTask) {
         boolean requiresWrite() {
             return existingReview == null || correction != null;
         }
@@ -365,7 +401,8 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
 
     private void appendPqcReviewGxpAudit(MesProProcessPoolEventDO event,
                                          MesProcessPoolSubmissionReviewDO review,
-                                         String affectedRowsBefore) {
+                                         String affectedRowsBefore,
+                                         MesPqcInspectionTaskDO pqcTask) {
         if (review.getId() == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "submissionReview.reviewId");
         }
@@ -381,7 +418,6 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
         after.put("aggregationState", approved ? "AGGREGATED" : "NOT_APPLICABLE");
         after.put("affectedRows", affectedStateCollector.capturePqcSubmission(
                 event.getId(), event.getFeedbackSourceId()));
-        MesPqcInspectionTaskDO pqcTask = resolvePqcInspectionTask(event);
         List<GxpAuditRelation> links = new ArrayList<>();
         links.add(new GxpAuditRelation("SUBJECT", "PROCESS_POOL_EVENT",
                 String.valueOf(event.getId()), String.valueOf(review.getId()), null));

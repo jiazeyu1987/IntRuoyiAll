@@ -41,6 +41,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private List<ProcessDetail> processes;
     private List<PqcSubmissionDetail> pqcSubmissions;
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionLossSummary formalLossSummary;
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource materialLossUnitSource;
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
@@ -92,6 +93,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String materialCode;
         private String materialName;
         private String materialSpecification;
+        private String unitName;
+        private Boolean unitConflict;
         private List<String> batchCodes;
         private BigDecimal requestedQuantity;
         private BigDecimal actualQuantity;
@@ -151,6 +154,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private BigDecimal currentLossQuantity;
         /** 正式事件原始损耗量，非物料明细推算或订单分配量。 */
         private BigDecimal originalLossQuantity;
+        /** 已签结构明确为无输出物料的产品损耗时，按产品计量契约返回支。 */
+        private String productLossQuantityUnit;
         private String submitterName;
         private String reviewerName;
         private LocalDateTime submittedAt;
@@ -190,6 +195,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String materialSpecification;
         private BigDecimal outputQuantity;
         private BigDecimal lossQuantity;
+        private List<LossDetail> lossDetails = List.of();
         private List<SubmissionDeviceDetail> devices;
         private List<SubmissionDeviceParameterDetail> deviceParameters;
         private List<ClearanceConfirmationDetail> clearanceConfirmations;
