@@ -25,6 +25,8 @@ public interface PermissionApi extends PermissionCommonApi {
      */
     Set<Long> getUserRoleIdListByRoleIds(Collection<Long> roleIds);
 
+    java.util.Map<Long, Set<String>> getRegistrationScopes();
+
     /**
      * 获得用户拥有的角色编号集合
      *

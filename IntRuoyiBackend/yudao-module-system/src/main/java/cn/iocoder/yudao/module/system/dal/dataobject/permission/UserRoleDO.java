@@ -32,6 +32,8 @@ public class UserRoleDO extends BaseDO {
      */
     private Long roleId;
 
+    private String registrationTypes;
+
     /** Explicit tenant for permission command persistence; column already exists. */
     private Long tenantId;
 

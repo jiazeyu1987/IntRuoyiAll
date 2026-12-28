@@ -42,13 +42,11 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_STATUS_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_REQUEST_STATUS_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_WITHDRAW_CONFLICT;
-import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVAL_PERMISSION;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVAL_TASK_DEFINITION_KEY;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.BUSINESS_KEY_PREFIX;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.PROCESS_DEFINITION_KEY;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.REQUEST_TYPE_UPLOAD_CERTIFICATE;
-import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.UPLOAD_APPROVAL_PERMISSION;
 
 @Service
 @Slf4j
@@ -140,7 +138,10 @@ public class DccRegistrationCertificateApprovalService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY);
         }
         Set<Long> managerIds = permissionApi.getUserRoleIdListByRoleIds(List.of(approverRole.getId()));
-        List<Long> candidates = normalizeCandidates(managerIds, actorId);
+        String type = certificateType(request);
+        Map<Long, Set<String>> scopes = permissionApi.getRegistrationScopes();
+        List<Long> candidates = normalizeCandidates(managerIds, actorId).stream()
+                .filter(id -> scopes.getOrDefault(id, Set.of()).contains(type)).toList();
         if (candidates.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY);
         }
@@ -151,7 +152,7 @@ public class DccRegistrationCertificateApprovalService {
         DccRegistrationCertificateBpmBindingDO binding = DccRegistrationCertificateBpmBindingDO.builder()
                 .requestId(request.getId()).businessKey(businessKey).bpmProcessInstanceId(processInstanceId)
                 .status(BINDING_RUNNING).createdAt(businessClock.now())
-                .detailJson(JsonUtils.toJsonString(Map.of("candidateUserIds", candidates, "approvalMode", "LOCAL"))).build();
+                .detailJson(JsonUtils.toJsonString(Map.of("candidateUserIds", candidates, "certificateType", type, "approvalMode", "LOCAL"))).build();
         binding.setTenantId(tenantId);
         try {
             if (bindingMapper.insert(binding) != 1) {
@@ -185,10 +186,14 @@ public class DccRegistrationCertificateApprovalService {
         if (!isReviewer(null, actorId)) {
             return List.of();
         }
+        Set<String> types = permissionApi.getRegistrationScopes().getOrDefault(actorId, Set.of());
+        if (types.isEmpty()) return List.of();
         return requestMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<DccRegistrationCertificateAccessRequestDO>()
                 .eq(DccRegistrationCertificateAccessRequestDO::getTenantId, tenantId)
                 .eq(DccRegistrationCertificateAccessRequestDO::getStatus, STATUS_BPM_BOUND)
-                .orderByAsc(DccRegistrationCertificateAccessRequestDO::getRequestedAt));
+                .orderByAsc(DccRegistrationCertificateAccessRequestDO::getRequestedAt)).stream()
+                .filter(row -> canReview(row, bindingMapper.selectByRequestId(tenantId, row.getId()), actorId, types))
+                .toList();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -215,6 +220,7 @@ public class DccRegistrationCertificateApprovalService {
             Long tenantId, Long approverId, DccRegistrationCertificateApprovalCallbackCommand command) {
         DccRegistrationCertificateBpmBindingDO binding = requireBinding(tenantId, command);
         DccRegistrationCertificateAccessRequestDO request = requireBoundRequest(tenantId, binding);
+        requireReviewer(request, binding, approverId);
         if (STATUS_APPROVED.equals(request.getStatus())) {
             requireTerminalApprovalKey(binding, command.approvalKey());
             return result(request, binding, grantIds(tenantId, request.getId()));
@@ -263,6 +269,7 @@ public class DccRegistrationCertificateApprovalService {
         }
         DccRegistrationCertificateBpmBindingDO binding = requireBinding(tenantId, command);
         DccRegistrationCertificateAccessRequestDO request = requireBoundRequest(tenantId, binding);
+        requireReviewer(request, binding, approverId);
         if (STATUS_REJECTED.equals(request.getStatus())) {
             requireTerminalApprovalKey(binding, command.approvalKey());
             return result(request, binding, List.of());
@@ -432,7 +439,9 @@ public class DccRegistrationCertificateApprovalService {
         DccRegistrationCertificateAccessRequestDO request = requestMapper.selectById(requestId);
         requireRequestTenant(request, tenantId);
         if (!Objects.equals(actorId, request.getRequesterUserId())
-                && !isReviewer(request.getOwnerCompanyId(), actorId)) {
+                && (!isReviewer(request.getOwnerCompanyId(), actorId)
+                || !canReview(request, bindingMapper.selectByRequestId(tenantId, requestId), actorId,
+                        permissionApi.getRegistrationScopes().getOrDefault(actorId, Set.of())))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
         }
         DccRegistrationCertificateBpmBindingDO binding = bindingMapper.selectByRequestId(tenantId, requestId);
@@ -473,9 +482,8 @@ public class DccRegistrationCertificateApprovalService {
         log.debug("[dcc-cert-approval-detail] tenantId={} userId={} requestId={} certificateId={} requestType={} requestStatus={} bindingStatus={} requesterBranch={}",
                 tenantId, actorId, requestId, request.getCertificateId(), request.getRequestType(), request.getStatus(), binding.getStatus(), Objects.equals(actorId, request.getRequesterUserId()));
         if (Objects.equals(actorId, request.getRequesterUserId())) return request;
-        Object frozen = readBindingDetail(binding).get("candidateUserIds");
-        boolean candidate = frozen instanceof Collection<?> values
-                && values.stream().anyMatch(value -> actorId.toString().equals(String.valueOf(value)));
+        boolean candidate = canReview(request, binding, actorId,
+                permissionApi.getRegistrationScopes().getOrDefault(actorId, Set.of()));
         RoleRespDTO role = roleApi.getRoleByCode(APPROVER_ROLE_CODE);
         Set<Long> members = role == null || role.getId() == null ? Set.of()
                 : permissionApi.getUserRoleIdListByRoleIds(List.of(role.getId()));
@@ -552,30 +560,35 @@ public class DccRegistrationCertificateApprovalService {
         return candidates;
     }
 
-    private List<Long> resolveScopedApprovalCandidates(
-            DccRegistrationCertificateAccessRequestDO request, Long roleId, Long actorId) {
-        if (!permissionApi.hasAnyPermissionsInRoles(List.of(roleId), APPROVAL_PERMISSION)) {
-            return List.of();
+    // Upload and renewal carry submitted facts. Access and attribute requests reference the current certificate.
+    private String certificateType(DccRegistrationCertificateAccessRequestDO request) {
+        Map<?, ?> detail = isBlank(request.getDetailJson()) ? Map.of() : JsonUtils.parseObject(request.getDetailJson(), Map.class);
+        Object type = detail.get("factsJson") instanceof String facts
+                ? JsonUtils.parseObject(facts, Map.class).get("certificateType")
+                : requestMapper.currentCertificateType(request.getTenantId(), request.getCertificateId());
+        if (!(type instanceof String code) || !Set.of("DOMESTIC", "CE", "FDA").contains(code)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
         }
-        Set<Long> rawCandidates = permissionApi.getUserRoleIdListByRoleIds(List.of(roleId));
-        return normalizeCandidates(rawCandidates, actorId);
+        return code;
     }
 
-    private List<Long> resolveAccessRequestApprovalCandidates(
-            DccRegistrationCertificateAccessRequestDO request, Long roleId, Long actorId) {
-        LinkedHashSet<Long> rawCandidates = new LinkedHashSet<>(resolveScopedApprovalCandidates(request, roleId, actorId));
-        if (permissionApi.hasAnyPermissionsInRoles(List.of(roleId), APPROVAL_PERMISSION)) {
-            rawCandidates.addAll(permissionApi.getUserRoleIdListByRoleIds(List.of(roleId)));
+    private void requireReviewer(DccRegistrationCertificateAccessRequestDO request,
+                                 DccRegistrationCertificateBpmBindingDO binding, Long approverId) {
+        if (!isReviewer(null, approverId) || !canReview(request, binding, approverId,
+                permissionApi.getRegistrationScopes().getOrDefault(approverId, Set.of()))) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode(),
+                    "您不在该申请的审批范围内，请刷新待办并核对注册证类型授权");
         }
-        return normalizeCandidates(rawCandidates, actorId);
     }
 
-    private List<Long> resolveUploadApprovalCandidates(Long roleId, Long actorId) {
-        if (!permissionApi.hasAnyPermissionsInRoles(List.of(roleId), UPLOAD_APPROVAL_PERMISSION)) {
-            return List.of();
-        }
-        Set<Long> rawCandidates = permissionApi.getUserRoleIdListByRoleIds(List.of(roleId));
-        return normalizeCandidates(rawCandidates, actorId);
+    private boolean canReview(DccRegistrationCertificateAccessRequestDO request,
+                              DccRegistrationCertificateBpmBindingDO binding, Long actorId, Set<String> types) {
+        if (binding == null || types.isEmpty() || Objects.equals(actorId, request.getRequesterUserId())) return false;
+        Map<String, Object> detail = readBindingDetail(binding);
+        if (!(detail.get("candidateUserIds") instanceof Collection<?> ids)
+                || ids.stream().noneMatch(id -> actorId.toString().equals(String.valueOf(id)))) return false;
+        // Pre-scope bindings have only the original candidate list. Resolve their type from the business request.
+        return types.contains(detail.containsKey("certificateType") ? detail.get("certificateType") : certificateType(request));
     }
 
     private List<Long> grantIds(Long tenantId, Long requestId) {

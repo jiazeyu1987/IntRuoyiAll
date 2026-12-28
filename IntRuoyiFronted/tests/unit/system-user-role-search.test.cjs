@@ -22,6 +22,7 @@ test('role search matches name, ID and code without changing selected roles', ()
     exports, id => {
       if (id === 'vue') return vue
       if (id === '@/utils/permissionAudit') return require('../helpers/load-permission-audit.cjs')()
+      if (id === '../role/RegistrationTypes.vue') return {}
       if (id === './user-change-confirmation') return {}
       if (id.startsWith('@/api/system/')) return {}
       if (id === './role-option-label') return { roleOptionLabel: role => role.name }

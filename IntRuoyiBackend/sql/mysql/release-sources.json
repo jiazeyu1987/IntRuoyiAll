@@ -1359,7 +1359,8 @@
     "20261225_dcc_registration_certificate_application_withdrawal.sql",
     "20261225_mes_pqc_daily_production_quantity.sql",
     "20261228_dcc_registration_folders.sql",
-    "20261228_dcc_registration_correction_optional_project.sql"
+    "20261228_dcc_registration_correction_optional_project.sql",
+    "20261228_system_registration_approval_types.sql"
   ],
   "migrationScopes": [
     {
