@@ -48,7 +48,7 @@ export const formatRegistrationCertificateStatus = (
   if (!status) return '未返回状态'
   if (status === 'CURRENT') {
     const label = currentStatusLabel(visualState, expiryDate, certificateStatus)
-    if (label) return label
+    return label ?? ''
   }
   return REGISTRATION_CERTIFICATE_STATUS_META[status as DccRegistrationCertificateStatus]?.label ?? '未识别状态'
 }

@@ -18,7 +18,7 @@
               <span class="mono" data-field="number" :class="{ highlight: highlighted('number') }">{{ data.numberLabel }}：{{ data.number }}</span>
               <button class="link" @click="copy(data.number)">复制</button>
             </template>
-            <span class="chip" data-field="status" :class="[statusClass, { highlight: highlighted('status') }]">{{ historical ? '留档状态：' : '' }}{{ data.status }}</span>
+            <span v-if="data.status" class="chip" data-field="status" :class="[statusClass, { highlight: highlighted('status') }]">{{ historical ? '留档状态：' : '' }}{{ data.status }}</span>
             <button v-if="numberFiles.length && tab === 'basic'" class="link" @click="preview(numberFiles[0], numberFiles)">
               关联材料（{{ numberFiles.length }}）
             </button>
