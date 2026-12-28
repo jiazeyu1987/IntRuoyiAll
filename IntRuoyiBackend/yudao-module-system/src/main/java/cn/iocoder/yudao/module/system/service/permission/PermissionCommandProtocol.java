@@ -165,6 +165,10 @@ public class PermissionCommandProtocol {
             var removed = new TreeSet<>(previous); removed.removeAll(current);
             detail.put("addedIds", added);
             detail.put("removedIds", removed);
+            if (before.containsKey("registrationTypes") || after.containsKey("registrationTypes")) {
+                action += "；注册证审批范围 " + before.getOrDefault("registrationTypes", List.of())
+                        + " → " + after.getOrDefault("registrationTypes", List.of());
+            }
             action += "；新增 " + added.size() + " 项，解除 " + removed.size() + " 项";
         }
         OperateLogDO log = new OperateLogDO();
@@ -212,7 +216,12 @@ public class PermissionCommandProtocol {
         Set<String> fields = switch (operation) {
             case "system.permission.role-menu.assign" -> Set.of("roleId", "menuIds");
             case "system.permission.tenant-common-menu.assign" -> Set.of("tenantId", "menuIds");
-            case "system.permission.user-role.assign" -> Set.of("userId", "roleIds");
+            case "system.permission.user-role.assign" -> {
+                if (!data.containsKey("registrationTypes")) yield Set.of("userId", "roleIds");
+                require(data.get("registrationTypes") instanceof List<?> types && !types.isEmpty()
+                        && PermissionServiceImpl.REGISTRATION_TYPES.containsAll(types), "registration-types");
+                yield Set.of("userId", "roleIds", "registrationTypes");
+            }
             case "system.permission.role-data-scope.assign" -> Set.of("roleId", "dataScope", "dataScopeDeptIds");
             default -> throw new IllegalArgumentException("Unsupported permission operation");
         };

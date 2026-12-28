@@ -11,8 +11,8 @@
     <el-table-column prop="nickname" label="用户昵称" min-width="90" />
     <el-table-column prop="username" label="用户名称" min-width="96" />
     <el-table-column prop="department" label="部门" min-width="110" show-overflow-tooltip />
-    <el-table-column prop="positions" label="岗位" min-width="80" show-overflow-tooltip />
-    <el-table-column label="下载授权来源" min-width="150">
+    <el-table-column v-if="!hidePositions" prop="positions" label="岗位" min-width="80" show-overflow-tooltip />
+    <el-table-column :label="sourceLabel || '下载授权来源'" min-width="150">
       <template #default="{ row }">
         <span v-if="row.unavailable || !row.sources.length" class="empty">{{ row.unavailable || '未授权' }}</span>
         <div v-for="source in row.sources" :key="source">{{ source }}</div>
@@ -25,7 +25,7 @@
 </template>
 <script setup lang="ts">
 import type { Options } from './qms-grants'
-defineProps<{ page?: Options['users']; pageNo: number; selected?: string[]; original?: string[] }>()
+defineProps<{ hidePositions?: boolean; sourceLabel?: string; page?: Options['users']; pageNo: number; selected?: string[]; original?: string[] }>()
 const emit = defineEmits<{ toggle: [id: string]; page: [page: number] }>()
 </script>
 <style scoped>

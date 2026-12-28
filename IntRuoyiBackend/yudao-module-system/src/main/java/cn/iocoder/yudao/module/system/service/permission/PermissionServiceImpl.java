@@ -514,10 +514,41 @@ public class PermissionServiceImpl implements PermissionService {
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
     public void assignUserRole(Long userId, Set<Long> roleIds, String reason, String idempotencyKey) {
+        assignUserRole(userId, roleIds, null, reason, idempotencyKey);
+    }
+
+    private static final String REGISTRATION_MANAGER = "dcc_registration_certificate_approver";
+    static final Set<String> REGISTRATION_TYPES = Set.of("DOMESTIC", "CE", "FDA");
+
+    @Override
+    public Map<Long, Set<String>> getRegistrationScopes() {
+        RoleDO manager = roleService.getRoleByCode(REGISTRATION_MANAGER);
+        if (manager == null) return Map.of();
+        return userRoleMapper.selectListByRoleIds(List.of(manager.getId())).stream()
+                .collect(Collectors.toMap(UserRoleDO::getUserId, row -> registrationTypes(row.getRegistrationTypes())));
+    }
+
+    private static Set<String> registrationTypes(String stored) {
+        return stored == null ? Set.of() : Set.of(stored.split(","));
+    }
+
+    private Map<String, Object> assignmentState(Long userId, Set<Long> roleIds, Set<String> types) {
+        Map<String, Object> state = new LinkedHashMap<>(permissionSetState("userId", userId, "roleIds", roleIds));
+        if (types != null) state.put("registrationTypes", types.stream().sorted().toList());
+        return state;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
+    public void assignUserRole(Long userId, Set<Long> roleIds, Set<String> types, String reason, String idempotencyKey) {
         requirePermissionCommandEvidence(reason, idempotencyKey);
+        if (types != null && (types.isEmpty() || types.stream().anyMatch(t -> t == null || !REGISTRATION_TYPES.contains(t)))) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(400, "请选择有效的注册证类型");
+        }
         var command = permissionCommandProtocol.begin("system.permission.user-role.assign", userId,
-                reason, idempotencyKey, permissionSetState("userId", userId, "roleIds", roleIds));
-        applyUserRole(command, userId, roleIds, false);
+                reason, idempotencyKey, assignmentState(userId, roleIds, types));
+        applyUserRole(command, userId, roleIds, false, types);
     }
 
     @Override
@@ -633,14 +664,32 @@ public class PermissionServiceImpl implements PermissionService {
 
     private void applyUserRole(PermissionCommandProtocol.Command command, Long userId, Set<Long> roleIds,
                                boolean initializeAdministrator) {
+        applyUserRole(command, userId, roleIds, initializeAdministrator, null);
+    }
+
+    private void applyUserRole(PermissionCommandProtocol.Command command, Long userId, Set<Long> roleIds,
+                               boolean initializeAdministrator, Set<String> types) {
         if (command.replayed()) return;
         if (adminUserMapper.selectPermissionSubjectForUpdate(command.tenantId(), userId) == null) {
             throw new IllegalStateException("Permission user subject not found in tenant");
         }
         var authority = approvalAuthority.lockTenantApprovalAuthority(command.tenantId());
         // 获得角色拥有角色编号
-        Set<Long> dbRoleIds = convertSet(userRoleMapper.selectPermissionRowsForUpdate(command.tenantId(), userId),
-                UserRoleDO::getRoleId);
+        var rows = userRoleMapper.selectPermissionRowsForUpdate(command.tenantId(), userId);
+        Set<Long> dbRoleIds = convertSet(rows, UserRoleDO::getRoleId);
+        RoleDO manager = roleService.getRoleByCode(REGISTRATION_MANAGER);
+        Long managerId = manager == null ? null : manager.getId();
+        boolean assigned = managerId != null && roleIds != null && roleIds.contains(managerId);
+        UserRoleDO existing = rows.stream().filter(row -> row.getRoleId().equals(managerId)).findFirst().orElse(null);
+        // Editing another role must not replace a manager's scope with a stale client copy.
+        Set<String> beforeTypes = existing == null ? null : registrationTypes(existing.getRegistrationTypes());
+        boolean preserveScope = assigned && existing != null && types == null && !dbRoleIds.equals(roleIds);
+        if (!preserveScope && assigned != (types != null)) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(400,
+                    assigned ? "分配注册部经理必须选择注册证类型" : "仅注册部经理可配置注册证类型");
+        }
+        String scope = preserveScope ? existing.getRegistrationTypes()
+                : assigned ? String.join(",", new TreeSet<>(types)) : null;
         if (initializeAdministrator) {
             if (!dbRoleIds.isEmpty()) throw new IllegalStateException("Tenant administrator already initialized");
         } else {
@@ -657,6 +706,7 @@ public class PermissionServiceImpl implements PermissionService {
                 UserRoleDO entity = new UserRoleDO();
                 entity.setUserId(userId);
                 entity.setRoleId(roleId);
+                if (roleId.equals(managerId)) entity.setRegistrationTypes(scope);
                 entity.setTenantId(command.tenantId());
                 return entity;
             }));
@@ -664,11 +714,18 @@ public class PermissionServiceImpl implements PermissionService {
         if (!CollectionUtil.isEmpty(deleteMenuIds)) {
             userRoleMapper.deleteListByUserIdAndRoleIdIds(userId, deleteMenuIds);
         }
-        var persisted = convertSet(userRoleMapper.selectPermissionRowsForUpdate(command.tenantId(), userId), UserRoleDO::getRoleId);
+        if (types != null && existing != null && !types.equals(beforeTypes)) {
+            existing.setRegistrationTypes(scope);
+            if (userRoleMapper.updateById(existing) != 1) throw new IllegalStateException("注册证审批范围保存失败");
+        }
+        var saved = userRoleMapper.selectPermissionRowsForUpdate(command.tenantId(), userId);
+        var persisted = convertSet(saved, UserRoleDO::getRoleId);
+        if (assigned && saved.stream().noneMatch(row -> managerId.equals(row.getRoleId())
+                && Objects.equals(scope, row.getRegistrationTypes()))) throw new IllegalStateException("注册证审批范围核对失败");
         approvalAuthority.incrementLockedAuthorityRevision(command.tenantId(), authority.revision());
         permissionCommandProtocol.finish(command,
-                permissionSetState("userId", userId, "roleIds", beforeRoleIds),
-                permissionSetState("userId", userId, "roleIds", persisted));
+                assignmentState(userId, beforeRoleIds, beforeTypes),
+                assignmentState(userId, persisted, preserveScope ? beforeTypes : types));
     }
 
     private void validateAssignableUserRoles(Collection<Long> currentRoleIds, Collection<Long> targetRoleIds) {

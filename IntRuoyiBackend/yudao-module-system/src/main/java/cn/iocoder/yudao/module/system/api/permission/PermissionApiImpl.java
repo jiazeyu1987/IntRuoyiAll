@@ -31,6 +31,11 @@ public class PermissionApiImpl implements PermissionApi {
     }
 
     @Override
+    public java.util.Map<Long, Set<String>> getRegistrationScopes() {
+        return permissionService.getRegistrationScopes();
+    }
+
+    @Override
     public Set<Long> getUserRoleIdListByRoleIds(Collection<Long> roleIds) {
         return permissionService.getUserRoleIdListByRoleId(roleIds);
     }
