@@ -1,5 +1,5 @@
 <template>
-  <ContentWrap class="registration-certificate-page" data-testid="registration-certificate-read-page">
+  <ContentWrap :body-style="{ padding: '8px 10px' }" class="registration-certificate-page" data-testid="registration-certificate-read-page">
     <el-tabs
       v-model="activeTab"
       data-testid="registration-certificate-tabs"
@@ -1007,6 +1007,8 @@ watch(
 }
 
 .registration-certificate-page {
+  margin-top: calc(8px - var(--app-content-padding));
+  margin-bottom: 8px;
   --el-color-primary: #008f86;
   --el-color-primary-light-3: #4db1aa;
   --el-color-primary-light-5: #80c7c2;
@@ -1018,13 +1020,14 @@ watch(
 }
 
 .registration-certificate-page :deep(.el-tabs__header) {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .registration-list {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 118px);
+  /* 16px outer spacing + 18px card padding and borders + 46px tab header and gap */
+  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 80px);
   min-height: 380px;
 }
 .catalog-workspace {

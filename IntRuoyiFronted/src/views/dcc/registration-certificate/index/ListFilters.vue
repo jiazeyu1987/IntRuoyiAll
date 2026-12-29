@@ -1,5 +1,5 @@
 <template>
-  <el-radio-group :model-value="quickType" aria-label="注册证快捷筛选" class="mb-12px" @change="selectQuickType">
+  <el-radio-group :model-value="quickType" aria-label="注册证快捷筛选" class="mb-6px" @change="selectQuickType">
     <el-radio-button label="全部" value="ALL" />
     <el-radio-button label="NMPA" value="DOMESTIC" />
     <el-radio-button label="CE" value="CE" />
@@ -345,7 +345,7 @@ const confirmCompany = () => {
 </script>
 <style scoped>
 .search-bar, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.search-bar { padding-bottom: 10px; }
+.search-bar { padding-bottom: 6px; }
 .tools { margin-left: auto; }
 .search-bar :deep(.el-button) { margin: 0; }
 .keyword { flex: 1 1 230px; max-width: 360px; }
