@@ -36,7 +36,7 @@ test('the current list leaves old index access to the existing backend and route
 })
 const legacyOrder = ['certificateType', 'certificateNo', 'productName', 'ownerCompanyName', 'status', 'expiryDate', 'reminder', 'classification', 'projectCode', 'hasProjectCode', 'versionNo', 'approvalDate', 'effectiveDate', 'hasRegistrationFile', 'remark', 'actions']
 const order = [
-  'certificateType', 'status', 'productName', 'displayNumber', 'catalogProductCode', 'projectCode',
+  'certificateType', 'certificateStatus', 'productName', 'displayNumber', 'catalogProductCode', 'projectCode',
   'submissionType', 'productCode', 'classification', 'firstApprovalDate',
   'approvalDate', 'effectiveDate', 'expiryDate', 'entrustedProduction', 'productionMode', 'notifiedBodyCode',
   'listingNumber', 'listingDate', 'customerHeld', 'customerName', 'factoryRegistrationStatus', 'actions'

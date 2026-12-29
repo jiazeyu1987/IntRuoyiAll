@@ -173,7 +173,7 @@ function mountCurrentList(page, observeSort = false) {
     'currentRequest', 'loading', 'currentQueryError', 'currentQuerySucceeded', 'currentTableRef',
     'queryParams', 'currentSortState', 'selectedCertificates', 'submittedFilterKey', 'appliedExportQuery',
     'list', 'total', 'submitCurrentFilters', 'loadPage', 'runCurrentQuery', 'loadCurrentPagination',
-    'statistics', 'activeTab', 'handleTabChange', 'synchronizingCurrentSort', 'isCurrentColumnVisible',
+    'statistics', 'synchronizingCurrentSort', 'isCurrentColumnVisible',
     'CURRENT_SERVER_SORT_FIELDS', 'applyRegistrationCertificateSort', 'handleCurrentSortChange'
   ])
   const code = ast.statements.filter(node => {
@@ -204,12 +204,12 @@ function mountCurrentList(page, observeSort = false) {
   const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const state = new Function(...Object.keys(context), js +
     '\nreturn {queryParams, currentRequest, appliedExportQuery, list, total, submitCurrentFilters, loadCurrentPagination,' +
-    'loadPage, handleTabChange, currentTableRef, currentSortState, handleCurrentSortChange}'
+    'loadPage, currentTableRef, currentSortState, handleCurrentSortChange}'
   )(...Object.values(context))
   return { state, pending, currentColumns }
 }
 
-test('refreshing the current tab or saving a change or renewal never submits an unfinished filter or sort', async () => {
+test('refreshing the certificate list or saving a change or renewal never submits an unfinished filter or sort', async () => {
   const page = fs.readFileSync('src/views/dcc/registration-certificate/index/index.vue', 'utf8')
   const { state, pending } = mountCurrentList(page)
   const params = state.queryParams
@@ -225,8 +225,8 @@ test('refreshing the current tab or saving a change or renewal never submits an 
   })
   // Returning from the handling route reloads the applied query, independently of statistics.
   assert.match(page, /\/mdm\/registration-certificate\/handling\/\$\{row.certificateId\}/)
-  assert.match(page, /onActivated\(\(\) => \{[^}]*if \(activeTab.value === 'current'\) void loadPage\(\)/)
-  for (const refresh of [() => state.handleTabChange('current'), state.loadPage, state.loadCurrentPagination]) {
+  assert.match(page, /onActivated\(\(\) => \{[^}]*void loadPage\(\)/)
+  for (const refresh of [state.loadPage, state.loadCurrentPagination]) {
     const count = pending.length
     const result = refresh()
     assert.equal(pending.length, count + 1)

@@ -19,8 +19,12 @@ public class DccApplicationExecutionContractService {
                 && file.getImportedBy() != null && file.getImportedTime() != null
                 && file.getEffectiveTime() != null && file.getActivatedTime() != null
                 && "CONTROLLED_IMPORT".equals(file.getEffectiveMode())
-                && file.getControlledTime() != null && "NEW".equals(file.getChangeType())
-                && "INITIAL".equals(file.getRevisionChangeType()) && file.getPredecessorControlledFileId() == null
+                && file.getControlledTime() != null
+                && (("NEW".equals(file.getChangeType()) && "INITIAL".equals(file.getRevisionChangeType())
+                        && file.getPredecessorControlledFileId() == null)
+                    || ("REVISION".equals(file.getChangeType()) && "OFFLINE".equals(file.getRevisionChangeType())
+                        && file.getPredecessorControlledFileId() != null
+                        && file.getPredecessorControlledFileId().equals(file.getRevisionSourceControlledFileId())))
                 && file.getProcessInstanceId() == null && file.getPreparedWorkflowContract() == null
                 && file.getPreparedProcessDefinitionId() == null && file.getPreparedDefinitionDigest() == null;
     }

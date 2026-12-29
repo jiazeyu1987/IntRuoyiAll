@@ -41,10 +41,13 @@ function report() {
   return Object.fromEntries(keys.map(key => [key, { effective: 0, invalid: 0, total: 0 }]))
 }
 
-test('the list owns one statistics strip between filters and the directory', () => {
+test('the list owns one statistics strip in the results above the search bar', () => {
   const list = read(path + 'index.vue')
   const at = list.indexOf('<RegistrationCertificateStatistics')
-  assert.ok(at > list.indexOf('</ListFilters>') && at < list.indexOf('class="catalog-workspace"'))
+  assert.ok(at > list.indexOf('class="catalog-results"') && at < list.indexOf('</ListFilters>'))
+  const filters = read(path + 'ListFilters.vue')
+  assert.ok(filters.indexOf('<slot name="statistics"') >= 0)
+  assert.ok(filters.indexOf('<slot name="statistics"') < filters.indexOf('class="search-bar"'))
   assert.match(list, /条明细.*张证件/)
   for (const file of ['Home/Index.vue', 'Profile/components/ProfileWorkbench.vue']) {
     assert.doesNotMatch(read('src/views/' + file), /RegistrationCertificateStatistics/)

@@ -1,16 +1,12 @@
 <template>
+  <slot name="statistics" :quickType="quickType" :selectQuickType="selectQuickType"></slot>
   <div class="search-bar" data-testid="registration-certificate-current-filter-form">
-    <el-radio-group :model-value="quickType" aria-label="注册证快捷筛选" @change="selectQuickType">
-      <el-radio-button label="全部" value="ALL" />
-      <el-radio-button label="NMPA" value="DOMESTIC" />
-      <el-radio-button label="CE" value="CE" />
-      <el-radio-button label="FDA" value="FDA" />
-    </el-radio-group>
+    <slot name="prefix"></slot>
     <el-input
       v-model="query.keyword" clearable class="keyword" aria-label="搜索注册证"
-      :placeholder="tree ? '搜索产品、产品编码或证书编号' : '搜索产品或证书编号'"
+      :placeholder="tree ? '产品、产品编码或证书编号' : '搜索产品或证书编号'"
       @keydown.enter.prevent="apply">
-      <template #prefix><Icon icon="ep:search" /></template>
+      <template #suffix><el-button link aria-label="查询" title="查询" @click="apply"><Icon icon="ep:search" /></el-button></template>
     </el-input>
     <el-select
       class="types" v-model="filters.certificateType" aria-label="注册证类型" multiple
@@ -18,7 +14,6 @@
       <el-option v-for="(label, key) in typeNames" :key="key" :label="label" :value="key" />
     </el-select>
     <el-button @click="expanded = true"><Icon icon="ep:filter" class="mr-4px" />组合筛选</el-button>
-    <el-button type="primary" plain @click="apply">查询</el-button>
     <el-button link type="primary" @click="clear">重置</el-button>
     <div class="tools"><slot></slot></div>
   </div>
@@ -346,17 +341,18 @@ defineExpose({ sortDescription, clear })
 </script>
 <style scoped>
 .search-bar, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.search-bar { container-type: inline-size; margin-bottom: 5px; flex: none; }
+.search-bar { padding-block: 9px; flex: none; }
 .tools { margin-left: auto; }
 .tools:empty { display: none; }
-.search-bar :deep(.el-button) { margin: 0; padding-inline: 9px; }
-.search-bar :deep(.el-radio-button__inner) { padding-inline: 10px; }
-.keyword { flex: 1 1 140px; min-width: 120px; }
-.types { width: 124px; }
-@container (max-width: 700px) {
-  .search-bar :deep(.el-radio-button__inner), .search-bar :deep(.el-button) { padding-inline: 5px; }
-  .types { width: 108px; }
-  .keyword { flex-basis: 104px; min-width: 100px; }
+.search-bar :deep(.el-button) { margin: 0; padding-inline: 8px; }
+.keyword { flex: 1 1 130px; min-width: 120px; max-width: 340px; }
+.keyword :deep(.el-button) { padding: 0; }
+.types { width: 112px; }
+@container (max-width: 960px) {
+  .search-bar :deep(.el-button) { padding-inline: 5px; font-size: 13px; }
+  .types { width: 110px; }
+  .keyword :deep(.el-input__inner) { font-size: 13px; }
+  .keyword :deep(.el-button) { padding: 0; }
 }
 .filter-form { max-height: calc(92vh - 86px); overflow-y: auto; padding: 3px 12px 0 0; }
 .footer { position: sticky; bottom: 0; z-index: 2; background: var(--el-bg-color); padding: 12px 0 4px; }
@@ -447,6 +443,8 @@ defineExpose({ sortDescription, clear })
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  max-height: 80px;
+  overflow-y: auto;
   margin-bottom: 4px;
 }
 
