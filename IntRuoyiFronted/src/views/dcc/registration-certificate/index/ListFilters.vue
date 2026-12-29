@@ -1,11 +1,11 @@
 <template>
-  <el-radio-group :model-value="quickType" aria-label="注册证快捷筛选" class="mb-6px" @change="selectQuickType">
-    <el-radio-button label="全部" value="ALL" />
-    <el-radio-button label="NMPA" value="DOMESTIC" />
-    <el-radio-button label="CE" value="CE" />
-    <el-radio-button label="FDA" value="FDA" />
-  </el-radio-group>
   <div class="search-bar" data-testid="registration-certificate-current-filter-form">
+    <el-radio-group :model-value="quickType" aria-label="注册证快捷筛选" @change="selectQuickType">
+      <el-radio-button label="全部" value="ALL" />
+      <el-radio-button label="NMPA" value="DOMESTIC" />
+      <el-radio-button label="CE" value="CE" />
+      <el-radio-button label="FDA" value="FDA" />
+    </el-radio-group>
     <el-input
       v-model="query.keyword" clearable class="keyword" aria-label="搜索注册证"
       :placeholder="tree ? '搜索产品、产品编码或证书编号' : '搜索产品或证书编号'"
@@ -158,20 +158,12 @@
         <el-alert v-if="error" :title="error" type="error" :closable="false" />
       </el-form>
   </el-dialog>
-  <div v-if="appliedTags.length || applied.keyword || applied.sortField" class="applied">
+  <div v-if="appliedTags.length || applied.keyword" class="applied">
     <el-tag v-if="applied.keyword" closable @close="remove('keyword')">{{ applied.keyword }}</el-tag>
     <el-tag v-for="tag in appliedTags" :key="tag.key" closable @close="remove(tag.key)">{{
       tag.text
-    }}</el-tag
-    ><span
-      >{{
-        applied.sortField
-          ? `${fieldLabel(applied.sortField, selectedTypes(applied.combinedFilters), listScope(applied.combinedFilters))}${applied.sortOrder === 'asc' ? '升序' : '降序'}`
-          : '创建时间倒序'
-      }}
-      <template v-if="listScope(applied.combinedFilters) !== 'filing'"> · 过期置底</template></span
-    ></div
-  >
+    }}</el-tag>
+  </div>
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref, watchSyncEffect } from 'vue'
@@ -278,7 +270,6 @@ const clear = () => {
     directoryAncestors, combinedFilters: {} })
   apply()
 }
-defineExpose({ clear })
 const appliedTags = computed(() =>
   Object.entries(props.applied.combinedFilters ?? {})
     .filter(([, v]) => (v as string[]).length)
@@ -342,23 +333,34 @@ const confirmCompany = () => {
   filters.value.ownerCompanyId = [...companyDraft.value]
   companyOpen.value = false
 }
+const sortDescription = computed(() => {
+  const { sortField, sortOrder, combinedFilters, keyword } = props.applied
+  if (!sortField && !keyword && !appliedTags.value.length) return ''
+  const scope = listScope(combinedFilters)
+  const order = sortField
+    ? fieldLabel(sortField, selectedTypes(combinedFilters), scope) + (sortOrder === 'asc' ? '升序' : '降序')
+    : '创建时间倒序'
+  return scope === 'filing' ? order : order + ' · 过期置底'
+})
+defineExpose({ sortDescription, clear })
 </script>
 <style scoped>
-.search-bar, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.search-bar { padding-bottom: 6px; }
+.search-bar, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.search-bar { container-type: inline-size; margin-bottom: 5px; flex: none; }
 .tools { margin-left: auto; }
-.search-bar :deep(.el-button) { margin: 0; }
-.keyword { flex: 1 1 230px; max-width: 360px; }
-.types { width: 142px; }
+.tools:empty { display: none; }
+.search-bar :deep(.el-button) { margin: 0; padding-inline: 9px; }
+.search-bar :deep(.el-radio-button__inner) { padding-inline: 10px; }
+.keyword { flex: 1 1 140px; min-width: 120px; }
+.types { width: 124px; }
+@container (max-width: 700px) {
+  .search-bar :deep(.el-radio-button__inner), .search-bar :deep(.el-button) { padding-inline: 5px; }
+  .types { width: 108px; }
+  .keyword { flex-basis: 104px; min-width: 100px; }
+}
 .filter-form { max-height: calc(92vh - 86px); overflow-y: auto; padding: 3px 12px 0 0; }
 .footer { position: sticky; bottom: 0; z-index: 2; background: var(--el-bg-color); padding: 12px 0 4px; }
 .applied :deep(.el-tag__content) { max-width: 320px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-@media (max-width: 1500px) {
-  .search-bar, .tools { gap: 6px; }
-  .search-bar :deep(.el-button) { padding-inline: 9px; }
-  .keyword { max-width: 270px; }
-  .types { width: 124px; }
-}
 .filter-form {
   /* “产品名称（中文）”等八字标签需留出右侧间距。 */
   --filter-label-width: 128px;
@@ -445,12 +447,7 @@ const confirmCompany = () => {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin-bottom: 10px;
-}
-
-.applied > span {
-  font-size: 12px;
-  color: #84929f;
+  margin-bottom: 4px;
 }
 
 .companies {

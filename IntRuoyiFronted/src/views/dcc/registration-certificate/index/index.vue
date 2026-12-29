@@ -1,5 +1,29 @@
 <template>
-  <ContentWrap :body-style="{ padding: '8px 10px' }" class="registration-certificate-page" data-testid="registration-certificate-read-page">
+  <DefineConfig>
+    <el-button v-hasPermi="['dcc:registration-certificate:config:query']" @click="configRouter.push({ name: 'DccRegistrationCertificateConfig' })">注册证配置</el-button>
+    <el-button
+      v-hasPermi="['dcc:registration-certificate:config:query']"
+      @click="openReminderConfig"
+    >
+      <Icon icon="ep:bell" class="mr-5px" />通知设置
+    </el-button>
+  </DefineConfig>
+  <DefineTools>
+    <el-button
+      v-if="canDeleteRegistrationCertificate"
+      type="danger"
+      :disabled="selectedCertificates.length === 0 || !currentQuerySucceeded || loading"
+      :loading="selectingAll || deletingCertificate"
+      @click="handleDeleteCertificate()"
+    >
+      <Icon icon="ep:delete" class="mr-5px" />删除
+      <span v-if="selectedCertificates.length">（{{ deletionRows.length }}）</span>
+    </el-button>
+    <UserTableColumnSettings
+      :columns="currentColumns" :saving="currentColumnSaving || columnLoading" reorderable
+      :show-reset="false" @change="saveCurrentColumnConfig" />
+  </DefineTools>
+  <ContentWrap :body-style="{ padding: '8px 10px' }" :class="{ 'current-page': activeTab === 'current' }" class="registration-certificate-page" data-testid="registration-certificate-read-page">
     <el-tabs
       v-model="activeTab"
       data-testid="registration-certificate-tabs"
@@ -10,46 +34,7 @@
           <ListFilters
             ref="filtersRef" v-model:query="queryParams" :tree="canReadDirectory ? tree : undefined"
             :applied="appliedExportQuery" @search="submitCurrentFilters">
-              <el-button v-hasPermi="['dcc:registration-certificate:config:query']" @click="configRouter.push({ name: 'DccRegistrationCertificateConfig' })">注册证配置</el-button>
-              <el-button
-                v-hasPermi="['dcc:registration-certificate:config:query']"
-                @click="openReminderConfig"
-              >
-                <Icon icon="ep:bell" class="mr-5px" />通知设置
-              </el-button>
-              <WorkbookImport
-                v-if="canBatchImportRegistrationWorkbook"
-                @imported="loadPage"
-              />
-              <ExcelExportButton
-                v-if="canBatchExportRegistrationCertificates"
-                :filter-definitions="currentQuickFilterDefinitions"
-                :query="appliedExportQuery"
-                :draft="queryParams"
-                :record-ids="selectedCertificates.map(row => row.versionId)"
-                :total="versionTotal"
-                :directory-path="currentPath"
-                :disabled-reason="exportDisabledReason"
-              />
-              <el-button v-if="canUploadRegistrationCertificate" @click="showUploadDrafts = true">
-                <Icon icon="ep:folder-opened" class="mr-5px" />我的草稿
-              </el-button>
-              <el-button v-if="canUploadRegistrationCertificate" type="primary" @click="openUploadDialog">
-                <Icon icon="ep:upload" class="mr-5px" />上传注册证
-              </el-button>
-              <el-button
-                v-if="canDeleteRegistrationCertificate"
-                type="danger"
-                :disabled="selectedCertificates.length === 0 || !currentQuerySucceeded || loading"
-                :loading="selectingAll || deletingCertificate"
-                @click="handleDeleteCertificate()"
-              >
-                <Icon icon="ep:delete" class="mr-5px" />删除
-                <span v-if="selectedCertificates.length">（{{ deletionRows.length }}）</span>
-              </el-button>
-              <UserTableColumnSettings
-                :columns="currentColumns" :saving="currentColumnSaving || columnLoading" reorderable
-                :show-reset="false" @change="saveCurrentColumnConfig" />
+            <ListTools v-if="!compactTools" />
           </ListFilters>
           <RegistrationCertificateStatistics ref="statistics" />
           <el-alert v-if="currentColumnLoadError" :title="currentColumnLoadError" type="error" :closable="false">
@@ -85,6 +70,7 @@
                   <template v-if="canReadDirectory"><b>{{ total }}</b> 条明细 · <b>{{ certificateTotal }}</b> 张证件</template>
                   <template v-else>共 {{ total }} 条记录</template>
                 </span>
+                <span v-if="filtersRef?.sortDescription" class="sort-description" :title="filtersRef.sortDescription">{{ filtersRef.sortDescription }}</span>
                 <el-button class="density" link type="primary" @click="dense = !dense">{{ dense ? '标准行高' : '紧凑行高' }}</el-button>
               </header>
               <UnifiedListTemplate
@@ -125,7 +111,7 @@
                     <el-button v-if="hasCertificates" link type="primary" @click="filtersRef?.clear()">清除筛选</el-button>
                   </div>
                 </template>
-                <el-table-column width="44" fixed="left" align="center">
+                <el-table-column width="40" fixed="left" align="center">
                   <template #header>
                     <el-checkbox
                       aria-label="全选当前查询结果（含所有页）"
@@ -187,7 +173,7 @@
                 </el-table-column>
                 <el-table-column
                   v-if="isCurrentColumnVisible('actions')" label="操作" align="center"
-                  fixed="right" :resizable="false" :width="getCurrentColumnWidthString('actions', 88)">
+                  fixed="right" :resizable="false" :width="getCurrentColumnWidthString('actions', 76)">
                   <template #default="{ row }">
                     <el-button
                       v-if="actionsFor(row).some(item => item.visible)"
@@ -250,6 +236,37 @@
 
       <el-tab-pane v-if="canReadOwnApplications" name="applications" label="我的上传申请"><MyApplications v-if="activeTab==='applications'"/></el-tab-pane>
     </el-tabs>
+    <div v-show="activeTab === 'current'" class="management">
+      <ConfigButtons v-if="!compactTools" />
+      <el-popover v-if="compactTools || canBatchImportRegistrationWorkbook || canBatchExportRegistrationCertificates"
+        trigger="click" width="auto" placement="bottom-end">
+        <template #reference><el-button>更多操作</el-button></template>
+        <div class="extra-actions">
+          <ConfigButtons v-if="compactTools" />
+          <ListTools v-if="compactTools" />
+          <WorkbookImport
+            v-if="canBatchImportRegistrationWorkbook"
+            @imported="loadPage"
+          />
+          <ExcelExportButton
+            v-if="canBatchExportRegistrationCertificates"
+            :filter-definitions="currentQuickFilterDefinitions"
+            :query="appliedExportQuery"
+            :draft="queryParams"
+            :record-ids="selectedCertificates.map(row => row.versionId)"
+            :total="versionTotal"
+            :directory-path="currentPath"
+            :disabled-reason="exportDisabledReason"
+          />
+        </div>
+      </el-popover>
+      <el-button v-if="canUploadRegistrationCertificate" @click="showUploadDrafts = true">
+        <Icon icon="ep:folder-opened" class="mr-5px" />我的草稿
+      </el-button>
+      <el-button v-if="canUploadRegistrationCertificate" type="primary" @click="openUploadDialog">
+        <Icon icon="ep:upload" class="mr-5px" />上传注册证
+      </el-button>
+    </div>
   </ContentWrap>
 
   <MyUploadDrafts v-model="showUploadDrafts" @resume="resumeUploadDraft" />
@@ -285,6 +302,7 @@
 </template>
 
 <script setup lang="ts">
+import { createReusableTemplate } from '@vueuse/core'
 import UserTableColumnSettings from '@/components/UserTableColumnSettings/index.vue'
 import ProductDirectory from './ProductDirectory.vue'
 import { useCatalogLayout } from './useCatalogLayout'
@@ -353,6 +371,8 @@ const canBatchExportRegistrationCertificates = computed(() =>
 
 const isRegistrationCertificateRoute = () => route.path === REGISTRATION_CERTIFICATE_ROUTE_PATH
 
+const [DefineConfig, ConfigButtons] = createReusableTemplate()
+const [DefineTools, ListTools] = createReusableTemplate()
 const activeTab = ref<'current' | 'test' | 'applications'>('current')
 const currentRequest = useLatestListRequest()
 const currentQueryError = ref('')
@@ -385,6 +405,7 @@ const counts = ref<Record<number, number>>({})
 const certificateTotal = ref(0)
 const versionTotal = ref(0)
 const hasCertificates = ref(false)
+const compactTools = computed(() => available.value < 940)
 const selectedId = computed(() => appliedExportQuery.value.directoryId ?? 0)
 const currentPath = computed(() => canReadDirectory.value ? tree.value.fullPath(selectedId.value) : '注册证')
 const filtersRef = ref<InstanceType<typeof ListFilters>>()
@@ -1019,6 +1040,20 @@ watch(
   min-width: 0;
 }
 
+.current-page :deep(> .el-card__body) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  row-gap: 4px;
+}
+.current-page :deep(.el-card__body > .el-tabs) { display: contents; }
+.current-page :deep(.el-card__body > .el-tabs > .el-tabs__header) { margin: 0; grid-area: 1 / 1; }
+.current-page :deep(.el-card__body > .el-tabs > .el-tabs__content) { grid-area: 2 / 1 / 3 / -1; min-width: 0; }
+.management, .extra-actions { display: flex; align-items: center; gap: 6px; }
+.management { grid-area: 1 / 2; height: 40px; border-bottom: 2px solid var(--el-border-color-light); }
+.extra-actions { flex-direction: column; align-items: stretch; }
+.management :deep(.el-button), .extra-actions :deep(.el-button) { margin: 0; padding-inline: 9px; }
+.sort-description { color: var(--el-text-color-secondary); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .registration-certificate-page :deep(.el-tabs__header) {
   margin-bottom: 6px;
 }
@@ -1026,9 +1061,9 @@ watch(
 .registration-list {
   display: flex;
   flex-direction: column;
-  /* 16px outer spacing + 18px card padding and borders + 46px tab header and gap */
-  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 80px);
-  min-height: 380px;
+  /* 16px outer spacing + 18px card padding and borders + 44px tab header and gap */
+  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 78px);
+  min-height: 250px;
 }
 .catalog-workspace {
   display: flex;
@@ -1053,8 +1088,8 @@ watch(
 }
 .splitter::after { content: ''; border-radius: 4px; width: 5px; height: 42px; background: var(--el-border-color-darker); }
 .splitter:hover::after, .splitter:focus-visible::after, .dragging .splitter::after { background: var(--el-color-primary); }
-.catalog-results { display: flex; flex-direction: column; flex: 1; min-width: 0; padding-inline: 7px 10px; }
-.catalog-summary { display: flex; align-items: center; gap: 10px; height: 44px; flex: none; font-size: 13px; }
+.catalog-results { display: flex; flex-direction: column; flex: 1; min-width: 0; container-type: inline-size; padding-inline: 7px 10px; }
+.catalog-summary { display: flex; align-items: center; gap: 10px; height: 38px; flex: none; font-size: 13px; }
 .catalog-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--el-text-color-primary); }
 .catalog-counts { font-size: 12px; white-space: nowrap; color: var(--el-text-color-secondary); }
 .catalog-counts b { color: var(--el-color-primary); font-size: 14px; }
@@ -1074,19 +1109,27 @@ watch(
   flex: none;
   flex-wrap: wrap;
   gap: 4px;
-  margin-block: 8px;
+  margin-block: 3px;
 }
 .registration-certificate-current-list :deep(.el-pagination > *) { margin: 0; }
+@container (max-width: 610px) {
+  .registration-certificate-current-list :deep(.el-pagination .el-select) { width: 100px; }
+  .registration-certificate-current-list :deep(.el-pagination .el-pager li) { min-width: 26px; margin-inline: 1px; }
+  .registration-certificate-current-list :deep(.el-pagination .el-pagination__editor) { width: 44px; }
+}
 .registration-certificate-current-table {
   --el-table-header-bg-color: var(--el-fill-color-light);
   --el-table-header-text-color: var(--el-text-color-regular);
   width: 100%;
   font-size: 13px;
 }
-.registration-certificate-current-table :deep(th.el-table__cell) { height: 40px; padding: 4px 0; }
+.catalog-results .registration-certificate-current-table :deep(th.el-table__cell) { height: 38px; padding: 0; }
+.registration-certificate-current-table :deep(th .cell) { white-space: nowrap; padding-inline: 6px; }
+.registration-certificate-current-table :deep(.el-table__body-wrapper .el-scrollbar__view) { padding-bottom: 16px; }
 .registration-certificate-current-table :deep(.el-table__row) { cursor: pointer; }
-.registration-certificate-current-table :deep(td.el-table__cell) { padding: 8px 0; }
-.registration-certificate-current-table.dense :deep(td.el-table__cell) { padding: 3px 0; }
+.registration-certificate-current-table :deep(td.el-table__cell) { padding: 3px 0; }
+.registration-certificate-current-table :deep(.el-checkbox) { height: 30px; }
+.registration-certificate-current-table.dense :deep(td.el-table__cell) { padding: 2px 0; }
 .registration-certificate-current-table :deep(.table-touch-column-resize::after) { display: none; }
 /* UnifiedListTemplate 默认隐藏滚动条，宽表需要保留底部的横向拖动入口。 */
 .registration-certificate-current-table :deep(.el-scrollbar__bar.is-horizontal) {
@@ -1097,7 +1140,7 @@ watch(
   --el-scrollbar-hover-opacity: 0.9;
 }
 .registration-certificate-current-table :deep(.el-scrollbar__bar.is-vertical) { width: 8px; }
-.product-line { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.product-line { white-space: normal; overflow-wrap: anywhere; line-height: 19px; }
 .number-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
 .product-line + .product-line { color: var(--el-text-color-secondary); font-size: 12px; }
 .number-cell { display: flex; align-items: center; gap: 5px; }
