@@ -10,6 +10,8 @@ export const toChineseErrorMessage = (message: string | number, code?: number | 
   // 已打开的页面可能仍引用发布前的脚本或样式，刷新待办列表不会重新加载这些文件。
   if (/^(?:Unable to preload CSS for |Failed to fetch dynamically imported module: )/.test(text))
     return '页面文件加载失败，请按 Ctrl+F5 刷新整个页面后重试。若仍失败，请联系管理员。'
+  if (text === 'DCC upload size policy is missing or invalid')
+    return '当前文件类型没有生效的上传大小策略。请联系管理员在「文控权限 → 类别列表 → 上传策略」中检查对应的源文件或附件策略。单独上传的文件变更单按附件处理。'
   // 转换服务的已知错误必须给出原因，不能被通用提示遮住。
   if (text.includes('yudao.dcc.conversion.text-font is missing or unreadable'))
     return 'TXT 正文转 PDF 失败：中文字体未配置或无法读取，请联系管理员检查 yudao.dcc.conversion.text-font 配置及字体文件权限'
