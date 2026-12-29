@@ -904,3 +904,12 @@ test('localized approval failures retain expired-preview invalidation and uncert
     assert.equal(notices.length, 1)
   }
 })
+
+test('上传策略缺失时提示配置入口和单独上传变更单的用途', () => {
+  const raw = 'DCC upload size policy is missing or invalid'
+  const message = messages.toChineseErrorMessage(raw, 1080000108)
+  assert.match(message, /文控权限 → 类别列表 → 上传策略/)
+  assert.match(message, /单独上传的文件变更单按附件处理/)
+  assert.equal(messages.toChineseErrorMessage(raw), message)
+  assert.equal(messages.toChineseErrorMessage('附件大小超过限制', 1080000109), '附件大小超过限制')
+})
