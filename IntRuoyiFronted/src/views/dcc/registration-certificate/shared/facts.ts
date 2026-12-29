@@ -39,6 +39,7 @@ export interface CertificateFacts {
   ownProduct: boolean
   catalogDetailIds?: Array<number | string>
   projectCodeIds?: Array<number | string>
+  noProjectCode?: boolean
   projectProducts?: DccRegistrationCertificateProjectProduct[]
   projectProduct?: DccRegistrationCertificateProjectProduct
   certificateStatus?: string
@@ -77,6 +78,10 @@ export const hasFactValue = (value: unknown): boolean => {
   if (typeof value === 'object') return Object.values(value).some(hasFactValue)
   return true
 }
+// 仅明确选择“无”的证书显示该文案，历史空值和已有项目关联保持原样。
+export const systemProjectText = (facts?: CertificateFacts, code?: string | null) =>
+  code || (facts?.noProjectCode === true && !facts.projectCodeIds?.length ? '无' : '')
+
 export const emptyFacts = (): CertificateFacts => ({ certificateType: 'DOMESTIC', ownProduct: true, classification: '', ceCertificates: [] })
 export const parseFacts = (json?: string): CertificateFacts => {
   if (!json) throw new Error('注册证完整信息缺失，请联系管理员补全后重新打开。')

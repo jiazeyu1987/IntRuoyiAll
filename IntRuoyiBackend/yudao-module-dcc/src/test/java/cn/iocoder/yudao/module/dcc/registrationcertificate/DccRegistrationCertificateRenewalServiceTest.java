@@ -331,15 +331,16 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"Class I","Class Is","Class Im","Class Ir","Class IIa","Class IIb","Class III"})
     void ceRenewalPersistsEveryRevisionAndIssueDateThroughApproval(String category) {
-        verifyCeRenewal(category, true);
+        verifyCeRenewal(category, true, false);
     }
 
-    @Test
-    void ceRenewalWithoutProjectStaysUnassignedThroughApproval() {
-        verifyCeRenewal("Class IIa", false);
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void ceRenewalWithoutProjectStaysUnassignedThroughApproval(boolean explicitNone) {
+        verifyCeRenewal("Class IIa", false, explicitNone);
     }
 
-    private void verifyCeRenewal(String category, boolean withProject) {
+    private void verifyCeRenewal(String category, boolean withProject, boolean explicitNone) {
         CurrentFixture current = seedCurrentCertificate();
         var original = snapshotMapper.selectById(current.currentSnapshotId());
         var facts = DccRegistrationCertificateFacts.parse(original.getFactsJson());
@@ -348,6 +349,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         if (!withProject) {
             jdbcTemplate.update("UPDATE dcc_registration_certificate SET project_code_id=NULL,product_master_id=NULL WHERE id=?",current.certificateId());
             facts.setProjectCodeIds(List.of());
+            if (explicitNone) facts.setNoProjectCode(true);
             facts.setProjectProduct(null);
             facts.setProjectProducts(List.of());
             facts.setCatalogDetailIds(List.of());
@@ -384,6 +386,8 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                     .getFactsJson()).boundProjectCodeIds().isEmpty());
         }
         var saved=DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
+        assertEquals(explicitNone ? Boolean.TRUE : null, frozenFacts.getNoProjectCode());
+        assertEquals(frozenFacts.getNoProjectCode(), saved.getNoProjectCode());
         assertEquals(frozenFacts.getCeCertificates(),saved.getCeCertificates());
         assertEquals(category,saved.getClassification());assertEquals(number,saved.getCertificateNo());
         assertEquals(facts.toJson(),snapshotMapper.selectById(original.getId()).getFactsJson());
@@ -463,11 +467,19 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals(facts.getFirstObtainedDate(),saved.getFirstObtainedDate());
     }
 
-    @Test
-    void domesticRenewalWithoutCategoryChangeRetainsChangedSnapshotNumberAndClassification() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void domesticRenewalWithoutCategoryChangeRetainsChangedSnapshotNumberAndClassification(boolean explicitNone) {
         CurrentFixture current=seedCurrentCertificate();
         var snapshot=snapshotMapper.selectById(current.currentSnapshotId());
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
+        if (explicitNone) {
+            jdbcTemplate.update("UPDATE dcc_registration_certificate SET project_code_id=NULL,product_master_id=NULL WHERE id=?", current.certificateId());
+            facts.setProjectCodeIds(List.of());
+            facts.setProjectProduct(null);
+            facts.setProjectProducts(List.of());
+            facts.setNoProjectCode(true);
+        }
         facts.setCertificateNo("DOM-CHANGED");facts.setClassification("III");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",facts.toJson(),snapshot.getId());
         var result=uploadOrFail(new DccRegistrationCertificateRenewalCommand(
@@ -475,6 +487,9 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                 current.currentVersionId(),current.stagedFileId(),LocalDate.of(2026,8,1),LocalDate.of(2026,8,17),
                 LocalDate.of(2031,9,1),false,null,null));
         var renewal=versionMapper.selectById(result.renewalVersionId());
+        var saved = DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
+        assertEquals(facts.getNoProjectCode(), saved.getNoProjectCode());
+        assertEquals(facts.boundProjectCodeIds(), saved.boundProjectCodeIds());
         assertEquals("DOM-CHANGED",renewal.getCertificateNo());assertEquals("第三类",renewal.getClassification());
         assertEquals("CERT-001",versionMapper.selectById(current.currentVersionId()).getCertificateNo());
         assertEquals("II",versionMapper.selectById(current.currentVersionId()).getClassification());

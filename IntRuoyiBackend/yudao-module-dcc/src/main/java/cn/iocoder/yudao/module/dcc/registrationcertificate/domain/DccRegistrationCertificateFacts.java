@@ -13,6 +13,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @Data
 public class DccRegistrationCertificateFacts {
     private List<Long> projectCodeIds;
+    private Boolean noProjectCode;
     private DccRegistrationCertificateProjectProduct projectProduct;
     private List<DccRegistrationCertificateProjectProduct> projectProducts;
     private String historicalSheet;
@@ -327,7 +328,7 @@ public class DccRegistrationCertificateFacts {
 
     // Only user-entered facts. Existing project bindings, import evidence and audit data stay server-owned.
     public static void validateFilingInput(String json) {
-        Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "projectCodeIds",
+        Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "projectCodeIds", "noProjectCode",
                 "certificateNo", "approvalDate", "catalogDetailIds");
         JsonUtils.parseObject(json, java.util.Map.class).forEach((key, value) -> {
             if (value != null && !allowed.contains(key))

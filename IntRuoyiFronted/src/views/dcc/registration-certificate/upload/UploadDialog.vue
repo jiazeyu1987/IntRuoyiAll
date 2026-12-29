@@ -25,11 +25,13 @@
       <p v-if="restoring" role="status">{{ prefillError || '正在读取申请内容…' }}</p>
       <form v-else novalidate :inert="saving || hydrating || undefined" @submit.prevent="submit">
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">选择所属公司，可关联项目</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">选择所属公司和系统项目代码</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
           <div class="certificate-field-grid columns-3">
             <div class="field-wrap"><label for="creation-ownership"><span class="required-mark">*</span>产品归属</label><select id="creation-ownership" v-model="facts.ownProduct" class="form-control"><option :value="true">瑛泰产品</option><option :value="false">其他</option></select></div>
             <div class="field-wrap"><label for="creation-company"><span class="required-mark">*</span>数据所属公司</label><el-select id="creation-company" data-testid="registration-certificate-upload-owner-company" v-model="companyId" filterable remote :remote-method="searchOwnerCompanies" :loading="companyLoading"><el-option v-for="item in companies" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
-            <div class="field-wrap"><label for="creation-project"><span v-if="taskProjectId != null" class="required-mark">*</span>系统项目代码</label><el-select id="creation-project" v-model="projectCodeIds" :aria-required="taskProjectId != null" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading"><el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" ><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span></el-option></el-select></div>
+            <div class="field-wrap"><label for="creation-project"><span class="required-mark">*</span>系统项目代码</label><el-select id="creation-project" v-model="projectSelection" aria-required="true" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading">
+              <el-option v-if="taskProjectId == null" label="无" :value="NO_PROJECT"/>
+              <el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" ><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span></el-option></el-select></div>
           </div>
           <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
             <div v-if="facts.certificateType !== 'DOMESTIC'" class="certificate-product-name"><label for="creation-product-name-en"><span v-if="requiresEnglishName(facts)" class="required-mark">*</span>产品英文名称</label><input id="creation-product-name-en" :aria-required="requiresEnglishName(facts)" v-model="facts.productNameEn" placeholder="请输入证载产品英文名称" maxlength="4096" class="form-control" /></div>
@@ -187,6 +189,15 @@ const viewDraftFile = async (file: UploadDraftFile) => {
  }
 }
 const taskProjectId = computed(() => props.taskProject?.id ?? originalTaskProjectId.value)
+const NO_PROJECT = 'none'
+const projectSelection = computed({
+ get: () => facts.value.noProjectCode && taskProjectId.value == null ? [NO_PROJECT] : projectCodeIds.value,
+ set: (ids: Array<number | string>) => {
+  const none = taskProjectId.value == null && ids[ids.length - 1] === NO_PROJECT
+  facts.value.noProjectCode = none || undefined
+  projectCodeIds.value = none ? [] : ids.filter(id => id !== NO_PROJECT)
+ }
+})
 const files=ref<UploadUserFile[]>([]),ceProductListProofFiles=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
 const domesticModelFiles=ref<UploadUserFile[]>([]),domesticTechnicalFiles=ref<UploadUserFile[]>([]),domesticInstructionFiles=ref<UploadUserFile[]>([]),domesticOtherFiles=ref<UploadUserFile[]>([]),fdaIndicationsFiles=ref<UploadUserFile[]>([])
 const fdaListingFiles = ref<UploadUserFile[]>([])
@@ -225,6 +236,7 @@ const completion = computed(() => {
  check('产品归属', f.ownProduct)
  check('数据所属公司', companyId.value)
  if (taskProjectId.value != null) checks.push(['任务所属项目', projectCodeIds.value.some(id => String(id) === String(taskProjectId.value))])
+ else check('系统项目代码', projectSelection.value)
  if (f.certificateType === 'DOMESTIC') check('产品中文名称', productName.value)
  for (const field of requiredFields(f)) {
   const label = filing.value && field === 'certificateNo' ? '备案编号' : certificateFactLabel(f, field)
@@ -424,6 +436,7 @@ const selectedProjectIds = () => {
 }
 const submittedValues = (selected: Array<number | string>): CertificateFacts => {
  const values: CertificateFacts = { ...(filing.value ? filingFacts(facts.value) : facts.value), projectCodeIds: selected }
+ if (facts.value.noProjectCode) values.noProjectCode = true
  delete values.catalogDetailIds
  delete values.projectProduct
  delete values.projectProducts
@@ -513,7 +526,7 @@ const saveAndLeave = async () => {
 }
 // A corrected field clears a local form error only. Errors from approval submission must stay visible.
 const localValidationError = ref('')
-watch([companyId, productName, () => projectCodeIds.value.join(','), () => facts.value.certificateNo, () => facts.value.approvalDate,
+watch([companyId, productName, () => projectSelection.value.join(','), () => facts.value.certificateNo, () => facts.value.approvalDate,
   () => facts.value.productNameEn, () => facts.value.notifiedBodyCode, () => JSON.stringify(facts.value.ceCertificates),
   () => facts.value.firstObtainedDate, () => facts.value.effectiveDate, () => facts.value.expiryDate,
   () => facts.value.customerHeld, () => facts.value.customerName, () => facts.value.certificateHolder,
@@ -532,6 +545,7 @@ const submit=async()=>{
  materialValidationAttempted.value=true
  error.value=''
  try{
+  if (!projectSelection.value.length) throw new Error('请选择系统项目代码或“无”')
   validateCreationFacts(facts.value)
   // 后端用首项目绑定办理任务，申请中的项目顺序和 multipart 主项目必须一致。
   const selectedProjects = selectedProjectIds()
@@ -619,8 +633,8 @@ watch(certificateType, (type, previous) => {
 
 watch([facts, filing], ([form, current], [previousForm, previous]) => {
   if (hydrating.value || current === previous || form !== previousForm || form.certificateType !== 'DOMESTIC') return
-  const { certificateType, ownProduct, classification } = facts.value
-  facts.value = { certificateType, ownProduct, classification }
+  const { certificateType, ownProduct, classification, noProjectCode } = facts.value
+  facts.value = { certificateType, ownProduct, classification, noProjectCode }
   clearFiles()
   retainedFiles.value = []
   originalMaterials = undefined

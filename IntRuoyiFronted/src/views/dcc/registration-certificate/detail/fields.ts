@@ -1,6 +1,6 @@
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import type { ArchiveSnapshot, RegistrationArchive, Id } from '@/api/dcc/registrationCertificate/archive'
-import { ceCertificateLabel, certificateFactLabel, hasRevokedLetter, isFiling, factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts } from '../shared/facts'
+import { ceCertificateLabel, certificateFactLabel, hasRevokedLetter, isFiling, factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts, systemProjectText } from '../shared/facts'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, formatRegistrationCertificateDate as date, formatRegistrationCertificateStatus } from '../shared/state'
 import { appData, beforeActivation, same, snapshotFor, versionRequest, versionSnapshot } from './materials'
@@ -155,7 +155,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
     const enterprises = snapshotEnterpriseNames(s)
     first.push(field(facts, 'entrustedProduction', '是'), field(facts, 'entrustedEnterpriseName', enterprises, '受托企业名称'))
   }
-  const second = [field(facts, 'projectCode', names.projectCode, '系统项目代码')]
+  const second = [field(facts, 'projectCode', systemProjectText(facts, names.projectCode), '系统项目代码')]
   if (fda) second.push(fact('productCode'))
   if (!filing) {
     const link = fact('registrationLink')

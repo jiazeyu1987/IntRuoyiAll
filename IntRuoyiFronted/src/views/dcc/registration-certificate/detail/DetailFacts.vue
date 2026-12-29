@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from 'vue'
 import type { DccRegistrationCertificateDetailVO } from '@/api/dcc/registrationCertificate'
-import { ceCertificateLabel, certificateFactLabel, displayFactFields, parseFacts, factLabels, fieldsFor, factOptions } from '../shared/facts'
+import { ceCertificateLabel, certificateFactLabel, displayFactFields, parseFacts, factLabels, fieldsFor, factOptions, systemProjectText } from '../shared/facts'
 import { formatEntrustedEnterpriseNames } from '../shared/state'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import ProductBindings from '../components/ProductBindings.vue'
@@ -33,7 +33,7 @@ const groups = computed(() => {
   const f = facts.value
   const d = props.detail
   const fact = (key: string): Field => ({ key, label: key === 'expiryDate' && d.status === 'OLD' ? '原有效期至' : key === 'certificateStatus' ? d.status === 'OLD' ? '证载状态（历史记录）' : '证载状态（原记录）' : certificateFactLabel(f, key), value: factOptions(key, f.certificateType).find(option => option.value === f[key])?.label ?? text(f[key]), wide: ['remark','changeDescription','otherContentDescription','registrationLink'].includes(key) })
-  const detail = (key: keyof DccRegistrationCertificateDetailVO, label = factLabels[key] ?? key): Field => ({ key, label, value: text(d[key]), wide: ['structureComposition','intendedUse','technicalRequirements','modelSpecification','productionAddress','residenceAddress'].includes(key) })
+  const detail = (key: keyof DccRegistrationCertificateDetailVO, label = factLabels[key] ?? key): Field => ({ key, label, value: text(key === 'projectCode' ? systemProjectText(f, d.projectCode) : d[key]), wide: ['structureComposition','intendedUse','technicalRequirements','modelSpecification','productionAddress','residenceAddress'].includes(key) })
   const productKeys = ['tradeName','customerTradeName','productCode','customerHeld','customerName']
   const notes = ['remark','changeDescription','otherContentDescription']
   const ceModels = Array.isArray(f.modelSpecifications) ? f.modelSpecifications.join('；') : ''

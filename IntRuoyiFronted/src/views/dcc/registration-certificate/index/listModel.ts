@@ -1,4 +1,4 @@
-import { isFdaExempt, isFiling, productionLabel, productionModes, classificationLabel, classificationOptions, factOptions, parseFacts } from '../shared/facts'
+import { isFdaExempt, isFiling, productionLabel, productionModes, classificationLabel, classificationOptions, factOptions, parseFacts, systemProjectText } from '../shared/facts'
 import { formatRegistrationCertificateDate } from '../shared/state'
 export const certificateTypes = ['DOMESTIC', 'CE', 'FDA']
 export const classificationFilterOptions = (type?: string) =>
@@ -152,6 +152,7 @@ export const cellValue = (row: any, key: string) => {
     return field === 'approvalLetterStatus' ? '批准信函' + label : label
   }
   if (key === 'productName') return productNames(row).map(item => item.value).join('\n')
+  if (key === 'projectCode') return systemProjectText(facts, row.projectCode)
   if (key === 'catalogProductCode') return row.catalogProductCode ?? ''
   if (key === 'displayNumber') {
     if (facts.certificateType === 'FDA')
@@ -171,7 +172,6 @@ export const cellValue = (row: any, key: string) => {
       .join('、')
   const value = [
     'productName',
-    'projectCode',
     'ownerCompanyName',
     'reminder',
     'entrustedProduction'

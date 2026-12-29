@@ -16,6 +16,19 @@ const source = fs.readFileSync('src/views/dcc/registration-certificate/index/ind
 const { formatRegistrationCertificateDate } = load('src/views/dcc/registration-certificate/shared/state.ts')
 const { parseFacts, isFiling } = load('src/views/dcc/registration-certificate/shared/facts.ts')
 
+test('项目代码区分明确选择无、历史空值和真实项目', () => {
+  const { cellValue } = load('src/views/dcc/registration-certificate/index/listModel.ts')
+  for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
+    const display = (values, projectCode) => cellValue({
+      factsJson: JSON.stringify({ certificateType, ...values }), projectCode
+    }, 'projectCode')
+    assert.equal(display({ projectCodeIds: [] }), '')
+    assert.equal(display({ noProjectCode: true, projectCodeIds: [] }), '无')
+    assert.equal(display({ noProjectCode: true, projectCodeIds: [1] }), '')
+    assert.equal(display({ projectCodeIds: [1, 2] }, 'P1、P2'), 'P1、P2')
+  }
+})
+
 test('the current list leaves old index access to the existing backend and routes by the selected version', () => {
   assert.doesNotMatch(source, /registration-certificate-old-index|label="老证"/)
   assert.match(source, /openDetail\(row\.certificateId, row\.versionId\)/)
