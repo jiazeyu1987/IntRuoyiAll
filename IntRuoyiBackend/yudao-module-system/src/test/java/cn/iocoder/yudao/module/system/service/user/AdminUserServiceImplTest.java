@@ -565,6 +565,15 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testRemainingLoginLockMinutes() {
+        LocalDateTime start = LocalDateTime.of(2026, 1, 1, 12, 0);
+        AdminUserDO user = new AdminUserDO().setLoginLocked(1).setLoginLockedTime(start);
+        assertEquals(30, AdminUserServiceImpl.remainingLoginLockMinutes(user, start));
+        assertEquals(1, AdminUserServiceImpl.remainingLoginLockMinutes(user, start.plusMinutes(29).plusSeconds(59)));
+        assertEquals(0, AdminUserServiceImpl.remainingLoginLockMinutes(user, start.plusMinutes(30)));
+    }
+
+    @Test
     public void testRecordUserLoginFailure_lockOnFifthFailure() {
         AdminUserDO user = randomAdminUserDO(o -> {
             o.setLoginFailureCount(4);

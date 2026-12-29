@@ -66,6 +66,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.io.IOException;
 import java.text.Normalizer;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1047,9 +1048,16 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     public static boolean isLoginLockActive(AdminUserDO user, LocalDateTime now) {
-        return Objects.equals(user.getLoginLocked(), 1)
-                && user.getLoginLockedTime() != null
-                && user.getLoginLockedTime().plusMinutes(USER_LOGIN_LOCK_MINUTES).isAfter(now);
+        return remainingLoginLockMinutes(user, now) > 0;
+    }
+
+    public static long remainingLoginLockMinutes(AdminUserDO user, LocalDateTime now) {
+        if (!Objects.equals(user.getLoginLocked(), 1) || user.getLoginLockedTime() == null) {
+            return 0;
+        }
+        LocalDateTime unlockTime = user.getLoginLockedTime().plusMinutes(USER_LOGIN_LOCK_MINUTES);
+        // 不足一分钟按一分钟提示，避免仍在锁定时显示 0 分钟。
+        return unlockTime.isAfter(now) ? Duration.between(now, unlockTime).minusNanos(1).toMinutes() + 1 : 0;
     }
 
     private void savePasswordHistory(AdminUserDO user, String sourceType) {
