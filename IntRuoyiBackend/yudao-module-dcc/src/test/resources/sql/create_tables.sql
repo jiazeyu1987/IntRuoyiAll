@@ -2925,6 +2925,7 @@ CREATE TABLE IF NOT EXISTS dcc_folder_template_history (
 );
 CREATE TABLE IF NOT EXISTS dcc_project_folder (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, project_code_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
+ in_archive BIT NOT NULL DEFAULT 0,
  name VARCHAR(128) NOT NULL, sort_order INT NOT NULL, active BIT NOT NULL,
  source_template_id BIGINT NULL, source_node_key VARCHAR(64) NULL,
  tenant_id BIGINT NOT NULL DEFAULT 0, creator VARCHAR(64), updater VARCHAR(64),

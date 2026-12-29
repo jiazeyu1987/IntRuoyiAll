@@ -33,6 +33,7 @@ public class DccProjectFolderMaintenanceService {
     public void delete(Long userId,Long projectId,Long folderId,boolean confirmed,String reason) {
         assertMaintenancePermission(userId, projectId);
         access.assertProjectEditorOrOwner(userId,projectId);reasons.validateReason(reason);
+        if(projects.selectById(projectId).isLibrary()) throw fail(TEMPLATE_FORBIDDEN);
         if(!confirmed || folderId==null || folderId<=0)throw fail(FOLDER_INVALID);
         Long tenant=TenantContextHolder.getRequiredTenantId();
         var project=projectId==null?null:projects.selectByIdForUpdate(projectId);
@@ -59,7 +60,7 @@ public class DccProjectFolderMaintenanceService {
     }
 
     // 保留历史位置和存储映射。仅明确已删除的文件可忽略，位置指向缺失文件时仍阻止删除。
-    private boolean hasFileOccupancy(Long tenant, Long projectId, Long folderId) {
+    boolean hasFileOccupancy(Long tenant, Long projectId, Long folderId) {
         if (!jdbc.queryForList("""
                 SELECT p.id FROM dcc_project_file_placement p
                 LEFT JOIN dcc_controlled_file f ON f.tenant_id=p.tenant_id AND f.id=p.controlled_file_id
@@ -96,6 +97,8 @@ public class DccProjectFolderMaintenanceService {
         }
         DccProjectFolderDO previous=input.id()==null?null:byId.get(input.id());
         if(input.id()!=null && (previous==null || !Boolean.TRUE.equals(previous.getActive()))) throw fail(FOLDER_INVALID);
+        if (project.isLibrary() && previous != null && (!Objects.equals(previous.getParentId(),parent)
+                || (parent == 0L && project.getProjectName().equals(previous.getName())))) throw fail(FOLDER_INVALID);
         Set<Long> visited=new HashSet<>();
         if(input.id()!=null) visited.add(input.id());
         Long cursor=parent;
@@ -144,6 +147,8 @@ public class DccProjectFolderMaintenanceService {
         var project = projectId == null ? null : projects.selectById(projectId);
         if (userId == null || project == null
                 || !Objects.equals(project.getTenantId(), TenantContextHolder.getRequiredTenantId())) throw fail(TEMPLATE_FORBIDDEN);
+        if (project.isLibrary() && !permissions.hasAnyRoles(userId,"doc_control","super_admin","tenant_admin"))
+            throw fail(TEMPLATE_FORBIDDEN);
         // 正式项目负责人无需全局项目配置权限；仍须通过后续账号及项目 EDIT/OWNER 检查。
         if (!project.isLibrary() && !Objects.equals(userId, project.getProjectLeaderUserId())
                 && !permissions.hasAnyPermissions(userId, "dcc:project-code:update")) throw fail(TEMPLATE_FORBIDDEN);

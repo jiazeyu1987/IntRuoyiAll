@@ -21,7 +21,7 @@ public interface DccQmsFolderDownloadGrantMapper {
         SELECT f.id, f.project_code_id AS projectId, f.parent_id AS parentId, f.name
         FROM dcc_project_folder f
         JOIN dcc_project_code p ON p.id=f.project_code_id AND p.tenant_id=f.tenant_id
-        WHERE f.tenant_id=#{tenant} AND f.id=#{folder} AND f.active=1 AND f.deleted=0
+        WHERE f.tenant_id=#{tenant} AND f.id=#{folder} AND f.active=1 AND f.in_archive=0 AND f.deleted=0
           AND p.deleted=0 AND p.status='ENABLE' AND p.library_scope='QMS'
         FOR UPDATE
         """)
@@ -30,7 +30,7 @@ public interface DccQmsFolderDownloadGrantMapper {
     @Select("""
         SELECT id, project_code_id AS projectId, parent_id AS parentId, name
         FROM dcc_project_folder
-        WHERE tenant_id=#{tenant} AND project_code_id=#{project} AND deleted=0 AND active=1 ORDER BY id
+        WHERE tenant_id=#{tenant} AND project_code_id=#{project} AND deleted=0 AND active=1 AND in_archive=0 ORDER BY id
         """)
     List<Folder> folders(@Param("tenant") Long tenant, @Param("project") Long project);
 
@@ -81,7 +81,7 @@ public interface DccQmsFolderDownloadGrantMapper {
                g.subject_id AS subjectId, g.granted_by AS grantedBy, g.granted_at AS grantedAt
         FROM dcc_qms_folder_download_grant g
         JOIN dcc_project_folder f ON f.id=g.folder_id AND f.tenant_id=g.tenant_id
-        WHERE g.tenant_id=#{tenant} AND f.project_code_id=#{project} AND f.deleted=0 AND f.active=1
+        WHERE g.tenant_id=#{tenant} AND f.project_code_id=#{project} AND f.deleted=0 AND f.active=1 AND f.in_archive=0
         ORDER BY g.folder_id,g.subject_type,g.subject_id
         """)
     List<Grant> grants(@Param("tenant") Long tenant, @Param("project") Long project);
@@ -121,7 +121,7 @@ public interface DccQmsFolderDownloadGrantMapper {
           AND placement.storage_directory_id=f.directory_id AND placement.deleted=0
         JOIN dcc_project_folder folder ON folder.id=placement.project_folder_id
           AND folder.project_code_id=f.dcc_project_code_id AND folder.tenant_id=f.tenant_id
-          AND folder.deleted=0 AND folder.active=1
+          AND folder.deleted=0 AND folder.active=1 AND folder.in_archive=0
         WHERE f.tenant_id=#{tenant} AND f.id=#{file} AND f.dcc_project_code_id=#{project}
           AND f.status='ACTIVE' AND f.controlled_time IS NOT NULL AND f.activated_time IS NOT NULL AND f.deleted=0
         """)

@@ -375,12 +375,11 @@ async function run() {
     assert.ok(instance.events.some(event => event[0] === 'deleted' && event[1] === '1'))
     instance.stop()
   })
-  for (const libraryScope of ['QMS', 'GENERAL']) await test(`${libraryScope}编辑可增改删，浏览不能维护，写入走对应文件库`, async () => {
+  for (const libraryScope of ['QMS', 'GENERAL']) await test(`${libraryScope}编辑可增改、禁止无签名删除，浏览不能维护，写入走对应文件库`, async () => {
     const calls = []
     const instance = setup(projectFolderEditor, {
       [apiPath]: { getProjectFolders: async id => folderRows(id),
-        saveLibraryFolder: async (scope, data) => { calls.push(['save',scope,plain(data)]);return {...data,id:data.id || '11',projectCodeId:'1',active:true} },
-        deleteLibraryFolder: async (scope,id,data) => { calls.push(['delete',scope,id,plain(data)]);return true } },
+        saveLibraryFolder: async (scope, data) => { calls.push(['save',scope,plain(data)]);return {...data,id:data.id || '11',projectCodeId:'1',active:true} } },
       '@/utils/permission': {checkPermi:()=>false},
       './project-folder-tree': loadFolderTree(),
       'element-plus': { ElMessageBox: { confirm: async () => undefined } }
@@ -392,12 +391,11 @@ async function run() {
     assert.equal(calls[0][1],libraryScope);assert.equal(calls[0][2].parentId,'10')
     await instance.exposed.open('1','10');instance.bindings.form.name='改名';instance.bindings.form.changeReason='修改目录'
     await instance.bindings.save();assert.equal(calls[1][2].id,'10')
-    await instance.exposed.openDelete('1','10');instance.bindings.form.changeReason='删除空目录'
-    await instance.bindings.remove();assert.equal(calls[2][0],'delete');assert.equal(calls[2][1],libraryScope)
+    await assert.rejects(instance.exposed.openDelete('1','10'), /电子签名/)
     instance.props.libraryCanEdit=false
     await instance.exposed.open('1');instance.bindings.form.name='禁止';instance.bindings.form.changeReason='禁止'
-    await instance.bindings.save();await instance.exposed.openDelete('1','10');await instance.bindings.remove()
-    assert.equal(calls.length,3)
+    await instance.bindings.save()
+    assert.equal(calls.length,2)
     instance.stop()
   })
   await test('正式项目负责人无全局菜单权限仍可保存，切换为非负责人后禁止保存',async()=>{
@@ -473,6 +471,42 @@ async function run() {
     assert.equal(calls.length, 2)
     write.resolve(true); await saving
     assert.equal(instance.events[0][1], '202')
+    instance.stop()
+  })
+  await test('library move signs the displayed scope and clears PIN after a failed attempt', async () => {
+    const nodes = [
+      [1, 0, 'QMS', 'QMS'], [2, 1, 'A', 'QMS'], [3, 2, 'B', 'QMS'],
+      [4, 0, '通用', 'GENERAL'], [5, 0, '历史', 'ARCHIVE'], [6, 1, 'C', 'QMS']
+    ].map(([id, parentId, name, scope]) => ({ id, parentId, name, scope, files: id === 3 ? 2 : 0, root: id === 1 || id === 4 }))
+    const calls = [], warnings = []
+    const instance = setup('src/views/dcc/controlled-file/browser/LibraryFolderDialog.vue', {
+      '@/config/axios': { default: {
+        get: async () => nodes,
+        post: async ({ data }) => { calls.push(data); if (calls.length === 1) throw new Error('签名失败') }
+      } },
+      'element-plus': { ElMessage: { success: () => {}, warning: msg => warnings.push(msg) } }
+    })
+    const ui = instance.bindings
+    await instance.exposed.open('DELETE', '2')
+    assert.equal(warnings.length, 1)
+    assert.equal(ui.visible.value, false)
+    await instance.exposed.open('MOVE', '2')
+    assert.deepEqual(plain(ui.options.value.map(n => n.id)), ['0', '5', '6'])
+    ui.target.value = '5'
+    ui.reason.value = '整理'
+    ui.pin.value = 'wrong'
+    await assert.rejects(ui.submit(), /签名失败/)
+    assert.equal(ui.pin.value, '')
+    assert.equal(ui.visible.value, true)
+    ui.pin.value = 'test-pin'
+    await ui.submit()
+    assert.equal(calls[1].signaturePassword, 'test-pin')
+    assert.equal(calls[1].expectedPath, 'QMS / A')
+    assert.equal(calls[1].targetPath, '作废文件夹 / 历史')
+    assert.equal(calls[1].files, 2)
+    assert.equal(calls[1].folders, 1)
+    assert.equal(ui.pin.value, '')
+    assert.equal(instance.events.length, 1)
     instance.stop()
   })
   if (cases.length) throw new Error(cases.length + ' component behavior tests failed')

@@ -70,7 +70,7 @@ class DccControlledFileDetailAuthorizationGuard {
                 || !Objects.equals(file.getTenantId(), TenantContextHolder.getRequiredTenantId())
                 || !hasAuthenticatedActor(userId, file)) bodyDenied();
         context.requireFile(file.getId(), file.getVersionNo());
-        if (DccArchiveAccessService.isArchived(file)
+        if ((DccArchiveAccessService.isArchived(file) || archiveAccess.includes(file))
                 && context.intent() != DccControlledFileBodyReadContext.Intent.VERSION_HISTORY) {
             if (!archiveAccess.canRead(userId, file)) bodyDenied();
             return;
@@ -160,7 +160,7 @@ class DccControlledFileDetailAuthorizationGuard {
     }
 
     boolean canReadRetainedVersion(Long userId, DccControlledFileDO file, Map<Long, Boolean> viewMatrixCache) {
-        if (DccArchiveAccessService.isArchived(file) && archiveAccess.canRead(userId, file)) return true;
+        if ((DccArchiveAccessService.isArchived(file) || archiveAccess.includes(file)) && archiveAccess.canRead(userId, file)) return true;
         if (file == null || file.getId() == null || file.getStatus() == null
                 || !DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode().equals(file.getProcessType())
                 || Boolean.TRUE.equals(file.getDeleted())
@@ -260,7 +260,7 @@ class DccControlledFileDetailAuthorizationGuard {
 
     boolean isAllowed(Long userId, DccControlledFileDO file, boolean directoryManager,
                       Map<Long, Boolean> viewMatrixCache) {
-        if (DccArchiveAccessService.isArchived(file)) return canReadRetainedVersion(userId, file, viewMatrixCache);
+        if ((DccArchiveAccessService.isArchived(file) || archiveAccess.includes(file))) return canReadRetainedVersion(userId, file, viewMatrixCache);
         if (canReadProjectReference(userId, file)) return true;
         if (file != null && DccControlledFileStatusEnum.PENDING_SUPERVISOR_REVIEW.getStatus().equals(file.getStatus()))
             return hasCurrentSupervisorTask(userId, file) || hasCurrentCompilerAccess(userId, file);
