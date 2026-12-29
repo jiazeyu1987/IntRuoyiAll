@@ -27,6 +27,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @Component
 @RequiredArgsConstructor
 public class MesPqcDailyProduction {
+    private static final String MISSING_SOURCE =
+            "本单使用的版本缺少产量来源，请联系项目编辑人员在「在制工单」中找到本单，打开「检验关联」补齐。";
     private final MesPqcProductionMappingMapper mappings;
     private final MesProcessPoolReportAllocationMapper allocations;
     private final MesProcessPoolSubmissionReviewMapper reviews;
@@ -101,7 +103,7 @@ public class MesPqcDailyProduction {
         var version = task.currentRegulationVersionId();
         var binding = bindings(task.currentRouteVersionId(), Set.of(version))
                 .get(new Key(version, task.currentQaProcessId().toString()));
-        if (binding == null) throw invalidParamException("请先在工艺路线中配置本检验工序的产量来源");
+        if (binding == null) throw invalidParamException(MISSING_SOURCE);
         var data = reports(task.getActiveOrderId());
         if (data.undated().contains(binding.source())) throw invalidParamException("该工序有报工缺少实际完成时间，无法按日汇总");
         return data.days(binding);
@@ -122,7 +124,7 @@ public class MesPqcDailyProduction {
             var binding = config.get(new Key(process.getRegulationVersionId(), process.getQaProcessId().toString()));
             var days = binding == null ? Map.<LocalDate, Day>of() : data.days(binding);
             process.setProductionDays(List.copyOf(days.values()));
-            if (binding == null) process.setProductionProblem("请先在工艺路线中配置产量来源");
+            if (binding == null) process.setProductionProblem(MISSING_SOURCE);
             else if (data.undated().contains(binding.source())) process.setProductionProblem("生产报工缺少实际完成时间，无法按日汇总");
             for (var task : process.getPqcTaskOptions()) {
                 if (task.getDailyProductionQuantity() == null) continue;

@@ -16,24 +16,42 @@ Function('module', 'exports', ts.transpileModule(statusSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
 }).outputText)(statusModule, statusModule.exports)
 const { resolveInProcessOrderStatus } = statusModule.exports
+const exactIdModule = { exports: {} }
+Function('module', 'exports', ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '../src/utils/exactJavaLong.ts'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+}).outputText)(exactIdModule, exactIdModule.exports)
 const routeIdModule = { exports: {} }
 Function('module', 'exports', ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '../src/utils/routeQueryId.ts'), 'utf8'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
 }).outputText)(routeIdModule, routeIdModule.exports)
-function setup(api) {
+function setup(api, permissions = []) {
   const calls = []
   const navigations = []
   const filter = { state: { conditions: [] }, applied: 0, updateState(next) { Object.assign(this.state, next) }, async applyQuickFilter() { this.applied++ } }
   const deps = {
     ref, reactive, computed, resolveInProcessOrderStatus, defineOptions() {}, onMounted() {}, onActivated() {},
     parsePositiveRouteQueryId: routeIdModule.exports.parsePositiveRouteQueryId,
+    requireExactJavaLong: exactIdModule.exports.requireExactJavaLong,
+    checkPermi: keys => keys.some(key => permissions.includes(key)),
     useRouter: () => ({ push: target => { navigations.push(target); return Promise.resolve() } }),
     useTableQuickFilter: () => filter,
     useUserTableColumns: (key, defaults) => ({ columns: ref(defaults), isColumnVisible: () => true }),
     getInProcessOrderPage: query => { calls.push(query); return api(query) }
   }
-  return { calls, filter, navigations, ...Function(...Object.keys(deps), `${js}; return { formatProgress, openDetail, getList, list, total, loadError, loading, queryParams, updateQuickFilterState, statusColumnFilter }`)(...Object.values(deps)) }
+  return { calls, filter, navigations, ...Function(...Object.keys(deps), `${js}; return { formatProgress, openDetail, getList, list, total, loadError, loading, queryParams, updateQuickFilterState, statusColumnFilter, canMapInspection, openInspectionMapping, inspectionMapping }`)(...Object.values(deps)) }
 }
+
+test('mapping needs both editing and QA permissions and opens the exact production cycle', () => {
+  const rights = ['mes:pro-route:update', 'mes:qc-template:query']
+  for (const right of rights) assert.equal(setup(null, [right]).canMapInspection.value, false)
+  const page = setup(null, rights)
+  assert.equal(page.canMapInspection.value, true)
+  const calls = []
+  page.inspectionMapping.value = { openOrder: (...args) => calls.push(args) }
+  page.openInspectionMapping({ id: '9223372036854775800', workOrderCode: 'ORDER-1', routeName: 'IDI' })
+  assert.throws(() => page.openInspectionMapping({ id: Number.MAX_SAFE_INTEGER + 1 }), /精确标识/)
+  assert.deepEqual(calls, [['9223372036854775800', 'ORDER-1', 'IDI']])
+})
 
 test('progress rounds to at most two decimal places without padding whole percentages', () => {
   const { formatProgress } = setup()
