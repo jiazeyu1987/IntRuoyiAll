@@ -1355,6 +1355,12 @@
     "20261228_dcc_registration_folders.sql",
     "20261228_dcc_registration_correction_optional_project.sql",
     "20261228_system_registration_approval_types.sql",
+    "20261219_system_operation_preference.sql",
+    "20261221_dcc_qms_folder_download_grant.sql",
+    "20261221_mes_release_rehearsal_config.sql",
+    "20261225_dcc_registration_certificate_application_withdrawal.sql",
+    "20261227_dcc_controlled_import_identity.sql",
+    "20261229_dcc_registration_initial_expiry.sql",
     "20261229_dcc_registration_certificate_holder_names.sql",
     "20261229_dcc_folder_archive.sql"
   ],
