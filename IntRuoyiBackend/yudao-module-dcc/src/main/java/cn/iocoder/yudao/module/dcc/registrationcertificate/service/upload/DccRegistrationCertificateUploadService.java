@@ -344,8 +344,11 @@ public class DccRegistrationCertificateUploadService {
         }
         Long productMasterId = null;
         var selected = facts.getProjectCodeIds() == null ? List.<Long>of() : facts.getProjectCodeIds();
-        if (handlingTaskId != null && selected.isEmpty())
-            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择系统项目代码");
+        boolean noProject = Boolean.TRUE.equals(facts.getNoProjectCode());
+        if (noProject && !selected.isEmpty())
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码不能同时选择“无”和具体项目");
+        if (selected.isEmpty() && (handlingTaskId != null || !noProject))
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(handlingTaskId != null ? "必须保留任务所属项目" : "请选择系统项目代码或“无”");
         if (selected.size() > 100 || selected.size() != new java.util.HashSet<>(selected).size())
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择不重复的系统项目代码，最多100个");
         List<String> projectCodes = new java.util.ArrayList<>();

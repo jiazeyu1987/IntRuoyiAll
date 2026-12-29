@@ -84,8 +84,8 @@ assert.match(creation, /factLabels\[field\]/)
 for (const label of ['产品英文名称', '注册证号', '首次获证日期', '生效日期', '有效期至', '备注', '批准日期']) {
   assert.ok(facts.includes(label), 'creation facts must define ' + label)
 }
-assert.match(uploadDialog, /if \(!hasSelectedProjects\.value\)[\s\S]*throw new Error\('请选择系统项目代码'\)[\s\S]*validateCreationFacts\(facts\.value\)/)
-assert.match(uploadDialog, /id="creation-project"[^>]*v-model="projectCodeIds"[^>]*aria-required="true" multiple/)
+assert.match(uploadDialog, /if \(!projectSelection\.value\.length\)[\s\S]*throw new Error\('请选择系统项目代码或“无”'\)[\s\S]*validateCreationFacts\(facts\.value\)/)
+assert.match(uploadDialog, /id="creation-project"[^>]*v-model="projectSelection"[^>]*aria-required="true" multiple/)
 assert.match(uploadDialog, /await getUploadProjectCodes\(\{keyword,sourceRequestId:props\.requestId\}\)/)
 assert.match(uploadDialog, /payload\.append\('projectCodeId',\s*String\(selectedProjects\[0\]\)\)/)
 assert.match(uploadDialog, /projectCodeIds: selected \}[\s\S]*const selectedProjects = selectedProjectIds\(\)[\s\S]*const submittedFacts = submittedValues\(selectedProjects\)[\s\S]*payload\.append\('factsJson',\s*JSON\.stringify\(submittedFacts\)\)/)

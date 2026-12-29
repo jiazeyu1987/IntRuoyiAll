@@ -1,5 +1,5 @@
 import { formatEntrustedEnterpriseNames } from '../shared/state'
-import { displayFactFields, productionLabel, isFiling, creationFieldsFor, fieldsFor, type CertificateFacts } from '../shared/facts'
+import { displayFactFields, productionLabel, isFiling, creationFieldsFor, fieldsFor, type CertificateFacts, systemProjectText } from '../shared/facts'
 
 // Match the fields on UploadDialog / ChangeDialog, including their conditional FDA fields.
 export const approvalFactFields = (facts: CertificateFacts, operation: string): string[] => {
@@ -52,7 +52,7 @@ export function filingSubmissionFields(facts: CertificateFacts, submission: any)
     { key: 'classification', label: '产品分类', value: facts.classification },
     { key: 'ownProduct', label: '产品归属', value: facts.ownProduct == null ? '—' : facts.ownProduct ? '瑛泰产品' : '其他产品' },
     { key: 'ownerCompanyName', label: '数据所属公司', value: submission.ownerCompanyName },
-    { key: 'projectCode', label: '系统项目代码', value: projects?.join('、') || facts.projectCode || '—' },
+    { key: 'projectCode', label: '系统项目代码', value: systemProjectText(facts, projects?.join('、')) || facts.projectCode || '—' },
     { key: 'productName', label: '产品名称', value: draft.productName ?? submission.productName },
     { key: 'certificateNo', label: '备案编号', value: facts.certificateNo },
     { key: 'approvalDate', label: '批准日期', value: facts.approvalDate },

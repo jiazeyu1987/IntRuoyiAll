@@ -202,12 +202,14 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_change WHERE certificate_id=1001"));
     }
 
-    @Test
-    void changeWithoutProjectCanBeApprovedWithoutAddingAProject() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void changeWithoutProjectCanBeApprovedWithoutAddingAProject(boolean explicitNone) {
         seedCurrentCertificate();
         jdbcTemplate.update("UPDATE dcc_registration_certificate SET project_code_id = NULL WHERE id = 1001");
         var facts = JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id = 3001"), Map.class);
         facts.put("projectCodeIds", List.of());
+        if (explicitNone) facts.put("noProjectCode", true);
         facts.remove("projectProduct");
         facts.remove("projectProducts");
         facts.remove("projectCode");
@@ -221,8 +223,9 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         service.approveChangeRequest(1L, 55L, requestId, "approve-unassigned");
         Long snapshotId = longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id = 1001 AND project_code_id IS NULL");
         assertEquals("Unassigned B", text("SELECT product_name FROM dcc_registration_certificate_snapshot WHERE id = ?", snapshotId));
-        assertEquals(List.of(), JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id = ?", snapshotId),
-                Map.class).get("projectCodeIds"));
+        var saved = JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id = ?", snapshotId), Map.class);
+        assertEquals(List.of(), saved.get("projectCodeIds"));
+        assertEquals(explicitNone ? Boolean.TRUE : null, saved.get("noProjectCode"));
     }
 
     @Test

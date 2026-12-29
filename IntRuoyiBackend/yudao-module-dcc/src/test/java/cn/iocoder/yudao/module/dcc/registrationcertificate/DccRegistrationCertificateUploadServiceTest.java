@@ -701,12 +701,31 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @Test
-    void domesticUploadWithoutFilesOrProjectWorksForShanghaiCompany() {
+    void domesticUploadWithExplicitNoProjectWorksForShanghaiCompany() {
         mockOwnedCompany("上海瑛泰医疗器械股份有限公司");
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(uploadFacts(false));
         facts.setProjectCodeIds(List.of());
+        facts.setNoProjectCode(true);
         facts.setProjectCode(null);
         submitWithoutFiles(null, facts.toJson());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectMissingOrConflictingProjectChoice(boolean conflict) {
+        when(registrationHandlingTasks.resolveUploadTaskId(null, null)).thenReturn(null);
+        mockOwnedCompany();
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(uploadFacts(false));
+        facts.setProjectCodeIds(conflict ? List.of(1001L) : List.of());
+        facts.setNoProjectCode(conflict ? true : null);
+        facts.setProjectCode(null);
+        var base = uploadCommand(1001L, "产品", false, true, List.of());
+        var command = new DccRegistrationCertificateUploadCommand(null, 501L, "产品", base.certificateNo(),
+                base.firstObtainedDate(), base.effectiveDate(), base.expiryDate(), base.classification(),
+                false, true, List.of(), null, null, facts.toJson(), List.of(), List.of(), null, List.of(), null);
+        var error = assertThrows(ServiceException.class, () ->
+                uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "invalid-project", "trace", command));
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains(conflict ? "不能同时选择" : "请选择系统项目代码"), error.getMessage());
     }
 
     @Test
