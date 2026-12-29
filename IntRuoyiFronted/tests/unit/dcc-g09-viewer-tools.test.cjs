@@ -11,7 +11,7 @@ const viewerRoot = path.join(root, 'src/views/dcc/controlled-file/view')
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 
 function loadTs(name) {
-  const host = { exports: {}, Error, require: id => { if (id === '@/utils/uuid') return require('../helpers/load-secure-uuid.cjs')(); throw new Error(id) } }
+  const host = { exports: {}, Error, require: id => { if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')(); if (id === '@/utils/uuid') return require('../helpers/load-secure-uuid.cjs')(); throw new Error(id) } }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(viewerRoot, name + '.ts'), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText, host)
@@ -24,6 +24,7 @@ function loadViewer({ pages = ['first needle', 'second NEEDLE needle', 'last'], 
   const events = [], lifecycle = {}, canvases = new Map(), scrolls = [], rendered = [], requests = []
   class Element {}
   class Canvas {
+    dataset = {}
     style = {}
     getContext() { return { save() {}, restore() {}, strokeRect() {}, fillText() {} } }
   }
@@ -46,11 +47,11 @@ function loadViewer({ pages = ['first needle', 'second NEEDLE needle', 'last'], 
   }
   const watched = []
   let api
-  const host = { exports: {}, ...vue, Uint8Array, Blob, TextDecoder, URL, Error, HTMLCanvasElement: Canvas,
+  const host = { exports: {}, ...vue, setTimeout, clearTimeout, Uint8Array, Blob, TextDecoder, URL, Error, HTMLCanvasElement: Canvas,
     HTMLElement: Element, window: { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} },
     document: { visibilityState: 'hidden', hasFocus: () => false, addEventListener() {}, removeEventListener() {} },
     defineOptions() {}, defineProps: () => props, defineEmits: () => (...args) => events.push(args),
-    watch: (read, callback, options) => { watched.push(callback); if (vue.isRef(read)) return vue.watch(read, callback, options) }, onMounted: callback => { lifecycle.mount = callback },
+    watch: (read, callback, options) => { watched.push(callback); if (!options?.immediate) return vue.watch(read, callback, options) }, onMounted: callback => { lifecycle.mount = callback },
     onBeforeUnmount: callback => { lifecycle.unmount = callback },
     nextTick: async () => {
       for (const page of api.pageEntries.value) {
@@ -74,11 +75,11 @@ function loadViewer({ pages = ['first needle', 'second NEEDLE needle', 'last'], 
         getOnlineFilePreviewMetadata: async () => { throw metadataError || new Error('unexpected metadata request') },
         previewOnlineFileWithWatermark: async () => { throw new Error('unexpected byte request') }
       }
-      if (id === '@/utils/uuid') return require('../helpers/load-secure-uuid.cjs')(); throw new Error(id)
+      if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')(); if (id === '@/utils/uuid') return require('../helpers/load-secure-uuid.cjs')(); throw new Error(id)
     }
   }
   const names = ['loadPreview', 'pageEntries', 'bindCanvasRef', 'bindPdfPageRef', 'viewerFrameRef', 'pdfTextPages',
-    'pdfMatchBoxes', 'pdfSearchQuery', 'pdfSearchMatches', 'pdfSearchMatchIndex', 'pdfSearchMessage', 'pdfSearchError',
+    'pdfPaintOrder', 'pdfMatchBoxes', 'pdfSearchQuery', 'pdfSearchMatches', 'pdfSearchMatchIndex', 'pdfSearchMessage', 'pdfSearchError',
     'pdfCurrentPage', 'pdfPageInput', 'pdfNavigationError', 'handlePdfPageJump', 'goToPdfPage',
     'handlePdfSearch', 'handlePdfSearchNext', 'handlePdfSearchPrevious', 'handlePdfScroll',
     'handleZoomIn', 'handleZoomOut', 'handleRotateRight', 'getPdfPageViewportStyle', 'viewerZoomPercent',
@@ -92,13 +93,14 @@ function loadViewer({ pages = ['first needle', 'second NEEDLE needle', 'last'], 
   const code = descriptor.scriptSetup.content.replaceAll('import.meta.env.BASE_URL', "'/'") + '\nexports.api = {' + expose + '}'
   vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, host)
   api = host.exports.api
-  api.viewerFrameRef.value = { clientWidth: 960, scrollTop: 0, scrollTo: value => scrolls.push(value), getBoundingClientRect: () => ({ top: 0 }) }
+  api.viewerFrameRef.value = { clientWidth: 960, clientHeight: 700, scrollTop: 0, scrollTo(value) { this.scrollTop = value.top; scrolls.push(value) }, getBoundingClientRect: () => ({ top: 0 }) }
   return { api, props, source, descriptor, lifecycle, documents, events, requests, canvases, rendered, scrolls, watched, Element, Canvas }
 }
 
 test('actual viewer searches real page text, counts occurrences and navigates matched pages', async () => {
   const r = loadViewer()
   await r.api.loadPreview()
+  await new Promise(resolve => setImmediate(resolve))
   assert.ok(r.api.pdfSearchQuery, 'viewer must expose a usable PDF search input')
   r.api.pdfSearchQuery.value = 'needle'
   r.api.handlePdfSearch()
@@ -122,6 +124,7 @@ test('actual page jump and transforms preserve source bytes, watermark and rende
   const r = loadViewer()
   const original = Array.from(r.props.previewBlob)
   await r.api.loadPreview()
+  await new Promise(resolve => setImmediate(resolve))
   assert.ok(r.api.pdfPageInput, 'viewer must accept an explicit page number')
   r.api.pdfPageInput.value = '3'
   r.api.handlePdfPageJump()
@@ -138,19 +141,22 @@ test('actual page jump and transforms preserve source bytes, watermark and rende
   r.api.handleZoomIn()
   r.api.handleRotateRight()
   const page = r.api.pageEntries.value[0]
-  assert.equal(r.api.getPdfPageViewportStyle(page).width, `${Math.ceil(page.height * 1.25)}px`)
-  assert.equal(r.api.getPdfPageViewportStyle(page).height, `${Math.ceil(page.width * 1.25)}px`)
+  const fit = (960 - 64) / page.height
+  assert.equal(r.api.getPdfPageViewportStyle(page).width, `${Math.ceil(page.height * fit * 1.25)}px`)
+  assert.equal(r.api.getPdfPageViewportStyle(page).height, `${Math.ceil(page.width * fit * 1.25)}px`)
   assert.equal(r.api.viewerRotationDegrees.value, 90)
   assert.equal(r.api.resolvedWatermark.value.traceCode, 'exact-version-trace')
   assert.notEqual(r.requests[0].data, r.props.previewBlob)
   r.requests[0].data[0] = 99
   assert.deepEqual(Array.from(r.props.previewBlob), original)
-  assert.deepEqual(r.rendered, [1, 2, 3])
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual([...new Set(r.rendered)].sort(), [1, 2, 3])
 })
 
 test('scanned PDF has explicit no-text search state and never invents matches', async () => {
   const r = loadViewer({ pages: ['', '   '] })
   await r.api.loadPreview()
+  await new Promise(resolve => setImmediate(resolve))
   assert.ok(r.api.pdfSearchMessage, 'viewer must distinguish a PDF without text')
   assert.match(r.api.pdfSearchMessage.value, /无可搜索文本/)
   r.api.pdfSearchQuery.value = '受控水印'
@@ -170,6 +176,7 @@ test('switching document and unmount invalidate late text and render updates', a
   const current = r.api.loadPreview()
   gate.resolve()
   await Promise.all([old, current])
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(r.api.pdfCurrentPage.value, 1)
   assert.equal(r.api.pdfSearchQuery.value, '')
   assert.deepEqual(Array.from(r.api.pdfTextPages.value), ['new-version unique'])
@@ -197,19 +204,21 @@ test('late text completion and late render completion after unmount cannot resto
   }
 })
 
-test('failed text extraction rejects the rendered preview and cannot become a successful blank page', async () => {
+test('failed background extraction reports a search error and preserves the painted page', async () => {
   const r = loadViewer({ textError: new Error('TEXT_PERMISSION_DENIED') })
   await r.api.loadPreview()
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(r.api.errorMessage.value, 'TEXT_PERMISSION_DENIED')
-  assert.equal(r.rendered.length, 0)
-  assert.equal(r.api.registeredPreviewVisible.value, false)
+  assert.ok(r.api.pdfSearchError.value)
+  assert.equal(r.api.pdfCanSearch.value, false)
+  assert.equal(r.rendered[0], 1)
+  assert.equal(r.api.registeredPreviewVisible.value, true)
   assert.equal(r.api.pdfTextPages.value.length, 0)
 })
 
 test('render canvas failure cannot silently become a successful blank page', async () => {
   const r = loadViewer({ missingCanvas: true })
   await r.api.loadPreview()
+  await new Promise(resolve => setImmediate(resolve))
   assert.match(r.api.errorMessage.value, /画布未准备好/)
   assert.equal(r.api.pdfTextPages.value.length, 0)
 })
@@ -223,6 +232,7 @@ test('switching an active PDF destroys it directly without an unsafe rendering-t
   const current = r.api.loadPreview()
   gate.resolve()
   await Promise.all([old, current])
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(r.documents[0].destroyed, true)
   assert.equal(r.api.errorMessage.value, '')
   assert.equal(r.api.pdfTextPages.value.length, 3)
@@ -231,6 +241,7 @@ test('switching an active PDF destroys it directly without an unsafe rendering-t
 test('scrolling tracks current page; invalidation clears search when the query changes', async () => {
   const r = loadViewer()
   await r.api.loadPreview()
+  await new Promise(resolve => setImmediate(resolve))
   r.api.viewerFrameRef.value.scrollTop = 850
   r.api.handlePdfScroll({ target: r.api.viewerFrameRef.value })
   assert.equal(r.api.pdfCurrentPage.value, 2)
@@ -244,6 +255,7 @@ test('scrolling tracks current page; invalidation clears search when the query c
 test('the real rendered PDF template retains a watermark overlay on every page after tools act', async () => {
   const r = loadViewer()
   await r.api.loadPreview()
+  await new Promise(resolve => setImmediate(resolve))
   const compiled = compileTemplate({ source: r.descriptor.template.content, filename: 'index.vue', id: 'g09-render-watermark' })
   const host = { exports: {}, require: () => vue }
   vm.runInNewContext(ts.transpileModule(compiled.code, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, host)
@@ -289,7 +301,8 @@ test('authorization failure remains visible and does not attempt to render bytes
   r.props.previewBlob = undefined
   r.props.controlledFileId = '9007199254740993'
   await r.api.loadPreview()
-  assert.equal(r.api.errorMessage.value, 'READ_PERMISSION_DENIED')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(r.api.errorMessage.value, require('../helpers/load-chinese-errors.cjs')().toChineseErrorMessage('READ_PERMISSION_DENIED'))
   assert.equal(r.requests.length, 0)
 })
 
@@ -306,6 +319,43 @@ test('viewer SFC compiles and its actual controls bind to the tested behavior', 
     const node = control(label)
     assert.ok(node, label + ' must exist in the rendered template')
     assert.ok(node.props.some(p => p.type === 7 && p.name === 'on' && p.exp?.content === handler), label + ' must invoke tested behavior')
+  }
+})
+
+test('page count, file size and canvas cost limit background painting', () => {
+  const { pdfPaintOrder } = loadViewer().api
+  for (const count of [1, 5, 6, 50]) {
+    assert.equal(pdfPaintOrder(1, 1, count, 1000, 500000).length, count)
+  }
+  assert.deepEqual(Array.from(pdfPaintOrder(1, 1, 51, 1000, 500000)), [1, 2, 3])
+  assert.equal(pdfPaintOrder(1, 1, 20, 100 * 1024 * 1024, 500000).length, 3)
+  assert.equal(pdfPaintOrder(1, 1, 50, 1000, 2000000).length, 3)
+  assert.deepEqual(Array.from(pdfPaintOrder(300, 301, 500, 1000, 500000)), [300, 301, 302, 299, 303, 298])
+})
+
+test('first paint and a distant jump never wait for the full text index or intermediate canvases', async () => {
+  const gate = deferred()
+  const r = loadViewer({ pages: Array(500).fill('body'), textGate: gate })
+  try {
+    const opened = r.api.loadPreview()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(r.api.loading.value, false)
+    assert.equal(r.api.registeredPreviewVisible.value, true)
+    assert.equal(r.api.pdfCanSearch.value, false)
+    assert.equal(r.rendered[0], 1)
+    await opened
+    r.api.goToPdfPage(300)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(r.rendered.includes(300))
+    assert.ok(r.rendered.every(n => n <= 3 || Math.abs(n - 300) <= 2))
+    assert.equal(r.canvases.get(1).width, 0)
+    assert.ok(r.canvases.get(300).width > 0)
+    gate.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(r.api.pdfTextPages.value.length, 500)
+  } finally {
+    r.lifecycle.unmount()
+    gate.resolve()
   }
 })
 

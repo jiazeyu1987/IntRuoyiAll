@@ -5,6 +5,40 @@ import type { ControlledPreviewWatermark } from '@/api/dcc/controlledFile/workfl
 
 export type ControlledFileTraceabilityScope = 'trace' | 'signature'
 
+// Only the next matching main document can consume a list click. Keep identifiers
+// out of the browser's Performance timeline and discard abandoned navigations.
+let pendingPreview: { id: string; start: number } | undefined
+
+export const startPreviewNavigation = (id: string | number) => {
+  pendingPreview = { id: String(id), start: performance.now() }
+}
+
+export const beginPreviewTiming = (id?: string | number) => {
+  const clock = globalThis.performance
+  if (!clock) return
+  const opened = clock.now()
+  const click = pendingPreview
+  if (id != null) pendingPreview = undefined
+  const start = click && id != null && click.id === String(id) && opened - click.start < 60_000
+    ? click.start : opened
+  let previous = opened
+  const detail: Record<string, number> = { navigationMs: opened - start }
+  const step = (name: string) => {
+    const now = clock.now()
+    detail[name] = now - previous
+    previous = now
+  }
+  return {
+    step,
+    finish() {
+      step('paintMs')
+      const name = 'dcc.pdf.first-page'
+      clock.clearMeasures(name)
+      clock.measure(name, { start, end: previous, detail })
+    }
+  }
+}
+
 export const buildControlledFileViewerPath = (
   id: number | string,
   from?: string,

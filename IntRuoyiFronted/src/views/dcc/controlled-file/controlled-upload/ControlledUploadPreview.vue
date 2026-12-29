@@ -258,9 +258,76 @@ const renderPage = async () => {
 const fitImage = () => {
   if (viewport.value && imageWidth.value) zoom.value = Math.max(1, (viewport.value.clientWidth - 32) / imageWidth.value * 100)
 }
-const showWordPage = () => {
-  wordPages.forEach((page, index) => { page.style.display = index === pageNumber.value - 1 ? '' : 'none' })
+// docx-preview normally waits for every embedded image before returning any page.
+// Keep the original package reader and resolve its relationships only on the selected page.
+type WordImageReader = { loadDocumentImage(id: string, part: unknown): Promise<string | null> }
+type WordImage = { node: Element; attribute: string; read: () => Promise<string | null> }
+let wordImages = new Map<HTMLElement, WordImage[]>()
+let visibleWordPage: HTMLElement | undefined
+let wordPageRequest = 0
+
+const renderWordLayout = async (bytes: ArrayBuffer | Uint8Array, current: number) => {
+  const { parseAsync, renderDocument } = await import('docx-preview')
+  if (current !== sequence) return
+  const options = {
+    className: 'upload-docx', inWrapper: false, breakPages: true,
+    ignoreLastRenderedPageBreak: false, renderAltChunks: false, useBase64URL: true
+  }
+  const doc: WordImageReader = await parseAsync(bytes, options)
+  if (current !== sequence) return
+  const readers = new Map<string, WordImage['read']>()
+  const layout = Object.create(doc) as WordImageReader
+  layout.loadDocumentImage = async (id, part) => {
+    const key = 'data:application/x-docx-image,' + readers.size
+    readers.set(key, () => doc.loadDocumentImage(id, part))
+    return key
+  }
+  const nodes = await renderDocument(layout, options)
+  if (current !== sequence) return
+  const stage = document.createElement('div')
+  stage.append(...nodes)
+  const images = new Map<HTMLElement, WordImage[]>()
+  for (const node of Array.from(stage.querySelectorAll('img, svg image'))) {
+    const attribute = node.localName === 'img' ? 'src' : 'href'
+    const key = node.getAttribute(attribute) || ''
+    node.removeAttribute(attribute)
+    const read = readers.get(key)
+    const page = node.closest<HTMLElement>('section.upload-docx')
+    if (!read || !page) continue
+    const group = images.get(page) || []
+    group.push({ node, attribute, read })
+    images.set(page, group)
+  }
+  return { stage, images }
+}
+
+const showWordPage = async () => {
+  const page = wordPages[pageNumber.value - 1]
+  if (!page || page === visibleWordPage) return
+  const request = ++wordPageRequest
+  if (visibleWordPage) {
+    visibleWordPage.style.display = 'none'
+    for (const image of wordImages.get(visibleWordPage) || []) image.node.removeAttribute(image.attribute)
+  }
+  visibleWordPage = page
+  page.style.display = ''
   if (viewport.value) viewport.value.scrollTop = 0
+  if (fit) fitWord()
+  const images = wordImages.get(page) || []
+  busy.value = images.length > 0
+  try {
+    await Promise.all(images.map(async ({ node, attribute, read }) => {
+      const url = await read()
+      if (request !== wordPageRequest) return
+      if (!url?.startsWith('data:')) throw new Error('无法读取 Word 内嵌图片')
+      node.setAttribute(attribute, url)
+      if (node instanceof HTMLImageElement) await node.decode()
+    }))
+  } catch (cause) {
+    if (request === wordPageRequest) fail(cause)
+  } finally {
+    if (request === wordPageRequest) busy.value = false
+  }
 }
 const fitWord = () => {
   const page = wordPages[pageNumber.value - 1]
@@ -297,7 +364,7 @@ const changeZoom = (delta: number) => {
 const normalizePage = () => { if (!pageNumber.value) pageNumber.value = 1 }
 watch(pageNumber, () => {
   if (kind.value === 'pdf' && pageNumber.value) void renderPage()
-  else if (kind.value === 'word') { showWordPage(); if (fit) fitWord() }
+  else if (kind.value === 'word') void showWordPage()
   else if (viewport.value) viewport.value.scrollTop = 0
 })
 const onImageLoad = (event: Event) => {
@@ -358,6 +425,9 @@ const release = () => {
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
   imageUrl.value = ''
   conversionWarning.value = false
+  wordPageRequest++
+  visibleWordPage = undefined
+  wordImages.clear()
   wordPages = []
   wordText = []
   wordContainer.value?.replaceChildren()
@@ -407,36 +477,28 @@ watch(() => props.file, async (file) => {
     if (kind.value === 'word') {
       const documentBytes = await prepareWordPreview(file.name, bytes, current)
       if (current !== sequence || !documentBytes) return
-      const { renderAsync } = await import('docx-preview')
-      if (current !== sequence) return
-      const stage = window.document.createElement('div')
-      await renderAsync(documentBytes, stage, stage, {
-        className: 'upload-docx', inWrapper: false, breakPages: true,
-        ignoreLastRenderedPageBreak: false, renderAltChunks: false, useBase64URL: true
-      })
-      if (current !== sequence) return
+      const layout = await renderWordLayout(documentBytes, current)
+      if (!layout || current !== sequence) return
+      const { stage, images } = layout
       const pages = Array.from(stage.querySelectorAll<HTMLElement>('section.upload-docx'))
       if (!pages.length) throw new Error('Word 文件中没有可显示的正文页面')
       // 本地只读预览不打开文档内链接，也不保留任何外部图片地址。
       stage.querySelectorAll('a').forEach(link => link.removeAttribute('href'))
-      stage.querySelectorAll('img').forEach(image => {
-        if (!image.src.startsWith('data:')) image.removeAttribute('src')
-      })
       // docx-preview 0.4.1 把 Word 横排 lrTb 映射成 vertical-lr，导致表格横向溢出。
       // 真正的竖排 tbRl、btLr 使用 vertical-rl，保持不变。
       stage.querySelectorAll('td').forEach(cell => {
         if (cell.style.writingMode === 'vertical-lr') cell.style.writingMode = 'horizontal-tb'
       })
+      wordImages = images
+      pages.forEach(page => { page.style.display = 'none' })
       wordPages = pages
       wordText = pages.map(page => page.textContent || '')
       pageCount.value = pages.length
       await nextTick()
       if (current !== sequence) return
       wordContainer.value!.replaceChildren(...Array.from(stage.childNodes))
-      showWordPage()
-      fitWord()
       ready.value = true
-      busy.value = false
+      await showWordPage()
       return
     }
     if (kind.value === 'text') {
@@ -465,11 +527,25 @@ watch(() => props.file, async (file) => {
     if (current === sequence) fail(cause)
   }
 }, { immediate: true })
+let wordPreload: number | undefined
 onMounted(() => {
+  if (window.requestIdleCallback) {
+    wordPreload = window.requestIdleCallback(() => {
+      if (document.visibilityState === 'visible' && !props.file) {
+        void import('docx-preview').catch(cause => console.error('Word 预览引擎预加载失败', cause))
+      }
+    })
+  }
   observer = new ResizeObserver(() => { if (ready.value && fit) fitWidth() })
   if (viewport.value) observer.observe(viewport.value)
 })
-onBeforeUnmount(() => { sequence++; searchSequence++; observer?.disconnect(); release() })
+onBeforeUnmount(() => {
+  if (wordPreload !== undefined) window.cancelIdleCallback(wordPreload)
+  sequence++
+  searchSequence++
+  observer?.disconnect()
+  release()
+})
 </script>
 
 <style scoped>

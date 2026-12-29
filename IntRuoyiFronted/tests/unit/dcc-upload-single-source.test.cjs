@@ -176,3 +176,23 @@ test('removal clears only file preview state after ticket cleanup succeeds', asy
   assert.equal(c.formData.remark, 'keep remark')
   assert.equal(c.formData.fileName, first.name)
 })
+
+test('main file upload starts loading viewer code before the temporary ticket is ready', async () => {
+  const { watch, nextTick } = require('vue')
+  const listener = ast.statements.find(node => node.getText(ast).startsWith('watch(uploadPreviewLoading,'))
+  assert.ok(listener)
+  const loading = ref(false)
+  let loads = 0
+  const stop = vm.runInNewContext(ts.transpileModule(listener.getText(ast), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText, { watch, uploadPreviewLoading: loading, loadPreviewViewer: async () => { loads++ } })
+  try {
+    assert.equal(loads, 0)
+    loading.value = true
+    await nextTick()
+    assert.equal(loads, 1)
+    loading.value = false
+    await nextTick()
+    assert.equal(loads, 1)
+  } finally { stop() }
+})

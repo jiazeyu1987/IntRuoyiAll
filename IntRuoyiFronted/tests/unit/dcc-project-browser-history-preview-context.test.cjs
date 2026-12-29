@@ -22,6 +22,7 @@ test('project and library preview navigates in the current app and preserves exa
     route: { fullPath: '/dcc/controlled-file/browser?projectId=910&folderId=920' },
     router: { push: async path => { pushes.push(path) } },
     window: { open: () => { throw new Error('preview must not open another tab') } },
+    startPreviewNavigation: id => assert.equal(id, '9007199254740993'),
     buildControlledFileViewerPath: (...args) => args
   }
   vm.runInNewContext(ts.transpileModule(`${declaration('preview')}\nexports.preview = preview`, {

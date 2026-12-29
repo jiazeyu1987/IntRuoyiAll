@@ -318,7 +318,7 @@ import type { ReferenceUsageSource } from '../relations/DccReferenceUsageDialog.
 import type { DirectoryNode, SelectorSource } from '../relations/DccFileSelector.vue'
 import type { FileCandidate, SelectorQuery } from '../relations/selector-state'
 import { referenceIdentity, type ReferenceRow } from '../relations/project-reference-contract'
-import { buildControlledFileViewerPath, buildControlledFileTraceabilityPath } from '../view/presentation'
+import { buildControlledFileViewerPath, buildControlledFileTraceabilityPath, startPreviewNavigation } from '../view/presentation'
 import { serializeDccBodyReadContext } from '@/api/dcc/controlledFile/bodyReadContext'
 import request from '@/config/axios'
 import { deleteControlledFileFromBrowser, triggerControlledFileVariantDownload } from '@/api/dcc/controlledFile/workflow'
@@ -592,6 +592,7 @@ const traceReference = async (row: ReferenceRow, isCurrent: () => boolean) => {
 }
 const preview = async (row: FileCandidate, bodyReadContext?: string) => {
   if (!row.canPreview) throw new Error('没有该文件正文查看权限')
+  startPreviewNavigation(row.controlledFileId)
   await router.push(
     buildControlledFileViewerPath(
       row.controlledFileId,
@@ -701,8 +702,8 @@ h4 { margin:4px 0 12px; font-size:16px; }
 .project-browser__owner-badge { position:absolute; top:10px; right:10px; max-width:none !important; padding:1px 6px; border:1px solid #c5e2dc; border-radius:9px; background:#e0f1ed; color:#176b62 !important; font-size:11px !important; line-height:16px; white-space:nowrap; }
 .project-browser__folder-actions { display:flex; gap:4px; margin-bottom:12px; }
 .project-browser__grant { width: 100%; margin-bottom: 12px; }
-.project-browser__folder-actions .el-button { flex:1; min-width:0; margin:0; padding:8px 4px; font-size:12px; }
 .project-browser__folder-actions.library-actions { display:grid; grid-template-columns:1fr 1fr; }
+.project-browser__folder-actions .el-button { flex:1; min-width:0; margin:0; padding:8px 4px; font-size:12px; }
 aside > .el-tree { flex:none; min-height:100px; }
 aside :deep(.el-tree-node__content) { height:34px; border-radius:4px; }
 aside :deep(.el-tree-node.is-current > .el-tree-node__content) { background:var(--el-color-primary-light-9); color:var(--el-color-primary); }

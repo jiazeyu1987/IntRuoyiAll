@@ -161,8 +161,8 @@
                 <canvas
                   :ref="(element) => bindCanvasRef(page.pageNumber, element)"
                   class="protected-viewer-canvas"
-                  :height="page.height"
-                  :width="page.width"
+                  height="0"
+                  width="0"
                 ></canvas>
                 <div
                   v-if="watermarkBackground"
@@ -448,6 +448,7 @@ import {
 } from '@/api/common/filePreview'
 import { getDocument, GlobalWorkerOptions } from './vendor/pdf.min.mjs'
 import {
+  beginPreviewTiming,
   buildPreviewWatermarkBackground,
   buildPreviewWatermarkDetail,
   getPreviewWatermarkBadgeLabel,
@@ -1048,6 +1049,7 @@ const goToPdfPage = (pageNumber: number) => {
   pdfCurrentPage.value = pageNumber
   pdfPageInput.value = String(pageNumber)
   frame.scrollTo({ top: pageElement.offsetTop, behavior: 'instant' })
+  schedulePdfPaint()
 }
 
 const handlePdfPageJump = () => {
@@ -1062,14 +1064,10 @@ const handlePdfPageJump = () => {
 const handlePdfScroll = (event: Event) => {
   const frame = viewerFrameRef.value
   if (!frame || event.target !== frame) return
-  for (const page of pageEntries.value) {
-    const element = pdfPageRefMap.get(page.pageNumber)
-    if (element && element.offsetTop + element.offsetHeight > frame.scrollTop + 24) {
-      pdfCurrentPage.value = page.pageNumber
-      pdfPageInput.value = String(page.pageNumber)
-      return
-    }
-  }
+  const page = pdfPageAtOffset(frame.scrollTop + 24)
+  pdfCurrentPage.value = page
+  pdfPageInput.value = String(page)
+  schedulePdfPaint()
 }
 
 const handlePdfSearch = () => {
@@ -1212,6 +1210,8 @@ const destroyPdfArtifacts = async (currentRenderVersion?: number) => {
     return
   }
   clearTimeout(pdfRedrawTimer)
+  pdfPlanVersion++
+  pdfVisibleRange = ''
   const documentToDestroy = pdfDocument.value
   const loadingTaskToDestroy = pdfLoadingTask.value
   // Detach immediately: a newer load must never destroy the same old document twice.
@@ -1292,7 +1292,8 @@ const clonePdfBytesForWorker = (pdfBytes: Uint8Array) => pdfBytes.slice()
 const renderPdfPages = async (
   pdfBytes: Uint8Array,
   currentRenderVersion: number,
-  scale: number
+  scale: number,
+  timing?: ReturnType<typeof beginPreviewTiming>
 ) => {
   const loadingTask = getDocument({
     data: clonePdfBytesForWorker(pdfBytes),
@@ -1309,103 +1310,85 @@ const renderPdfPages = async (
     await loadingTask.destroy?.()
     return
   }
+  timing?.step('parseMs')
   pdfDocument.value = loadedDocument
-  const nextPageEntries: Array<{ pageNumber: number; width: number; height: number }> = []
-  for (let pageNumber = 1; pageNumber <= loadedDocument.numPages; pageNumber += 1) {
-    const page = await loadedDocument.getPage(pageNumber)
-    if (!isCurrentRenderVersion(currentRenderVersion)) {
-      page.cleanup?.()
-      await loadedDocument.destroy?.()
-      return
-    }
-    const viewport = page.getViewport({ scale })
-    nextPageEntries.push({
-      pageNumber,
-      width: viewport.width,
-      height: viewport.height
-    })
-    page.cleanup?.()
-  }
-  pageEntries.value = nextPageEntries
+  // Reserve scroll positions without fetching every page before first paint.
+  const first = await loadedDocument.getPage(1)
+  if (!isCurrentRenderVersion(currentRenderVersion)) return
+  const { width, height } = first.getViewport({ scale })
+  pageEntries.value = Array.from({ length: loadedDocument.numPages }, (_, index) => ({
+    pageNumber: index + 1, width, height
+  }))
   await nextTick()
   if (!isCurrentRenderVersion(currentRenderVersion)) {
     return
   }
   // The frame exists only after pageEntries mounts. Measure it before drawing.
   measurePdfWidth()
+  timing?.step('layoutMs')
   await paintPdfPages(loadedDocument, currentRenderVersion, scale)
 }
 
 const paintPdfPages = (
   loadedDocument: ViewerCanvasDocumentProxy,
   currentRenderVersion: number,
-  scale: number
+  scale: number,
+  pageNumber = 1,
+  isActive: () => boolean = () => true
 ) => {
   const paint = async () => {
+    const pageEntry = pageEntries.value[pageNumber - 1]
     const outputScale = pdfOutputPixelRatio.value
-    for (const pageEntry of pageEntries.value) {
-      if (!isCurrentRenderVersion(currentRenderVersion)) {
-        return
-      }
-      const page = await loadedDocument.getPage(pageEntry.pageNumber)
-      if (!isCurrentRenderVersion(currentRenderVersion)) {
-        page.cleanup?.()
-        return
-      }
-      const canvas = canvasRefMap.get(pageEntry.pageNumber)
-      if (!canvas) {
-        throw new Error(`第 ${pageEntry.pageNumber} 页预览画布未准备好`)
-      }
-      const viewport = page.getViewport({ scale })
-      // Layout/search coordinates stay in page units; pixels match the final display.
-      const renderViewport = page.getViewport({ scale: scale * getPdfScale(pageEntry) * outputScale })
-      const pixelWidth = Math.ceil(renderViewport.width)
-      const pixelHeight = Math.ceil(renderViewport.height)
-      if (canvas.width === pixelWidth && canvas.height === pixelHeight && canvas.dataset.pdfPainted === String(currentRenderVersion)) {
-        page.cleanup?.()
-        continue
-      }
-      if (!pdfTextGeometry.value[pageEntry.pageNumber]) {
-        const content = await page.getTextContent()
-        if (!isCurrentRenderVersion(currentRenderVersion)) return
-        let rawText = ''
-        const boxes: typeof pdfTextGeometry.value[number] = []
-        for (const item of content.items) {
-          if (typeof item.str !== 'string') continue
-          const start = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
-          rawText += item.str
-          const end = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
-          if (item.transform && item.width !== undefined && item.height !== undefined && viewport.convertToViewportRectangle) {
-            const [x, y] = item.transform.slice(4)
-            const rect = viewport.convertToViewportRectangle([x, y, x + item.width, y + item.height])
-            boxes.push({ start, end, left: Math.min(rect[0], rect[2]), top: Math.min(rect[1], rect[3]), width: Math.abs(rect[2] - rect[0]), height: Math.abs(rect[3] - rect[1]) })
-          }
-          if (item.hasEOL) rawText += '\n'
-        }
-        pdfTextGeometry.value = { ...pdfTextGeometry.value, [pageEntry.pageNumber]: boxes }
-      }
-
-      delete canvas.dataset.pdfPainted
-      canvas.width = pixelWidth
-      canvas.height = pixelHeight
-      canvas.style.width = `${viewport.width}px`
-      canvas.style.height = `${viewport.height}px`
-      const context = canvas.getContext('2d', { alpha: false })
-      if (!context) {
-        throw new Error(`第 ${pageEntry.pageNumber} 页无法创建预览画布`)
-      }
-      await page.render({
-        canvasContext: context,
-        viewport: renderViewport
-      }).promise
-      if (!isCurrentRenderVersion(currentRenderVersion)) {
-        page.cleanup?.()
-        return
-      }
-      canvas.dataset.pdfPainted = String(currentRenderVersion)
-      // 正式受控章由文件产物承载；页面仅叠加可追溯的预览水印。
-      page.cleanup?.()
+    if (!isActive() || !isCurrentRenderVersion(currentRenderVersion)) {
+      return
     }
+    const page = await loadedDocument.getPage(pageEntry.pageNumber)
+    if (!isActive() || !isCurrentRenderVersion(currentRenderVersion)) {
+      page.cleanup?.()
+      return
+    }
+    const canvas = canvasRefMap.get(pageEntry.pageNumber)
+    if (!canvas) {
+      throw new Error(`第 ${pageEntry.pageNumber} 页预览画布未准备好`)
+    }
+    const viewport = page.getViewport({ scale })
+    if (pageEntry.width !== viewport.width || pageEntry.height !== viewport.height) {
+      pageEntry.width = viewport.width
+      pageEntry.height = viewport.height
+    }
+    // Layout/search coordinates stay in page units; pixels match the final display.
+    const renderViewport = page.getViewport({ scale: scale * getPdfScale(pageEntry) * outputScale })
+    const pixelWidth = Math.ceil(renderViewport.width)
+    const pixelHeight = Math.ceil(renderViewport.height)
+    if (canvas.width === pixelWidth && canvas.height === pixelHeight && canvas.dataset.pdfPainted === String(currentRenderVersion)) {
+      page.cleanup?.()
+      return
+    }
+    delete canvas.dataset.pdfPainted
+    canvas.width = pixelWidth
+    canvas.height = pixelHeight
+    canvas.style.width = `${viewport.width}px`
+    canvas.style.height = `${viewport.height}px`
+    const context = canvas.getContext('2d', { alpha: false })
+    if (!context) {
+      throw new Error(`第 ${pageEntry.pageNumber} 页无法创建预览画布`)
+    }
+    await page.render({
+      canvasContext: context,
+      viewport: renderViewport
+    }).promise
+    if (!isCurrentRenderVersion(currentRenderVersion)) {
+      page.cleanup?.()
+      return
+    }
+    if (!isActive()) {
+      canvas.width = canvas.height = 0
+      page.cleanup?.()
+      return
+    }
+    canvas.dataset.pdfPainted = String(currentRenderVersion)
+    // 正式受控章由文件产物承载；页面仅叠加可追溯的预览水印。
+    page.cleanup?.()
   }
   // Serialize canvas writes, including resize/zoom requests arriving during a draw.
   const previous = pdfPaintQueue
@@ -1421,22 +1404,131 @@ const paintPdfPages = (
   })()
 }
 
-watch(viewerFrameRef, measurePdfWidth)
-
-watch([pdfAvailableWidth, viewerZoomPercent, viewerRotationDegrees, pdfOutputPixelRatio, loading], () => {
-  clearTimeout(pdfRedrawTimer)
-  if (loading.value || !pdfDocument.value || resolvedPreviewKind.value !== 'PDF') return
+// Search coordinates are needed only for the active hit, never for first paint.
+watch(() => pdfSearchMatches.value[pdfSearchMatchIndex.value]?.pageNumber, async (pageNumber, _, onCleanup) => {
   const document = pdfDocument.value
+  if (!pageNumber || !document || pdfTextGeometry.value[pageNumber]) return
+  const currentRenderVersion = renderVersion.value
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  try {
+    const page = await document.getPage(pageNumber)
+    if (cancelled || !isCurrentRenderVersion(currentRenderVersion)) return
+    const viewport = page.getViewport({ scale: 1 })
+    const content = await page.getTextContent()
+    if (cancelled || !isCurrentRenderVersion(currentRenderVersion)) return
+    let rawText = ''
+    const boxes: typeof pdfTextGeometry.value[number] = []
+    for (const item of content.items) {
+      if (typeof item.str !== 'string') continue
+      const start = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
+      rawText += item.str
+      const end = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
+      if (item.transform && item.width !== undefined && item.height !== undefined && viewport.convertToViewportRectangle) {
+        const [x, y] = item.transform.slice(4)
+        const rect = viewport.convertToViewportRectangle([x, y, x + item.width, y + item.height])
+        boxes.push({ start, end, left: Math.min(rect[0], rect[2]), top: Math.min(rect[1], rect[3]), width: Math.abs(rect[2] - rect[0]), height: Math.abs(rect[3] - rect[1]) })
+      }
+      if (item.hasEOL) rawText += '\n'
+    }
+    pdfTextGeometry.value = { [pageNumber]: boxes }
+  } catch (error) {
+    if (!cancelled && isCurrentRenderVersion(currentRenderVersion)) {
+      pdfSearchError.value = toChineseErrorMessage(resolveViewerErrorMessage(error, 'PDF 搜索高亮失败'))
+    }
+  }
+})
+
+const pdfPageAtOffset = (offset: number) => {
+  let low = 1
+  let high = pageEntries.value.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    const element = pdfPageRefMap.get(mid)
+    if (!element || element.offsetTop + element.offsetHeight > offset) high = mid
+    else low = mid + 1
+  }
+  return low
+}
+
+const pdfPaintOrder = (first: number, last: number, count: number, bytes: number, pixels: number) => {
+  const order: number[] = []
+  for (let n = first; n <= last; n++) order.push(n)
+  // At four bytes per pixel, 32 megapixels is about 122 MiB of canvas storage.
+  const keepAll = count <= 50 && bytes <= 32 * 1024 * 1024 && pixels * count <= 32_000_000
+  const distance = keepAll ? count : 2
+  for (let i = 1; i <= distance; i++) {
+    if (last + i <= count) order.push(last + i)
+    if (first - i >= 1) order.push(first - i)
+  }
+  return order
+}
+
+let pdfPlanVersion = 0
+let pdfVisibleRange = ''
+const schedulePdfPaint = (force = false) => {
+  const document = pdfDocument.value
+  const bytes = currentPdfBytes.value
+  const frame = viewerFrameRef.value
+  if (loading.value || errorMessage.value || !document || !bytes || !frame || !pageEntries.value.length) return
+  const first = pdfPageAtOffset(frame.scrollTop)
+  const last = pdfPageAtOffset(frame.scrollTop + frame.clientHeight)
+  const range = first + '-' + last
+  if (!force && range === pdfVisibleRange) return
+  pdfVisibleRange = range
+  clearTimeout(pdfRedrawTimer)
+  const plan = ++pdfPlanVersion
   const generation = renderVersion.value
+  const current = () => plan === pdfPlanVersion && isCurrentRenderVersion(generation)
+  const draw = async () => {
+    if (!current()) return
+    const entries = pageEntries.value
+    const dimensions = (entry: typeof entries[number]) => {
+      const scale = getPdfScale(entry) * pdfOutputPixelRatio.value
+      return { width: Math.ceil(entry.width * scale), height: Math.ceil(entry.height * scale) }
+    }
+    const pixels = document.numPages <= 50
+      ? Math.max(...entries.map(dimensions).map(size => size.width * size.height)) : 0
+    const order = pdfPaintOrder(first, last, document.numPages, bytes.byteLength, pixels)
+    const keep = new Set(order)
+    for (const [n, canvas] of canvasRefMap) {
+      if (!keep.has(n) && canvas.dataset.pdfPainted) {
+        delete canvas.dataset.pdfPainted
+        canvas.width = canvas.height = 0
+      }
+    }
+    for (const n of order) {
+      if (!current()) return
+      const entry = entries[n - 1]
+      const canvas = canvasRefMap.get(n)
+      const size = dimensions(entry)
+      if (canvas?.dataset.pdfPainted === String(generation) && canvas.width === size.width && canvas.height === size.height) continue
+      const { width, height } = entry
+      await paintPdfPages(document, generation, 1, n, current)
+      if (!current()) return
+      if (width !== entry.width || height !== entry.height) {
+        // Mixed page sizes can change both the visible range and the cache budget.
+        await nextTick()
+        if (current()) schedulePdfPaint(true)
+        return
+      }
+      if (document.numPages > 5 && (n > last || n < first)) {
+        await new Promise<void>(resolve => setTimeout(resolve, 16))
+      }
+    }
+  }
   pdfRedrawTimer = setTimeout(() => {
-    if (!isCurrentRenderVersion(generation)) return
-    void paintPdfPages(document, generation, 1).catch(error => {
+    void draw().catch(error => {
       if (!isCurrentRenderVersion(generation)) return
-      errorMessage.value = toChineseErrorMessage(resolveViewerErrorMessage(error, 'PDF 清晰度更新失败'))
+      errorMessage.value = toChineseErrorMessage(resolveViewerErrorMessage(error, 'PDF 页面绘制失败'))
       clearRegisteredPreview()
     })
-  }, 100)
-})
+  }, 0)
+}
+
+watch(viewerFrameRef, measurePdfWidth)
+watch([pdfAvailableWidth, viewerZoomPercent, viewerRotationDegrees, pdfOutputPixelRatio, loading],
+  () => schedulePdfPaint(true), { flush: 'post' })
 
 const loadPdfTextIndex = async (document: ViewerCanvasDocumentProxy, currentRenderVersion: number) => {
   if (!isCurrentRenderVersion(currentRenderVersion)) return
@@ -1470,12 +1562,16 @@ const loadPreview = async () => {
   resolvedPreviewUnavailableReason.value = props.previewUnavailableReason || ''
   resolvedFileName.value = props.title || ''
   try {
-    previewIdentitySnapshot = resolvedOnlinePreviewSource.value ? readPreviewIdentity() : null
+    const source = resolvedOnlinePreviewSource.value
+    const timing = beginPreviewTiming(source?.type === 'DCC_CONTROLLED_FILE' ? source.controlledFileId : undefined)
+    previewIdentitySnapshot = source ? readPreviewIdentity() : null
     await resetPreviewState(currentRenderVersion)
     if (!isCurrentRenderVersion(currentRenderVersion)) return
     if (resolvedOnlinePreviewSource.value && !props.previewKind) {
       const sourceSnapshot = JSON.parse(JSON.stringify(resolvedOnlinePreviewSource.value)) as OnlineFilePreviewSource
+      timing?.step('setupMs')
       const metadata = await getOnlineFilePreviewMetadata(sourceSnapshot)
+      timing?.step('metadataMs')
       if (!isCurrentRenderVersion(currentRenderVersion)) {
         return
       }
@@ -1504,7 +1600,9 @@ const loadPreview = async () => {
       return
     }
 
+    timing?.step('prepareMs')
     const previewPayload = await resolvePreviewBlob(currentRenderVersion)
+    timing?.step(source ? 'downloadMs' : 'localReadMs')
     if (!previewPayload) {
       return
     }
@@ -1532,14 +1630,16 @@ const loadPreview = async () => {
     }
     const scale = 1
     currentPdfBytes.value = previewPayload.bytes
-    await renderPdfPages(previewPayload.bytes, currentRenderVersion, scale)
+    await renderPdfPages(previewPayload.bytes, currentRenderVersion, scale, timing)
+    if (!isCurrentRenderVersion(currentRenderVersion)) return
+    timing?.finish()
     if (isCurrentRenderVersion(currentRenderVersion) && pageEntries.value.length
       && readingSourceSnapshot.value && resolvedPreviewMetadata.value) {
       emit('pdfOpened', { source: readingSourceSnapshot.value, metadata: { ...resolvedPreviewMetadata.value } })
     }
     markRegisteredPreviewVisible(currentRenderVersion)
     if (isCurrentRenderVersion(currentRenderVersion) && pdfDocument.value) {
-      await loadPdfTextIndex(pdfDocument.value, currentRenderVersion)
+      void loadPdfTextIndex(pdfDocument.value, currentRenderVersion)
     }
   } catch (error) {
     if (isCurrentRenderVersion(currentRenderVersion)) {
@@ -1562,7 +1662,10 @@ const handleWindowKeydown = (event: KeyboardEvent) => {
 onMounted(() => {
   previewUnmounted = false
   if (viewerShellRef.value) {
-    pdfResizeObserver = new ResizeObserver(measurePdfWidth)
+    pdfResizeObserver = new ResizeObserver(() => {
+      measurePdfWidth()
+      schedulePdfPaint()
+    })
     pdfResizeObserver.observe(viewerShellRef.value)
     measurePdfWidth()
   }
@@ -1909,7 +2012,6 @@ watch(
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  transition: width 0.16s ease, height 0.16s ease;
 }
 
 .protected-viewer-page__canvas-viewport > .protected-viewer-transform-stage {
