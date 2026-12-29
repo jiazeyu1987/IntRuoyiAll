@@ -10,6 +10,7 @@ public class DccSignoffAssignmentReqVO {
     @jakarta.validation.constraints.NotEmpty
     private java.util.List<@NotNull @jakarta.validation.constraints.Positive Long> assigneeUserIds;
     @NotBlank private String password;
+    @jakarta.validation.constraints.Size(max = 1000, message = "指派意见不能超过1000个字符")
     private String reason;
     /** Original associations removed by this signed assignment; earlier evidence remains immutable. */
     private java.util.List<@NotNull @jakarta.validation.constraints.Positive Long> removedRelatedMasterIds;

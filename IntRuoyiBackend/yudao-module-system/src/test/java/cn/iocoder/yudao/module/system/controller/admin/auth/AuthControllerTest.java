@@ -300,7 +300,7 @@ class AuthControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getPermissionInfoHidesPuhuiScheduleMenuWhenUserLacksPuhuiScheduleAdminRole() {
+    void getPermissionInfoExcludesRetiredPuhuiScheduleForScheduler() {
         Long loginUserId = 100L;
         AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("aoteman");
         RoleDO schedulerRole = randomPojo(RoleDO.class)
@@ -330,11 +330,12 @@ class AuthControllerTest extends BaseMockitoUnitTest {
 
             assertFalse(respVO.getPermissions().contains("mes:pro-puhui-schedule:query"));
             assertFalse(containsMenuPath(respVO.getMenus(), "/mes/pro/puhui-schedule"));
+            assertTrue(respVO.getPermissions().contains("mes:pro-smart-scheduling:query"));
         }
     }
 
     @Test
-    void getPermissionInfoKeepsPuhuiScheduleMenuWhenUserHasPuhuiScheduleAdminRole() {
+    void getPermissionInfoExcludesRetiredPuhuiScheduleEvenForItsFormerAdmin() {
         Long loginUserId = 100L;
         AdminUserDO user = randomPojo(AdminUserDO.class).setId(loginUserId).setUsername("admin");
         RoleDO puhuiAdminRole = randomPojo(RoleDO.class)
@@ -362,8 +363,8 @@ class AuthControllerTest extends BaseMockitoUnitTest {
 
             AuthPermissionInfoRespVO respVO = authController.getPermissionInfo().getData();
 
-            assertTrue(respVO.getPermissions().contains("mes:pro-puhui-schedule:query"));
-            assertTrue(containsMenuPath(respVO.getMenus(), "/mes/pro/puhui-schedule"));
+            assertFalse(respVO.getPermissions().contains("mes:pro-puhui-schedule:query"));
+            assertFalse(containsMenuPath(respVO.getMenus(), "/mes/pro/puhui-schedule"));
         }
     }
 

@@ -33,7 +33,6 @@ for (const fragment of [
   '/mes/pro/schedule-calendar',
   '/mes/pro/route?tab=schedule-config',
   '/mes/pro/feedback',
-  '/mes/pro/puhui-schedule',
   '/mes/home/index',
   'DANGEROUS_WRITE_TEXT',
   'NON_MUTATING_POST_PATHS',

@@ -1,5 +1,9 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.vo.SignatureGovernanceRecordRespVO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.signature.governance.SignatureGovernanceRecordMapper;
+import cn.iocoder.yudao.module.dcc.signature.service.records.SignatureGovernanceRecordServiceImpl;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
@@ -17,7 +21,6 @@ import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureVer
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureReissueLogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccElectronicSignatureAuthorizationAuditDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccElectronicSignatureAuthorizationDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
@@ -114,6 +117,39 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     private DccElectronicSignatureImageService signatureImageService;
     @Mock private ApprovalAuthorityApi authority;
 
+    @Mock private ElectronicSignatureQueryService signatureQueryService;
+    @Mock private SignatureGovernanceRecordMapper records;
+
+    @org.junit.jupiter.api.BeforeEach
+    void useUnifiedExporter() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "signatureRecords",
+                new SignatureGovernanceRecordServiceImpl(records, signatureImageService, signatureQueryService));
+    }
+
+    private void expectInspection(DccControlledFileSignatureDO signature, String status) {
+        when(signatureQueryService.inspect(signature.getId()))
+                .thenReturn(DccSignatureInspectionFixture.inspection(signature, status, "bpm-pi-8001"));
+    }
+
+    private void expectPdfRecord(DccControlledFileSignatureDO signature, String signer) {
+        var row = new SignatureGovernanceRecordRespVO();
+        row.setGlobalId("UNIFIED-" + signature.getId());
+        row.setSourceTable("system_electronic_signature");
+        row.setSourceRecordId(signature.getId());
+        row.setSourceCode("DCC");
+        row.setSourceLabel("文控");
+        row.setSignerName(signer);
+        row.setSignerUserId(signature.getActorId());
+        row.setSignedAt(signature.getSignedAt());
+        row.setBusinessOccurredAt(signature.getBusinessOccurredAt());
+        row.setComment(signature.getComment());
+        row.setEvidenceHash("hash");
+        row.setSignatureImageId(signature.getSignatureImageId());
+        row.setSignatureImageFileId(signature.getSignatureImageFileId());
+        row.setSignatureImageSha256(signature.getSignatureImageSha256());
+        when(records.selectSignatureRecordByGlobalId(row.getGlobalId())).thenReturn(row);
+    }
+
     @InjectMocks
     private DccElectronicSignatureManagementServiceImpl service;
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
@@ -141,6 +177,9 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .controlledCopyHash("1f8c22ee44aa")
                 .evidenceHash("6f2c91ab03d4aabb")
                 .evidenceStatus("VALID")
+                .actorNicknameSnapshot("签署时姓名")
+                .fileNumberSnapshot("DCC-ORIGINAL")
+                .businessOccurredAt(LocalDateTime.of(2026, 5, 15, 18, 0))
                 .signedAt(LocalDateTime.of(2026, 5, 16, 19, 50, 0))
                 .build();
         when(signatureMapper.selectPage(any(DccElectronicSignaturePageReqVO.class)))
@@ -170,11 +209,17 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         when(controlledFileQueryService.canReadDetail(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true, false);
         PageResult<DccElectronicSignatureRespVO> result = service.getSignaturePage(reqVO);
         assertTrue(result.getList().get(0).getCanReadDetail());
-        assertFalse(service.getSignaturePage(reqVO).getList().get(0).getCanReadDetail());
+        assertFalse(result.getList().get(0).getControlledFileDeleted());
+        var unreadable = service.getSignaturePage(reqVO).getList().get(0);
+        assertFalse(unreadable.getCanReadDetail());
+        assertFalse(unreadable.getControlledFileDeleted());
 
         assertEquals(1L, result.getTotal());
         assertEquals("受控文件A", result.getList().get(0).getControlledFileTitle());
         assertEquals("DCC-001", result.getList().get(0).getControlledFileNumber());
+        assertEquals("DCC-ORIGINAL", result.getList().get(0).getFileNumber());
+        assertEquals("签署时姓名", result.getList().get(0).getSignerName());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 18, 0), result.getList().get(0).getBusinessOccurredAt());
         assertEquals("auditor", result.getList().get(0).getActorUsername());
         assertEquals("审核员", result.getList().get(0).getActorNickname());
         assertEquals(900L, result.getList().get(0).getRevisionId());
@@ -647,6 +692,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         String canonicalPayload = canonicalPayload(file);
         DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
         TenantContextHolder.setTenantId(1L);
@@ -673,6 +719,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
         signature.setActorRoleNamesSnapshot(null);
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
         TenantContextHolder.setTenantId(1L);
@@ -706,6 +753,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 hmacSha256Hex("secret", canonicalPayload(file)));
         signature.setSourceFileId(7001L);
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(fileService.getFile(7001L)).thenReturn(FileDO.builder()
                 .id(7001L).configId(7L).path("dcc/source/900.docx").build());
@@ -725,11 +773,25 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void rejectsCompletionTimeDifferentFromTheUnifiedRecord() {
+        var signature = completeSignature("a".repeat(64));
+        when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
+        when(controlledFileMapper.selectById(900L)).thenReturn(signedFile());
+        signature.setBusinessOccurredAt(signature.getSignedAt().minusDays(1));
+        var evidence = service.verifySignatureEvidence(1001L);
+        assertEquals("INVALID", evidence.getVerificationStatus());
+        assertEquals("UNIFIED_SIGNATURE_INVALID", evidence.getVerificationReason());
+    }
+
+    @Test
     void getSignatureEvidenceDetail_returnsCanonicalPayloadAndVerificationStatus() throws Exception {
         when(signatureEvidenceProperties.getHmacSecret()).thenReturn("secret");
         DccControlledFileDO file = signedFile();
         String canonicalPayload = canonicalPayload(file);
-        when(signatureMapper.selectById(1001L)).thenReturn(completeSignature(hmacSha256Hex("secret", canonicalPayload)));
+        var signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
+        when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
         TenantContextHolder.setTenantId(1L);
@@ -741,6 +803,8 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         }
 
         assertEquals(1001L, result.getSignatureId());
+        assertFalse(result.getControlledFileDeleted());
+        assertNull(result.getSealedSignatureVerification());
         assertEquals(canonicalPayload, result.getCanonicalPayload());
         assertEquals("VALID", result.getVerificationStatus());
         assertEquals(List.of("payloadVersion", "hashAlgorithm", "keyVersion", "tenantId", "controlledFileId",
@@ -753,6 +817,85 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getSignatureEvidenceDetail_deletedFileKeepsSnapshotsAndRealSignatureDiagnostics() {
+        var signature = completeSignature("a".repeat(64));
+        signature.setSourceFileId(7001L);
+        signature.setControlledCopyFileId(7002L);
+        signature.setControlledCopyHash("b".repeat(64));
+        when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectPdfRecord(signature, "审核员");
+
+        for (String signatureStatus : List.of("VALID", "MISMATCH", "INCOMPLETE")) {
+            expectInspection(signature, signatureStatus);
+            var result = service.getSignatureEvidenceDetail(1001L);
+
+            assertTrue(result.getControlledFileDeleted());
+            assertFalse(result.getCanReadDetail());
+            assertEquals(1001L, result.getSignatureId());
+            assertEquals("DCC-SOP-001", result.getFileNumberSnapshot());
+            assertEquals("审核员", result.getActorNicknameSnapshot());
+            assertEquals(signature.getSourceFileHash(), result.getSourceFileHash());
+            assertEquals(signature.getControlledCopyHash(), result.getControlledCopyHash());
+            assertNull(result.getSourceObjectKey());
+            assertNull(result.getControlledCopyObjectKey());
+            assertEquals(signature.getEvidenceHash(), result.getEvidenceHash());
+            assertEquals("SOURCE_FILE_DELETED", result.getVerificationStatus());
+            assertEquals("SOURCE_FILE_DELETED", result.getVerificationReason());
+            assertNull(result.getCanonicalPayload());
+            assertNull(result.getCanonicalPayloadFieldOrder());
+            assertEquals(signatureStatus, result.getSealedSignatureVerification().verificationStatus());
+            assertEquals(1001L, result.getSealedSignatureVerification().signatureId());
+            assertEquals("LOCAL_DIGEST_TIME_AND_CREATION_AUDIT",
+                    result.getSealedSignatureVerification().verificationScope());
+            String json = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(result);
+            assertFalse(json.contains("canonicalContentJson"));
+            assertFalse(json.contains("sourceTable"));
+        }
+        org.mockito.Mockito.verifyNoInteractions(signatureBindingService, controlledFileQueryService, fileService);
+    }
+
+    @Test
+    void getSignatureEvidenceDetail_requiresAnAccessibleDccSignatureBeforeReadingSealedEvidence() {
+        assertServiceException(() -> service.getSignatureEvidenceDetail(1001L),
+                CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        org.mockito.Mockito.verifyNoInteractions(controlledFileMapper, records, signatureQueryService);
+    }
+
+    @Test
+    void verifySignatureEvidence_deletedFileStillCannotVerifyTheFileChain() {
+        when(signatureMapper.selectById(1001L)).thenReturn(completeSignature("a".repeat(64)));
+        assertServiceException(() -> service.verifySignatureEvidence(1001L),
+                cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS);
+        org.mockito.Mockito.verifyNoInteractions(records, signatureQueryService, signatureBindingService);
+    }
+
+    @Test
+    void getSignaturePage_marksMissingFileSeparatelyFromReadPermission() {
+        var reqVO = new DccElectronicSignaturePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        var signature = completeSignature("a".repeat(64));
+        signature.setSourceFileId(7001L);
+        signature.setControlledCopyFileId(7002L);
+        signature.setControlledCopyHash("b".repeat(64));
+        when(signatureMapper.selectPage(any(DccElectronicSignaturePageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(signature), 1L));
+        when(controlledFileMapper.selectBatchIds(Set.of(900L))).thenReturn(List.of());
+        when(adminUserService.getUserList(Set.of(101L))).thenReturn(List.of());
+
+        var result = service.getSignaturePage(reqVO).getList().get(0);
+
+        assertTrue(result.getControlledFileDeleted());
+        assertFalse(result.getCanReadDetail());
+        assertEquals("DCC-SOP-001", result.getFileNumberSnapshot());
+        assertEquals(signature.getSourceFileHash(), result.getSourceFileHash());
+        assertEquals(signature.getControlledCopyHash(), result.getControlledCopyHash());
+        assertNull(result.getSourceObjectKey());
+        assertNull(result.getControlledCopyObjectKey());
+        org.mockito.Mockito.verifyNoInteractions(controlledFileQueryService, signatureBindingService, fileService);
+    }
+
+    @Test
     void getSignatureEvidenceDetail_normalizesAdditionalActionsInCanonicalPayload() throws Exception {
         when(signatureEvidenceProperties.getHmacSecret()).thenReturn("secret");
         DccControlledFileDO file = signedFile();
@@ -761,6 +904,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 hmacSha256Hex("secret", canonicalPayload));
         signature.setMeaningCode("MATRIX_REVIEW_ADD_SIGN");
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
         TenantContextHolder.setTenantId(1L);
@@ -785,6 +929,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         signature.setActorDeptIdSnapshot(null);
         signature.setActorDeptNameSnapshot(null);
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
         TenantContextHolder.setTenantId(1L);
@@ -809,6 +954,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         signature.setActorDeptIdSnapshot(null);
         signature.setActorDeptNameSnapshot(null);
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        expectInspection(signature, "VALID");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
         TenantContextHolder.setTenantId(1L);
@@ -1108,6 +1254,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .evidenceStatus("INVALID")
                 .signedAt(LocalDateTime.of(2026, 5, 26, 14, 32, 18))
                 .build()));
+        expectInspection(DccControlledFileSignatureDO.builder().id(1001L).controlledFileId(900L).build(), "MISMATCH");
 
         DccControlledFileSignatureExportSummaryRespVO result = service.getSignatureExportSummary(900L);
 
@@ -1123,6 +1270,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         DccControlledFileSignatureDO signature = completeSignature("tampered-hmac");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
 
         TenantContextHolder.setTenantId(1L);
         DccControlledFileSignatureExportSummaryRespVO result;
@@ -1144,6 +1292,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload(file)));
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
         when(signatureBindingService.verifyPublishedCopyBinding(signature, file)).thenReturn(
                 DccControlledFileSignatureBindingVerification.invalid("CONTROLLED_COPY_HASH_MISMATCH",
                         DccControlledFileSignatureBindingDO.builder()
@@ -1175,6 +1324,8 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
+        expectPdfRecord(signature, signature.getActorNicknameSnapshot());
 
         TenantContextHolder.setTenantId(1L);
         DccSignatureEvidenceExportArtifact artifact;
@@ -1193,12 +1344,11 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         try (PDDocument document = PDDocument.load(new ByteArrayInputStream(artifact.bytes()))) {
             pdfText = new PDFTextStripper().getText(document);
         }
-        assertTrue(pdfText.contains("本系统认证并可校验"));
-        assertTrue(pdfText.contains("签名 ID: 1001"));
-        assertTrue(pdfText.contains("文件编号: DCC-SOP-001"));
-        assertTrue(pdfText.contains("版本: A.1"));
-        assertTrue(pdfText.contains("证据哈希: " + signature.getEvidenceHash()));
-        assertTrue(pdfText.contains("校验状态: VALID"));
+        assertTrue(pdfText.contains("签名编号：UNIFIED-1001"));
+        assertTrue(pdfText.contains("文件编号：DCC-SOP-001"));
+        assertTrue(pdfText.contains("版本：A.1"));
+        assertTrue(pdfText.contains("文控证据哈希：" + signature.getEvidenceHash()));
+        assertTrue(pdfText.contains("文控校验状态：VALID"));
         assertFalse(pdfText.contains("DocuSign"));
         assertFalse(pdfText.contains("外部 CA"));
     }
@@ -1224,6 +1374,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
         when(signatureBindingService.verifyPublishedCopyBinding(signature, file))
                 .thenReturn(DccControlledFileSignatureBindingVerification.bound(binding));
 
@@ -1252,6 +1403,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 hmacSha256Hex("secret", canonicalPayload(file)));
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
 
         assertServiceException(() -> service.migratePublishedCopyBindings(900L, 9L, "REQ-2"),
                 CONTROLLED_FILE_SIGNATURE_BINDING_MIGRATION_BLOCKED,
@@ -1276,6 +1428,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .bindingEventKey("historical:900:REQ-3").boundAt(LocalDateTime.of(2026, 8, 13, 16, 0)).build();
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
         when(signatureBindingService.verifyPublishedCopyBinding(signature, file))
                 .thenReturn(DccControlledFileSignatureBindingVerification.bound(binding));
 
@@ -1289,138 +1442,22 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void reissuePublishedSignatureEvidence_resealsHmacWithAuditThenBindsPublishedCopy() throws Exception {
-        when(signatureEvidenceProperties.getKeyVersion()).thenReturn("kv2");
-        when(signatureEvidenceProperties.getHmacSecret()).thenReturn("new-secret");
-        DccControlledFileDO file = signedFile();
-        file.setStatus("ACTIVE");
-        file.setPublishedFileId(800L);
-        String beforeEvidenceHash = hmacSha256Hex("wrong-secret", canonicalPayload(file));
-        DccControlledFileSignatureDO signature = completeSignature(beforeEvidenceHash);
-        DccControlledFileSignatureBindingDO binding = DccControlledFileSignatureBindingDO.builder()
-                .signatureId(1001L)
-                .controlledFileId(900L)
-                .originalEvidenceHash(hmacSha256Hex("new-secret", canonicalPayloadWithKeyVersion(file, "kv2")))
-                .controlledCopyFileId(800L)
-                .controlledCopyObjectKey("dcc/controlled-copy/DCC-SOP-001-A.1.pdf")
-                .controlledCopySha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-                .bindingEventKey("reissue:900:REQ-REISSUE-1")
-                .boundAt(LocalDateTime.of(2026, 8, 14, 10, 0))
-                .build();
-        when(controlledFileMapper.selectById(900L)).thenReturn(file);
-        when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
-        when(signatureMapper.updateById(any(DccControlledFileSignatureDO.class))).thenReturn(1);
-        when(signatureReissueLogMapper.insert(any(DccControlledFileSignatureReissueLogDO.class))).thenReturn(1);
-        when(signatureBindingService.verifyPublishedCopyBinding(signature, file))
-                .thenReturn(DccControlledFileSignatureBindingVerification.bound(binding));
-
-        TenantContextHolder.setTenantId(1L);
-        DccControlledFileSignatureExportSummaryRespVO result;
-        try {
-            result = service.reissuePublishedSignatureEvidence(900L, 9L, "REQ-REISSUE-1",
-                    "旧密钥不可恢复，业务批准重新封存");
-        } finally {
-            TenantContextHolder.clear();
-        }
-
-        assertTrue(result.getAllRequiredEvidenceValid());
-        assertEquals("kv2", signature.getEvidenceKeyVersion());
-        assertEquals(hmacSha256Hex("new-secret", canonicalPayloadWithKeyVersion(file, "kv2")),
-                signature.getEvidenceHash());
-        ArgumentCaptor<DccControlledFileSignatureDO> updateCaptor =
-                ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
-        verify(signatureMapper).updateById(updateCaptor.capture());
-        assertEquals("kv2", updateCaptor.getValue().getEvidenceKeyVersion());
-        assertEquals("VALID", updateCaptor.getValue().getEvidenceStatus());
-        ArgumentCaptor<DccControlledFileSignatureReissueLogDO> logCaptor =
-                ArgumentCaptor.forClass(DccControlledFileSignatureReissueLogDO.class);
-        verify(signatureReissueLogMapper).insert(logCaptor.capture());
-        assertEquals("kv1", logCaptor.getValue().getBeforeEvidenceKeyVersion());
-        assertEquals("kv2", logCaptor.getValue().getAfterEvidenceKeyVersion());
-        assertEquals("REQ-REISSUE-1", logCaptor.getValue().getRequestId());
-        assertEquals("旧密钥不可恢复，业务批准重新封存", logCaptor.getValue().getReason());
-        verify(signatureBindingService, never()).bindPublishedCopy(file, 800L, 9L,
-                "reissue:900:REQ-REISSUE-1");
-        verify(signatureBindingService).bindPublishedCopyAfterEvidenceReissue(file, 800L, 9L,
-                "reissue:900:REQ-REISSUE-1", Map.of(1001L, beforeEvidenceHash));
-    }
-
-    @Test
-    void reissuePublishedSignatureEvidence_resealsAuditedEvidenceBindingMismatch() throws Exception {
-        when(signatureEvidenceProperties.getKeyVersion()).thenReturn("kv2");
-        when(signatureEvidenceProperties.getHmacSecret()).thenReturn("new-secret");
-        when(signatureEvidenceProperties.getVerificationKeys()).thenReturn(Map.of("kv1", "historical-secret"));
-        DccControlledFileDO file = signedFile();
-        file.setStatus("ACTIVE");
-        file.setPublishedFileId(800L);
-        String currentEvidenceHash = hmacSha256Hex("historical-secret", canonicalPayload(file));
-        String boundEvidenceHash = "evidence-before-previous-reissue";
-        DccControlledFileSignatureDO signature = completeSignature(currentEvidenceHash);
-        DccControlledFileSignatureBindingDO previousBinding = DccControlledFileSignatureBindingDO.builder()
-                .signatureId(1001L)
-                .controlledFileId(900L)
-                .originalEvidenceHash(boundEvidenceHash)
-                .controlledCopyFileId(800L)
-                .controlledCopyObjectKey("dcc/controlled-copy/DCC-SOP-001-A.1.pdf")
-                .controlledCopySha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-                .build();
-        DccControlledFileSignatureBindingDO updatedBinding = DccControlledFileSignatureBindingDO.builder()
-                .signatureId(1001L)
-                .controlledFileId(900L)
-                .originalEvidenceHash(hmacSha256Hex("new-secret", canonicalPayloadWithKeyVersion(file, "kv2")))
-                .controlledCopyFileId(800L)
-                .controlledCopyObjectKey("dcc/controlled-copy/DCC-SOP-001-A.1.pdf")
-                .controlledCopySha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-                .build();
-        when(controlledFileMapper.selectById(900L)).thenReturn(file);
-        when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
-        when(signatureMapper.updateById(any(DccControlledFileSignatureDO.class))).thenReturn(1);
-        when(signatureReissueLogMapper.insert(any(DccControlledFileSignatureReissueLogDO.class))).thenReturn(1);
-        when(signatureReissueLogMapper.selectCount(any())).thenReturn(1L);
-        when(signatureBindingService.verifyPublishedCopyBinding(signature, file))
-                .thenReturn(DccControlledFileSignatureBindingVerification.invalid(
-                                "CONTROLLED_COPY_BINDING_EVIDENCE_MISMATCH", previousBinding),
-                        DccControlledFileSignatureBindingVerification.bound(updatedBinding));
-
-        TenantContextHolder.setTenantId(1L);
-        DccControlledFileSignatureExportSummaryRespVO result;
-        try {
-            result = service.reissuePublishedSignatureEvidence(900L, 9L, "REQ-REISSUE-CHAIN-1",
-                    "历史部分重新封存已获批准，补齐受控副本绑定");
-        } finally {
-            TenantContextHolder.clear();
-        }
-
-        assertTrue(result.getAllRequiredEvidenceValid());
-        assertEquals("kv2", signature.getEvidenceKeyVersion());
-        ArgumentCaptor<DccControlledFileSignatureReissueLogDO> logCaptor =
-                ArgumentCaptor.forClass(DccControlledFileSignatureReissueLogDO.class);
-        verify(signatureReissueLogMapper).insert(logCaptor.capture());
-        assertEquals(currentEvidenceHash, logCaptor.getValue().getBeforeEvidenceHash());
-        verify(signatureBindingService).bindPublishedCopyAfterEvidenceReissue(file, 800L, 9L,
-                "reissue:900:REQ-REISSUE-CHAIN-1", Map.of(1001L, boundEvidenceHash));
-    }
-
-    @Test
-    void reissuePublishedSignatureEvidence_rejectsNonHmacEvidenceFailure() throws Exception {
-        when(signatureEvidenceProperties.getKeyVersion()).thenReturn("kv2");
-        when(signatureEvidenceProperties.getHmacSecret()).thenReturn("new-secret");
-        DccControlledFileDO file = signedFile();
-        file.setStatus("ACTIVE");
-        file.setPublishedFileId(800L);
-        DccControlledFileSignatureDO signature = completeSignature(
-                hmacSha256Hex("wrong-secret", canonicalPayload(file)));
-        signature.setEvidencePayloadVersion("unsupported");
-        when(controlledFileMapper.selectById(900L)).thenReturn(file);
-        when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
-
+    void reissueNeverChangesSealedSignatureOrItsBinding() {
+        when(controlledFileMapper.selectById(900L)).thenReturn(signedFile());
         assertServiceException(() -> service.reissuePublishedSignatureEvidence(900L, 9L,
-                        "REQ-REISSUE-2", "旧密钥不可恢复，业务批准重新封存"),
-                CONTROLLED_FILE_SIGNATURE_BINDING_MIGRATION_BLOCKED,
-                "签名 1001 不可重新封存：EVIDENCE_PAYLOAD_VERSION_UNSUPPORTED");
-        verify(signatureMapper, never()).updateById(any(DccControlledFileSignatureDO.class));
-        verify(signatureBindingService, never()).bindPublishedCopy(
-                any(DccControlledFileDO.class), any(Long.class), any(Long.class), any(String.class));
+                "REQ-REISSUE", "申请更正"), CONTROLLED_FILE_SIGNATURE_BINDING_MIGRATION_BLOCKED,
+                "统一电子签名已封存，不能修改原签名证据。如需更正，请重新履行业务签署流程。");
+        org.mockito.Mockito.verifyNoInteractions(signatureMapper, signatureBindingService, signatureReissueLogMapper);
+    }
+
+    @Test
+    void mismatchedUnifiedSignatureBlocksExportBeforeCopyAndPdfProcessing() {
+        var signature = completeSignature("untrusted");
+        when(controlledFileMapper.selectById(900L)).thenReturn(signedFile());
+        when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "MISMATCH");
+        assertServiceException(() -> service.exportSignatureEvidence(900L), CONTROLLED_FILE_SIGNATURE_EXPORT_BLOCKED);
+        org.mockito.Mockito.verifyNoInteractions(signatureBindingService, records);
     }
 
     @Test
@@ -1440,6 +1477,8 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
+        expectPdfRecord(signature, signature.getActorNicknameSnapshot());
         when(signatureBindingService.verifyPublishedCopyBinding(signature, file))
                 .thenReturn(DccControlledFileSignatureBindingVerification.bound(binding));
 
@@ -1473,6 +1512,8 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(signatures);
         for (DccControlledFileSignatureDO signature : signatures) {
+            expectInspection(signature, "VALID");
+            expectPdfRecord(signature, signature.getActorNicknameSnapshot());
             DccControlledFileSignatureBindingDO binding = DccControlledFileSignatureBindingDO.builder()
                     .signatureId(signature.getId())
                     .controlledFileId(900L)
@@ -1500,13 +1541,13 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
             pdfText = new PDFTextStripper().getText(document);
         }
         assertEquals("application/pdf", artifact.contentType());
-        assertTrue(pdfText.contains("Signer Events / 签名事件 4"));
+        for (long id = 1001; id <= 1004; id++) assertTrue(pdfText.contains("签名编号：UNIFIED-" + id));
         assertTrue(pdfText.contains("王露雯"));
         assertTrue(pdfText.contains("cd91b32d9b00"));
     }
 
     @Test
-    void exportSignatureEvidence_marksUndecodableHistoricalImageInsteadOfBlockingArchive() throws Exception {
+    void exportSignatureEvidence_rejectsUnreadableCapturedImage() throws Exception {
         when(signatureEvidenceProperties.getHmacSecret()).thenReturn("secret");
         DccControlledFileDO file = signedFile();
         file.setPublishedFileId(800L);
@@ -1524,6 +1565,8 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
+        expectPdfRecord(signature, signature.getActorNicknameSnapshot());
         when(signatureBindingService.verifyPublishedCopyBinding(signature, file))
                 .thenReturn(DccControlledFileSignatureBindingVerification.bound(binding));
         when(signatureImageService.verifySignatureSnapshot(signature))
@@ -1539,22 +1582,13 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                         .content(corruptPng)
                         .build());
 
+        when(signatureImageService.verifySignatureSnapshot(any(DccElectronicSignatureImageSnapshot.class)))
+                .thenReturn(DccElectronicSignatureImageSnapshot.builder().imageId(501L).fileId(1501L)
+                        .sha256("image-sha256").content(corruptPng).verifiedStatus("VALID").build());
         TenantContextHolder.setTenantId(1L);
-        DccSignatureEvidenceExportArtifact artifact;
-        try {
-            artifact = service.exportSignatureEvidence(900L);
-        } finally {
-            TenantContextHolder.clear();
-        }
-
-        String pdfText;
-        try (PDDocument document = PDDocument.load(new ByteArrayInputStream(artifact.bytes()))) {
-            pdfText = new PDFTextStripper().getText(document);
-        }
-        assertEquals("application/pdf", artifact.contentType());
-        assertTrue(pdfText.contains("历史签名图片不可渲染"));
-        assertTrue(pdfText.contains("image-sha256"));
-        assertTrue(pdfText.contains("dcc/controlled-copy/DCC-SOP-001-A.1.pdf"));
+        var error = org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.exportSignatureEvidence(900L));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.SIGNATURE_GOVERNANCE_RECORD_PDF_EXPORT_FAILED.getCode(), error.getCode());
     }
 
     @Test
@@ -1566,6 +1600,8 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         signature.setActorNicknameSnapshot("??1");
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+        expectInspection(signature, "VALID");
+        expectPdfRecord(signature, "auditor");
 
         TenantContextHolder.setTenantId(1L);
         DccSignatureEvidenceExportArtifact artifact;
@@ -1579,11 +1615,10 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         try (PDDocument document = PDDocument.load(new ByteArrayInputStream(artifact.bytes()))) {
             pdfText = new PDFTextStripper().getText(document);
         }
-        assertTrue(pdfText.contains("签名人: auditor"));
-        assertFalse(pdfText.contains("签名人: ??1"));
-        assertTrue(pdfText.contains("Record Tracking / 记录追踪"));
-        assertTrue(pdfText.contains("System Verification / 系统校验"));
-        assertTrue(pdfText.contains("Signer Events / 签名事件 1"));
+        assertTrue(pdfText.contains("签名人：auditor"));
+        assertFalse(pdfText.contains("签名人：??1"));
+        assertTrue(pdfText.contains("签名审计信息"));
+        assertTrue(pdfText.contains("签名编号：UNIFIED-1001"));
     }
 
     @Test
@@ -1601,6 +1636,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .versionNo("A.1")
                 .evidenceStatus("INVALID")
                 .build()));
+        expectInspection(DccControlledFileSignatureDO.builder().id(1001L).controlledFileId(900L).build(), "MISMATCH");
 
         assertServiceException(() -> service.exportSignatureEvidence(900L),
                 CONTROLLED_FILE_SIGNATURE_EXPORT_BLOCKED);
@@ -1631,6 +1667,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         return DccControlledFileSignatureDO.builder()
                 .id(1001L)
                 .controlledFileId(900L)
+                .fileNumberSnapshot("DCC-SOP-001")
                 .revisionId(900L)
                 .versionNo("A.1")
                 .taskId("bpm-task-9001")

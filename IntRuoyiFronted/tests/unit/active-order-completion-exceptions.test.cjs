@@ -23,7 +23,7 @@ function component(filename, deps) {
   return load(compileScript(descriptor, { id: filename, inlineTemplate: true }).content, deps).default
 }
 const api = get => load(read('api/mes/pro/processpool/teamLeader.ts'), {
-  '@/config/axios': { get }
+  '@/config/axios': { get }, '@/utils/exactJavaLong': load(read('utils/exactJavaLong.ts'))
 }).getTeamLeaderActiveOrderCompletionExceptions
 const formatter = load(read('views/mes/pro/processpool/components/formatCompletionException.ts'))
 const Display = component('ActiveOrderCompletionExceptions', { './formatCompletionException': formatter })
@@ -124,10 +124,10 @@ test('工序提交详情和在制订单详情均不展示或请求完工异常',
     route.name = name
     const app = vue.createSSRApp(Page)
     app.component('ContentWrap', layout)
-    app.component('ElButton', {})
+    app.component('ElButton', (_, { slots }) => vue.h('button', slots.default?.()))
     const html = await renderToString(app)
     assert.deepEqual(calls, [], name)
-    assert.equal(visibleText(html), '订单详情', name)
+    assert.equal(visibleText(html), '订单详情返回', name)
   }
 })
 
@@ -206,6 +206,9 @@ test('损耗待核实与签名错误同时存在时，只展示阻止提交的�
 })
 
 const FormalLoss = component('ActiveOrderFormalLossSummary', {
+  './formalLossSummaryRows': load(read('views/mes/pro/processpool/components/formalLossSummaryRows.ts'), {
+    '@/utils/decimalDisplay': load(read('utils/decimalDisplay.ts'))
+  }),
   '@/components/UnifiedListTemplate/index.vue': {
     props: ['tableKey', 'showQueryForm', 'showColumnSettings'],
     setup(props, { slots }) {
@@ -215,18 +218,22 @@ const FormalLoss = component('ActiveOrderFormalLossSummary', {
     }
   }
 })
+const damaged = { reasonId: 1, reasonCode: 'DAMAGE', reasonName: '破损', quantity: '2.5' }
+const polluted = { reasonId: 2, reasonCode: 'DIRT', reasonName: '污染', quantity: 1 }
 const processes = [
   { routeProcessId: 21, processId: 1, processName: '首次清洗', submissions: [
     { eventId: '9007199254740992', submitterName: '其他填写人', reviewerName: '其他审核人' },
-    { eventId: '9007199254740993', submitterName: '张三', reviewerName: '李四' }
+    { eventId: '9007199254740993', submitterName: '张三', reviewerName: '李四',
+      materials: [], productLossQuantityUnit: '支', originalLossQuantity: '3.5', lossDetails: [damaged, polluted] }
   ] },
   { routeProcessId: 22, processId: 1, processName: '再次清洗', submissions: [
-    { eventId: 42, submitterName: '王五', reviewerName: '赵六' }
+    { eventId: 42, submitterName: '王五', reviewerName: '赵六',
+      materials: [], productLossQuantityUnit: '支', originalLossQuantity: '2.5', lossDetails: [damaged] }
   ] }
 ]
 const lossSource = {
   routeProcessId: '21', processId: '1', eventId: '9007199254740993', lossQuantity: '2.5',
-  lossDetails: [{ reasonId: 1, reasonName: '破损', quantity: '2.5' }]
+  lossDetails: [damaged]
 }
 
 const lossTag = read('views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue')
@@ -237,16 +244,17 @@ async function renderLoss(summary) {
     components: { ActiveOrderFormalLossSummary: FormalLoss },
     setup: () => ({ detail: { formalLossSummary: summary, processes } })
   })
+  app.component('ElAlert', props => vue.h('aside', props.title))
   app.component('ElTableColumn', {})
   app.component('ElTable', {
     props: ['data', 'emptyText'],
     setup(props, { slots }) {
       return () => {
-        const columns = slots.default().map(column => column.props)
+        const columns = slots.default()
         return vue.h('table', [
-          vue.h('thead', columns.map(column => vue.h('th', column.label))),
+          vue.h('thead', columns.map(column => vue.h('th', column.props.label))),
           vue.h('tbody', props.data.length
-            ? props.data.map(row => vue.h('tr', columns.map(column => vue.h('td', row[column.prop]))))
+            ? props.data.map(row => vue.h('tr', columns.map(column => vue.h('td', column.children?.default ? column.children.default({ row }) : row[column.props.prop]))))
             : props.emptyText)
         ])
       }
@@ -260,19 +268,19 @@ test('损耗汇总仅显示五列，按正式损耗类型逐行列出，对应�
     status: 'PENDING', lossQuantity: null, blockers: [{ reason: '缺少正式生产反馈' }],
     sources: [
       { ...lossSource, lossQuantity: '3.5', lossDetails: [
-        ...lossSource.lossDetails, { reasonId: 2, reasonName: '污染', quantity: 1 }
+        ...lossSource.lossDetails, polluted
       ] },
       { ...lossSource, routeProcessId: 22, eventId: '42' }
     ]
   })
-  assert.equal(visibleText(html), '工序损耗类型损耗个数填写人审核人' +
-    '首次清洗破损2.5张三李四首次清洗污染1张三李四再次清洗破损2.5王五赵六')
+  assert.equal(visibleText(html), '工序损耗类型损耗数量填写人审核人' +
+    '首次清洗破损2.5 支张三李四首次清洗污染1 支张三李四再次清洗破损2.5 支王五赵六')
   assert.doesNotMatch(html, /<details|<summary|报工事件|9007199254740993|合计|异常/)
 })
 
 test('损耗汇总找不到对应报工时保留正式明细，不借用其他报工人员', async () => {
   const html = await renderLoss({ status: 'FROZEN', sources: [{ ...lossSource, eventId: '42' }] })
-  assert.match(visibleText(html), /首次清洗破损2.5未记录未记录$/)
+  assert.match(visibleText(html), /首次清洗破损2.5（单位未核实）未记录未记录$/)
 })
 
 test('没有损耗明细时仅显示表格空态，不把历史合计、待核实或无效来源当作损耗行', async () => {
@@ -284,7 +292,7 @@ test('没有损耗明细时仅显示表格空态，不把历史合计、待核�
     [{ status: 'INVALID', sources: [] }, '损耗来源无效'],
     [undefined, '未返回损耗汇总']
   ]) {
-    assert.equal(visibleText(await renderLoss(value)), '工序损耗类型损耗个数填写人审核人' + expected)
+    assert.equal(visibleText(await renderLoss(value)), '工序损耗类型损耗数量填写人审核人' + expected)
   }
 })
 

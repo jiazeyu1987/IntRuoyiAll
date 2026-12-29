@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.infra.framework.runtimecontrol.config;
 
 import lombok.Data;
+import lombok.ToString;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
@@ -34,6 +35,7 @@ public class RuntimeControlProperties implements InitializingBean {
     private BackupOps backupOps = new BackupOps();
     private ReleasePackage releasePackage = new ReleasePackage();
     private ReleaseWorkflow releaseWorkflow = new ReleaseWorkflow();
+    private SpugTestRelease spugTestRelease = new SpugTestRelease();
     private StorageGuard storageGuard = new StorageGuard();
 
     public static RuntimeControlProperties createDefaultForTests(Path stateDir) {
@@ -407,6 +409,17 @@ public class RuntimeControlProperties implements InitializingBean {
             }
         }
 
+        public void validateApprovedApplicationSource() {
+            if (approvedSourceSelectionId == null
+                    || !approvedSourceSelectionId.matches("[a-z0-9][a-z0-9.-]{2,63}")) {
+                throw new IllegalArgumentException("yudao.runtime-control.release-workflow.approved-source-selection-id is invalid");
+            }
+            if (approvedApplicationCommit == null || !approvedApplicationCommit.matches("[0-9a-fA-F]{40}")
+                    || approvedFrontendCommit == null || !approvedFrontendCommit.matches("[0-9a-fA-F]{40}")) {
+                throw new IllegalArgumentException("yudao.runtime-control.release-workflow.approved-application-source is required");
+            }
+        }
+
         private static void validateOptionalCommit(String commit, String name) {
             if (commit != null && !commit.isBlank() && !commit.matches("[0-9a-fA-F]{40}")) {
                 throw new IllegalArgumentException("yudao.runtime-control.release-workflow." + name + " is invalid");
@@ -416,6 +429,27 @@ public class RuntimeControlProperties implements InitializingBean {
         private static void validatePathLikeText(String value, String name) {
             if (value == null || value.isBlank() || value.contains("\n") || value.contains("\r")) {
                 throw new IllegalArgumentException("yudao.runtime-control.release-workflow." + name + " is invalid");
+            }
+        }
+    }
+
+    @Data
+    public static class SpugTestRelease {
+        private String bridgeUrl = "";
+        private String applicationId = "intruoyi";
+        @ToString.Exclude
+        private String serviceKey = "";
+
+        public void validate() {
+            if (bridgeUrl == null || !bridgeUrl.matches("https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9._~/-]*)?")) {
+                throw new IllegalStateException("SPUG_TEST_RELEASE_BRIDGE_URL_INVALID");
+            }
+            if (!"intruoyi".equals(applicationId)) {
+                throw new IllegalStateException("SPUG_TEST_RELEASE_APPLICATION_INVALID");
+            }
+            if (serviceKey == null || serviceKey.startsWith("REPLACE_WITH_")
+                    || !serviceKey.matches("[A-Za-z0-9._~+/=-]{32,512}")) {
+                throw new IllegalStateException("SPUG_TEST_RELEASE_SERVICE_KEY_MISSING");
             }
         }
     }

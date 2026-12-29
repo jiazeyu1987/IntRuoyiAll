@@ -37,7 +37,7 @@ public class MesEdhrRecordChangeOutcomeReader {
         else evidence.requireApproved(event);
         return new MesEdhrApprovalOutcome("COMPLETED", negative ? ApprovalTaskReviewResult.REJECT : ApprovalTaskReviewResult.APPROVE,
                 event.getChangeStatus(), task.getStatus(), negative ? "REJECT" : "APPROVE", event.getChangeType(),
-                negative ? event.getDecisionReason() : null, event.getReasonText(), null, event.getApprovedBy(), event.getApprovedAt(),
+                negative ? event.getDecisionReason() : event.getApprovalComment(), event.getReasonText(), null, event.getApprovedBy(), event.getApprovedAt(),
                 "EXISTING_RECORD_CHANGE_EVENT", event.getId().toString(), event.getApprovedBy());
     }
 

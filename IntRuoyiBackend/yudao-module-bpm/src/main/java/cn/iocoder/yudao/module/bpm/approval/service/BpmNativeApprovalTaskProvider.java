@@ -241,6 +241,12 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
         }
         centerQuery.requireNativeTaskAuthority(taskId,context.getLoginUserId());
         ownershipPolicy.assertGenericMutationAllowed(task, context.getLoginUserId());
+        context.setReason(ApprovalReviewReason.requireBpmValid(context.getResult(), context.getReason()));
+        if (context.getResult() == ApprovalTaskReviewResult.APPROVE && taskService.requiresDetailApproval(task,
+                processInstanceService.getProcessInstance(task.getProcessInstanceId()))) {
+            throw new IllegalArgumentException("当前任务需要填写表单或选择下一审批人，请前往流程详情办理");
+        }
+        context.bindDelegationRound(task);
     }
 
     private void claimRegistrationCertificateTaskIfPermitted(ApprovalTaskReviewContext context, String taskId) {
@@ -358,6 +364,8 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
         RoleRespDTO assigneeRole = resolveRegistrationCertificateAssigneeRole(variables);
         NativeApprovalOwnership ownership = Objects.requireNonNull(ownershipPolicy.inspect(task, loginUserId),
                 "APPROVAL_OWNERSHIP_RESULT_REQUIRED");
+        boolean detailApproval = !ownership.requiresDomainReview()
+                && taskService.requiresDetailApproval(task, processInstance);
         List<String> contextTags = resolveBusinessContextTags(variables);
         if (ownership.navigationBlocker() != null) {
             // Existing display tags are optional; a formal ownership blocker is its own tag.
@@ -395,13 +403,15 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
                 .requiresSignature(Boolean.TRUE)
                 .detailRoute("/bpm/process-instance/detail")
                 .detailQuery(detailQuery)
-                .decisionDetailRoute(ownership.requiresDomainReview() ? ownership.decisionRoute() : resolveDecisionDetailRoute(variables))
-                .decisionDetailQuery(ownership.requiresDomainReview() ? ownership.decisionQuery() : decisionDetailQuery)
+                .decisionDetailRoute(ownership.requiresDomainReview() ? ownership.decisionRoute()
+                        : detailApproval ? "/bpm/process-instance/detail" : resolveDecisionDetailRoute(variables))
+                .decisionDetailQuery(ownership.requiresDomainReview() ? ownership.decisionQuery()
+                        : detailApproval ? detailQuery : decisionDetailQuery)
                 .availableActions(ownership.requiresDomainReview()
                         ? ownership.decisionRoute() == null ? DETAIL_ACTIONS : Set.of("OPEN_DETAIL", "PROCESS_IN_MODULE")
                         : isRegistrationCertificateAccessApproval(variables)
                                 && !centerQuery.hasNativeTaskAuthority(task.getId(), loginUserId)
-                                ? DETAIL_ACTIONS : TODO_ACTIONS)
+                                ? DETAIL_ACTIONS : detailApproval ? Set.of("OPEN_DETAIL", "PROCESS_IN_MODULE") : TODO_ACTIONS)
                 .capabilities(CAPABILITIES)
                 .build(), processInstance.getProcessDefinitionKey());
     }

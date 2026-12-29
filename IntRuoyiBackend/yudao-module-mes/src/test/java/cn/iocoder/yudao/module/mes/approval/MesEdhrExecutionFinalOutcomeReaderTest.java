@@ -257,7 +257,7 @@ class MesEdhrExecutionFinalOutcomeReaderTest {
                 original.keyVersion(), original.policyVersion(), original.verificationStatus(), original.processInstanceId(),
                 original.taskId(), original.nodeCode(), original.nodeOrder(),
                 original.canonicalContentJson().replace("\\n", "\n"), original.beforeContentJson(),
-                original.afterContentJson(), original.fieldDiffJson(), original.actorDisplayName(), original.timeZone()));
+                original.afterContentJson(), original.fieldDiffJson(), original.actorDisplayName(), original.timeZone(), original.businessOccurredAt(), original.evidenceFormatVersion()));
         assertThrows(RuntimeException.class, () -> reader.readAuthorizedTask(task));
     }
 
@@ -317,7 +317,7 @@ class MesEdhrExecutionFinalOutcomeReaderTest {
                 original.authenticationMethod(), original.contentHash(), original.evidenceHash(), original.algorithm(),
                 original.keyVersion(), original.policyVersion(), original.verificationStatus(), original.processInstanceId(),
                 original.taskId(), node, original.nodeOrder(), original.canonicalContentJson(), original.beforeContentJson(),
-                original.afterContentJson(), original.fieldDiffJson(), original.actorDisplayName(), original.timeZone());
+                original.afterContentJson(), original.fieldDiffJson(), original.actorDisplayName(), original.timeZone(), original.businessOccurredAt(), original.evidenceFormatVersion());
     }
 
     private void facts(boolean approve, String opinion) { facts(approve, opinion, true); }

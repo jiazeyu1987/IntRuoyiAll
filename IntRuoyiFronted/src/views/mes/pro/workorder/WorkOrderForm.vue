@@ -193,7 +193,7 @@
           </el-col>
           <el-col :span="8">
             <el-form-item label="计划开工时间">
-              <el-input :model-value="formatDateTimeValue(formData.plannedStartTime, '')" disabled />
+              <el-input :model-value="formatPlannedStartTime(formData.plannedStartTime)" disabled />
             </el-form-item>
           </el-col>
         </el-row>
@@ -264,9 +264,9 @@
 
 <script setup lang="ts">
 import type { FormRules } from 'element-plus'
+import { formatDate, formatDateTimeValue, toDateTimeValue } from '@/utils/formatTime'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { ProWorkOrderApi, ProWorkOrderVO } from '@/api/mes/pro/workorder'
-import { formatDateTimeValue } from '@/utils/formatTime'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import MdItemSelect from '@/views/mes/md/item/components/MdItemSelect.vue'
 import MdClientSelect from '@/views/mes/md/client/components/MdClientSelect.vue'
@@ -280,6 +280,12 @@ import {
   BarcodeBizTypeEnum
 } from '@/views/mes/utils/constants'
 import { BarcodeDetail } from '@/views/mes/wm/barcode/components'
+
+const formatPlannedStartTime = (value: Parameters<typeof toDateTimeValue>[0]) => {
+  if (value === undefined || value === null || value === '') return ''
+  const date = toDateTimeValue(value)
+  return date ? formatDate(date, 'YYYY-MM-DD') : '时间格式异常'
+}
 
 defineOptions({ name: 'WorkOrderForm' })
 const emit = defineEmits(['success'])

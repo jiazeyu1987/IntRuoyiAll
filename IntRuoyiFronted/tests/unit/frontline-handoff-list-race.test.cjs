@@ -5,14 +5,38 @@ for(const mode of ['Production','Pqc']) test(`${mode} superseded order-list resp
  const name=`loadFrontline${mode}ActiveOrders`
  const statement=ast.statements.find(s=>ts.isVariableStatement(s)&&s.declarationList.declarations.some(d=>d.name.getText(ast)===name))
  const code=ts.transpileModule(statement.getText(ast).replace('export ',''),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
- let resolveOld,rejectOld,current=true
- const api={[`getFrontline${mode}ActiveOrders`]:()=>new Promise((resolve,reject)=>{resolveOld=resolve;rejectOld=reject})}
- const load=Function('ProFeedbackApi','resolveFrontlineErrorMessage','pruneFrontlinePqcProcessCache','clearFrontlinePqcSelectionIfUnavailable','isSameFrontlineActiveOrder',code+`;return ${name}`)(api,e=>e.message,()=>{throw Error('stale prune')},()=>{throw Error('stale clear')},()=>false)
- const state={selectedActiveOrder:{activeOrderId:2},activeOrderOptions:[{activeOrderId:2}]}
- const pending=load(state,()=>current);current=false;state.lastError='new error';state.loadingActiveOrders=true
- resolveOld([{activeOrderId:1}]);await pending
- assert.equal(state.selectedActiveOrder.activeOrderId,2);assert.equal(state.activeOrderOptions[0].activeOrderId,2);assert.equal(state.lastError,'new error');assert.equal(state.loadingActiveOrders,true)
- current=true;const failed=load(state,()=>current);current=false;state.lastError='latest error';rejectOld(Error('old failure'));await assert.rejects(failed,/old failure/);assert.equal(state.lastError,'latest error')
+ const requests = []
+ const api = { ['getFrontline' + mode + 'ActiveOrders']: () =>
+   new Promise((resolve, reject) => requests.push({resolve, reject})) }
+ const load=Function('frontlinePqcActiveOrderRequests','ProFeedbackApi','resolveFrontlineErrorMessage','pruneFrontlinePqcProcessCache','clearFrontlinePqcSelectionIfUnavailable','isSameFrontlineActiveOrder',code+`;return ${name}`)(new WeakMap(),api,e=>e.message,()=>{throw Error('stale prune')},()=>{throw Error('stale clear')},()=>false)
+ for (const fails of [false, true]) {
+   const state = {selectedActiveOrder:{activeOrderId:1}, pqcActiveOrderSelectionRequestToken:1}
+   let current = true
+   const pending = load(state, () => current)
+   current = false
+   state.selectedActiveOrder = {activeOrderId:2}
+   state.activeOrderOptions = [state.selectedActiveOrder]
+   state.pqcActiveOrderSelectionRequestToken++
+   const latest = load(state, () => true)
+   assert.equal(requests.length, 2)
+   const [old, next] = requests.splice(0)
+   state.lastError = 'new error'
+   if (fails) {
+     old.reject(Error('old failure'))
+     await assert.rejects(pending, /old failure/)
+   } else {
+     old.resolve([{activeOrderId:1}])
+     await pending
+   }
+   assert.equal(state.selectedActiveOrder.activeOrderId, 2)
+   assert.equal(state.activeOrderOptions[0].activeOrderId, 2)
+   assert.equal(state.lastError, 'new error')
+   assert.equal(state.loadingActiveOrders, true)
+   next.reject(Error('latest failure'))
+   await assert.rejects(latest, /latest failure/)
+   assert.equal(state.lastError, 'latest failure')
+   assert.equal(state.loadingActiveOrders, false)
+ }
 })
 
 for(const failure of [false,true])test(`PQC process stale ${failure?'failure':'success'} preserves new employee selection and loading`,async()=>{

@@ -28,11 +28,23 @@ assertContains(api, '/infra/runtime-control/release-status', 'release status API
 assertContains(api, '/infra/runtime-control/rollback-candidates', 'rollback candidates API')
 assertContains(api, '/infra/runtime-control/restore-candidates', 'restore candidates API')
 
-assertContains(page, "action: 'build-release'", 'build-release button action')
-assertContains(page, "action: 'publish-test'", 'publish-test button action')
-assertContains(page, "action: 'mark-release-tested'", 'mark-tested button action')
-assertContains(page, "action: 'promote-prod'", 'promote-prod button action')
-assertContains(page, '上线已验证发布包', 'production promotion label')
+assertContains(page, '@click="createReleaseWorkflow"', 'build-release button action')
+assertContains(page, 'await RuntimeControlApi.createRuntimeControlReleaseWorkflow(', 'build workflow')
+for (const [state, handler, method, endpoint] of [
+  ['READY', 'publishWorkflowToTest', 'publishRuntimeControlReleaseWorkflowToTest', 'publish-test'],
+  ['TEST_DEPLOYED', 'acceptWorkflowTest', 'acceptRuntimeControlReleaseWorkflowTest', 'test-acceptance'],
+  ['TESTED', 'previewProductionPromotion', 'previewRuntimeControlReleaseWorkflowProduction', 'production-preview']
+]) {
+  const button = page.match(new RegExp(`<el-button v-if="row.state === '${state}'"[^>]*>`))?.[0] || ''
+  assertContains(button, `@click="${handler}(row)"`, `${state} workflow button`)
+  assertContains(page, `await RuntimeControlApi.${method}(`, `${state} API call`)
+  assertContains(api, '${encodeURIComponent(workflowId)}/' + endpoint, `${state} workflow endpoint`)
+}
+assertContains(page, '晋级正式服', 'production promotion label')
+assertContains(page, "productionDialog.confirmText !== 'PROD'", 'production confirmation guard')
+assertContains(page, 'await RuntimeControlApi.authorizeRuntimeControlReleaseWorkflowProduction(', 'production authorization')
+assertContains(page, 'await RuntimeControlApi.promoteRuntimeControlReleaseWorkflowProduction(', 'production promote')
+assertContains(page, 'prodConfirmText: productionDialog.confirmText', 'workflow confirmation payload')
 assertContains(page, 'PROD', 'production confirmation literal')
 assertContains(page, 'prodConfirmText', 'production confirmation payload')
 assertContains(page, 'releaseTag', 'releaseTag payload')

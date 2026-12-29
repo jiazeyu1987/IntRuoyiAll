@@ -5691,6 +5691,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setSignatureMode(signature.getSignatureMode());
                     respVO.setComment(signature.getComment());
                     respVO.setSignedAt(signature.getSignedAt());
+                    respVO.setBusinessOccurredAt(signature.getBusinessOccurredAt());
                     return respVO;
                 })
                 .toList();

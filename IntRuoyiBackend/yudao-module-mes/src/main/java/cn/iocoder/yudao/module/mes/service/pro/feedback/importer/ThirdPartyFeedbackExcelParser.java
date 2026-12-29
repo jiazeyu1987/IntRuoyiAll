@@ -25,6 +25,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_FEEDBACK_TIME_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_HEADERS_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_NUMBER_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_QUANTITY_NOT_POSITIVE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_WORKBOOK_EMPTY;
 
 @Component
@@ -228,6 +230,10 @@ public class ThirdPartyFeedbackExcelParser {
             String department = normalize(formatter.formatCellValue(row.getCell(14)));
             String feedbackQuantityText = requireCell(sheet.getSheetName(), rowNo, formatter, row, 15, "报工数量");
             BigDecimal feedbackQuantity = parseDecimal(sheet.getSheetName(), rowNo, "报工数量", feedbackQuantityText);
+            if (feedbackQuantity.signum() <= 0) {
+                throw exception(PRO_FEEDBACK_IMPORT_QUANTITY_NOT_POSITIVE,
+                        sheet.getSheetName(), rowNo, "报工数量", feedbackQuantityText);
+            }
             LocalDateTime feedbackTime = parseFeedbackTime(sheet.getSheetName(), rowNo, row.getCell(0), feedbackTimeText);
             result.add(new ThirdPartyFeedbackExcelRow(
                     sheet.getSheetName(), rowNo, feedbackTime, feedbackUserCode, feedbackUserName, approverName,
@@ -331,8 +337,8 @@ public class ThirdPartyFeedbackExcelParser {
     private BigDecimal parseDecimal(String sheetName, int rowNo, String headerName, String value) {
         try {
             return new BigDecimal(value.trim());
-        } catch (Exception ex) {
-            throw exception(PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY, sheetName, rowNo, headerName);
+        } catch (NumberFormatException ex) {
+            throw exception(PRO_FEEDBACK_IMPORT_NUMBER_INVALID, sheetName, rowNo, headerName, value);
         }
     }
 

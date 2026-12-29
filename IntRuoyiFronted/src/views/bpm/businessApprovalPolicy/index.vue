@@ -298,6 +298,19 @@
       <el-button @click="policyFormVisible = false">取 消</el-button>
     </template>
   </Dialog>
+  <ElectronicSignatureDialog
+    :model-value="!!policySwitch"
+    v-model:credential="policyCredential"
+    :signature="policySignature"
+    :context-key="policySwitch?.id"
+    :confirm-action="confirmPolicySwitch"
+    title="审批开关电子签名"
+    @update:model-value="cancelPolicySwitch"
+  >
+    <p v-if="policySwitch">
+      {{ policySwitch.name }} 将{{ policySwitch.targetMode === 'BPM_REQUIRED' ? '开启' : '关闭' }}审批流程。
+    </p>
+  </ElectronicSignatureDialog>
 </template>
 
 <script setup lang="ts">
@@ -307,7 +320,8 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 import { computed } from 'vue'
 import { getSimpleProcessDefinitionList } from '@/api/bpm/definition'
 import { dateFormatter } from '@/utils/formatTime'
-import { promptSignatureCredential } from '@/utils/signaturePrompt'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import { useUserTableColumns, type UserTableColumnDefinition } from '@/hooks/web/useUserTableColumns'
 import { useTableQuickFilter, type TableQuickFilterDefinition } from '@/hooks/web/useTableQuickFilter'
@@ -679,44 +693,44 @@ const disablePolicy = async (id: number) => {
   }
 }
 
-const handlePolicyModeSwitch = async (row: BusinessApprovalPolicyVO, enabled: boolean) => {
-  const targetMode: BusinessApprovalPolicyMode = enabled ? 'BPM_REQUIRED' : 'DIRECT'
-  if (row.policyMode === targetMode) return
-  let signaturePassword = ''
-  let fields: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields
-  try {
-    const promptResult = await promptSignatureCredential('审批开关电子签名')
-    fields = promptResult.fields
-    signaturePassword = String(promptResult.value || '').trim()
-    if (!signaturePassword) {
-      message.warning('电子签名凭据不能为空')
-      await getList()
-      return
-    }
-  } catch (error) {
-    if (error === 'cancel' || error === 'close') {
-      await getList()
-      return
-    }
-    throw error
-  }
+const policySwitch = ref<{ id: number; name: string; targetMode: BusinessApprovalPolicyMode }>()
+const policyCredential = ref('')
+const policySignature = createSignature()
 
-  switchingPolicyId.value = row.id
+const handlePolicyModeSwitch = (row: BusinessApprovalPolicyVO, enabled: boolean) => {
+  const targetMode = enabled ? 'BPM_REQUIRED' : 'DIRECT'
+  if (row.policyMode === targetMode || policySwitch.value) return
+  policySwitch.value = {
+    id: row.id,
+    name: [formatPolicyObjectType(row.objectType), formatPolicyActionCode(row.actionCode)].join(' · '),
+    targetMode
+  }
+}
+
+const cancelPolicySwitch = async (visible: boolean) => {
+  if (visible) return
+  policySwitch.value = undefined
+  await getList()
+}
+
+const confirmPolicySwitch = async () => {
+  if (!policySwitch.value) throw new Error('请重新选择审批策略')
+  const { id, targetMode } = policySwitch.value
+  const data: BusinessApprovalPolicySwitchModeReqVO = {
+    policyMode: targetMode,
+    ...policySignature.capture(),
+    signaturePassword: policyCredential.value
+  }
+  switchingPolicyId.value = id
   try {
-    const data: BusinessApprovalPolicySwitchModeReqVO = {
-      policyMode: targetMode,
-      ...fields,
-      signaturePassword
-    }
-    await BusinessApprovalPolicyApi.switchPolicyMode(row.id, data)
+    await BusinessApprovalPolicyApi.switchPolicyMode(id, data)
+    policySwitch.value = undefined
     message.success(targetMode === 'BPM_REQUIRED' ? '审批流程已开启' : '审批已关闭')
-    await getList()
   } catch (error) {
-    message.error(resolveBusinessApprovalPolicyErrorMessage(error))
-    await getList()
-    throw error
+    throw new Error(resolveBusinessApprovalPolicyErrorMessage(error))
   } finally {
     switchingPolicyId.value = undefined
+    await getList()
   }
 }
 

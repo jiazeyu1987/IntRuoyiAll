@@ -163,7 +163,7 @@
 
     <template #footer>
       <el-button :disabled="saving" @click="embedded ? emit('cancel') : dialogVisible = false">取消</el-button>
-      <el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">核实上传结果</el-button>
+      <el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">{{ recovery.state.value === 'UPLOADING' ? '上传中，正在核实' : '核实上传结果' }}</el-button>
       <el-button v-else :loading="saving" type="primary" @click="submit">提交审批</el-button>
     </template>
   </component>
@@ -523,7 +523,7 @@ const submitRenewal = async (request: number) => {
 
   try {
     const certificateId = props.certificate.certificateId
-    await recovery.send(id => submitRegistrationCertificateRenewal(certificateId, payload, id))
+    await recovery.send((id, attempt) => submitRegistrationCertificateRenewal(certificateId, payload, id, attempt))
     if (request !== formGeneration) return
     submissionKey.clear()
     message.success('延续注册证已提交注册部经理审批')

@@ -99,6 +99,9 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCancellation cancellation;
+
     private final RestTemplate restTemplate;
 
     public ErpKingdeeProductionMaterialListClientImpl(
@@ -142,6 +145,9 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
             java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pageConsumer,
             boolean requireModifyTime) {
         properties.validateProductionOrderSyncConfig();
+        Long runId = requireModifyTime
+                ? cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeOrderSyncContext.getRunId() : null;
+        checkBeforeRead(runId);
         QuerySession session = new QuerySession(login(properties));
         java.util.Objects.requireNonNull(pageConsumer, "pageConsumer");
         Set<String> pageHashes = new java.util.HashSet<>();
@@ -159,6 +165,7 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
             output.addAll(group);
         };
         while (true) {
+            checkBeforeRead(runId);
             int limit = Math.min(PAGE_LIMIT, properties.getProductionOrder().getQueryLimit());
             JsonNode rows = executeBillQuery(properties, session, requireModifyTime ? seekFilter : filter,
                     requireModifyTime ? 0 : startRow, limit, requireModifyTime);
@@ -199,23 +206,32 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
                 }
                 pendingKey = key;
                 pending.add(row);
-                if (requireModifyTime) {
-                    ErpKingdeeMaterialListCursor cursor = ErpKingdeeMaterialListCursor.parse(key);
-                    String equal = "FBillNo = '" + cursor.billNo().replace("'", "''")
-                            + "' and FMoBillNo = '" + cursor.orderNo().replace("'", "''")
-                            + "' and FMoEntrySeq = " + cursor.lineNo()
-                            + " and FMaterialID2.FNumber = '" + cursor.childCode().replace("'", "''") + "'";
-                    seekFilter = filter + " and (" + cursor.filterAfter() + " or (" + equal
-                            + " and FEntity_FEntryID > " + sourceRow.get(FIELD_COUNT).longValue() + "))";
-                }
             }
             if (rows.size() < limit) {
                 if (!pending.isEmpty()) publishCompleteKey(pendingKey, pending, completeConsumer);
                 if (!output.isEmpty()) pageConsumer.accept(new ArrayList<>(output));
                 break;
             }
+            // Only the final row is used to seek the next page. Every row above is still validated.
+            if (requireModifyTime) {
+                ErpKingdeeMaterialListCursor cursor = ErpKingdeeMaterialListCursor.parse(pendingKey);
+                String equal = "FBillNo = '" + cursor.billNo().replace("'", "''")
+                        + "' and FMoBillNo = '" + cursor.orderNo().replace("'", "''")
+                        + "' and FMoEntrySeq = " + cursor.lineNo()
+                        + " and FMaterialID2.FNumber = '" + cursor.childCode().replace("'", "''") + "'";
+                seekFilter = filter + " and (" + cursor.filterAfter() + " or (" + equal
+                        + " and FEntity_FEntryID > " + rows.get(rows.size() - 1).get(FIELD_COUNT).longValue() + "))";
+            }
             startRow += rows.size();
         }
+    }
+
+    private void checkBeforeRead(Long runId) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new java.util.concurrent.CancellationException("生产用料清单同步已中断");
+        }
+        // Pause can arrive while collecting a cross-page key, before there is a page to commit.
+        if (runId != null) cancellation.check(runId);
     }
 
     private String sourceKey(JsonNode row, boolean requireModifyTime) {

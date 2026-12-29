@@ -50,15 +50,95 @@
         </if>
     </sql>
 
+    <!-- Deduplicate once, keeping the earliest row's spelling just as the former
+         NOT EXISTS earlier-row predicate did. A partition produces one complete,
+         ordered JSON array per bill without GROUP_CONCAT's length limit. -->
+    <sql id="ProductionOrderSummaries">
+        SELECT ordered.source_bill_no, ordered.tenant_id,
+            JSON_UNQUOTE(CONCAT(CHAR(34), REPLACE(
+                SUBSTRING(CAST(ordered.parts AS CHAR), 3, CHAR_LENGTH(CAST(ordered.parts AS CHAR))-4),
+                CONCAT(CHAR(34), ', ', CHAR(34)), '、'), CHAR(34))) AS production_order_summary
+        FROM (
+            SELECT i.source_bill_no, i.tenant_id,
+                JSON_ARRAYAGG(i.production_order_no) OVER (
+                    PARTITION BY i.source_bill_no, i.tenant_id ORDER BY i.production_order_no
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS parts,
+                ROW_NUMBER() OVER (
+                    PARTITION BY i.source_bill_no, i.tenant_id ORDER BY i.production_order_no) AS position_in_bill
+            FROM mes_kingdee_production_material_list i
+            INNER JOIN (
+                SELECT MIN(first_line.id) AS id
+                FROM mes_kingdee_production_material_list first_line
+                WHERE first_line.deleted = 0
+                  AND first_line.production_order_no IS NOT NULL AND first_line.production_order_no != ''
+                <if test="reqVO.syncCode != null and reqVO.syncCode != ''">
+                    AND first_line.source_bill_no = #{reqVO.syncCode}
+                </if>
+                GROUP BY first_line.source_bill_no, first_line.tenant_id, first_line.production_order_no
+            ) first_orders ON first_orders.id = i.id
+            WHERE i.deleted = 0
+        ) ordered
+        WHERE ordered.position_in_bill = 1
+    </sql>
+
+    <sql id="BillRows">
+            FROM
+            <if test="!billFilters.orderFragments.empty">
+                <!-- This candidate scan can use the existing covering source key. Active rows
+                     are checked again in HAVING, so deleted matches cannot admit a bill. -->
+                (SELECT DISTINCT candidate_bill.tenant_id, candidate_bill.source_bill_no
+                 FROM mes_kingdee_production_material_list candidate_bill
+                 WHERE LOWER(candidate_bill.production_order_no) LIKE #{billFilters.orderFragments[0]}
+                 <if test="reqVO.syncCode != null and reqVO.syncCode != ''">
+                     AND candidate_bill.source_bill_no = #{reqVO.syncCode}
+                 </if>
+                 <if test="reqVO.sourceBillNo != null and reqVO.sourceBillNo != ''">
+                     AND candidate_bill.source_bill_no LIKE CONCAT('%', #{reqVO.sourceBillNo}, '%')
+                 </if>) order_candidates
+                INNER JOIN
+            </if>
+            mes_kingdee_production_material_list base
+            <if test="!billFilters.orderFragments.empty">
+                ON base.tenant_id = order_candidates.tenant_id
+                    AND base.source_bill_no = order_candidates.source_bill_no
+            </if>
+            <if test="(reqVO.productCode != null and reqVO.productCode != '')
+                or (reqVO.productionOrderNo != null and reqVO.productionOrderNo != '')
+                or (reqVO.childMaterialCode != null and reqVO.childMaterialCode != '')
+                or (reqVO.childMaterialName != null and reqVO.childMaterialName != '')
+                or (reqVO.sourceModifyTime != null and reqVO.sourceModifyTime.length == 2)
+                or (reqVO.lastSyncTime != null and reqVO.lastSyncTime.length == 2)">
+                INNER JOIN (
+                    SELECT DISTINCT matched.source_bill_no, matched.tenant_id
+                    FROM mes_kingdee_production_material_list matched
+                    WHERE matched.deleted = 0
+                    <include refid="MatchedBillFilters"/>
+                ) matched_bills ON matched_bills.source_bill_no = base.source_bill_no
+                    AND matched_bills.tenant_id = base.tenant_id
+            </if>
+            WHERE base.deleted = 0
+            <if test="reqVO.syncCode != null and reqVO.syncCode != ''">
+                AND base.source_bill_no = #{reqVO.syncCode}
+            </if>
+            <if test="reqVO.sourceBillNo != null and reqVO.sourceBillNo != ''">
+                AND base.source_bill_no LIKE CONCAT('%', #{reqVO.sourceBillNo}, '%')
+            </if>
+    </sql>
+
     <sql id="GroupPageQuery">
+        <bind name="needsSummary" value="${includeSummary} or (ew != null and ew.sqlSegment.contains('order_summaries.production_order_summary'))"/>
         <bind name="productionOrderSummarySql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper@PRODUCTION_ORDER_SUMMARY_SQL"/>
         SELECT
+            <if test="!${includeSummary}">COUNT(*) OVER() AS matchedBillCount,</if>
             summary.source_bill_no AS sourceBillNo,
             summary.line_count AS lineCount,
             summary.source_modify_time AS sourceModifyTime,
             summary.last_sync_time AS lastSyncTime,
             summary.production_order_count AS productionOrderCount,
-            ${productionOrderSummarySql} AS productionOrderSummary
+            <choose>
+                <when test="needsSummary">${productionOrderSummarySql}</when>
+                <otherwise>NULL</otherwise>
+            </choose> AS productionOrderSummary
         FROM (
             SELECT
                 base.source_bill_no,
@@ -66,35 +146,67 @@
                 COUNT(*) AS line_count,
                 MAX(base.source_modify_time) AS source_modify_time,
                 MAX(base.last_sync_time) AS last_sync_time,
-                COUNT(DISTINCT NULLIF(base.production_order_no, '')) AS production_order_count
-            FROM mes_kingdee_production_material_list base
-            WHERE base.deleted = 0
-            <if test="reqVO.syncCode != null and reqVO.syncCode != ''">
-                AND base.source_bill_no = #{reqVO.syncCode}
-            </if>
+                <choose>
+                    <when test="needsSummary">COUNT(DISTINCT NULLIF(base.production_order_no, ''))</when>
+                    <otherwise>NULL</otherwise>
+                </choose> AS production_order_count
+            <include refid="BillRows"/>
             GROUP BY base.source_bill_no, base.tenant_id
+            <if test="!billFilters.emptyOfNormal">HAVING ${billFilters.sqlSegment}</if>
         ) summary
-        WHERE EXISTS (
-            SELECT 1
-            FROM mes_kingdee_production_material_list matched
-            WHERE matched.deleted = 0
-              AND matched.source_bill_no = summary.source_bill_no
-              AND matched.tenant_id = summary.tenant_id
-            <include refid="MatchedBillFilters"/>
-        )
-        <if test="ew != null and !ew.emptyOfNormal">
-            AND (${ew.sqlSegment})
+        <if test="needsSummary">
+            LEFT JOIN (
+                <include refid="ProductionOrderSummaries"/>
+            ) order_summaries ON order_summaries.source_bill_no = summary.source_bill_no
+                AND order_summaries.tenant_id = summary.tenant_id
         </if>
+        <where>
+            <if test="ew != null and !ew.emptyOfNormal">
+                AND (${ew.sqlSegment})
+            </if>
+        </where>
     </sql>
 
-    <select id="selectGroupPage" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListGroupRespVO">
-        <include refid="GroupPageQuery"/>
+    <select id="selectGroupPage" resultType="cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper$GroupPageRow">
+        <include refid="GroupPageQuery"><property name="includeSummary" value="false"/></include>
         ORDER BY summary.source_modify_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC
     </select>
 
+    <select id="selectGroupCount" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM (
+            <choose>
+                <when test="ew == null or ew.emptyOfNormal">
+                    SELECT base.source_bill_no, base.tenant_id
+                    <include refid="BillRows"/>
+                    GROUP BY base.source_bill_no, base.tenant_id
+                    <if test="!billFilters.emptyOfNormal">HAVING ${billFilters.sqlSegment}</if>
+                </when>
+                <otherwise>
+                    <include refid="GroupPageQuery"><property name="includeSummary" value="false"/></include>
+                </otherwise>
+            </choose>
+        ) counted_bills
+    </select>
+
     <select id="selectGroupList" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListGroupRespVO">
-        <include refid="GroupPageQuery"/>
+        <include refid="GroupPageQuery"><property name="includeSummary" value="true"/></include>
         ORDER BY summary.source_modify_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC
+    </select>
+
+    <select id="selectGroupProductionOrders" resultType="cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO">
+        SELECT i.source_bill_no, i.production_order_no
+        FROM mes_kingdee_production_material_list i
+        INNER JOIN (
+            SELECT MIN(first_line.id) AS id
+            FROM mes_kingdee_production_material_list first_line
+            WHERE first_line.deleted = 0
+              AND first_line.production_order_no IS NOT NULL AND first_line.production_order_no != ''
+              AND first_line.source_bill_no IN
+              <foreach collection="sourceBillNos" item="bill" open="(" separator="," close=")">#{bill}</foreach>
+            GROUP BY first_line.source_bill_no, first_line.tenant_id, first_line.production_order_no
+        ) first_orders ON first_orders.id = i.id
+        WHERE i.deleted = 0
+        ORDER BY i.production_order_no
     </select>
 
 </mapper>

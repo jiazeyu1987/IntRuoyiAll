@@ -1,4 +1,5 @@
 DELETE FROM dcc_workflow_obsolete_archive;
+DELETE FROM mdm_enterprise;
 DELETE FROM dcc_workflow_lifecycle_event;
 DELETE FROM `dcc_controlled_file_name_claim`;
 DELETE FROM `dcc_registration_certificate_access_audit`;

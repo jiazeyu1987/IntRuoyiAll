@@ -249,12 +249,14 @@
       </template>
     </div>
 
-    <Dialog :title="actionDialogTitle" v-model="actionDialogVisible" width="520px">
+    <ElectronicSignatureDialog :title="actionDialogTitle" v-model="actionDialogVisible" width="520px"
+      v-model:credential="actionForm.password"
+      :signature="actionFields"
+      :confirm-action="submitAction"
+      :loading="actionLoading"
+    >
       <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon class="edhr-detail__alert" />
       <el-form label-width="96px">
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="actionFields" v-if="actionDialogVisible" v-model="actionForm.password" />
-        </el-form-item>
         <el-form-item v-if="actionMode === 'reject'" label="驳回原因" required>
           <el-input v-model="actionForm.rejectReason" type="textarea" :rows="3" />
         </el-form-item>
@@ -262,28 +264,30 @@
           <el-input v-model="actionForm.comment" type="textarea" :rows="3" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="actionDialogVisible = false">取 消</el-button>
-        <el-button type="primary" :loading="actionLoading" @click="submitAction">{{ actionConfirmLabel }}</el-button>
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="actionDialogVisible = false">取 消</el-button>
+        <el-button type="primary" :loading="actionLoading" @click="confirm">{{ actionConfirmLabel }}</el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
-    <Dialog title="生成归档" v-model="archiveDialogVisible" width="520px">
+    <ElectronicSignatureDialog title="生成归档" v-model="archiveDialogVisible" width="520px"
+      v-model:credential="archiveForm.sealPassword"
+      :signature="archiveFields"
+      :confirm-action="handleGenerateArchive"
+      :loading="archiveGenerateLoading"
+    >
       <el-form label-width="96px">
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="archiveFields" v-if="archiveDialogVisible" v-model="archiveForm.sealPassword" />
-        </el-form-item>
         <el-form-item label="归档备注">
           <el-input v-model="archiveForm.comment" type="textarea" :rows="3" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="archiveDialogVisible = false">取 消</el-button>
-        <el-button type="primary" :loading="archiveGenerateLoading" @click="handleGenerateArchive">
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="archiveDialogVisible = false">取 消</el-button>
+        <el-button type="primary" :loading="archiveGenerateLoading" @click="confirm">
           确 认 生 成
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
   </ContentWrap>
 </template>
 
@@ -293,7 +297,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ExecutionCodeLink from '@/components/ExecutionCodeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
@@ -323,7 +327,6 @@ import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import { createFormalActionGuard } from '@/store/modules/approvalCenterInvalidationState'
 import { formatEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
 import ExecutionRenderer from './ExecutionRenderer.vue'
-import { buildSignatureTimePayload } from './signatureTime'
 const actionFields = createSignature()
 const archiveFields = createSignature()
 
@@ -336,6 +339,7 @@ const TRACKING_EVENT_LABELS: Record<EdhrTrackingEventType, string> = {
   FIELD_CHANGE: '字段变更',
   FORM_REVIEW: '表单复核',
   SUBMIT: '提交审批',
+  RECORD_CHANGE_REQUEST: '变更申请',
   REVIEW_APPROVE: '审核签名',
   APPROVE: '最终批准',
   REJECT: '审批驳回',
@@ -350,6 +354,7 @@ const SIGNATURE_ACTION_LABELS: Record<EdhrSignatureSummaryVO['actionType'], stri
   FIELD_CHANGE: '字段变更',
   FORM_REVIEW: '表单复核',
   SUBMIT: '提交审批',
+  RECORD_CHANGE_REQUEST: '变更申请',
   REVIEW_APPROVE: '审核签名',
   APPROVE: '最终批准',
   REJECT: '审批驳回',
@@ -757,9 +762,8 @@ const submitAction = async () => {
       approvalSnapshotId: detail.value.approvalSnapshotId!,
       approvalSnapshotHash: detail.value.approvalSnapshotHash!,
       bpmTaskId: detail.value.bpmTaskId!,
-      ...actionFields.capture(), password: actionForm.password.trim(),
-      comment: actionForm.comment.trim() || undefined,
-      signatureTime: buildSignatureTimePayload()
+      ...actionFields.capture(), password: actionForm.password,
+      comment: actionForm.comment.trim() || undefined
     }
     const result =
       mode === 'approve'
@@ -814,9 +818,8 @@ const handleGenerateArchive = async () => {
     latestArchive.value = await generateEdhrExecutionArchive({
       executionId: detail.value.id,
       artifactType: EDHR_EXECUTION_ARCHIVE_ARTIFACT_PDF,
-      ...archiveFields.capture(), sealPassword: archiveForm.sealPassword.trim(),
-      comment: archiveForm.comment.trim() || undefined,
-      signatureTime: buildSignatureTimePayload()
+      ...archiveFields.capture(), sealPassword: archiveForm.sealPassword,
+      comment: archiveForm.comment.trim() || undefined
     })
     archiveDialogVisible.value = false
     message.success('归档生成成功')

@@ -20,7 +20,6 @@ public final class DccRelationStageContracts {
             String commandKey, String expectedDigest, String payloadHash, String completeDigest,
             String reason, List<Selection> complete, List<Arrangement> arrangements) {
         public Prepared { complete=List.copyOf(complete); arrangements=List.copyOf(arrangements); }
-        public String signedReasonMarker() { return "dccRelationPayloadHash=" + payloadHash; }
     }
     /** Identity must be taken from the real DCC signature projection returned by the signing service. */
     public record SignatureIdentity(Long signatureId, LocalDateTime signedAt, String evidenceHash) {}

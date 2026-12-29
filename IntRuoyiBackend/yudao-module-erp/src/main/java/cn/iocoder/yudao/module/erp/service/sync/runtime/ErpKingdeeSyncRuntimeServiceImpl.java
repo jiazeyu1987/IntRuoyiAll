@@ -22,7 +22,7 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
             throw new IllegalStateException("分页同步不能在已有数据库事务中启动");
         }
         String syncType = command.getSyncType().getType();
-        org.redisson.api.RLock source = sourceLock.acquire();
+        org.redisson.api.RLock source = sourceLock.acquireForSync(command);
         try {
         cancellation.lock(syncType);
         ErpKingdeeSyncExecution execution = null;

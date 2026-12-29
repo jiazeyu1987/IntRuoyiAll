@@ -342,6 +342,18 @@
                   <dt>原因说明</dt>
                   <dd>{{ selectedChange?.reasonText || "--" }}</dd>
                 </div>
+                <div>
+                  <dt>申请备注</dt>
+                  <dd>{{ selectedChange?.remark || "--" }}</dd>
+                </div>
+                <div>
+                  <dt>决定原因</dt>
+                  <dd>{{ selectedChange?.decisionReason || "--" }}</dd>
+                </div>
+                <div>
+                  <dt>审批备注</dt>
+                  <dd>{{ selectedChange?.approvalComment || "--" }}</dd>
+                </div>
               </dl>
             </section>
           </div>

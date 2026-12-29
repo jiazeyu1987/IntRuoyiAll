@@ -66,6 +66,7 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
 
     @BeforeEach
     void setUp() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
         var submittedAt = LocalDateTime.of(2026, 9, 24, 9, 0);
         event = new MesProProcessPoolEventDO().setId(5101L).setEventType("PQC_INSPECTION")
                 .setWorkOrderId(1001L).setRouteId(2001L).setRouteProcessId(3001L).setProcessId(4001L)
@@ -136,7 +137,10 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
         ReflectionTestUtils.setField(producer, "activeOrderMapper", orders);
         ReflectionTestUtils.setField(producer, "releaseStateService", mock(MesReportAllocationReleaseStateService.class));
         ReflectionTestUtils.setField(producer, "gxpAuditService", audit);
-        org.springframework.test.util.ReflectionTestUtils.setField(producer, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(producer, "workflowSignatureLockService",
+                new cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService(audit,
+                        mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class),
+                        mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class)));
         ReflectionTestUtils.setField(producer, "affectedStateCollector",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(producer, "pqcTaskMapper", tasks);
@@ -177,6 +181,11 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
                 Map.entry("workOrderId", 1001L), Map.entry("routeId", 2001L), Map.entry("routeVersionId", 2002L),
                 Map.entry("routeProcessId", 3001L), Map.entry("processId", 4001L))));
         freeze();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenantContext() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
     }
 
     @Test

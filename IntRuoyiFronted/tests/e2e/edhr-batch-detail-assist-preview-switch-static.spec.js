@@ -46,7 +46,7 @@ assert.ok(
   'Switch 必须绑定详情页本地 detailPreviewAssistMode，不得复用填写载体状态。'
 )
 assert.ok(
-  script.includes('const detailPreviewAssistMode = ref(false)'),
+  script.includes("const detailPreviewAssistMode = ref(readPreference('record.previewMode') === 'assist')"),
   '详情页默认必须保持原表模式。'
 )
 assert.ok(
@@ -102,7 +102,8 @@ assert.ok(
 )
 
 const forbiddenWriteEntrypoints = [
-  'openFieldAuditSignatureDialog',
+  'openChangeSignDialog',
+  'handleSaveFieldAuditChanges',
   'openSubmitDialog',
   'saveEdhrFieldChanges',
   'ProFeedbackApi.submitEdhrExecution',

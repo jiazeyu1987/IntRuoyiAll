@@ -29,6 +29,34 @@ export interface RuntimeControlReleaseWorkflowVO {
   updatedAt?: RuntimeControlDateTime
 }
 
+/** Status projection for the durable Spug-only build and test publish flow. */
+export interface RuntimeControlSpugTestReleaseWorkflowVO {
+  workflowId: string
+  releaseTag?: string
+  state: 'BUILD_SUBMITTING' | 'BUILD_RUNNING' | 'TEST_PUBLISH_SUBMITTING' |
+    'TEST_PUBLISH_RUNNING' | 'TEST_DEPLOYED' | 'FAILED' | 'RECOVERY_REQUIRED'
+  version: number
+  sourceCommit: string
+  currentStep?: string
+  buildRequestId?: string
+  buildJobId?: string
+  publishRequestId?: string
+  publishJobId?: string
+  externalPackageSha256?: string
+  externalManifestSha256?: string
+  preparationStatus?: string
+  externalBindingBuildJobId?: string
+  failedStage?: string
+  errorCode?: string
+  createdAt?: RuntimeControlDateTime
+  updatedAt?: RuntimeControlDateTime
+}
+
+export interface RuntimeControlSpugTestReleaseCapabilityVO {
+  available: boolean
+  reasonCode?: string
+}
+
 export interface RuntimeControlReleaseWorkflowProductionPreviewVO {
   previewId: string
   workflowId: string
@@ -623,8 +651,13 @@ export const getRuntimeControlReleaseStatus = () => {
   })
 }
 
+export interface RuntimeControlReleaseWorkflowCreationContextVO {
+  sourceSelectionId: string
+  approvedApplicationCommit?: string
+}
+
 export const getRuntimeControlReleaseWorkflowCreationContext = () =>
-  request.get<{ sourceSelectionId: string }>({
+  request.get<RuntimeControlReleaseWorkflowCreationContextVO>({
     url: '/infra/runtime-control/release-workflows/creation-context'
   })
 
@@ -637,6 +670,34 @@ export const createRuntimeControlReleaseWorkflow = (data: { reason: string; sour
 export const getRuntimeControlReleaseWorkflows = () =>
   request.get<RuntimeControlReleaseWorkflowVO[]>({
     url: '/infra/runtime-control/release-workflows',
+    timeout: RUNTIME_CONTROL_FOOLPROOF_REQUEST_TIMEOUT
+  })
+
+export const createRuntimeControlSpugTestRelease = (data: {
+  reason: string
+  sourceSelectionId: string
+  expectedSourceCommit: string
+  impactConfirmed: true
+}) => request.post<RuntimeControlSpugTestReleaseWorkflowVO>({
+  url: '/infra/runtime-control/spug-test-releases', data,
+  timeout: RUNTIME_CONTROL_FOOLPROOF_REQUEST_TIMEOUT
+})
+
+export const getRuntimeControlSpugTestReleaseCapability = () =>
+  request.get<RuntimeControlSpugTestReleaseCapabilityVO>({
+    url: '/infra/runtime-control/spug-test-releases/capability',
+    timeout: RUNTIME_CONTROL_FOOLPROOF_REQUEST_TIMEOUT
+  })
+
+export const getRuntimeControlSpugTestReleases = () =>
+  request.get<RuntimeControlSpugTestReleaseWorkflowVO[]>({
+    url: '/infra/runtime-control/spug-test-releases',
+    timeout: RUNTIME_CONTROL_FOOLPROOF_REQUEST_TIMEOUT
+  })
+
+export const getRuntimeControlSpugTestRelease = (workflowId: string) =>
+  request.get<RuntimeControlSpugTestReleaseWorkflowVO>({
+    url: `/infra/runtime-control/spug-test-releases/${encodeURIComponent(workflowId)}`,
     timeout: RUNTIME_CONTROL_FOOLPROOF_REQUEST_TIMEOUT
   })
 

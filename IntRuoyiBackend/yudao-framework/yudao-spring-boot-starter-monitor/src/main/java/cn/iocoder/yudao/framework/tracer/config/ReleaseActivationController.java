@@ -45,6 +45,7 @@ public class ReleaseActivationController implements ApplicationListener<Applicat
     private volatile String failure;
     private volatile List<Map<String, Object>> startupSteps = List.of();
     private ScheduledExecutorService watcher;
+    private volatile CheckpointControl checkpoint;
     private List<Handle> writers = List.of();
 
     public ReleaseActivationController(ConfigurableApplicationContext context, ReleaseGate gate) {
@@ -70,7 +71,21 @@ public class ReleaseActivationController implements ApplicationListener<Applicat
             });
         }
         ready = true;
-        if (watcher != null) watcher.scheduleWithFixedDelay(this::readRequest, 0, 500, TimeUnit.MILLISECONDS);
+        if (watcher != null) {
+            if ("test58".equals(context.getEnvironment().getProperty("intruoyi.release.checkpoint-target"))) {
+                try {
+                    Path info = Path.of(context.getEnvironment().getProperty("intruoyi.release.info-path",
+                            "/yudao-server/release-info.json"));
+                    if (ReleaseActivationFiles.enabled(directory, info)) {
+                        activate(packagedTag(), instanceId);
+                        return;
+                    }
+                } catch (Exception error) {
+                    throw new IllegalStateException("Unable to resume TEST checkpoint controls", error);
+                }
+            }
+            watcher.scheduleWithFixedDelay(this::readRequest, 0, 500, TimeUnit.MILLISECONDS);
+        }
     }
 
     private void readRequest() {
@@ -107,7 +122,14 @@ public class ReleaseActivationController implements ApplicationListener<Applicat
                     "releaseTag", releaseTag, "state", "enabled", "instanceId", instanceId)));
             Files.move(temporary, directory.resolve(ReleaseActivationFiles.ENABLED), StandardCopyOption.ATOMIC_MOVE);
             state = "enabled";
-            if (watcher != null) watcher.shutdown();
+            if ("test58".equals(context.getEnvironment().getProperty("intruoyi.release.checkpoint-target"))) {
+                var control = new CheckpointControl(context.getBean(
+                        cn.iocoder.yudao.framework.common.release.CheckpointGate.class), directory, instanceId, releaseTag);
+                watcher.scheduleWithFixedDelay(control::poll, 0, 100, TimeUnit.MILLISECONDS);
+                checkpoint = control;
+            } else if (watcher != null) {
+                watcher.shutdown();
+            }
         } catch (Exception error) {
             gate.close();
             List<Handle> reverse = new ArrayList<>(writers);
@@ -129,6 +151,7 @@ public class ReleaseActivationController implements ApplicationListener<Applicat
         result.put("startupReady", ready);
         result.put("activationState", state);
         result.put("instanceId", instanceId);
+        if (checkpoint != null) result.put("checkpoint", checkpoint.evidence());
         result.put("startupSteps", startupSteps);
         if (failure != null) result.put("activationError", failure);
         return result;
@@ -174,7 +197,10 @@ public class ReleaseActivationController implements ApplicationListener<Applicat
                 }).toList();
     }
 
-    @Override public void destroy() { if (watcher != null) watcher.shutdownNow(); }
+    @Override public void destroy() {
+        if (watcher != null) watcher.shutdownNow();
+        if (checkpoint != null) checkpoint.close();
+    }
 
     private static final class Handle {
         private final String name;

@@ -766,7 +766,7 @@
                           :loading="routeBindingSavingWorkOrderId === row.workOrderId"
                           @click.stop="openRouteBindingDialog(row)"
                         >
-                          <Icon icon="ep:plus" class="mr-2px" /> 一键加入
+                          <Icon icon="ep:link" class="mr-2px" /> 绑定路线
                         </el-button>
                       </template>
                     </el-table-column>
@@ -955,6 +955,7 @@
             controls-position="right"
             class="!w-180px"
           />
+          <span class="ml-8px">范围 1 至 2147483647，数字越小越优先；超出范围会自动修正到边界值。</span>
         </el-form-item>
         <el-form-item label="承诺交期">
           <el-date-picker
@@ -1557,6 +1558,12 @@
             empty-text="暂无报工计划对比"
             @header-dragend="handleDailyCompareHeaderDragend"
           >
+            <el-table-column label="排产工单号" min-width="170">
+              <template #default>{{ currentScheduleOrder?.code }}</template>
+            </el-table-column>
+            <el-table-column label="工序" min-width="200">
+              <template #default="{ row }">{{ getDailyCompareProcessText(row) }}</template>
+            </el-table-column>
             <el-table-column
               v-if="isDailyCompareColumnVisible('planDate')"
               label="日期"
@@ -1608,8 +1615,8 @@
               align="center"
             >
               <template #default="{ row }">
-                <el-tag :type="getDailyCompareStatusTag(row.status)" effect="light">
-                  {{ row.statusLabel || getDailyCompareStatusText(row.status) }}
+                <el-tag :type="isFutureDailyPlan(row) ? 'info' : getDailyCompareStatusTag(row.status)" effect="light">
+                  {{ getDailyCompareDisplayStatus(row) }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -1696,6 +1703,7 @@
 import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { h } from 'vue'
+import ReplanWarnings from './ReplanWarnings.vue'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
@@ -1705,7 +1713,7 @@ import dayjs from 'dayjs'
 import { ElMessageBox } from 'element-plus'
 import download from '@/utils/download'
 import { generateUUID } from '@/utils'
-import { dateFormatter, formatDate, formatDateTimeValue } from '@/utils/formatTime'
+import { dateFormatter, formatDateTimeValue } from '@/utils/formatTime'
 import {
   MesProScheduleOrderApi,
   type MesProScheduleOrderAdmissionDiffRowVO,
@@ -1958,7 +1966,11 @@ const scheduleOrderExportColumnOptions = [
   { key: 'productCode', label: '产品编号' },
   { key: 'productName', label: '产品名称' },
   { key: 'productSpecification', label: '规格型号' },
-  { key: 'quantityProgress', label: '数量/进度' },
+  { key: 'quantity', label: '产品数量（产品单位）' },
+  { key: 'totalQuantity', label: '工序累计量（工序单位累计）' },
+  { key: 'completedQuantity', label: '实际已完成（工序单位累计）' },
+  { key: 'uncompletedQuantity', label: '未完成（工序单位累计）' },
+  { key: 'progressPercent', label: '进度（%，按工序累计量）' },
   { key: 'promiseDate', label: '承诺交期' },
   { key: 'latestStartTime', label: '最晚开工' },
   { key: 'plannedStartTime', label: '计划开工' },
@@ -1969,7 +1981,10 @@ const scheduleOrderExportColumnOptions = [
   { key: 'createTime', label: '创建时间' }
 ]
 const scheduleOrderExportTableKeys: Record<string, string> = {
-  quantityProgress: 'progressPercent',
+  quantity: 'progressPercent',
+  totalQuantity: 'progressPercent',
+  completedQuantity: 'progressPercent',
+  uncompletedQuantity: 'progressPercent',
   productionMaterialListSummary: 'productionMaterialList'
 }
 const scheduleOrderExportColumns = ref<string[]>([])
@@ -3521,16 +3536,6 @@ const applyReplan = async () => {
           `排产工单不可重排：${blockedRows.map((row) => `${row.code || row.id}（${getScheduleOrderReplanBlockReason(row)}）`).join('，')}`
         )
       }
-      try {
-        await ElMessageBox.confirm('是否确认重排？', '手动重排', {
-          confirmButtonText: '确认重排',
-          cancelButtonText: '取消',
-          type: 'warning'
-        })
-      } catch (error) {
-        if (error === 'cancel' || error === 'close') return
-        throw error
-      }
       const settings = await SchedulerWorkbenchApi.getPolicySettings(true)
       if (
         !Number.isInteger(settings.manualReplanStartOffsetDays) ||
@@ -3591,6 +3596,24 @@ const applyReplan = async () => {
               .join('；')
         )
       }
+      try {
+        const warnings = (freshPreview.issues || []).filter((issue) => issue.severity === 'WARNING')
+        await ElMessageBox.confirm(h('div', [
+          h('p', '将重排所选 ' + scopeRows.length + ' 个工单：' + scopeRows.map((row) => row.code).join('、')),
+          ...scopeRows.map((row) => h('p', `${row.code}：产品数量 ${formatQuantity(row.quantity)}，工序累计量 ${formatQuantity(row.totalQuantity)}，工序未完成 ${formatQuantity(row.uncompletedQuantity)}`)),
+          h('p', '开始日期：' + applyRequest.startTime + '。更新所选工单的可重排任务，保留执行中、已有报工及受保护任务。'),
+          h('p', `预览新增任务 ${freshPreview.summary.generatedTaskCount} 个，保留任务 ${freshPreview.summary.preservedTaskCount} 个，阻断问题 ${freshPreview.summary.blockingIssueCount} 条。`),
+          ...(freshPreview.issues || []).filter((issue) => issue.severity === 'BLOCKING')
+            .map((issue) => h('p', `${issue.workOrderCode || '工单阻断'}：${issue.message}`)),
+          warnings.length ? h(ReplanWarnings, { issues: warnings }) : h('p', '本次预览没有告警。')
+        ]), '确认重排范围', {
+          confirmButtonText: '确认重排', cancelButtonText: '取消', type: 'warning',
+          customClass: 'schedule-replan-result-box'
+        })
+      } catch (error) {
+        if (error === 'cancel' || error === 'close') return
+        throw error
+      }
       pending = {
         payload: {
           ...applyRequest,
@@ -3635,24 +3658,18 @@ const applyReplan = async () => {
   }
   if (applicationResult) {
     const warnings = (applicationResult.issues || []).filter((issue) => issue.severity === 'WARNING')
-    const warningText = warnings.length
-      ? `\n\n告警 ${warnings.length} 条：\n` + warnings.map((issue, index) => {
-          const context = [issue.workOrderCode, issue.processName, issue.materialCode, issue.materialName]
-            .filter(Boolean).join(' / ')
-          return `${index + 1}. ${context ? `${context}：` : ''}${issue.message}`
-        }).join('\n')
-      : ''
     await ElMessageBox.alert(
       h(
         'div',
         { style: { whiteSpace: 'pre-wrap', maxHeight: '60vh', overflowY: 'auto', overflowWrap: 'anywhere' } },
-        (applicationResult.applied
+        [h('p', (applicationResult.applied
           ? buildReplanApplySuccessMessage(applicationResult)
           : '本次未应用排产，请检查阻断或跳过原因。') +
           (applicationResult.applied
             ? ''
             : `应用工单 ${applicationResult.summary?.appliedWorkOrderCount ?? 0} 个，阻断 ${applicationResult.summary?.blockedWorkOrderCount ?? 0} 个，跳过 ${applicationResult.summary?.skippedWorkOrderCount ?? 0} 个。`) +
-          (replanError.value ? `\n${replanError.value}` : '') + warningText
+          (replanError.value ? `\n${replanError.value}` : '')),
+          ...(warnings.length ? [h(ReplanWarnings, { issues: warnings })] : [])]
       ),
       applicationResult.applied ? '排产完成' : '本次未应用排产',
       {
@@ -3664,6 +3681,7 @@ const applyReplan = async () => {
             ? 'warning'
             : 'success',
         confirmButtonText: '知道了',
+        customClass: 'schedule-replan-result-box',
         closeOnClickModal: false,
         closeOnPressEscape: false,
         showClose: false
@@ -3950,6 +3968,20 @@ const getDailyCompareStatusText = (status: number) => {
   )
 }
 
+const isFutureDailyPlan = (row: MesProScheduleOrderDailyCompareVO) =>
+  row.plannedQuantity > 0 && row.actualQuantity === 0 &&
+  dayjs(row.planDate).isAfter(dayjs(), 'day')
+
+const getDailyCompareDisplayStatus = (row: MesProScheduleOrderDailyCompareVO) =>
+  isFutureDailyPlan(row) ? '未到执行日' : row.statusLabel || getDailyCompareStatusText(row.status)
+
+const getDailyCompareProcessText = (row: MesProScheduleOrderDailyCompareVO) => {
+  const process = processList.value.find((item) => item.id === row.scheduleOrderProcessId)
+  return process
+    ? `${process.processCode} / ${process.processName}`
+    : `工序记录 ${row.scheduleOrderProcessId}（工序 ID ${row.processId}）`
+}
+
 const getDailyCompareStatusTag = (status: number) => {
   return (
     {
@@ -4107,7 +4139,7 @@ const listColumnFilterDefinitions5 = computed<ListColumnFilterDefinition[]>(() =
     key: 'status',
     label: '状态',
     type: 'text',
-    getValue: (row) => [row.statusLabel || getDailyCompareStatusText(row.status)].join(' ')
+    getValue: (row) => getDailyCompareDisplayStatus(row)
   }
 ])
 
@@ -5185,4 +5217,8 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
   gap: 10px;
 }
 
+</style>
+
+<style>
+.schedule-replan-result-box { width: min(1100px, 96vw); max-width: 96vw; }
 </style>

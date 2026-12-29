@@ -30,7 +30,12 @@
         </template>
       </el-table-column>
       <el-table-column label="处理时间" min-width="175">
-        <template #default="{ row }">{{ formatControlledFileDateTime(row.occurredAt) }}</template>
+        <template #default="{ row }">
+          <template v-if="row.signature">
+            <div v-for="line in signatureTimeLines(row.signature.signedAt, row.signature.businessOccurredAt)" :key="line">{{ line }}</div>
+          </template>
+          <span v-else>{{ formatControlledFileDateTime(row.occurredAt) }}</span>
+        </template>
       </el-table-column>
       <el-table-column label="电子签名" min-width="110">
         <template #default="{ row }">{{ row.signatureId ? approvalSignatureStatus(row.signatureEvidenceStatus) : '未签名' }}</template>
@@ -40,6 +45,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { computed, ref, onMounted, onUpdated, onBeforeUnmount } from 'vue'
 import type { ControlledFileApplicationEvidence } from '@/api/dcc/controlledFile/applicationRead'
 import { buildApprovalRecords, approvalNodeLabel, approvalResultLabel, approvalSignatureStatus } from './approval-records'

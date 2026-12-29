@@ -15,7 +15,7 @@ assert(
 )
 
 assert(
-  source.includes(':disabled="hasSlotContextBlockers || hasPendingFieldChanges"'),
+  source.includes(':disabled="hasSlotContextBlockers || hasPendingFieldAuditChanges"'),
   'Submit button must stay clickable for explicit formSubmitGateError feedback while still blocking slot-context blockers and unsaved field changes.'
 )
 

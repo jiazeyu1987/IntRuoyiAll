@@ -45,7 +45,7 @@ public class RuntimeControlOperationStore {
         }
     }
 
-    public void save(RuntimeControlOperationRespVO operation) {
+    public synchronized void save(RuntimeControlOperationRespVO operation) {
         try {
             Files.createDirectories(stateDir());
             Path operationPath = getOperationPath(operation.getOperationId());
@@ -62,12 +62,14 @@ public class RuntimeControlOperationStore {
             if (!Files.isDirectory(stateDir())) {
                 return List.of();
             }
-            return Files.list(stateDir())
+            try (var files = Files.list(stateDir())) {
+                return files
                     .filter(path -> path.getFileName().toString().endsWith(".json"))
                     .sorted(Comparator.comparing((Path path) -> path.toFile().lastModified()).reversed())
                     .limit(limit)
                     .map(this::read)
                     .toList();
+            }
         } catch (IOException ex) {
             throw exception(RUNTIME_CONTROL_OPERATION_STORE_FAILED, ex.getMessage());
         }
@@ -90,7 +92,7 @@ public class RuntimeControlOperationStore {
         return stateDir();
     }
 
-    public void updateStatus(String operationId, String status, String summary) {
+    public synchronized void updateStatus(String operationId, String status, String summary) {
         RuntimeControlOperationRespVO operation = findById(operationId);
         if (operation == null) {
             throw exception(RUNTIME_CONTROL_OPERATION_STORE_FAILED, "operation not found: " + operationId);
@@ -100,9 +102,10 @@ public class RuntimeControlOperationStore {
         save(operation);
     }
 
-    private RuntimeControlOperationRespVO read(Path path) {
+    // On Windows a concurrent FileInputStream can prevent an atomic replacement.
+    private synchronized RuntimeControlOperationRespVO read(Path path) {
         try {
-            return objectMapper.readValue(path.toFile(), RuntimeControlOperationRespVO.class);
+            return objectMapper.readValue(Files.readAllBytes(path), RuntimeControlOperationRespVO.class);
         } catch (IOException ex) {
             throw exception(RUNTIME_CONTROL_OPERATION_STORE_FAILED, ex.getMessage());
         }

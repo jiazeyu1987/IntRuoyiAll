@@ -52,11 +52,15 @@ class MesProFeedbackApprovalTaskAdapterTest {
     private MesFeedbackFormalReviewProjection formalReviewProjection;
     @Mock
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalQueryMapper approvalQueries;
+    @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalFactMapper approvalFacts;
     @InjectMocks
     private MesProFeedbackApprovalTaskAdapter adapter;
 
     @org.junit.jupiter.api.BeforeEach
     void injectCandidateQuery() {
+        org.springframework.test.util.ReflectionTestUtils.setField(adapter, "approvalFacts", approvalFacts);
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(7L);
         org.springframework.test.util.ReflectionTestUtils.setField(adapter, "approvalQueries", approvalQueries);
     }
 
@@ -113,6 +117,24 @@ class MesProFeedbackApprovalTaskAdapterTest {
     }
 
     @Test
+    void initiatedMembershipRequiresRejectEvidenceForDraftAndKeepsOwnerScope() {
+        var mapper = org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalQueryMapper.class,
+                org.mockito.Mockito.CALLS_REAL_METHODS);
+        var context = ApprovalTaskQueryContext.of(100L, ApprovalTaskViewType.MY_INITIATED,
+                ApprovalModuleCode.MES_FEEDBACK, null, 1, 10);
+        var query = mapper.query(context);
+        String sql = query.getSqlSegment();
+        assertTrue(sql.contains("fact.action='REJECT'"));
+        assertTrue(sql.contains("fact.tenant_id=f.tenant_id AND fact.feedback_id=f.id"));
+        assertTrue(sql.contains("f.feedback_user_id"));
+        assertTrue(sql.contains("f.deleted"));
+        assertTrue(query.getParamNameValuePairs().containsValue(MesProFeedbackStatusEnum.PREPARE.getStatus()));
+        assertTrue(query.getParamNameValuePairs().containsValue(100L));
+        assertTrue(query.getParamNameValuePairs().containsValue(7L));
+    }
+
+    @Test
     void pageTodoMapsApprovingFeedbackAssignedToCurrentApprover() {
         LocalDateTime createdAt = LocalDateTime.of(2026, 6, 24, 8, 30);
         MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
@@ -158,22 +180,10 @@ class MesProFeedbackApprovalTaskAdapterTest {
         List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
                 100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "9001", "9001", null));
 
-        assertEquals(2, timeline.size());
-        ApprovalTaskTimelineEntry submitted = timeline.get(0);
-        assertEquals("MES_FEEDBACK:9001:SUBMITTED", submitted.getId());
-        assertEquals("提交报工审批", submitted.getNodeName());
-        assertEquals("SUBMITTED", submitted.getAction());
-        assertEquals(200L, submitted.getActorUserId());
-        assertEquals("MES_PRO_FEEDBACK", submitted.getEvidenceType());
-
-        ApprovalTaskTimelineEntry approved = timeline.get(1);
-        assertEquals("MES_FEEDBACK:9001:APPROVED", approved.getId());
-        assertEquals("报工审批", approved.getNodeName());
-        assertEquals("APPROVED", approved.getAction());
-        assertEquals("审批通过", approved.getActionLabel());
-        assertEquals(100L, approved.getActorUserId());
-        assertEquals(approvedAt, approved.getActedAt());
-        assertEquals("MES_PRO_FEEDBACK_APPROVAL", approved.getEvidenceType());
+        assertEquals(1, timeline.size());
+        assertEquals("CURRENT_STATUS", timeline.get(0).getAction());
+        org.junit.jupiter.api.Assertions.assertNull(timeline.get(0).getActorUserId());
+        org.junit.jupiter.api.Assertions.assertNull(timeline.get(0).getActedAt());
     }
 
     @Test
@@ -212,7 +222,8 @@ class MesProFeedbackApprovalTaskAdapterTest {
         List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
                 999L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "9003", "9003", null, true));
 
-        assertEquals(2, timeline.size());
+        assertEquals(1, timeline.size());
+        assertEquals("CURRENT_STATUS", timeline.get(0).getAction());
     }
 
     @Test
@@ -224,7 +235,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
                 "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, "secret", false));
 
-        verify(feedbackService).approveFeedback(9001L);
+        verify(feedbackService).approveFeedback(9001L, null);
     }
 
     @Test
@@ -236,7 +247,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
                 "9001", "9001", null, ApprovalTaskReviewResult.REJECT, "数量不一致", "secret", false));
 
-        verify(feedbackService).rejectFeedback(9001L, "数量不一致");
+        verify(feedbackService).rejectFeedback(9001L, "数量不一致", null);
     }
 
     @Test
@@ -246,7 +257,11 @@ class MesProFeedbackApprovalTaskAdapterTest {
         MesProFeedbackDO feedback = buildFeedback(9004L, "FB-9004",
                 MesProFeedbackStatusEnum.PREPARE.getStatus(), createdAt);
         feedback.setUpdateTime(rejectedAt);
-        feedback.setRemark("数量不一致");
+        feedback.setRemark("导入来源，与驳回原因无关");
+        var fact = new cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalFactMapper.Fact();
+        fact.setAction("REJECT"); fact.setActorId(100L); fact.setActedAt(rejectedAt);
+        fact.setReason("数量不一致"); fact.setEvidence("event:1");
+        when(approvalFacts.selectFacts(7L, 9004L)).thenReturn(List.of(fact));
         stubCandidates(List.of(feedback));
 
         PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
@@ -255,6 +270,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         assertEquals(1L, page.getTotal());
         ApprovalTaskSummary summary = page.getList().get(0);
         assertEquals(ApprovalTaskReviewResult.REJECT, summary.getApprovalResult());
+        assertEquals("已驳回，待修改重提", summary.getBusinessStatus());
         assertEquals("数量不一致", summary.getApprovalRemark());
         assertEquals(rejectedAt, summary.getTaskCompletedAt());
     }
@@ -284,6 +300,22 @@ class MesProFeedbackApprovalTaskAdapterTest {
         feedback.setUpdateTime(createdAt.plusMinutes(5));
         return feedback;
     }
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() { cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear(); }
+
+    @Test
+    void importedDraftRemarkAndUpdateTimeDoNotCreateApprovalEvents() {
+        var feedback = buildFeedback(350L, "FB-000156", MesProFeedbackStatusEnum.PREPARE.getStatus(), LocalDateTime.now().minusDays(1));
+        feedback.setRemark("导入来源.xlsx");
+        feedback.setUpdateTime(LocalDateTime.now());
+        when(feedbackMapper.selectById(350L)).thenReturn(feedback);
+        var entries = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
+                100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "350", "350", null));
+        assertEquals(1, entries.size());
+        assertEquals("CURRENT_STATUS", entries.get(0).getAction());
+        org.junit.jupiter.api.Assertions.assertNull(entries.get(0).getActedAt());
+    }
+
     private void stubCandidates(List<MesProFeedbackDO> rows) {
         when(approvalQueries.query(any())).thenAnswer(call->new cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX<Long>());
         when(approvalQueries.count(any())).thenReturn((long)rows.size());

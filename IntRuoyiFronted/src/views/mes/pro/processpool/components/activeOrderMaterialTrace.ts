@@ -1,0 +1,25 @@
+import type { TeamLeaderActiveOrderInputMaterialDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
+
+export const hasFormalInputMaterialEvidence = (
+  material: TeamLeaderActiveOrderInputMaterialDetailRespVO
+) => Boolean(material.sourcePickListItemIds?.length)
+
+export const inputMaterialEvidenceKey = (
+  material: TeamLeaderActiveOrderInputMaterialDetailRespVO
+) => [
+  material.materialCode,
+  [...(material.sourcePickListIds ?? [])].map(String).sort().join('|'),
+  [...(material.sourcePickListItemIds ?? [])].map(String).sort().join('|')
+].join('::')
+
+export const formatInputMaterialSource = (
+  material: TeamLeaderActiveOrderInputMaterialDetailRespVO
+) => {
+  const sources: string[] = []
+  if (hasFormalInputMaterialEvidence(material)) sources.push('本订单正式领料（同编码关联）')
+  if (material.routeOutputProcessNames?.length) {
+    sources.push(`路线配置产出工序 ${material.routeOutputProcessNames.join('、')}`)
+  }
+  if (sources.length) return sources.join('。')
+  return material.sourceMatchWarning || '路线输入配置，尚未关联正式领料明细'
+}

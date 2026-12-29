@@ -16,6 +16,8 @@ public class DccControlledFileSignatureEvidence {
     private Long revisionId;
     private String processInstanceId;
     private String fileNumberSnapshot;
+    private String fileTitleSnapshot;
+    private String fileNameSnapshot;
     private String versionNo;
     private Long sourceFileId;
     private String sourceFileHash;

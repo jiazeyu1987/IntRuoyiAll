@@ -7,7 +7,6 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncContext;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -41,13 +40,11 @@ class KingdeeProductionMaterialListSyncJobTest {
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
-        MesKingdeeProductionMaterialListSyncResult result = new MesKingdeeProductionMaterialListSyncResult();
-        result.addCreated(100L);
-        result.addUpdated(101L);
-        when(syncService.syncModifiedBetween(windowStart, windowEnd)).thenReturn(result);
+        var result = cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 1, 1, 0, 0);
+        when(syncService.syncAutomaticWindow(91L, windowStart, windowEnd)).thenReturn(result);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> invocation.<ErpKingdeeSyncTask>getArgument(1).run(
-                        ErpKingdeeSyncContext.builder()
+                        ErpKingdeeSyncContext.builder().runId(91L)
                                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
                                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                                 .windowStart(windowStart)
@@ -63,7 +60,8 @@ class KingdeeProductionMaterialListSyncJobTest {
         verify(runtimeService).executeSync(commandCaptor.capture(), any(ErpKingdeeSyncTask.class));
         assertEquals(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST, commandCaptor.getValue().getSyncType());
         Assertions.assertTrue(commandCaptor.getValue().isPageTransactions());
-        verify(syncService).syncModifiedBetween(windowStart, windowEnd);
+        verify(syncService).syncAutomaticWindow(91L, windowStart, windowEnd);
+        verify(syncService, never()).syncModifiedBetween(any(), any());
     }
 
     @Test
@@ -184,4 +182,31 @@ class KingdeeProductionMaterialListSyncJobTest {
         verify(sync).syncAllSkipExisting(91L, start.withNano(0), end.withNano(0));
     }
 
+
+    @Test void automaticResumeRequiresOriginalWindowAndKeepsAutomaticTrigger() {
+        var sync = mock(MesKingdeeProductionMaterialListSyncService.class);
+        var runtime = mock(ErpKingdeeSyncRuntimeService.class);
+        var checkpoints = mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService.class);
+        var job = new KingdeeProductionMaterialListSyncJob(sync, runtime);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "checkpointService", checkpoints);
+        when(checkpoints.get(91L)).thenReturn(cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO
+                .builder().mode("AUTO_UPDATE").build());
+        var end = LocalDateTime.of(2026, 12, 27, 0, 0);
+        var start = end.minusDays(1);
+        when(sync.syncAutomaticWindow(91L, start, end)).thenReturn(
+                cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 1, 1, 0, 0));
+        when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
+            var command = invocation.<ErpKingdeeSyncCommand>getArgument(0);
+            assertEquals(91L, command.getResumeRunId());
+            assertEquals(ErpKingdeeSyncTriggerTypeEnum.AUTO, command.getTriggerType());
+            var result = invocation.<ErpKingdeeSyncTask>getArgument(1).run(ErpKingdeeSyncContext.builder()
+                    .runId(91L).triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
+                    .windowStart(start).windowEnd(end).build());
+            assertEquals(end, result.getWatermarkTime());
+            return result;
+        });
+        job.execute("RESUME_SYNC|91");
+        verify(sync).syncAutomaticWindow(91L, start, end);
+        verify(sync, never()).syncModifiedBetween(any(), any());
+    }
 }

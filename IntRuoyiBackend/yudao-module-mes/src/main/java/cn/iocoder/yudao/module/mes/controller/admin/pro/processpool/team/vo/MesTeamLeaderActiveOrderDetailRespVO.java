@@ -35,12 +35,14 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private String productSpecification;
     private LocalDateTime erpCreateTime;
     private String routeName;
+    private boolean completionPickSnapshotPresent;
     private List<InputMaterialDetail> inputMaterialUsages;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.ReviewPickTrace reviewPickTrace;
     private List<ProcessDetail> processes;
     private List<PqcSubmissionDetail> pqcSubmissions;
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionLossSummary formalLossSummary;
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource materialLossUnitSource;
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
@@ -88,10 +90,15 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     @Data
     @Accessors(chain = true)
     public static class InputMaterialDetail {
+        private String balanceClass;
+        private String balanceUnit;
+        private BigDecimal bomQuantity;
         private Long materialId;
         private String materialCode;
         private String materialName;
         private String materialSpecification;
+        private String unitName;
+        private Boolean unitConflict;
         private List<String> batchCodes;
         private BigDecimal requestedQuantity;
         private BigDecimal actualQuantity;
@@ -103,6 +110,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String sourceSnapshotHash;
         @Schema(description = "冻结输入物料未匹配正式领料时的非阻断提示")
         private String sourceMatchWarning;
+        @Schema(description = "冻结路线中配置该物料为产出的工序名称，不代表实际消耗")
+        private List<String> routeOutputProcessNames;
     }
 
     @Data
@@ -137,6 +146,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     @Data
     @Accessors(chain = true)
     public static class SubmissionDetail {
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss> inputLosses;
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.Reason> inputLossReasons;
         private List<LossDetail> lossDetails = List.of();
         private Long eventId;
         private String originalBusinessIdentityJson;
@@ -149,6 +160,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private BigDecimal currentLossQuantity;
         /** 正式事件原始损耗量，非物料明细推算或订单分配量。 */
         private BigDecimal originalLossQuantity;
+        /** 已签结构明确为无输出物料的产品损耗时，按产品计量契约返回支。 */
+        private String productLossQuantityUnit;
         private String submitterName;
         private String reviewerName;
         private LocalDateTime submittedAt;
@@ -188,6 +201,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String materialSpecification;
         private BigDecimal outputQuantity;
         private BigDecimal lossQuantity;
+        private List<LossDetail> lossDetails = List.of();
         private List<SubmissionDeviceDetail> devices;
         private List<SubmissionDeviceParameterDetail> deviceParameters;
         private List<ClearanceConfirmationDetail> clearanceConfirmations;

@@ -1,0 +1,687 @@
+[
+  {
+    "id": "team-production-approve-initial-single",
+    "name": "单条生产报工批准（首次复核轮次）",
+    "role": "生产组长，持组长复核权限，负责原工序及员工，核对当前内容、分配版本和复核轮次",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#approveProductionReport",
+    "service": "MesReportAllocationCommandService.java#save",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "保存分配、生成本轮批准签名与复核记录并推进交接。相同稳定请求标识要求内容及选填完成时间一致，冲突失败；批量每行独立提交，已成功行移除，结果不明保留原标识重试。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionApprovalReplayMustMatchOptionalBusinessTimeIncludingAdditionAndRemoval",
+        "MesReportAllocationCommandServiceTest#productionApprovalReceiptIsBoundToTheLeaderAndDisplayedAllocationVersion",
+        "tests/unit/team-leader-http-uuid.test.cjs"
+      ],
+      "R12": [
+        "MesReportAllocationCommandServiceTest#shouldRejectAllocationReviewWithoutSignaturePasswordBeforeApprovedReviewIsCreated",
+        "MesReportAllocationCommandServiceTest#identityLockFailureStopsBeforeBusinessLocksOrSignature",
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-approve-initial-batch",
+    "name": "批量生产报工批准（首次复核轮次）",
+    "role": "生产组长，持组长复核权限，负责原工序及员工，核对当前内容、分配版本和复核轮次",
+    "ui": [
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#approveProductionReport",
+    "service": "MesReportAllocationCommandService.java#save",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "保存分配、生成本轮批准签名与复核记录并推进交接。相同稳定请求标识要求内容及选填完成时间一致，冲突失败；批量每行独立提交，已成功行移除，结果不明保留原标识重试。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionApprovalReplayMustMatchOptionalBusinessTimeIncludingAdditionAndRemoval",
+        "MesReportAllocationCommandServiceTest#productionApprovalReceiptIsBoundToTheLeaderAndDisplayedAllocationVersion"
+      ],
+      "R03": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-reject-initial",
+    "name": "生产报工驳回（首次复核轮次）",
+    "role": "生产组长，当前提交未批准或签署更正已打开新轮次，具有原工序和员工权限",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesReportAllocationCommandService.java#rejectProductionSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "生成驳回复核及退回待办，保留旧轮次。原回执重试须上下文、驳回原因、办理人、原签完成时间与时区全部一致，不再创建签名或退回。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionRejectionAndWithdrawApprovalReplayMustMatchOriginalSignatureTimeAndZone",
+        "MesReportAllocationCommandServiceTest#shouldReplaySameProductionRejectionWithoutNewWrites"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-approved-initial-single",
+    "name": "单条PQC复核批准（首次复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly",
+        "MesTeamLeaderSubmissionReviewServiceTest#pqcReviewReplayRequiresSignedReceiptWithSameTimeAndZone"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-approved-initial-batch",
+    "name": "批量PQC复核批准（首次复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly",
+        "MesTeamLeaderSubmissionReviewServiceTest#pqcReviewReplayRequiresSignedReceiptWithSameTimeAndZone"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-rejected-initial-single",
+    "name": "单条PQC复核驳回（首次复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-rejected-initial-batch",
+    "name": "批量PQC复核驳回（首次复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-approve-corrected-single",
+    "name": "单条生产报工批准（更正后的新复核轮次）",
+    "role": "生产组长，持组长复核权限，负责原工序及员工，核对当前内容、分配版本和复核轮次",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#approveProductionReport",
+    "service": "MesReportAllocationCommandService.java#save",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "保存分配、生成本轮批准签名与复核记录并推进交接。相同稳定请求标识要求内容及选填完成时间一致，冲突失败；批量每行独立提交，已成功行移除，结果不明保留原标识重试。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionApprovalReplayMustMatchOptionalBusinessTimeIncludingAdditionAndRemoval",
+        "MesReportAllocationCommandServiceTest#productionApprovalReceiptIsBoundToTheLeaderAndDisplayedAllocationVersion",
+        "tests/unit/team-leader-http-uuid.test.cjs"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-approve-corrected-batch",
+    "name": "批量生产报工批准（更正后的新复核轮次）",
+    "role": "生产组长，持组长复核权限，负责原工序及员工，核对当前内容、分配版本和复核轮次",
+    "ui": [
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#approveProductionReport",
+    "service": "MesReportAllocationCommandService.java#save",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "保存分配、生成本轮批准签名与复核记录并推进交接。相同稳定请求标识要求内容及选填完成时间一致，冲突失败；批量每行独立提交，已成功行移除，结果不明保留原标识重试。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionApprovalReplayMustMatchOptionalBusinessTimeIncludingAdditionAndRemoval",
+        "MesReportAllocationCommandServiceTest#productionApprovalReceiptIsBoundToTheLeaderAndDisplayedAllocationVersion"
+      ],
+      "R03": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-reject-corrected",
+    "name": "生产报工驳回（更正后的新复核轮次）",
+    "role": "生产组长，当前提交未批准或签署更正已打开新轮次，具有原工序和员工权限",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesReportAllocationCommandService.java#rejectProductionSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "生成驳回复核及退回待办，保留旧轮次。原回执重试须上下文、驳回原因、办理人、原签完成时间与时区全部一致，不再创建签名或退回。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionRejectionAndWithdrawApprovalReplayMustMatchOriginalSignatureTimeAndZone"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-approved-corrected-single",
+    "name": "单条PQC复核批准（更正后的新复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly",
+        "MesTeamLeaderSubmissionReviewServiceTest#pqcReviewReplayRequiresSignedReceiptWithSameTimeAndZone"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-approved-corrected-batch",
+    "name": "批量PQC复核批准（更正后的新复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly",
+        "MesTeamLeaderSubmissionReviewServiceTest#pqcReviewReplayRequiresSignedReceiptWithSameTimeAndZone"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-rejected-corrected-single",
+    "name": "单条PQC复核驳回（更正后的新复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-rejected-corrected-batch",
+    "name": "批量PQC复核驳回（更正后的新复核轮次）",
+    "role": "PQC组长，具复核权限，完整提交组均在冻结责任范围内，按当前复核/更正轮次签署",
+    "ui": [
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesTeamLeaderSubmissionReviewServiceImpl.java#reviewSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "锁定整组并预校验成员后逐成员创建复核签名，批准聚合有效PQC结果，驳回进入整改。更正后新建轮次并保留历史，终态重试须核对原签名、快照、实际完成时间及其时区，内容一致才返回原回执。",
+    "tests": {
+      "R08": [
+        "MesTeamLeaderSubmissionReviewServiceTest#shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate",
+        "MesTeamLeaderSubmissionReviewServiceTest#repeatedRejectionCorrectionAndApprovalPreserveEachReviewAndReplayLatestOnly"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-withdraw-single",
+    "name": "单条生产撤回批准",
+    "role": "原生产组长，原批准记录未放行，当前显示版本与原批准复核轮次一致",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesReportAllocationCommandService.java#rejectProductionSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "保留原批准记录，新建驳回轮次，恢复可分配数量并生成原组长整改任务。重试按原驳回签名严格核对完成时间和时区；不重复回退数量。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionRejectionAndWithdrawApprovalReplayMustMatchOriginalSignatureTimeAndZone",
+        "MesReportAllocationCommandServiceTest#realRejectCommandAndRealHandoffPreserveApprovedRoundWhileRestoringQuantityAndCreatingReturn"
+      ],
+      "R09": [
+        "MesReportAllocationCommandServiceTest#realRejectCommandAndRealHandoffPreserveApprovedRoundWhileRestoringQuantityAndCreatingReturn"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-withdraw-batch",
+    "name": "批量生产撤回批准",
+    "role": "原生产组长，原批准记录未放行，当前显示版本与原批准复核轮次一致",
+    "ui": [
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#reviewSubmission",
+    "service": "MesReportAllocationCommandService.java#rejectProductionSubmission",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "保留原批准记录，新建驳回轮次，恢复可分配数量并生成原组长整改任务。重试按原驳回签名严格核对完成时间和时区；不重复回退数量。",
+    "tests": {
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionRejectionAndWithdrawApprovalReplayMustMatchOriginalSignatureTimeAndZone",
+        "MesReportAllocationCommandServiceTest#realRejectCommandAndRealHandoffPreserveApprovedRoundWhileRestoringQuantityAndCreatingReturn"
+      ],
+      "R12": [
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "复核接口共享回执校验，编号不精确或缺失时停止，不能由此推断已办理该轮任务。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-close-wrong-employee-return",
+    "name": "原生产组长签署结束选错员工整改",
+    "role": "原生产组长，首次驳回轮次、无分配无更正、原待办匹配，活跃订单仍可操作",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#closeWrongEmployeeReturn",
+    "service": "MesReportAllocationCommandService.java#closeWrongEmployeeReturn",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "TEAM_LEADER_REVIEW",
+    "result": "创建结束误报整改签名，关闭匹配的退回待办；不重新计算数量或改写驳回记录。",
+    "tests": {
+      "R12": [
+        "MesReportAllocationCommandServiceTest#closeWrongEmployeeReturnRequiresOriginalLeaderAndDisplayedRoundWithoutRecalculatingQuantity"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#teamReviewDisplaysDecisionWithoutInternalPayload"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-production-correction",
+    "name": "生产组长更正报工",
+    "role": "有原记录修改权限的生产组长，负责原提交，当前基线与复核轮次一致",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitCorrection"
+    ],
+    "api": "MesProProcessPoolEventRevisionController.java#correctProductionReport",
+    "service": "MesProcessPoolProductionReportCorrectionService.java#correct",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "创建字段变更签名和修订记录，联动数量证据并按原批准/驳回轮次开启重新复核，不覆盖旧证据。",
+    "tests": {
+      "R05": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#correctsBusinessFieldsAndBuildsServerOwnedAuditEvidence"
+      ],
+      "R09": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#correctingApprovedProductionReportCreatesReviewForNewSignedRevision"
+      ],
+      "R12": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#frozenProductionCorrectionRejectsBeforeAnySignatureOrWrite"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "module": "MES",
+    "testScope": "组长更正报工服务的单测核对操作者、签署依据、版本交接及冻结时拒绝办理。签名服务和持久层使用测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-pqc-correction",
+    "name": "PQC组长更正检验表单",
+    "role": "PQC组长，原记录修改与PQC角色权限，当前基线及责任范围匹配",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitCorrection"
+    ],
+    "api": "MesProProcessPoolEventRevisionController.java#correctPqcInspection",
+    "service": "MesProcessPoolPqcInspectionCorrectionService.java#correct",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "创建字段变更签名和检验修订，驳回整改只调度原精确复核轮次，保留旧记录。",
+    "tests": {
+      "R09": [
+        "MesProcessPoolPqcInspectionCorrectionServiceTest#formalLeaderCorrectionOfRejectedPqcSchedulesExactRoundOnlyAfterSignedRevisionAndAudit"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder",
+        "MesFrontlinePqcReviewHistoryReaderTest#retainsRejectionAndApprovalWithRealIdentityAndRevision",
+        "tests/frontline-pqc-review-history-view.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-original-record-revision",
+    "name": "组长原始记录修订",
+    "role": "具原记录修改权限的组长，原报工记录可修订且修改理由与签名凭据有效",
+    "ui": [
+      "views/mes/pro/processpool/EventRevisionPage.vue#handleSubmit"
+    ],
+    "api": "MesProProcessPoolEventRevisionController.java#updateOriginalRecord",
+    "service": "MesProcessPoolEventRevisionServiceImpl.java#updateOriginalRecord",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "保存新修订、字段差异及签名日志，保留原始记录，拒绝已使用签名或签署人不符。",
+    "tests": {
+      "R05": [
+        "MesProcessPoolEventRevisionServiceTest#updateUnallocatedEventCreatesFieldDiffAndSignatureLog"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-released-record-correction",
+    "name": "组长工作台放行后字段更正",
+    "role": "具有批记录查询和上市放行批准权限且能写当前批次的办理人，批记录已上市放行、未冻结未作废未驳回",
+    "ui": [
+      "views/mes/pro/processpool/components/ReleasedCorrectionPanel.vue#save"
+    ],
+    "api": "MesProEdhrBatchExecutionController.java#correctReleasedRecord",
+    "service": "MesReleasedRecordCorrectionService.java#change",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "按当前字段身份及修订版本校验后追加签名更正历史，保持原始已放行内容。版本冲突要求刷新，签名或证据缺失不追加历史。",
+    "tests": {
+      "R06": [
+        "MesReleasedRecordCorrectionServiceTest#appendsHistoryAndPreservesSignedSourceAndTenantBoundary"
+      ],
+      "R12": [
+        "MesReleasedRecordCorrectionServiceTest#signatureFailureOrMissingEvidenceCannotAppendHistory"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-released-attachment-correction",
+    "name": "组长工作台放行后附件更正",
+    "role": "具有批记录查询和上市放行批准权限且能写当前批次的办理人，附件所属活跃订单和来源匹配，已上市放行且可更正",
+    "ui": [
+      "views/mes/pro/processpool/components/ReleasedCorrectionPanel.vue#save"
+    ],
+    "api": "MesReleasedAttachmentController.java#upload",
+    "service": "MesReleasedAttachmentService.java#upload",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "暂存新文件后，在业务事务中校验原字段和版本、登记附件版本、签署字段更正并绑定新文件，保留原附件。失败不推进正式附件版本。",
+    "tests": {
+      "R07": [
+        "MesReleasedRecordCorrectionServiceTest#releasedAttachmentUploadSignsExactVersionAndStopsOnFailure"
+      ],
+      "R09": [
+        "MesReleasedRecordCorrectionServiceTest#releasedAttachmentUploadSignsExactVersionAndStopsOnFailure"
+      ],
+      "R12": [
+        "MesReleasedRecordCorrectionServiceTest#releasedAttachmentUploadSignsExactVersionAndStopsOnFailure"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "module": "MES",
+    "testScope": "8 种附件更正情形。H2 事务内验证版本、签名及绑定失败的回滚，签名、文件存储和数据访问使用替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

@@ -139,7 +139,9 @@ public class DccOfflineTrainingRecordService {
             String key=context.getKeyword().trim().toLowerCase(java.util.Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_");
             query.apply("(LOWER(title) LIKE {0} ESCAPE '!' OR LOWER(file_number) LIKE {0} ESCAPE '!' OR CAST(id AS CHAR) LIKE {0} ESCAPE '!')","%"+key+"%");
         }
-        String node="CASE WHEN "+upload+" AND "+owner+" THEN '组织培训并上传本次记录' WHEN "+upload+" THEN '上传本次线下培训记录' ELSE '组织本轮文件培训' END";
+        // The WHERE clause already requires upload or owner. Evaluate each duty just once here.
+        String node = "CASE WHEN " + upload + " THEN CASE WHEN " + owner
+                + " THEN '组织培训并上传本次记录' ELSE '上传本次线下培训记录' END ELSE '组织本轮文件培训' END";
         var filter=new cn.iocoder.yudao.framework.common.pojo.PageParam();filter.setListFilters(context.getListFilters());
         cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.apply(filter,query,cn.iocoder.yudao.module.dcc.approval.DccApprovalListFilterSql.training(node,actor));
         long total=files.selectCount(query);

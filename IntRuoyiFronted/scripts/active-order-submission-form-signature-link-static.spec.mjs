@@ -40,16 +40,19 @@ assert.match(
   '前端 API 类型必须包含可点击签名对象。'
 )
 
+for (const id of ['FormalActiveOrderDetailRead', 'selectEventPartiesByEventIds']) {
+  const query = mapperXml.split(' id="' + id + '"')[1]?.split(/<\/(?:sql|select)>/)[0]
+  assert.ok(query, id)
+  assert.match(query, /pool_event\.signature_id AS submitterSignatureId/, id)
+  assert.match(query, /pool_event\.server_submit_time AS submitterSignedAt/, id)
+  assert.match(query, /<include refid="LatestReviewJoins"\/>/, id)
+  assert.match(query, /<include refid="ReviewSignatureColumns"\/>/, id)
+}
+assert.match(mapperXml, /latest_review\.review_signature_id AS reviewerSignatureId/)
 assert.match(
   mapperXml,
-  /pool_event\.signature_id AS submitterSignatureId[\s\S]*latest_review\.review_signature_id AS reviewerSignatureId[\s\S]*latest_review\.reviewed_at AS reviewerSignedAt/,
-  '生产提交详情查询必须读取提交与复核签名事实。'
-)
-
-assert.match(
-  mapperXml,
-  /pool_event\.signature_id AS submitterSignatureId[\s\S]*pool_event\.server_submit_time AS submitterSignedAt[\s\S]*latest_review\.review_signature_id AS reviewerSignatureId/,
-  'PQC 事件参与人查询必须读取提交与复核签名事实。'
+  /CASE WHEN latest_review\.simulated_review = 1 THEN review_activity\.signed_at\s+ELSE review_signature\.signed_at END AS reviewerSignedAt/,
+  '模拟复核显示活动时间，正式复核显示凭证中的签署时间。'
 )
 
 assert.match(
@@ -62,9 +65,10 @@ assert.match(panel, /签名时间未记录/, '签名单元格必须明确展示�
 
 assert.match(
   panel,
-  /openActiveOrderSignatureRecord[\s\S]*\/signature-governance\/signature-records[\s\S]*quickFilterField[\s\S]*keyword[\s\S]*quickFilterValue/,
-  '签名单元格点击必须跳转到签名记录页面并携带关键字筛选。'
+  /const openActiveOrderSignatureRecord[\s\S]*?if \(!signature\?\.signatureId\) return\s+void signatureEvidenceViewer\.open\(signature\.signatureId\)/,
+  '有正式凭证时按签名编号打开详情，没有凭证时不发起查询。'
 )
+assert.match(panel, /data-active-order-signature-evidence/, '订单详情应提供签名凭证查看区。')
 
 assert.match(
   panel,

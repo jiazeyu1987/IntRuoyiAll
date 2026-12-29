@@ -1,5 +1,6 @@
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-list'
 import type {
   ProcessPoolTimelineDetailVO,
@@ -614,6 +615,7 @@ export interface TeamLeaderActiveOrderSubmissionMaterialDetailRespVO {
   materialSpecification?: string
   outputQuantity: number | string
   lossQuantity: number | string
+  lossDetails?: TeamLeaderActiveOrderLossDetail[]
   devices: TeamLeaderActiveOrderSubmissionDeviceDetailRespVO[]
   deviceParameters: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO[]
   clearanceConfirmations?: TeamLeaderActiveOrderClearanceConfirmationRespVO[]
@@ -626,9 +628,19 @@ export interface TeamLeaderActiveOrderLossDetail {
   quantity: number | string
 }
 export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
+  inputLossReasons?: Array<{ reasonId: string | number; reasonName: string }>
+  inputLosses?: Array<{
+    materialId: string | number
+    materialCode: string
+    materialName: string
+    balanceClass: string
+    unitName: string
+    reasonName?: string
+    quantity: string | number
+  }>
   reviewStatus?: string
   lossDetails?: TeamLeaderActiveOrderLossDetail[]
-  eventId: number
+  eventId: number | string
   originalBusinessIdentityJson?: string
   /** 当前订单分配数量，用于进度；不等于事件原始生产数量。 */
   submittedQuantity: number | string
@@ -636,6 +648,8 @@ export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
   currentLossQuantity?: number | string | null
   originalOutputQuantity: number | string
   originalLossQuantity: number | string
+  /** 已签冻结配置明确为产品报工时的产品损耗单位。 */
+  productLossQuantityUnit?: string
   submitterName: string
   reviewerName?: string
   submittedAt: string | number
@@ -649,10 +663,15 @@ export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
 }
 
 export interface TeamLeaderActiveOrderInputMaterialDetailRespVO {
+  balanceClass?: string
+  balanceUnit?: string
+  bomQuantity?: string | number
   materialId: number
   materialCode: string
   materialName: string
   materialSpecification?: string
+  unitName?: string
+  unitConflict?: boolean
   batchCodes: string[]
   requestedQuantity?: number | string
   actualQuantity?: number | string
@@ -663,6 +682,7 @@ export interface TeamLeaderActiveOrderInputMaterialDetailRespVO {
   sourcePickListDocuments: TeamLeaderActiveOrderPickListDocumentRespVO[]
   sourceSnapshotHash?: string
   sourceMatchWarning?: string
+  routeOutputProcessNames?: string[]
 }
 
 export interface ReviewPickTrace {
@@ -778,7 +798,7 @@ export interface FormalProductionLossSummary {
   sources: Array<{
     routeProcessId: number
     processId: number
-    eventId: string
+    eventId: number | string
     feedbackId: string
     reviewId: string
     lossQuantity: number | string
@@ -794,7 +814,20 @@ export interface FormalProductionLossSummary {
   }>
 }
 
+export interface FormalLossMaterialUnit {
+  materialCode: string
+  unitName?: string | null
+  unitConflict: boolean
+}
+export interface FormalLossMaterialUnitSource {
+  source: 'CURRENT_PICK' | 'COMPLETION_FROZEN' | 'UNVERIFIED'
+  status: 'AVAILABLE' | 'UNVERIFIED'
+  message: string
+  units: FormalLossMaterialUnit[]
+}
+
 export interface TeamLeaderActiveOrderDetailRespVO {
+  materialLossUnitSource?: FormalLossMaterialUnitSource
   formalLossSummary?: FormalProductionLossSummary
   activeOrderId: number
   version: number
@@ -809,6 +842,7 @@ export interface TeamLeaderActiveOrderDetailRespVO {
   productName?: string
   erpCreateTime?: string | number
   routeName: string
+  completionPickSnapshotPresent: boolean
   inputMaterialUsages?: TeamLeaderActiveOrderInputMaterialDetailRespVO[]
   reviewPickTrace?: ReviewPickTrace
   processes: TeamLeaderActiveOrderProcessDetailRespVO[]
@@ -1161,7 +1195,8 @@ export const deleteTeamLeaderOrphanSubmission = async (id: number) => {
 export const getTeamLeaderSubmissionPage = async (params: TeamLeaderSubmissionPageReqVO) => {
   return await request.get<PageResult<ProcessPoolTimelineEventVO[]>>({
     url: '/mes/pro/process-pool/team-leader/submission/page',
-    params
+    params,
+    ignoreErrorMessage: true
   })
 }
 
@@ -1192,7 +1227,8 @@ export const closeWrongEmployeeReturn = async (data: {
   requireReviewSignaturePayload(data)
   return await request.post<boolean>({
     url: '/mes/pro/process-pool/team-leader/submission/close-wrong-employee-return',
-    data
+    data,
+    ignoreErrorMessage: true
   })
 }
 
@@ -1201,11 +1237,12 @@ export const reviewTeamLeaderSubmission = async (
   options?: { ignoreErrorMessage?: boolean }
 ) => {
   requireReviewSignaturePayload(data)
-  return await request.post<number>({
+  const reviewId = await request.post<number | string>({
     url: '/mes/pro/process-pool/team-leader/submission/review',
     data,
     ignoreErrorMessage: options?.ignoreErrorMessage
   })
+  return requireExactJavaLong(reviewId, '复核回执编号')
 }
 
 export interface WorkOrderAbnormalDisposition {
@@ -1467,10 +1504,14 @@ export const syncTeamLeaderProductionOrder = async (code: string) => {
   })
 }
 
-export const addTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderAddReqVO) => {
+export const addTeamLeaderActiveOrder = async (
+  data: TeamLeaderActiveOrderAddReqVO,
+  options?: { ignoreErrorMessage?: boolean }
+) => {
   return await request.post<TeamLeaderActiveOrderAddRespVO>({
     url: '/mes/pro/process-pool/team-leader/active-order/add',
-    data
+    data,
+    ignoreErrorMessage: options?.ignoreErrorMessage
   })
 }
 
@@ -1859,10 +1900,13 @@ export const approveTeamLeaderProductionReport = async (
   data: TeamLeaderProductionReportApproveReqVO
 ) => {
   requireReviewSignaturePayload(data)
-  return await request.post<boolean>({
+  const approved = await request.post<boolean>({
     url: '/mes/pro/process-pool/team-leader/submission/approve',
-    data
+    data,
+    ignoreErrorMessage: true
   })
+  if (approved !== true) throw new Error('未收到有效的生产报工批准回执，请刷新核对')
+  return approved
 }
 
 export const getCurrentTeamLeaderReportAllocation = async (

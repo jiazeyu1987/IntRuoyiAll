@@ -45,11 +45,27 @@ for (const oldFirst of [true, false]) test(`stale failure cannot clear current d
 })
 test('latest failure stays visible when stale success arrives', async () => {
   const h = host(), old = h.run(''), latest = h.run('target')
-  h.pending[1].reject(new Error('current error')); await latest
+  h.pending[1].reject(new Error('current error'))
+  await assert.rejects(latest, /current error/)
   h.pending[0].resolve({ list: ['old'], total: 7 }); await old
   assert.equal(h.c.list.value.length, 0); assert.equal(h.c.total.value, 0)
   assert.equal(h.c.loadError.value, 'current error'); assert.deepEqual(h.messages, ['current error'])
   assert.equal(h.c.loading.value, false); assert.equal(h.c.approvalLastLoadedRouteStateKey, undefined); assert.deepEqual(h.badges, [])
+})
+test('failed refresh after approval removes the old review entry and preserves the error', async () => {
+  const h = host()
+  const load = h.run('')
+  h.pending[0].resolve({ list: [{ id: 7, availableActions: ['APPROVE'] }], total: 1 })
+  await load
+  assert.equal(h.c.list.value[0].id, 7)
+  const afterSigning = h.c.run(true)
+  h.pending[1].reject(new Error('refresh failed'))
+  await assert.rejects(afterSigning, /refresh failed/)
+  assert.equal(h.c.list.value.length, 0)
+  assert.equal(h.c.total.value, 0)
+  assert.equal(h.c.loading.value, false)
+  assert.equal(h.c.loadError.value, 'refresh failed')
+  assert.deepEqual(h.messages, ['refresh failed'])
 })
 test('edited query invalidates pending reads; a current unfiltered query refreshes the badge', async () => {
   const h = host(), filtered = h.run('target'); h.c.queryParams.keyword = ''

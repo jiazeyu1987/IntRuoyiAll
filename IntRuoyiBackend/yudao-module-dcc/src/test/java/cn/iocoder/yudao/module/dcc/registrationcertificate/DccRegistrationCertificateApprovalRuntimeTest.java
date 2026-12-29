@@ -276,6 +276,21 @@ class DccRegistrationCertificateApprovalRuntimeTest {
     }
 
     @Test
+    void rejectPreservesThousandCharacterReasonInRequestAndReviewDetail() {
+        var request = request("BPM_BOUND");
+        var binding = binding("RUNNING");
+        when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
+        String reason = "验".repeat(999) + "尾";
+        var result = service.reject(TENANT_ID, 200L,
+                new DccRegistrationCertificateApprovalCallbackCommand("proc-1", "approval-1", reason, null));
+        assertEquals("REJECTED", result.status());
+        assertEquals(reason, request.getRejectReason());
+        assertEquals(reason, cn.iocoder.yudao.framework.common.util.json.JsonUtils
+                .parseTree(binding.getDetailJson()).path("reviewComment").asText());
+    }
+
+    @Test
     void rejectPersistsReasonAndWithdrawCancelsNativeProcess() {
         DccRegistrationCertificateAccessRequestDO request = request("BPM_BOUND");
         DccRegistrationCertificateBpmBindingDO binding = binding("RUNNING");

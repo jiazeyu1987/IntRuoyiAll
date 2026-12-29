@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
@@ -11,6 +12,8 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.Objects;
+
+import static cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_COMMAND_INVALID;
 
 /** Read-only projection linked by the displayed formal review primary key, not UI expectations. */
 @Component
@@ -32,7 +35,18 @@ public class TimelineReviewEvidenceReader {
         // Formal review status retains the prior decision independently of derived reviewability.
         // A prior rejection cannot prove a review of the newly displayed signed correction.
         if (!Objects.equals(review.getSourceRevisionId() == null ? 0L : review.getSourceRevisionId(), event.getDisplayedRevisionId())) return List.of();
-        var fact = signatures.requireVerifiedFact(review.getReviewSignatureId());
+        final ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact;
+        try {
+            fact = signatures.requireVerifiedFact(review.getReviewSignatureId());
+        } catch (ServiceException failure) {
+            if (!Objects.equals(failure.getCode(), ESIGN_COMMAND_INVALID.getCode())) throw failure;
+            var contextualFailure = new ServiceException(failure.getCode(),
+                    "读取驳回复核签名失败（订单号=" + event.getWorkOrderCode()
+                            + "，提交记录=" + event.getId() + "，复核记录=" + review.getId()
+                            + "，签名=" + review.getReviewSignatureId() + "），" + failure.getMessage());
+            contextualFailure.initCause(failure);
+            throw contextualFailure;
+        }
         var parsed = MesSignatureContentProtocol.parseVerifiedContent(fact, TenantContextHolder.getRequiredTenantId());
         var content = JsonUtils.parseTree(parsed.businessContentJson());
         if (!Objects.equals(fact.id(), review.getReviewSignatureId())

@@ -26,10 +26,13 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
     @Mock MesProFeedbackService feedbackService;
     @Mock MesFeedbackFormalReviewProjection projection;
     @Mock cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalQueryMapper approvalQueries;
+    @Mock cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalFactMapper approvalFacts;
     @InjectMocks MesProFeedbackApprovalTaskAdapter adapter;
 
     @org.junit.jupiter.api.BeforeEach
     void injectCandidateQuery() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(7L);
+        org.springframework.test.util.ReflectionTestUtils.setField(adapter, "approvalFacts", approvalFacts);
         org.springframework.test.util.ReflectionTestUtils.setField(adapter, "approvalQueries", approvalQueries);
     }
 
@@ -150,16 +153,19 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
             var query = mapper.query(query(341L, ApprovalTaskViewType.DONE, 1, 10));
             String sql = query.getSqlSegment();
             assertTrue(sql.contains("NOT EXISTS"), sql);
-            assertTrue(sql.contains("f.remark REGEXP '[^[:space:]]'"), sql);
-            assertTrue(sql.contains("f.update_time > f.create_time"), sql);
-            assertTrue(sql.contains("f.approve_user_id"), sql);
-            assertTrue(query.getParamNameValuePairs().values().containsAll(List.of(7L, 341L,
-                    MesProFeedbackStatusEnum.PREPARE.getStatus(), MesProFeedbackStatusEnum.UNCHECK.getStatus(),
-                    MesProFeedbackStatusEnum.FINISHED.getStatus())));
+            assertFalse(sql.contains("f.remark"), sql);
+            assertFalse(sql.contains("f.update_time > f.create_time"), sql);
+            assertTrue(sql.contains("fact.actor_id"), sql);
+            assertTrue(sql.contains("mes_pro_feedback_approval_event"), sql);
+            assertTrue(sql.contains("system_electronic_signature"), sql);
+            assertTrue(query.getParamNameValuePairs().values().containsAll(List.of(7L, 341L)));
         } finally {
             cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
         }
     }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() { cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear(); }
 
     private static MesFeedbackFormalReviewProjection.Fact approved() {
         return new MesFeedbackFormalReviewProjection.Fact(event(282240L, 5660L), review(282240L, "APPROVED"));

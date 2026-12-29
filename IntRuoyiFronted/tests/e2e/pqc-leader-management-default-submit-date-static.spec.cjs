@@ -54,7 +54,7 @@ assert.ok(onMountedStart >= 0 && onMountedEnd > onMountedStart, 'The workbench m
 const onMountedBlock = page.slice(onMountedStart, onMountedEnd)
 assert.match(
   onMountedBlock,
-  /else\s*\{\s*refreshPqcPersonnel\(\)\s*if\s*\(\s*!showPqcModuleTabs\.value\s*\|\|\s*activePqcModuleTab\.value === 'management'\s*\|\|\s*activePqcModuleTab\.value === 'history'\s*\)[\s\S]*getSubmissionList\(\)/,
+  /else\s*\{\s*if\s*\(!showPqcModuleTabs\.value\s*\|\|\s*activePqcModuleTab\.value === 'personnel'\)\s*\{\s*refreshPqcPersonnel\(\)\s*\}\s*if\s*\(\s*!showPqcModuleTabs\.value\s*\|\|\s*activePqcModuleTab\.value === 'management'\s*\|\|\s*activePqcModuleTab\.value === 'history'\s*\)\s*\{\s*clearInitialSubmissionVisibleDefaultFilter\(\)\s*void getSubmissionList\(\)/,
   'The initially active PQC管理 or history module must load submissions during first mount.'
 )
 assert.doesNotMatch(

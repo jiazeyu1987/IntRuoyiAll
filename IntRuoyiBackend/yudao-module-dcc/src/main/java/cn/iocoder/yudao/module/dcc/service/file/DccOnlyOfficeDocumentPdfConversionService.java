@@ -85,6 +85,11 @@ public class DccOnlyOfficeDocumentPdfConversionService implements DccDocumentPdf
             throw exception(CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING,
                     onlyOfficePreviewProperties.missingReason());
         }
+        String converterBaseUrl = onlyOfficePreviewProperties.getConverterBaseUrl();
+        if (converterBaseUrl != null && StrUtil.isBlank(converterBaseUrl)) {
+            throw exception(CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING,
+                    "yudao.dcc.preview.onlyoffice.converter-base-url is blank");
+        }
     }
 
     private String resolveFileType(String fileName) {
@@ -123,7 +128,8 @@ public class DccOnlyOfficeDocumentPdfConversionService implements DccDocumentPdf
 
     private String buildConverterUrl(FileDO sourceFile) {
         String key = buildConversionKey(sourceFile);
-        return trimTrailingSlash(onlyOfficePreviewProperties.getBaseUrl())
+        String converterBaseUrl = onlyOfficePreviewProperties.getConverterBaseUrl();
+        return trimTrailingSlash(converterBaseUrl == null ? onlyOfficePreviewProperties.getBaseUrl() : converterBaseUrl)
                 + "/converter?shardkey=" + key;
     }
 

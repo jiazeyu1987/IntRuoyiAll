@@ -206,9 +206,24 @@ class DccOnlyOfficeDocumentPdfConversionServiceTest extends BaseMockitoUnitTest 
     }
 
     @Test
-    void convertToPdf_successBuildsOnlyOfficeCommandAndReturnsPdf() {
+    void blankConverterAddressFailsBeforeIssuingToken() {
+        DccOnlyOfficePreviewProperties properties = configuredProperties();
+        properties.setConverterBaseUrl(" ");
+        ReflectionTestUtils.setField(conversionService, "onlyOfficePreviewProperties", properties);
+        ServiceException error = assertThrows(ServiceException.class, () -> conversionService.convertToPdf(sourceFile()));
+        assertEquals(CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING.getCode(), error.getCode());
+        assertTrue(error.getMessage().contains("converter-base-url"));
+        verify(onlyOfficePreviewTokenService, never()).issueBusinessFile(
+                any(), any(), any(), any(), any(), any(), any(), any());
+        verify(onlyOfficeConversionClient, never()).convertToPdf(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({", http://onlyoffice.local", "http://intruoyi-onlyoffice/, http://intruoyi-onlyoffice"})
+    void convertToPdf_successBuildsOnlyOfficeCommandAndReturnsPdf(String converterBaseUrl, String origin) {
         TenantContextHolder.setTenantId(31L);
         DccOnlyOfficePreviewProperties properties = configuredProperties();
+        properties.setConverterBaseUrl(converterBaseUrl);
         ReflectionTestUtils.setField(conversionService, "onlyOfficePreviewProperties", properties);
         when(businessFileAccessService.assertAllowed(any(BusinessFileAccessRequest.class)))
                 .thenReturn(java.util.Optional.of(DCC_REFERENCE));
@@ -229,7 +244,8 @@ class DccOnlyOfficeDocumentPdfConversionServiceTest extends BaseMockitoUnitTest 
                 ArgumentCaptor.forClass(DccOnlyOfficeConversionCommand.class);
         verify(onlyOfficeConversionClient).convertToPdf(commandCaptor.capture());
         DccOnlyOfficeConversionCommand command = commandCaptor.getValue();
-        assertTrue(command.converterUrl().startsWith("http://onlyoffice.local/converter?shardkey=DCC-"));
+        assertTrue(command.converterUrl().startsWith(origin + "/converter?shardkey=DCC-"));
+        assertEquals("http://onlyoffice.local/", properties.getBaseUrl());
         assertEquals("secret", command.jwtSecret());
         assertEquals("docx", command.fileType());
         assertEquals("Spec.docx", command.title());

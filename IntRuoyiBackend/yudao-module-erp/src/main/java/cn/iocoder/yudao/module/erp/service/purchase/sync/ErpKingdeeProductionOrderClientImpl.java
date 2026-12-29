@@ -235,9 +235,13 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             return List.of();
         }
         String cookieHeader = login(properties);
-        List<JsonNode> rawRows = new ArrayList<>();
+        List<ErpKingdeeProductionOrder> result = new ArrayList<>();
+        Map<String, String> previousBills = new LinkedHashMap<>();
         java.util.Set<String> seenPages = new java.util.HashSet<>();
         for (int index = 0; index < normalizedBillNos.size(); index += BILL_NO_QUERY_BATCH_SIZE) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new java.util.concurrent.CancellationException("ERP同步已停止");
+            }
             List<String> batch = normalizedBillNos.subList(index,
                     Math.min(index + BILL_NO_QUERY_BATCH_SIZE, normalizedBillNos.size()));
             JsonNode rows = executeBillQuery(properties, cookieHeader, buildBillNosFilterString(batch), 0, PAGE_LIMIT);
@@ -248,14 +252,30 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
                 throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
                         "PRD_MO billNo status query returned too many rows");
             }
-            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+            if (!rows.isEmpty() && !seenPages.add(cn.hutool.crypto.digest.DigestUtil.sha256Hex(rows.toString()))) {
                 throw new IllegalStateException("ERP production order page cursor repeated a page");
             }
+            // Each bill is requested in exactly one batch. Never let a source entity span two responses.
+            List<JsonNode> batchRows = new ArrayList<>(rows.size());
             for (JsonNode row : rows) {
-                rawRows.add(row);
+                if (!row.isArray() || row.size() < FIELD_COUNT) {
+                    throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
+                }
+                String fid = requiredText(row, INDEX_FID, "FID");
+                String priorBill = previousBills.get(fid);
+                if (priorBill != null) {
+                    String message = priorBill.equals(requiredText(row, INDEX_BILL_NO, "FBillNo"))
+                            ? "PRD_MO FID repeated across bill batches" : "PRD_MO FID has conflicting bill numbers";
+                    throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, message);
+                }
+                batchRows.add(row);
+            }
+            result.addAll(parseCompleteOrders(batchRows, false));
+            for (JsonNode row : batchRows) {
+                previousBills.put(requiredText(row, INDEX_FID, "FID"), requiredText(row, INDEX_BILL_NO, "FBillNo"));
             }
         }
-        return parseCompleteOrders(rawRows, false);
+        return result;
     }
 
     @Override

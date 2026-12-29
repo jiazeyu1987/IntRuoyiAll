@@ -117,6 +117,10 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService,"gxpAuditService",gxpAuditService);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "syncRuntimeService", syncRuntimeService);
+        var sourceLock = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.config.ErpKingdeeSourceLock.class);
+        org.mockito.Mockito.lenient().when(sourceLock.withProductionWrite(any())).thenAnswer(
+                invocation -> invocation.<java.util.function.Supplier<?>>getArgument(0).get());
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "sourceLock", sourceLock);
         org.mockito.Mockito.lenient().when(syncRuntimeService.executeSync(any(), any())).thenAnswer(invocation -> {
             cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand command = invocation.getArgument(0);
             cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask task = invocation.getArgument(1);
@@ -1207,9 +1211,9 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         MesKingdeeProductionOrderSyncRecordDO record = new MesKingdeeProductionOrderSyncRecordDO()
                 .setId(77L).setSourceBillNo("WO-CANCELED").setWorkOrderId(501L);
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of());
-        when(syncRecordMapper.selectList()).thenReturn(List.of(record));
-        when(workOrderMapper.selectById(501L)).thenReturn(MesProWorkOrderDO.builder()
-                .id(501L).status(MesProWorkOrderStatusEnum.CANCELED.getStatus()).build());
+        stubHistoryPage(record);
+        when(workOrderMapper.selectListByIds(java.util.Set.of(501L))).thenReturn(List.of(MesProWorkOrderDO.builder()
+                .id(501L).status(MesProWorkOrderStatusEnum.CANCELED.getStatus()).build()));
 
         MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
 
@@ -1237,13 +1241,18 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 "production order sync record points to missing work order: 77");
     }
 
+    private void stubHistoryPage(MesKingdeeProductionOrderSyncRecordDO record) {
+        when(syncRecordMapper.selectHistoryPage(org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of(record));
+    }
+
     private void assertHistoricalOrderStillRequiresErpStatus(MesProWorkOrderDO workOrder,
                                                             String expectedMessage) {
         MesKingdeeProductionOrderSyncRecordDO record = new MesKingdeeProductionOrderSyncRecordDO()
                 .setId(77L).setSourceBillNo("WO-HISTORY").setWorkOrderId(501L);
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of());
-        when(syncRecordMapper.selectList()).thenReturn(List.of(record));
-        when(workOrderMapper.selectById(501L)).thenReturn(workOrder);
+        stubHistoryPage(record);
+        when(workOrderMapper.selectListByIds(java.util.Set.of(501L))).thenReturn(workOrder == null ? List.of() : List.of(workOrder));
         if (workOrder != null) {
             when(productionOrderClient.fetchProductionOrdersByBillNos(kingdeeProperties, List.of("WO-HISTORY")))
                     .thenReturn(List.of());
@@ -1278,12 +1287,12 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
                 .build();
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of());
-        when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
+        stubHistoryPage(syncRecord);
         when(productionOrderClient.fetchProductionOrdersByBillNos(
                 org.mockito.ArgumentMatchers.eq(kingdeeProperties),
                 org.mockito.ArgumentMatchers.eq(List.of("WO-VOID")))).thenReturn(List.of());
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
-        org.mockito.Mockito.lenient().when(workOrderMapper.selectById(501L)).thenReturn(existingWorkOrder);
+        when(workOrderMapper.selectListByIds(java.util.Set.of(501L))).thenReturn(List.of(existingWorkOrder));
 
         assertNotNull(syncService.syncWorkOrders());
         verify(productionOrderClient).fetchProductionOrdersByBillNos(kingdeeProperties, List.of("WO-VOID"));
@@ -1309,13 +1318,13 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         voidedOrder.setStatus("5");
 
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(voidedOrder));
-        when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
+        stubHistoryPage(syncRecord);
         when(productionOrderClient.fetchProductionOrdersByBillNos(
                 org.mockito.ArgumentMatchers.eq(kingdeeProperties),
                 org.mockito.ArgumentMatchers.eq(List.of("WO-VOID")))).thenReturn(List.of(voidedOrder));
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
 
-        org.mockito.Mockito.lenient().when(workOrderMapper.selectById(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
+        when(workOrderMapper.selectListByIds(java.util.Set.of(existingWorkOrder.getId()))).thenReturn(List.of(existingWorkOrder));
         MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
 
         assertEquals(1, result.getCanceledCount());
@@ -1344,13 +1353,13 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         voidedOrder.setStatus("5");
 
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(voidedOrder));
-        when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
+        stubHistoryPage(syncRecord);
         when(productionOrderClient.fetchProductionOrdersByBillNos(
                 org.mockito.ArgumentMatchers.eq(kingdeeProperties),
                 org.mockito.ArgumentMatchers.eq(List.of("WO-VOID")))).thenReturn(List.of(voidedOrder));
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
 
-        org.mockito.Mockito.lenient().when(workOrderMapper.selectById(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
+        when(workOrderMapper.selectListByIds(java.util.Set.of(existingWorkOrder.getId()))).thenReturn(List.of(existingWorkOrder));
         MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
 
         assertEquals(1, result.getCanceledCount());
@@ -1379,13 +1388,13 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         finishedOrder.setStatus("5");
 
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of());
-        when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
+        stubHistoryPage(syncRecord);
         when(productionOrderClient.fetchProductionOrdersByBillNos(
                 org.mockito.ArgumentMatchers.eq(kingdeeProperties),
                 org.mockito.ArgumentMatchers.eq(List.of("WO-DONE")))).thenReturn(List.of(finishedOrder));
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
 
-        org.mockito.Mockito.lenient().when(workOrderMapper.selectById(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
+        when(workOrderMapper.selectListByIds(java.util.Set.of(existingWorkOrder.getId()))).thenReturn(List.of(existingWorkOrder));
         MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
 
         assertEquals(1, result.getFinishedCount());

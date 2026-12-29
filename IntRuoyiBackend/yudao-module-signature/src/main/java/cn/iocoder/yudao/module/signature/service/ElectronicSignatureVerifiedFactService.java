@@ -27,7 +27,7 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationProtocol
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_COMMAND_INVALID;
 
-/** One V1 verification core operating on a single immutable copy of persisted facts. */
+/** A single frozen row is the source for all signature diagnostics and verified facts. */
 @Service
 public class ElectronicSignatureVerifiedFactService {
     private static final String SCOPE = "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT";
@@ -43,6 +43,10 @@ public class ElectronicSignatureVerifiedFactService {
 
     public ElectronicSignatureVerificationDTO verifyEvidence(Long signatureId) {
         return evaluate(load(signatureId)).verification();
+    }
+
+    ElectronicSignatureVerificationDTO verifyRecord(ElectronicSignatureRecordDO record) {
+        return evaluate(freeze(record)).verification();
     }
 
     public VerifiedSignatureFact requireVerifiedFact(Long signatureId) {
@@ -162,8 +166,7 @@ public class ElectronicSignatureVerifiedFactService {
             audit = StrUtil.isBlank(record.canonicalContentJson()) ? "MISSING" : "MISMATCH";
             if (!formatSupported && !StrUtil.isBlank(record.canonicalContentJson())) reasons.add("FORMAT_UNSUPPORTED");
         }
-        String status = List.of(digest, time, audit).contains("MISMATCH") ? "MISMATCH"
-                : List.of(digest, time, audit).contains("MISSING") ? "INCOMPLETE" : "VALID";
+        String status = ElectronicSignatureVerificationDTO.overallStatus(digest, time, audit);
         if (frozenName(content) == null) reasons.add("IDENTITY_SNAPSHOT_MISSING");
         var verification = new ElectronicSignatureVerificationDTO(record.id(), status, record.contentHash(), calculatedContent,
                 record.evidenceHash(), calculatedEvidence, record.algorithm(), record.keyVersion(), SCOPE,
@@ -205,9 +208,7 @@ public class ElectronicSignatureVerifiedFactService {
     private static Long operator(FrozenFact record, JsonNode content, List<String> reasons) {
         JsonNode identity = content == null ? null : content.get("signatureIdentity");
         if (identity == null || identity.isNull()) {
-            if ((SignatureCredentialPolicy.matchesMethod(record.authenticationMethod(), "SESSION_PLUS_PASSWORD")
-                    || "SESSION_CONFIRMATION".equals(record.authenticationMethod()) && "MES".equals(record.moduleCode())
-                    && "MES_BATCH_RECORD".equals(record.subjectType()) && "PQC_PATROL_ROUND_CORRECTION".equals(record.actionCode()))
+            if (SignatureCredentialPolicy.matchesMethod(record.authenticationMethod(), "SESSION_PLUS_PASSWORD")
                     && positive(record.actorId())) return record.actorId();
         } else if (identity.isObject()) {
             String domain = text(identity, "domain");
@@ -312,21 +313,46 @@ public class ElectronicSignatureVerifiedFactService {
         var r = ElectronicSignatureRecordDO.builder().id(frozen.id()).moduleCode(frozen.moduleCode()).actionCode(frozen.actionCode()).subjectType(frozen.subjectType()).subjectId(frozen.subjectId()).subjectVersion(frozen.subjectVersion()).actorId(frozen.actorId()).meaningCode(frozen.meaningCode()).meaningLabel(frozen.meaningLabel()).reason(frozen.reason()).signedAt(frozen.signedAt()).businessOccurredAt(frozen.businessOccurredAt()).timeEvidenceId(frozen.timeEvidenceId()).authenticationMethod(frozen.authenticationMethod()).contentHash(frozen.contentHash()).beforeContentHash(frozen.beforeContentHash()).afterContentHash(frozen.afterContentHash()).canonicalContentJson(frozen.canonicalContentJson()).beforeContentJson(frozen.beforeContentJson()).afterContentJson(frozen.afterContentJson()).fieldDiffJson(frozen.fieldDiffJson()).evidenceHash(frozen.evidenceHash()).algorithm(frozen.algorithm()).keyVersion(frozen.keyVersion()).policyVersion(frozen.policyVersion()).verificationStatus(frozen.verificationStatus()).idempotencyKey(frozen.idempotencyKey()).commandHash(frozen.commandHash()).processInstanceId(frozen.processInstanceId()).taskId(frozen.taskId()).nodeCode(frozen.nodeCode()).nodeOrder(frozen.nodeOrder()).evidenceFormatVersion(frozen.evidenceFormatVersion()).commandHashVersion(frozen.commandHashVersion()).build();
         r.setTenantId(frozen.tenantId()); var reasons = new ArrayList<String>();
         JsonNode content = readFact(r.getCanonicalContentJson());
+        boolean receipt = SignatureCreationProtocolRegistry.isFileReceipt(r.getModuleCode(), r.getSubjectType(), r.getActionCode());
         boolean format = content != null && content.isObject() && "V2".equals(r.getCommandHashVersion())
+                && positive(r.getActorId()) && positive(r.getTenantId()) && positive(r.getId())
+                && !StrUtil.hasBlank(r.getModuleCode(), r.getSubjectType(), r.getActionCode(), r.getSubjectId(),
+                        r.getSubjectVersion(), r.getMeaningCode(), r.getMeaningLabel(), r.getIdempotencyKey(), r.getPolicyVersion())
+                && "VALID".equals(r.getVerificationStatus())
+                && readOptionalFact(r.getBeforeContentJson()) && readOptionalFact(r.getAfterContentJson())
+                && readOptionalFact(r.getFieldDiffJson())
                 && "V2".equals(text(content, "evidenceFormatVersion")) && "V2".equals(text(content, "commandHashVersion"))
                 && "SHA-256".equals(r.getAlgorithm()) && "digest-format-v2".equals(r.getKeyVersion())
-                && !invalidReason(r.getActionCode(), r.getReason());
+                && (receipt ? r.getReason() != null && r.getActionCode().equals(r.getMeaningCode()) : !invalidReason(r.getActionCode(), r.getReason()));
         Long operator = null;
         try {
             if (!format) throw new IllegalArgumentException();
             var identity = content.get("signatureIdentity"); var keys = new java.util.HashSet<String>(); identity.fieldNames().forEachRemaining(keys::add);
             if (!keys.equals(java.util.Set.of("domain", "signerId", "displayName", "operatorId", "tenantId")) || frozenName(content) == null) throw new IllegalArgumentException();
             Long actor = v2Id(identity.get("signerId")), tenant = v2Id(identity.get("tenantId")); operator = v2Id(identity.get("operatorId"));
-            if (!Objects.equals(actor, r.getActorId()) || !Objects.equals(tenant, r.getTenantId())) throw new IllegalArgumentException();
-            String domain = text(identity, "domain"); String method = "MES_EMPLOYEE_PROFILE".equals(domain) ? "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD" : "SYSTEM_USER".equals(domain) ? actor.equals(operator) ? "SESSION_PLUS_PASSWORD" : "SESSION_PLUS_SELECTED_USER_PASSWORD" : null;
-            if (!SignatureCredentialPolicy.matchesMethod(r.getAuthenticationMethod(), method)) throw new IllegalArgumentException();
-            var time = content.get("signatureTime"); keys.clear(); time.fieldNames().forEachRemaining(keys::add);
-            if (!keys.equals(java.util.Set.of("localDateTime", "zoneId", "precision", "source")) || !"Asia/Shanghai".equals(text(time,"zoneId")) || !"SECOND".equals(text(time,"precision")) || !"SERVER_CLOCK".equals(text(time,"source")) || !Objects.equals("SERVER_CLOCK:" + text(time,"localDateTime"),r.getTimeEvidenceId())) throw new IllegalArgumentException();
+            if (!Objects.equals(actor, r.getActorId()) || !Objects.equals(tenant, r.getTenantId())) {
+                reasons.add("IDENTITY_BINDING_MISMATCH");
+                throw new IllegalArgumentException("SIGNATURE_IDENTITY_CONFLICT");
+            }
+            String domain = text(identity, "domain");
+            boolean validMethod = "SYSTEM_USER".equals(domain)
+                    && (SignatureCredentialPolicy.matchesMethod(r.getAuthenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD")
+                    || actor.equals(operator) && SignatureCredentialPolicy.matchesMethod(r.getAuthenticationMethod(), "SESSION_PLUS_PASSWORD"))
+                    || "MES_EMPLOYEE_PROFILE".equals(domain)
+                    && SignatureCredentialPolicy.matchesMethod(r.getAuthenticationMethod(), "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD");
+            if (!validMethod) throw new IllegalArgumentException();
+            var time = content.get("signatureTime");
+            keys.clear();
+            time.fieldNames().forEachRemaining(keys::add);
+            String source = timeSource(r.getTimeEvidenceId());
+            boolean micros = "SERVER_MICROS_CLOCK".equals(source);
+            if (!keys.equals(java.util.Set.of("localDateTime", "zoneId", "precision", "source"))
+                    || !"Asia/Shanghai".equals(text(time, "zoneId"))
+                    || !(micros ? "MICROSECOND" : "SECOND").equals(text(time, "precision"))
+                    || !source.equals(text(time, "source"))
+                    || !Objects.equals(source + ":" + text(time, "localDateTime"), r.getTimeEvidenceId())) {
+                throw new IllegalArgumentException();
+            }
             var image = content.get("signatureImage"); if (image == null || !image.isObject() || image.size()!=2 || !image.has("state") || !image.has("snapshot")) throw new IllegalArgumentException();
             if("NOT_REQUIRED".equals(text(image,"state"))) { if(!image.get("snapshot").isNull()) throw new IllegalArgumentException(); }
             else if("CAPTURED".equals(text(image,"state"))) {
@@ -341,11 +367,16 @@ public class ElectronicSignatureVerifiedFactService {
         String digest = format && Objects.equals(calculatedContent,r.getContentHash()) && Objects.equals(calculatedEvidence,r.getEvidenceHash()) ? "CONSISTENT" : "MISMATCH";
         String time = timeConsistency(frozen,reasons); Long auditId = null; String auditStatus = "MISMATCH";
         if (format && operator != null) {
-            var audit = signatureCreationVerificationService.verifySignatureCreation(new SignatureAuditExpectation(r.getTenantId(),r.getId(),"V2",r.getSubjectType()+":"+r.getSubjectId(),r.getSubjectVersion(),operator,r.getReason(),r.getContentHash(),"SIGNATURE:"+DigestUtil.sha256Hex(r.getIdempotencyKey()),ElectronicSignatureTransactionExecutor.afterState(r)));
+            var audit = signatureCreationVerificationService.verifySignatureCreation(new SignatureAuditExpectation(
+                    r.getTenantId(), r.getId(), "V2", SignatureCreationProtocolRegistry.auditSubject(receipt, r.getSubjectType(), r.getSubjectId()),
+                    r.getSubjectVersion(), operator, r.getReason(), r.getContentHash(),
+                    SignatureCreationProtocolRegistry.auditKey(receipt, r.getIdempotencyKey()),
+                    ElectronicSignatureTransactionExecutor.afterState(r)));
             auditStatus = audit.auditBindingStatus(); auditId = audit.auditEventId(); reasons.addAll(audit.reasonCodes());
         }
-        String status = "CONSISTENT".equals(digest) && "CONSISTENT".equals(time) && cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.auditBindingAccepted(auditStatus) ? "VALID" : "MISMATCH";
-        return new Evaluation(new ElectronicSignatureVerificationDTO(r.getId(),status,r.getContentHash(),calculatedContent,r.getEvidenceHash(),calculatedEvidence,r.getAlgorithm(),r.getKeyVersion(),SCOPE,digest,time,"SERVER_CLOCK","NOT_BOUND",auditStatus,reasons,LocalDateTime.now(ZoneId.of("Asia/Shanghai")),"V2"),auditId);
+        if ("MISMATCH".equals(digest)) reasons.add("DIGEST_MISMATCH");
+        String status = ElectronicSignatureVerificationDTO.overallStatus(digest, time, auditStatus);
+        return new Evaluation(new ElectronicSignatureVerificationDTO(r.getId(),status,r.getContentHash(),calculatedContent,r.getEvidenceHash(),calculatedEvidence,r.getAlgorithm(),r.getKeyVersion(),SCOPE,digest,time,timeSource(r.getTimeEvidenceId()),"NOT_BOUND",auditStatus,reasons,LocalDateTime.now(ZoneId.of("Asia/Shanghai")),"V2"),auditId);
     }
     private static Long v2Id(JsonNode value) {
         if (value == null || !value.isTextual() || !value.textValue().matches("[1-9][0-9]*")) throw new IllegalArgumentException("SIGNATURE_V2_ID_INVALID");

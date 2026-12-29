@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
@@ -41,6 +42,24 @@ class TimelineReviewEvidenceReaderTest {
     @Test void invalidSignatureFactIsNeverProjectedAsValid(){
         when(signatures.requireVerifiedFact(61L)).thenThrow(new IllegalStateException("digest mismatch"));
         assertThrows(IllegalStateException.class,()->reader.read(event));
+    }
+    @Test void failedSignatureVerificationIdentifiesTheReadAndPersistedReviewWithoutChangingTheFailure(){
+        event.setWorkOrderCode("881MO103434");
+        var failure = cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_COMMAND_INVALID,
+                "签名事实未通过完整核验");
+        when(signatures.requireVerifiedFact(61L)).thenThrow(failure);
+        var actual = assertThrows(ServiceException.class, () -> reader.read(event));
+        assertEquals(failure.getCode(), actual.getCode());
+        assertSame(failure, actual.getCause());
+        assertEquals("读取驳回复核签名失败（订单号=881MO103434，提交记录=11，复核记录=124，签名=61），"
+                + failure.getMessage(), actual.getMessage());
+        verify(signatures).requireVerifiedFact(61L);
+    }
+    @Test void unrelatedServiceFailuresRetainTheirOriginalIdentity(){
+        var failure = new ServiceException(500, "签名读取服务不可用");
+        when(signatures.requireVerifiedFact(61L)).thenThrow(failure);
+        assertSame(failure, assertThrows(ServiceException.class, () -> reader.read(event)));
     }
     @Test void projectsOnlyTheActualVerifiedSignatureBoundToPersistedReview(){
         var fact=mock(ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);

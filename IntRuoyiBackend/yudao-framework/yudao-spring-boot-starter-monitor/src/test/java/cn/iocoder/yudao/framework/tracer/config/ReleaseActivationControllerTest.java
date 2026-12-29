@@ -45,6 +45,48 @@ class ReleaseActivationControllerTest {
         });
     }
 
+    @Test void checkpointFollowsActivationAndRelease() throws Exception {
+        runner().withPropertyValues("intruoyi.release.checkpoint-target=test58").run(context -> {
+            var controller = context.getBean(ReleaseActivationController.class);
+            var registration = context.getBean(org.springframework.boot.web.servlet.FilterRegistrationBean.class);
+            assertThat(registration.getFilterName()).isEqualTo("testCheckpointRequests");
+            String instance = (String) controller.evidence().get("instanceId");
+            controller.onApplicationEvent(new ApplicationReadyEvent(new SpringApplication(), new String[0],
+                    context.getSourceApplicationContext(), Duration.ofSeconds(1)));
+            assertThat(controller.evidence()).doesNotContainKey("checkpoint");
+            controller.activate(TAG, instance);
+            var now = java.time.Instant.now();
+            var path = directory.resolve("checkpoint-" + instance + ".json");
+            Files.writeString(path, """
+                    {"instanceId":"%s","releaseTag":"%s","job":"JOB-0123456789",
+                     "issuedAt":"%s","expiresAt":"%s"}
+                    """.formatted(instance, TAG, now, now.plusSeconds(10)));
+            for (int i = 0; i < 40 && !controller.evidence().get("checkpoint").toString().contains("drained"); i++) {
+                Thread.sleep(50);
+            }
+            assertThat(controller.evidence().get("checkpoint").toString()).contains("drained");
+            Files.delete(path);
+            for (int i = 0; i < 40 && !controller.evidence().get("checkpoint").toString().contains("idle"); i++) {
+                Thread.sleep(50);
+            }
+            assertThat(controller.evidence().get("checkpoint").toString()).contains("idle");
+        });
+    }
+
+    @Test void checkpointSurvivesDurableReopening() throws Exception {
+        var setup = runner().withPropertyValues("intruoyi.release.checkpoint-target=test58");
+        Files.writeString(directory.resolve(ReleaseActivationFiles.ENABLED), """
+                {"protocol":"%s","state":"enabled","releaseTag":"%s"}
+                """.formatted(ReleaseActivationFiles.PROTOCOL, TAG));
+        setup.run(context -> {
+            var controller = context.getBean(ReleaseActivationController.class);
+            controller.onApplicationEvent(new ApplicationReadyEvent(new SpringApplication(), new String[0],
+                    context.getSourceApplicationContext(), Duration.ofSeconds(1)));
+            assertThat(controller.maintenance()).isFalse();
+            assertThat(controller.evidence()).containsKey("checkpoint");
+        });
+    }
+
     @Test void partialActivationStopsWritersLeavesNoDurableOpeningAndCannotRetryInPlace() throws Exception {
         Probe first = new Probe();
         Probe broken = new Probe() { @Override public void start() { super.start(); throw new IllegalStateException("test failure"); } };

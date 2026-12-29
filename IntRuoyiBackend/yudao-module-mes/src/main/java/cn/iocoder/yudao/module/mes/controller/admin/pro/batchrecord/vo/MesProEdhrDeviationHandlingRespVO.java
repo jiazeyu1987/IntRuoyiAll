@@ -55,7 +55,9 @@ public class MesProEdhrDeviationHandlingRespVO {
         private Long actorId;
         private String actorDisplayName;
         private String meaningLabel;
+        private String reason;
         private LocalDateTime signedAt;
+        private LocalDateTime businessOccurredAt;
         private String timeZone;
         private String timeEvidenceId;
         private String verificationStatus;

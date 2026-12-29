@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.framework.quartz.config;
 
 import com.alibaba.ttl.TtlRunnable;
+import cn.iocoder.yudao.framework.common.release.CheckpointGate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.task.TaskDecorator;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -17,7 +20,17 @@ import org.springframework.core.task.SimpleAsyncTaskExecutor;
 public class YudaoAsyncAutoConfiguration {
 
     @Bean
-    public BeanPostProcessor threadPoolTaskExecutorBeanPostProcessor() {
+    public BeanPostProcessor threadPoolTaskExecutorBeanPostProcessor(ObjectProvider<CheckpointGate> gates) {
+        TaskDecorator decorator = task -> {
+            var gate = gates.getIfAvailable();
+            var wrapped = TtlRunnable.get(task);
+            if (gate == null) return wrapped;
+            return () -> {
+                try (var scope = gate.enter()) {
+                    wrapped.run();
+                }
+            };
+        };
         return new BeanPostProcessor() {
 
             @Override
@@ -26,14 +39,14 @@ public class YudaoAsyncAutoConfiguration {
                 // 处理 ThreadPoolTaskExecutor
                 if (bean instanceof ThreadPoolTaskExecutor) {
                     ThreadPoolTaskExecutor executor = (ThreadPoolTaskExecutor) bean;
-                    executor.setTaskDecorator(TtlRunnable::get);
+                    executor.setTaskDecorator(decorator);
                     return executor;
                 }
                 // 处理 SimpleAsyncTaskExecutor
                 // 参考 https://t.zsxq.com/CBoks 增加
                 if (bean instanceof SimpleAsyncTaskExecutor) {
                     SimpleAsyncTaskExecutor executor = (SimpleAsyncTaskExecutor) bean;
-                    executor.setTaskDecorator(TtlRunnable::get);
+                    executor.setTaskDecorator(decorator);
                     return executor;
                 }
                 return bean;

@@ -750,7 +750,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
             org.mockito.Mockito.when(eventReaderMapper.selectById(8001L)).thenReturn(pqcEvent);
             for (var event : java.util.List.of(productionEvent, pqcEvent)) {
                 String action = event == productionEvent ? "PRODUCTION_SUBMIT" : "PQC_SUBMIT";
-                org.mockito.Mockito.when(simulationProjectionMapper.selectById(event.getSignatureId())).thenReturn(
+                org.mockito.Mockito.when(simulationProjectionMapper.selectSimulationActivity(event.getSignatureId())).thenReturn(
                         cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO.builder()
                                 .id(event.getSignatureId()).actorId(3001L).actionType(action).actorName("模拟组长")
                                 .signatureMode("SIMULATION_SESSION").passwordVerified(false)
@@ -760,7 +760,9 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 assertEquals("模拟组长（模拟）", display.getSignerName());
                 assertEquals("SIMULATION_SESSION", display.getRole());
                 org.junit.jupiter.api.Assertions.assertNull(display.getSignatureId());
+                org.mockito.Mockito.verify(simulationProjectionMapper).selectSimulationActivity(event.getSignatureId());
             }
+            org.mockito.Mockito.verify(simulationProjectionMapper, never()).selectById(any());
             org.mockito.Mockito.verifyNoInteractions(signatureQuery);
         } finally {
             cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();

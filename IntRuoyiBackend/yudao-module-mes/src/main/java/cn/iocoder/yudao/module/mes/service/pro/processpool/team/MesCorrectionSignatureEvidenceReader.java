@@ -30,6 +30,7 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class MesCorrectionSignatureEvidenceReader {
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper revisions;
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.VerifiedMesSignatureContent verifiedContent(Long id) {
         final cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact;
@@ -112,7 +113,10 @@ public class MesCorrectionSignatureEvidenceReader {
                 && Objects.equals(evidence.contentHash(), verified.calculatedContentHash())
                 && Objects.equals(evidence.evidenceHash(), verified.storedEvidenceHash())
                 && Objects.equals(evidence.evidenceHash(), verified.calculatedEvidenceHash()), "修订签名完整性核验失败");
-        var frozenIdentity = verifiedContent(evidence.id()).identity();
+        var frozenContent = verifiedContent(evidence.id());
+        check(Objects.equals(frozenContent.formatVersion(), verified.evidenceFormatVersion()), "修订签名证据版本不一致");
+        String challengeRole = challengeRole(frozenContent);
+        var frozenIdentity = frozenContent.identity();
         if (frozenIdentity != null) check(Objects.equals(frozenIdentity.displayName(), snapshot.getActorName()), "修订冻结签名姓名不一致");
         if (cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionReturnCorrectionIdentity.matches(event,revision)) {
             check(frozenIdentity != null && "SYSTEM_USER".equals(frozenIdentity.domain())
@@ -123,10 +127,11 @@ public class MesCorrectionSignatureEvidenceReader {
             String[] subjectParts = new String(java.util.Base64.getUrlDecoder().decode(evidence.subjectId()), java.nio.charset.StandardCharsets.UTF_8).split("\n", -1);
             check(subjectParts.length == 17, "修订签名业务主题无效");
             String challenge = subjectParts[16];
-            String expectedChallenge = cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(event.getId(), revision.getBeforePayload(), revision.getAfterPayload(), revision.getChangeReason());
-            check(Objects.equals(challenge, expectedChallenge), "修订签名挑战与修订正文不一致");
+            check(matchesChallenge(new GxpAuditEvidence("SIGNATURE_CHALLENGE", evidence.id().toString(), null,
+                    challenge, challengeRole), revision,
+                    revisions.selectListByEventId(revision.getEventId())), "修订签名挑战与修订正文不一致");
             var expected = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(evidence.actorId(), "MES", evidence.actionCode(), "MES_BATCH_RECORD", evidence.subjectId(), evidence.subjectVersion(), evidence.reason()));
-            check(JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(verifiedContent(evidence.id()).businessContentJson())), "修订规范签名正文不一致");
+            check(JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(frozenContent.businessContentJson())), "修订规范签名正文不一致");
             return new Verified(evidence, verified, snapshot.getActorName(), List.copyOf(changes));
         }
         String operation = production ? "mes.production-report.correct" : "mes.pqc-inspection.correct";
@@ -152,11 +157,12 @@ public class MesCorrectionSignatureEvidenceReader {
         check(manifest != null && manifest.size() == 3 && new HashSet<>(manifest).size() == 3, "修订审计证据清单无效");
         var challenges = manifest.stream().filter(e -> "SIGNATURE_CHALLENGE".equals(e.evidenceType())
                 && evidence.id().toString().equals(e.sourceId()) && e.sourceVersion() == null
-                && Set.of("SIGNED_CORRECTION_REQUEST", "SIGNED_CORRECTION_REQUEST_V2").contains(e.role())).toList();
+                && challengeRole.equals(e.role())).toList();
         check(challenges.size() == 1 && challenges.get(0).sha256() != null
                 && challenges.get(0).sha256().matches("[0-9a-f]{64}"), "修订签名挑战缺失");
         String challenge = challenges.get(0).sha256();
-        check(matchesChallenge(challenges.get(0), revision), "修订签名挑战与正式修订正文不一致");
+        check(matchesChallenge(challenges.get(0), revision, revisions.selectListByEventId(revision.getEventId())),
+                "修订签名挑战与正式修订正文不一致");
         Set<GxpAuditEvidence> expectedEvidence = Set.of(challenges.get(0),
                 new GxpAuditEvidence("SIGNATURE", evidence.id().toString(), null, evidence.contentHash(),
                     production ? "PRODUCTION_REPORT_CORRECTION" : "PQC_INSPECTION_CORRECTION"),
@@ -177,23 +183,44 @@ public class MesCorrectionSignatureEvidenceReader {
                 && Objects.equals(MesProBatchRecordExecutionFieldAuditHasher.sha256(subject), evidence.subjectVersion()), "修订签名属于另一业务挑战");
         var expected = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
                 evidence.actorId(), "MES", evidence.actionCode(), "MES_BATCH_RECORD", subject, evidence.subjectVersion(), evidence.reason()));
-        check(JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(verifiedContent(evidence.id()).businessContentJson())), "修订规范签名正文不一致");
+        check(JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(frozenContent.businessContentJson())), "修订规范签名正文不一致");
         return new Verified(evidence, verified, snapshot.getActorName(), List.copyOf(changes));
     }
 
-    static boolean matchesChallenge(GxpAuditEvidence evidence, MesProProcessPoolEventRevisionDO revision) {
-        String expected;
-        if ("SIGNED_CORRECTION_REQUEST_V2".equals(evidence.role())) {
-            if (!text(revision.getBeforePayload())) return false;
-            expected = cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(
-                    revision.getEventId(), revision.getBeforePayload(), revision.getAfterPayload(), revision.getChangeReason());
-        } else if ("SIGNED_CORRECTION_REQUEST".equals(evidence.role())) {
-            String payload = MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(revision.getAfterPayload());
-            expected = MesProBatchRecordExecutionFieldAuditHasher.sha256(
-                    revision.getEventId() + "|" + payload + "|" + revision.getChangeReason().trim());
-        } else {
-            return false;
-        }
+    /**
+     * The released V1 signature writer issued correction V2. Signature format V2 and
+     * correction V3 were introduced together. Select once from the fully verified frozen
+     * format, never from dates, current configuration or a successful hash comparison.
+     */
+    static String challengeRole(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.VerifiedMesSignatureContent content) {
+        check(content != null, "修订签名已核验证据缺失");
+        return switch (content.formatVersion()) {
+            case "V1" -> "SIGNED_CORRECTION_REQUEST_V2";
+            case "V2" -> "SIGNED_CORRECTION_REQUEST_V3";
+            default -> throw new IllegalStateException("CORRECTION_EVIDENCE_INVALID: 修订签名证据版本不支持");
+        };
+    }
+
+    static boolean matchesChallenge(GxpAuditEvidence evidence, MesProProcessPoolEventRevisionDO revision,
+            List<MesProProcessPoolEventRevisionDO> rows) {
+        if (evidence == null || !("SIGNED_CORRECTION_REQUEST_V2".equals(evidence.role())
+                    || "SIGNED_CORRECTION_REQUEST_V3".equals(evidence.role()))
+                || revision == null || !positive(revision.getId()) || !positive(revision.getEventId())
+                || !positive(revision.getTenantId()) || !text(revision.getBeforePayload())
+                || !text(revision.getAfterPayload()) || !text(revision.getChangeReason())
+                || rows == null || rows.isEmpty()
+                || rows.stream().anyMatch(row -> row == null || !positive(row.getId())
+                    || !Objects.equals(row.getEventId(), revision.getEventId())
+                    || !Objects.equals(row.getTenantId(), revision.getTenantId()))
+                || rows.stream().map(MesProProcessPoolEventRevisionDO::getId).distinct().count() != rows.size()
+                || rows.stream().noneMatch(row -> Objects.equals(row.getId(), revision.getId()))) return false;
+        long baseline = rows.stream().filter(row -> row.getId() < revision.getId())
+                .mapToLong(MesProProcessPoolEventRevisionDO::getId).max().orElse(0L);
+        String expected = "SIGNED_CORRECTION_REQUEST_V2".equals(evidence.role())
+                ? cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(
+                    revision.getEventId(), revision.getBeforePayload(), revision.getAfterPayload(), revision.getChangeReason())
+                : cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(
+                    revision.getEventId(), baseline, revision.getBeforePayload(), revision.getAfterPayload(), revision.getChangeReason());
         return Objects.equals(evidence.sha256(), expected);
     }
 

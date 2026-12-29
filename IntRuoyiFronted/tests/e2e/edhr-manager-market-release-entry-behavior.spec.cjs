@@ -4,6 +4,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const vue = require('vue')
 const ts = require('typescript')
+const { productionFunctions, releaseHarness, ownedBatch, formalContext, other, otherBatch, approvePermission } = require('../helpers/market-release-dialog.cjs')
 const { parse } = require('vue/compiler-sfc')
 const marketPreview = require('../helpers/market-release-preview.cjs')
 const { requiresExplicitErpGrant } = require('../helpers/load-source-module.cjs')('src/utils/erpDataPermission.ts')
@@ -12,18 +13,8 @@ const root = path.resolve(__dirname, '../..')
 const source = fs.readFileSync(path.join(root, 'src/views/mes/pro/edhr-batch/BatchExecutionListPage.vue'), 'utf8')
 const { descriptor, errors } = parse(source)
 assert.deepEqual(errors, [])
-const script = ts.createSourceFile('BatchExecutionListPage.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const operationTemplate = descriptor.template.content.match(/<el-table-column\b[^>]*label="操作"[^>]*>\s*<template #default="\{ row \}">([\s\S]*?)<\/template>/)?.[1]
 assert.ok(operationTemplate, '实际批次列表必须有可编译的操作区插槽')
-
-function productionFunctions(names, context) {
-  const statements = script.statements.filter(statement => ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration => names.includes(declaration.name.getText(script))))
-  assert.equal(statements.length, names.length, `必须找到实际页面函数 ${names.join(', ')}`)
-  const code = ts.transpileModule(statements.map(statement => statement.getText(script)).join('\n'), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }
-  }).outputText
-  return Function(...Object.keys(context), `${code}; return { ${names.join(', ')} };`)(...Object.values(context))
-}
 
 const makeNode = (type, text = '') => ({ type, text, props: {}, children: [], parentNode: null,
   setAttribute(key, value) { this.props[key] = value }, removeAttribute(key) { delete this.props[key] }
@@ -105,11 +96,6 @@ function renderOperations(row, permissions) {
   return { app, clicked, warnings, buttons: descendants(container).filter(node =>
     node.type === 'button' && !Object.hasOwn(node.props, 'data-has-permi-denied')) }
 }
-
-const ownedBatch = () => ({ id: '900000001225', activeOrderId: '1009200409', batchExecutionCode: 'EDHR-OWNED-1225',
-  workOrderId: 12, workOrderCode: 'WO-12', batchCode: 'LOT-1225', releaseTransactionId: 226,
-  status: 15, releaseActionLocked: true })
-const approvePermission = 'mes:pro-edhr-release:approve'
 
 test('batch operations exclude the removed handover action and runtime directive warnings', () => {
   const view = renderOperations(ownedBatch(), [approvePermission, 'mes:pro-edhr-release:query'])
@@ -198,42 +184,6 @@ test('normal batch retains the existing formal market-release entry', () => {
   view.app.unmount()
 })
 
-function releaseHarness(rows, overrides = {}) {
-  const writes = [], queries = [], navigation = [], invalidations = []
-  const sessionKey = 'ordinary-test-tenant-session'
-  const context = {
-    marketRehearsal: vue.ref(),
-    selectedReleaseBatch: vue.ref(), releaseContext: vue.ref(), releasePreview: vue.ref(), releaseCompletedReadOnly: vue.ref(false), releaseTransactionMissing: vue.ref(false), releaseError: vue.ref(''), releaseAccessError: vue.ref(''),
-    releaseResultUncertain: vue.ref(false), uncertainPrepareId: vue.ref(), confirmedMarketReceipt: vue.ref(),
-    releaseForm: vue.reactive({ password: '', reason: '', idempotencyKey: '' }), releaseDialogVisible: vue.ref(false), releaseContextLoading: vue.ref(false), releaseLoading: vue.ref(false),
-    releaseNegativeBusy: vue.ref(false), releaseNegativeUncertain: vue.ref(false), loadError: vue.ref(''),
-    message: { error() {}, success() {}, warning() {} }, createSecureUuid: () => '409ca1df-f5b1-4c8e-b506-dca2a21a0f65',
-    route: { fullPath: '/mes/pro/feedback/edhr-batch-execution', query: { action: 'marketRelease',
-      batchExecutionId: '900000001225', releaseTransactionId: '226', workTaskId: '2735' } },
-    userStore: { permissions: new Set([approvePermission]) }, isVoidedBatchExecutionStatus: status => status === 60,
-    getEdhrBatchExecution: async id => { assert.equal(id, ownedBatch().id); return ownedBatch() },
-    getEdhrRelease: async id => rows.find(row => row.releaseTransactionId === id),
-    approvalInvalidation: {
-      syncSession: () => ({ key: sessionKey }),
-      isCurrent: key => key === sessionKey,
-      captureEdhrSuccess: source => ({ ...source, session: { key: sessionKey } }),
-      publishEdhrSuccess: event => invalidations.push(event)
-    },
-    getEdhrReleasePage: async query => { queries.push(query); return { list: rows } },
-    getApprovalReviewPreview: async ({ sourceTaskId }) => marketPreview(rows.find(row => row.releaseApprovalWorkTaskId === sourceTaskId)),
-    reviewApprovalTask: async request => { writes.push(request); return { receiptId: 'receipt-1', signatureId: 'signature-1', prepareId: request.prepareId, idempotencyKey: request.idempotencyKey } }, router: { push: async route => { navigation.push(route) } },
-    resolveErrorMessage: (error, defaultMessage) => error.message || defaultMessage, ...overrides
-  }
-  return { ...productionFunctions(['marketReleaseRouteGeneration', 'marketReleaseWrites', 'marketReleaseWriteScope',
-    'readMarketReleaseTarget', 'matchesMarketReleaseTarget', 'readMarketReleaseRouteContext', 'openMarketReleaseFromRoute',
-    'isDefinitiveMarketReleaseFailure', 'resetMarketReleaseDialog', 'openReleaseDialog', 'confirmMarketReceipt',
-    'loadMarketReleasePreview', 'allowVerifiedMarketReleaseRetry', 'submitRelease'], context),
-    context, writes, queries, navigation, invalidations }
-}
-const formalContext = () => ({ batchExecutionId: '900000001225', releaseTransactionId: '226', releaseApprovalWorkTaskId: '2735',
-  releaseStatus: 'PENDING_APPROVAL', workOrderId: '12', workOrderCode: 'WO-12', batchCode: 'LOT-1225',
-  version: 7, approvalSignoffEvidenceHash: 'formal-signoff-hash' })
-
 test('market-release dialog cannot close while a signing request is in flight', () => {
   const releaseLoading = vue.ref(true)
   const { beforeMarketReleaseDialogClose } = productionFunctions(['beforeMarketReleaseDialogClose'], { releaseLoading, releaseNegativeBusy: vue.ref(false) })
@@ -252,7 +202,8 @@ test('market-release dialog binds its close guard and disables cancel during sig
 
 test('market-release dialog automatically prepares signing content without a re-preview button', () => {
   assert.doesNotMatch(descriptor.template.content, /重新预览|refreshReleasePreview/)
-  assert.match(descriptor.template.content, /@click="submitRelease"/)
+  assert.match(dialog, /:confirm-action="submitRelease"/)
+  assert.match(dialog, /@click="confirm"/)
 })
 
 test('formal dialog signs the exact task and preview content after collecting the opinion', async () => {
@@ -272,7 +223,7 @@ test('formal dialog signs the exact task and preview content after collecting th
   assert.equal(h.writes.length, 1, '已关闭的成功对话框不得重复批准')
 })
 
-const dialog = descriptor.template.content.match(/<Dialog [^>]*title="上市放行确认"[\s\S]*?<\/Dialog>/)[0]
+const dialog = descriptor.template.content.match(/<ElectronicSignatureDialog [^>]*title="上市放行确认"[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
 const summary = dialog.match(/<dl [^>]*aria-label="上市放行对象"[\s\S]*?<\/dl>/)[0]
 function targetText(h) {
   const container = makeNode('root')
@@ -283,7 +234,7 @@ function targetText(h) {
 }
 
 for (const entry of ['待办', '行内']) {
-  test(`${entry}：签名前显示正式工单号和批号，提交同一任务与预览`, async () => {
+  test(`${entry}：签名前显示正式订单号和批次号，提交同一任务与预览`, async () => {
     const h = releaseHarness([formalContext()])
     if (entry === '待办') {
       Object.assign(h.context.route.query, { workOrderCode: '错误单号', batchCode: '错误批号' })
@@ -293,8 +244,9 @@ for (const entry of ['待办', '行内']) {
       await h.openReleaseDialog(ownedBatch())
       assert.equal(h.queries[0].batchExecutionCode, 'EDHR-OWNED-1225')
     }
-    assert.ok(dialog.indexOf(summary) < dialog.indexOf('<SignatureCredentialInput'))
-    assert.equal(targetText(h), '工单号WO-12批号LOT-1225')
+    assert.match(dialog, /v-model:credential="releaseForm.password"/)
+    assert.doesNotMatch(summary, /申请编号|工单号|<dt>批号<\/dt>/)
+    assert.equal(targetText(h), '订单号WO-12批次号LOT-1225')
     assert.equal(h.writes.length, 0)
     h.context.releaseForm.password = 'test-only-password'
     await h.submitRelease()
@@ -317,7 +269,7 @@ test('不以行数据兜底：签署快照缺失、损坏或身份不符时不�
     }
     const h = releaseHarness([formalContext()], { getApprovalReviewPreview: async () => preview })
     await h.openMarketReleaseFromRoute()
-    assert.match(h.context.releaseError.value, /缺少工单号或批号|不一致|无法解析/)
+    assert.match(h.context.releaseError.value, /缺少订单号或批次号|不一致|无法解析/)
     assert.equal(targetText(h), '')
     h.context.releaseForm.password = 'test-only-password'
     await h.submitRelease()
@@ -342,11 +294,6 @@ test('行内入口的工单、批号或事务和详情不一致时阻止签署�
   assert.equal(h.writes.length, 0)
 })
 
-const other = { ...formalContext(), batchExecutionId: '900000001226', releaseTransactionId: '227',
-  releaseApprovalWorkTaskId: '2736', workOrderId: '13', workOrderCode: 'WO-13', batchCode: 'LOT-1226' }
-const otherBatch = { ...ownedBatch(), id: other.batchExecutionId, batchExecutionCode: 'EDHR-OWNED-1226',
-  workOrderId: 13, workOrderCode: 'WO-13', batchCode: 'LOT-1226', releaseTransactionId: 227 }
-
 test('待办预览晚于行内新单返回时，旧预览不能覆盖新单或改变签名任务', async () => {
   const started = Promise.withResolvers(), old = Promise.withResolvers()
   const h = releaseHarness([formalContext(), other], {
@@ -363,7 +310,7 @@ test('待办预览晚于行内新单返回时，旧预览不能覆盖新单或�
   h.context.releaseForm.password = 'test-only-password'
   old.resolve(marketPreview(formalContext()))
   await pending
-  assert.equal(targetText(h), '工单号WO-13批号LOT-1226')
+  assert.equal(targetText(h), '订单号WO-13批次号LOT-1226')
   await h.submitRelease()
   assert.deepEqual(h.writes.map(w => [w.sourceTaskId, w.prepareId]), [['2736', 'prepared-2736']])
 })
@@ -385,7 +332,7 @@ test('已签请求返回前切换对象：清除旧凭据，旧回执只确认�
   await signing
   assert.equal(h.invalidations[0].sourceTaskId, '2735')
   assert.equal(h.context.releaseDialogVisible.value, true)
-  assert.equal(targetText(h), '工单号WO-13批号LOT-1226')
+  assert.equal(targetText(h), '订单号WO-13批次号LOT-1226')
   assert.equal(h.navigation.length, 0)
 })
 

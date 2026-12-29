@@ -21,6 +21,9 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_SUMMARY_PENDING;
+
 /** Reads only committed projections. Never run the production or inspection calculators on a list request. */
 @Service
 @RequiredArgsConstructor
@@ -104,7 +107,7 @@ public class ActiveOrderSummaryReader {
         var args = new MapSqlParameterSource("tenant", TenantContextHolder.getRequiredTenantId());
         if (jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM mes_pro_active_order_dirty WHERE tenant_id = :tenant)",
                 args, Boolean.class)) {
-            throw new IllegalStateException("活跃订单汇总尚未同步，请完成汇总重建后刷新");
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_SUMMARY_PENDING);
         }
         return args;
     }

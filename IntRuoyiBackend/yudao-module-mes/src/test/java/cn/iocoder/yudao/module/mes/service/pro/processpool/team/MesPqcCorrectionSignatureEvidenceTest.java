@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditEvidence;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +91,7 @@ class MesPqcCorrectionSignatureEvidenceTest {
 
     @BeforeEach void formalCorrection() {
         TenantContextHolder.setTenantId(1L);
+        cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.stubInspection(signatureQueryService);
         cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(service, signatureQueryService, 1L);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "correction-signature"),
                 GxpAuditEventDO.class);
@@ -123,7 +125,7 @@ class MesPqcCorrectionSignatureEvidenceTest {
                 .setRevisionSignatureUserId(344L).setModifiedByUserId(344L)
                 .setRevisionSignatureSnapshot(JsonUtils.toJsonString(signature)).setRevisionStatus("EFFECTIVE");
         revision.setTenantId(1L);
-        String challenge = MesCorrectionBaselineGuard.challenge(EVENT, BEFORE_PAYLOAD, SIGNED_PAYLOAD, REASON);
+        String challenge = MesCorrectionBaselineGuard.challenge(EVENT, 0L, BEFORE_PAYLOAD, SIGNED_PAYLOAD, REASON);
         evidence = signatureEvidence(SIGNATURE, 344L, "FIELD_CHANGE", null, null, challenge, REASON);
         var task = new MesPqcInspectionTaskDO().setId(140L).setActiveOrderId(ACTIVE_ORDER).setWorkOrderId(990L);
         var state = GxpAuditStateEnvelope.builder().state("CORRECTED").objectVersion("version")
@@ -155,6 +157,7 @@ class MesPqcCorrectionSignatureEvidenceTest {
         lenient().when(eventMapper.selectById(EVENT)).thenReturn(event);
         lenient().when(reviewMapper.selectListByEventId(EVENT)).thenReturn(List.of(previous, correction));
         lenient().when(revisionMapper.selectById(REVISION)).thenReturn(revision);
+        lenient().when(revisionMapper.selectListByEventId(EVENT)).thenAnswer(invocation -> List.of(revision));
         lenient().when(auditEventMapper.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
                 .thenReturn(List.of(audit));
         lenient().when(signatureQueryService.getById(SIGNATURE)).thenAnswer(invocation -> evidence);
@@ -162,13 +165,40 @@ class MesPqcCorrectionSignatureEvidenceTest {
                 new ElectronicSignatureVerificationDTO(SIGNATURE, "VALID", evidence.contentHash(), evidence.contentHash(),
                         evidence.evidenceHash(), evidence.evidenceHash(), "SHA-256", "v1",
                         "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", "CONSISTENT", "CONSISTENT", "SERVER_CLOCK", "NOT_BOUND",
-                        "CONSISTENT", List.of(), LocalDateTime.of(2026, 10, 7, 12, 0), "V1"));
+                        "CONSISTENT", List.of(), LocalDateTime.of(2026, 10, 7, 12, 0), evidence.evidenceFormatVersion()));
     }
 
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void releasedV1CorrectionSignatureRemainsReadableWithoutChangingFrozenEvidence(boolean developmentDisabled) {
+        String previousChallenge = com.alibaba.fastjson.JSON.parseObject(evidence.canonicalContentJson())
+                .getString("signatureChallengeHash");
+        String previousHash = evidence.contentHash();
+        String challenge = MesCorrectionBaselineGuard.challenge(EVENT, BEFORE_PAYLOAD, SIGNED_PAYLOAD, REASON);
+        evidence = signatureEvidence(SIGNATURE, 344L, "FIELD_CHANGE", null, null, challenge, REASON, "V1");
+        audit.setSignatureContentHash(evidence.contentHash());
+        audit.setEvidenceManifestJson(audit.getEvidenceManifestJson().replace(previousChallenge, challenge)
+                .replace(previousHash, evidence.contentHash()).replace("SIGNED_CORRECTION_REQUEST_V3", "SIGNED_CORRECTION_REQUEST_V2"));
+        var original = evidence;
+        try (var mode = mockStatic(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.class,
+                CALLS_REAL_METHODS)) {
+            mode.when(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode::disabled).thenReturn(developmentDisabled);
+            var team = service.getTeam(341L, ACTIVE_ORDER, SIGNATURE);
+            var history = service.getBatch(800L, null, SIGNATURE);
+            assertSame(original, team.evidence());
+            assertSame(original, history.evidence());
+            assertEquals("V1", history.verification().evidenceFormatVersion());
+            assertEquals(original.contentHash(), history.evidence().contentHash());
+            assertEquals(original.evidenceHash(), history.evidence().evidenceHash());
+            assertEquals(original.canonicalContentJson(), history.evidence().canonicalContentJson());
+            assertEquals(original.signedAt(), history.evidence().signedAt());
+        }
+        if (developmentDisabled) verifyNoInteractions(auditEventMapper);
+    }
+
     @Test void approvedPqcCorrectionReadsFieldChangeThroughFormalRevisionAndAudit() {
-        assertEquals(MesProBatchRecordExecutionFieldAuditHasher.sha256("CORRECTION_V2|" + EVENT + "|"
+        assertEquals(MesProBatchRecordExecutionFieldAuditHasher.sha256("CORRECTION_V3|" + EVENT + "|0|"
                         + MesCorrectionBaselineGuard.payloadHash(BEFORE_PAYLOAD) + "|"
                         + MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(STORED_PAYLOAD) + "|" + REASON),
                 com.alibaba.fastjson.JSON.parseObject(evidence.canonicalContentJson()).getString("signatureChallengeHash"));
@@ -185,6 +215,70 @@ class MesPqcCorrectionSignatureEvidenceTest {
     @Test void historicalCorrectionDoesNotBindToLaterEventPayload() {
         event.setRawPayload("{\"activeOrderId\":409,\"actualInspectionQuantity\":10}");
         assertEquals(SIGNATURE, service.getBatch(800L, null, SIGNATURE).evidence().id());
+    }
+
+    @Test void earlierFormalRevisionChangesTheSignedCorrectionBaseline() {
+        var predecessor = revisionIdentity(REVISION - 1);
+        when(revisionMapper.selectListByEventId(EVENT)).thenReturn(List.of(predecessor, revision));
+        rejected();
+    }
+
+    @Test void correctionSignedAgainstTheActualPreviousRevisionRemainsReadable() {
+        long predecessorId = REVISION - 1;
+        when(revisionMapper.selectListByEventId(EVENT)).thenReturn(List.of(revisionIdentity(predecessorId), revision));
+        String previousChallenge = com.alibaba.fastjson.JSON.parseObject(evidence.canonicalContentJson())
+                .getString("signatureChallengeHash");
+        String previousContentHash = evidence.contentHash();
+        String challenge = MesCorrectionBaselineGuard.challenge(EVENT, predecessorId,
+                BEFORE_PAYLOAD, SIGNED_PAYLOAD, REASON);
+        evidence = signatureEvidence(SIGNATURE, 344L, "FIELD_CHANGE", null, null, challenge, REASON);
+        audit.setSignatureContentHash(evidence.contentHash());
+        audit.setEvidenceManifestJson(audit.getEvidenceManifestJson().replace(previousChallenge, challenge)
+                .replace(previousContentHash, evidence.contentHash()));
+
+        assertEquals(SIGNATURE, service.getTeam(341L, ACTIVE_ORDER, SIGNATURE).evidence().id());
+    }
+
+    @Test void laterFormalRevisionDoesNotChangeTheHistoricalSignedBaseline() {
+        when(revisionMapper.selectListByEventId(EVENT)).thenReturn(List.of(revision, revisionIdentity(REVISION + 1)));
+        assertEquals(SIGNATURE, service.getTeam(341L, ACTIVE_ORDER, SIGNATURE).evidence().id());
+    }
+
+    @Test void absentFormalRevisionChainCannotAuthorizeTheCorrectionSignature() {
+        when(revisionMapper.selectListByEventId(EVENT)).thenReturn(List.of());
+        rejected();
+    }
+
+    @Test void revisionChainMustIncludeTheCorrectionBeingRead() {
+        when(revisionMapper.selectListByEventId(EVENT)).thenReturn(List.of(revisionIdentity(REVISION + 1)));
+        rejected();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void auditDisabledStillRequiresTheOriginalCorrectionBaseline(boolean changedBaseline) {
+        if (changedBaseline) when(revisionMapper.selectListByEventId(EVENT))
+                .thenReturn(List.of(revisionIdentity(REVISION - 1), revision));
+        try (var mode = mockStatic(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.class,
+                CALLS_REAL_METHODS)) {
+            mode.when(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode::disabled).thenReturn(true);
+            if (changedBaseline) rejected();
+            else assertEquals(SIGNATURE, service.getTeam(341L, ACTIVE_ORDER, SIGNATURE).evidence().id());
+        }
+        verifyNoInteractions(auditEventMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SIGNED_CORRECTION_REQUEST", "SIGNED_CORRECTION_REQUEST_V2"})
+    void olderChallengeRolesDoNotAuthorizeTheCurrentCorrection(String role) {
+        audit.setEvidenceManifestJson(audit.getEvidenceManifestJson().replace("SIGNED_CORRECTION_REQUEST_V3", role));
+        rejected();
+    }
+
+    private MesProProcessPoolEventRevisionDO revisionIdentity(long id) {
+        var row = new MesProProcessPoolEventRevisionDO().setId(id).setEventId(EVENT);
+        row.setTenantId(1L);
+        return row;
     }
 
     @Test void originalTeamLeaderReviewRemainsReadableAfterCorrection() {
@@ -350,19 +444,33 @@ class MesPqcCorrectionSignatureEvidenceTest {
         when(signatureQueryService.verifyEvidence(SIGNATURE)).thenReturn(new ElectronicSignatureVerificationDTO(
                 SIGNATURE, "MISMATCH", evidence.contentHash(), "changed", evidence.evidenceHash(), "changed", "SHA-256", "v1",
                 "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", "MISMATCH", "CONSISTENT", "SERVER_CLOCK", "NOT_BOUND",
-                "CONSISTENT", List.of("DIGEST_MISMATCH"), LocalDateTime.of(2026, 10, 7, 12, 0), "V1"));
+                "CONSISTENT", List.of("DIGEST_MISMATCH"), LocalDateTime.of(2026, 10, 7, 12, 0), evidence.evidenceFormatVersion()));
         assertThrows(IllegalStateException.class, () -> service.getTeam(341L, ACTIVE_ORDER, SIGNATURE));
     }
 
 
-    @Test void actualPersisted15059NullBearingSnapshotsRemainReadable() {
-        loadActualPersistedCorrection15059();
-        var result = service.getTeam(9908090341L, 1009200409L, 15059L);
-        assertEquals(15059L, result.evidence().id());
+    @Test void independentQaCorrectionReadsMatchingNullBearingTimeSnapshots() {
+        withNullableTimeSnapshots();
+        var result = service.getTeam(341L, ACTIVE_ORDER, SIGNATURE);
+        assertEquals(SIGNATURE, result.evidence().id());
         assertEquals("FIELD_CHANGE", result.evidence().actionCode());
         assertEquals("VALID", result.verification().verificationStatus());
-        assertEquals("eDHR测试PQC组长", result.signerName());
-        verify(signatureQueryService, atLeastOnce()).verifyEvidence(15059L);
+        assertEquals("正式补正人员", result.signerName());
+        verify(signatureQueryService).inspect(SIGNATURE);
+    }
+
+    @Test void actualPersisted15059MixesQaAndProductionProcessIdentifiers() {
+        loadActualPersistedCorrection15059();
+        assertNotNull(event.getQaProcessId());
+        assertNull(event.getProcessId());
+        assertNull(event.getRouteProcessId());
+        assertNotNull(revision.getProcessId());
+        assertNotNull(revision.getRouteProcessId());
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.getTeam(9908090341L, 1009200409L, 15059L));
+        assertEquals(1_040_760_452, ex.getCode());
+        verify(revisionMapper).selectById(42L);
+        verifyNoInteractions(auditEventMapper);
     }
 
     @Test void actualPersisted15059ContainsEqualNullBearingSnapshotsAndStableAuditHash() {
@@ -383,26 +491,30 @@ class MesPqcCorrectionSignatureEvidenceTest {
                 MesProBatchRecordExecutionFieldAuditHasher.sha256(evidence.subjectId()));
     }
 
-    @Test void actualPersisted15059OneSidedNullRemovalIsRejected() {
-        loadActualPersistedCorrection15059();
-        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(revision.getRevisionSignatureSnapshot());
-        snapshot.remove("selectedSignedAt");
+    @Test void independentQaCorrectionRejectsOneSidedNullRemoval() {
+        var snapshot = withNullableTimeSnapshots();
+        assertTrue(snapshot.remove("selectedSignedAt").isNull());
         revision.setRevisionSignatureSnapshot(snapshot.toString());
-        actualReadbackRejected();
+        rejected();
     }
 
-    @Test void actualPersisted15059DifferentSelectedTimePolicyIsRejected() {
-        loadActualPersistedCorrection15059();
-        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(revision.getRevisionSignatureSnapshot());
+    @Test void independentQaCorrectionRejectsDifferentSelectedTimePolicy() {
+        var snapshot = withNullableTimeSnapshots();
         snapshot.put("selectedTimePolicyVersion", "UNRELATED_TIME_POLICY");
         revision.setRevisionSignatureSnapshot(snapshot.toString());
-        actualReadbackRejected();
+        rejected();
     }
 
-    private void actualReadbackRejected() {
-        ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.getTeam(9908090341L, 1009200409L, 15059L));
-        assertEquals(1_040_760_452, ex.getCode());
+    // Use the current QA writer's record so a production process ID cannot mask a time mismatch.
+    private ObjectNode withNullableTimeSnapshots() {
+        var review = (ObjectNode) JsonUtils.parseTree(correction.getReviewSignatureSnapshotJson());
+        var signature = (ObjectNode) review.get("signature");
+        assertEquals(JsonUtils.parseTree(revision.getRevisionSignatureSnapshot()), signature);
+        signature.putNull("selectedSignedAt");
+        signature.put("selectedTimePolicyVersion", "EDHR_SIGNATURE_TIME_V1");
+        correction.setReviewSignatureSnapshotJson(review.toString());
+        revision.setRevisionSignatureSnapshot(signature.toString());
+        return signature;
     }
 
     private void loadActualPersistedCorrection15059() {
@@ -916,15 +1028,33 @@ class MesPqcCorrectionSignatureEvidenceTest {
 
     private ElectronicSignatureEvidenceDTO signatureEvidence(Long id, Long actor, String action, String sourceType,
                                                               Long sourceId, String challenge, String reason) {
+        return signatureEvidence(id, actor, action, sourceType, sourceId, challenge, reason,
+                Set.of("FIELD_CHANGE", "PQC_PATROL_ROUND_CORRECTION").contains(action) ? "V2" : "V1");
+    }
+
+    private ElectronicSignatureEvidenceDTO signatureEvidence(Long id, Long actor, String action, String sourceType,
+                                                              Long sourceId, String challenge, String reason, String format) {
         String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, action, null, null,
                 null, null, null, null, null, sourceType, sourceId, null, null, null, null, null, challenge);
         String version = MesProBatchRecordExecutionFieldAuditHasher.sha256(subject);
         var snapshot = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
                 actor, "MES", action, "MES_BATCH_RECORD", subject, version, reason));
-        String hash = MesProBatchRecordExecutionFieldAuditHasher.sha256(snapshot.canonicalContentJson());
+        String canonical = snapshot.canonicalContentJson();
+        if ("V2".equals(format)) {
+            var content = (ObjectNode) JsonUtils.parseTree(canonical);
+            content.put("evidenceFormatVersion", "V2").put("commandHashVersion", "V2");
+            content.putObject("signatureIdentity").put("domain", "SYSTEM_USER")
+                    .put("tenantId", "1").put("signerId", actor.toString()).put("operatorId", actor.toString())
+                    .put("displayName", "正式补正人员");
+            content.putObject("signatureTime");
+            content.putObject("signatureImage");
+            content.putObject("nodePosition");
+            canonical = content.toString();
+        }
+        String hash = MesProBatchRecordExecutionFieldAuditHasher.sha256(canonical);
         return new ElectronicSignatureEvidenceDTO(id, "MES", action, "MES_BATCH_RECORD", subject, version,
                 actor, action, "业务签名", reason, SIGNED_AT, "time", "SESSION_PLUS_PASSWORD", hash,
                 "evidence-" + id, "SHA-256", "v1", "p1", "VALID", null, null, null, null,
-                snapshot.canonicalContentJson(), null, null, null, "正式补正人员", "Asia/Shanghai");
+                canonical, null, null, null, "正式补正人员", "Asia/Shanghai", null, format);
     }
 }

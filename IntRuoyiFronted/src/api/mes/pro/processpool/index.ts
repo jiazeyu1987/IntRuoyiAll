@@ -109,6 +109,7 @@ export interface ProcessPoolTimelineEventVO {
   processPoolEventId?: number
   processPoolId?: number
   submittedAt?: string | number | Date
+  initialSubmittedAt?: string | number | Date
   loginUserId?: number
   loginUserName?: string
   actualEmployeeUserId?: number
@@ -189,7 +190,7 @@ export interface ProcessPoolTimelineEventVO {
 export interface ProcessPoolTimelineDetailVO extends ProcessPoolTimelineEventVO {
   readonlyActions?: ProcessPoolTimelineReadonlyActionsVO
   pqcProcessSubmissions?: Pick<ProcessPoolTimelineEventVO,
-    'id' | 'submittedAt' | 'actualEmployeeUserName' | 'inspectionType' | 'roundNo' |
+    'id' | 'submittedAt' | 'initialSubmittedAt' | 'actualEmployeeUserName' | 'inspectionType' | 'roundNo' |
     'submissionReviewStatus' | 'originalPayloadJson'>[]
 }
 

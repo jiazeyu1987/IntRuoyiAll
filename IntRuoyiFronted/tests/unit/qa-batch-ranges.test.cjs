@@ -62,7 +62,7 @@ function setup() {
   }
   const api = loadPanelFunctions([
     'PQC_INSPECTION_RULE_ORDER', 'PQC_INSPECTION_RULE_TYPES', 'pqcTaskOptionIncludesItem', 'selectedPqcRange',
-    'pqcRangeNames', 'pqcRouteInspectionRows', 'isFrontlinePqcProcess', 'isSameProcess', 'pqcSignatureGroups',
+    'pqcRangePreferenceError', 'pqcRangeNames', 'pqcRouteInspectionRows', 'isFrontlinePqcProcess', 'isSameProcess', 'pqcSignatureGroups',
     'hasPqcBatchSelectableRows', 'hasPqcBatchPassChoices', 'handlePqcBatchPass', 'isPqcBatchRowSelectable',
     'handlePqcBatchSelectionChange', 'startPqcBatchSelection', 'resetPqcBatchSignatureState', 'handlePqcBatchSignatureAction'
   ], ctx)
@@ -71,7 +71,7 @@ function setup() {
 
 test('inspection defaults to all ranges and includes only pending tasks in batch pass and signature', () => {
   assert.match(panel, /<el-select v-model="selectedPqcRange"[^>]*>\s*<el-option label="全部" :value="ALL_PQC_RANGES"/)
-  assert.doesNotMatch(panel, /readPreference\('inspection\.range'\)/)
+  assert.match(panel, /readPreference\('inspection\.range'\)/)
   const { api, ctx, selected } = setup()
   assert.equal(api.selectedPqcRange.value, ALL_PQC_RANGES)
   assert.equal(api.hasPqcBatchPassChoices.value, false)
@@ -89,13 +89,16 @@ test('inspection defaults to all ranges and includes only pending tasks in batch
   assert.deepEqual([...ctx.pqcBatchSelectedTaskIds.value], [1, 2, 11, 12, 21, 22, 32])
 })
 
-test('changing ranges clears selection, and changing order or task entry starts at all ranges', async () => {
+test('changing ranges clears selection, and without a saved preference a new order or task entry starts at all ranges', async () => {
   const { api, ctx } = setup()
   const order = ref({ activeOrderId: 1 })
   const context = {
     ...api, watch, ALL_PQC_RANGES, selectedActiveOrder: order, currentLoginUserId: ref(1),
-    isPqcSpecificTaskEntry: ref(false)
+    isPqcSpecificTaskEntry: ref(false), isPqcMode: ref(true), preferencesEnabled: ref(false),
+    activeOrderSelectionLoading: ref(false), deviceState: { loadingProcesses: false },
+    readPreference() {}, rememberPreference() {}
   }
+  Object.assign(context, loadPanelFunctions(['restorePqcRangePreference'], context))
   const source = panel.slice(panel.indexOf('watch([', panel.indexOf('const resetPqcBatchSignatureState =')),
     panel.indexOf('const inspectionPosition ='))
   new Function(...Object.keys(context), source)(...Object.values(context))
@@ -112,6 +115,16 @@ test('changing ranges clears selection, and changing order or task entry starts 
   context.isPqcSpecificTaskEntry.value = true
   await nextTick()
   assert.equal(api.selectedPqcRange.value, ALL_PQC_RANGES)
+})
+
+test('an unavailable remembered range blocks every row including processes without a range', () => {
+  const { api, ctx } = setup()
+  ctx.allSwitchablePqcProcessOptions.value[0].batchRangeName = undefined
+  api.pqcRangePreferenceError.value = '请重新选择检验范围'
+  assert.ok(api.pqcRouteInspectionRows.value.every(row => row.outsideBatchRange))
+  assert.equal(api.hasPqcBatchSelectableRows.value, false)
+  api.handlePqcBatchSelectionChange(api.pqcRouteInspectionRows.value)
+  assert.equal(ctx.pqcBatchSelectedTaskIds.value.length, 0)
 })
 
 test('unsegmented inspection keeps manual selection and does not auto-check tasks', () => {

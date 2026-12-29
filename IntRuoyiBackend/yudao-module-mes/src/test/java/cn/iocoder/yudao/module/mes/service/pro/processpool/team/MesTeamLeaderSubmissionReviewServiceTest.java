@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector;
 import cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.dao.CannotAcquireLockException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -40,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
@@ -76,6 +79,8 @@ class MesTeamLeaderSubmissionReviewServiceTest {
     @Mock
     private GxpAuditService gxpAuditService;
     @Mock
+    private MesWorkflowSignatureLockService workflowSignatureLockService;
+    @Mock
     private MesReleaseAffectedStateCollector affectedStateCollector;
     @Mock
     private MesActiveOrderHandoffService handoffService;
@@ -97,7 +102,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
                 any(), any(), any(), any(MesTeamLeaderReviewSignatureContext.class))).thenReturn(9101L);
         ReflectionTestUtils.setField(service, "revisionMapper", revisionMapper);
         ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
-        ReflectionTestUtils.setField(service, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
+        ReflectionTestUtils.setField(service, "workflowSignatureLockService", workflowSignatureLockService);
         // Unit boundary only; the real collector/transaction proof is in MesCompletionAggregationAuditTransactionTest.
         ReflectionTestUtils.setField(service, "affectedStateCollector", affectedStateCollector);
         ReflectionTestUtils.setField(service, "pqcTaskMapper", pqcTaskMapper);
@@ -216,7 +221,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         assertEquals("{\"outputQuantity\":10}", event.getRawPayload());
         assertEquals(9001L, event.getSignatureId());
         verify(processInspectionAggregationService).aggregateApprovedPqcSubmission(1001L, 7001L);
-        verify(gxpAuditService).acquireLedgerLock();
+        verify(workflowSignatureLockService).acquire(3001L);
         ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
         verify(gxpAuditService).append(auditCaptor.capture());
         assertEquals("mes.pqc.review.approve", auditCaptor.getValue().getOperationId());
@@ -237,7 +242,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
 
         assertEquals(7002L, reviewId);
         verify(processInspectionAggregationService, never()).aggregateApprovedPqcSubmission(any(), any());
-        verify(gxpAuditService).acquireLedgerLock();
+        verify(workflowSignatureLockService).acquire(3001L);
         ArgumentCaptor<GxpAuditCommand> rejectAuditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
         verify(gxpAuditService).append(rejectAuditCaptor.capture());
         assertEquals("mes.pqc.review.reject", rejectAuditCaptor.getValue().getOperationId());
@@ -247,6 +252,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
 
     @Test
     void shouldRejectApprovedProductionSubmissionThroughGenericReview() {
+        when(eventMapper.selectById(1001L)).thenReturn(productionEvent());
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(productionEvent());
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
@@ -265,6 +271,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         Long reviewId = service.reviewSubmission(rejectedProductionReviewReq());
 
         assertEquals(7401L, reviewId);
+        verify(workflowSignatureLockService, never()).acquire(3001L);
         verify(reportAllocationCommandService).rejectProductionSubmission(1001L, 3001L,
                 "数量错误", "review-pass", null);
         verify(eventMapper, never()).selectByIdForUpdate(any());
@@ -337,6 +344,37 @@ class MesTeamLeaderSubmissionReviewServiceTest {
                 any(), any(), any(), any(MesTeamLeaderReviewSignatureContext.class));
         verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
         verify(processInspectionAggregationService, never()).aggregateApprovedPqcSubmission(any(), any());
+    }
+
+    @Test
+    void pqcReviewReplayRequiresSignedReceiptWithSameTimeAndZone() {
+        var review = existingApprovedReview();
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event());
+        when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(review);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        try {
+            request.addHeader("X-Signature-Business-Time", "2026-01-01T08:00:00");
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(request));
+            String signed = "{\"businessOccurredAt\":\"2026-01-01T08:00:00\",\"businessTimeZone\":\"Asia/Shanghai\"}";
+            review.setReviewSignatureSnapshotJson(signed);
+            assertEquals(7004L, service.reviewSubmission(displayed(reviewReq())));
+            for (String stored : new String[]{null, "{}", signed.replace("Asia/Shanghai", "UTC"),
+                    signed.replace("08:00:00", "08:00:01")}) {
+                review.setReviewSignatureSnapshotJson(stored);
+                assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            }
+            review.setReviewSignatureSnapshotJson(signed);
+            request.removeHeader("X-Signature-Business-Time");
+            assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            review.setReviewSignatureSnapshotJson("{}").setReviewSignatureId(null);
+            assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+            org.mockito.Mockito.verifyNoInteractions(signatureService, processInspectionAggregationService);
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(attributes);
+        }
     }
 
     @Test
@@ -581,7 +619,8 @@ class MesTeamLeaderSubmissionReviewServiceTest {
     @Test
     void shouldRejectCrossActiveOrderGroupBeforeAnySignature() {
         prepareSubmissionGroup(false);
-        when(pqcTaskMapper.selectById(5102L)).thenReturn(MesPqcInspectionTaskDO.builder().id(5102L).activeOrderId(8102L).build());
+        when(pqcTaskMapper.selectInitialByIdForUpdate(5102L))
+                .thenReturn(MesPqcInspectionTaskDO.builder().id(5102L).activeOrderId(8102L).build());
         assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
         verify(signatureService, never()).recordTeamLeaderReviewSignature(any(), any(), any(), any(MesTeamLeaderReviewSignatureContext.class));
         verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
@@ -675,6 +714,90 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         ordered.verify(eventMapper).selectById(1002L);
         ordered.verify(eventMapper).selectPqcReviewGroupForUpdate(1L, "group-01");
         verify(eventMapper, never()).selectByIdForUpdate(anyLong());
+    }
+
+    @Test
+    void shouldAcquireSignatureAndOrderLocksBeforeSubmissionGroupAndTasks() {
+        prepareSubmissionGroup(false);
+        var request = displayed(reviewReq());
+        org.mockito.Mockito.clearInvocations(workflowSignatureLockService, activeOrderMapper, eventMapper,
+                pqcTaskMapper, reviewMapper, signatureService);
+
+        assertEquals(7001L, service.reviewSubmission(request));
+
+        var ordered = org.mockito.Mockito.inOrder(workflowSignatureLockService, activeOrderMapper,
+                eventMapper, pqcTaskMapper, signatureService);
+        ordered.verify(workflowSignatureLockService).acquire(3001L);
+        ordered.verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        ordered.verify(eventMapper).selectPqcReviewGroupForUpdate(1L, "group-01");
+        ordered.verify(pqcTaskMapper).selectInitialByIdForUpdate(5101L);
+        ordered.verify(pqcTaskMapper).selectInitialByIdForUpdate(5102L);
+        ordered.verify(signatureService, org.mockito.Mockito.times(2)).recordTeamLeaderReviewSignature(any(), any(), any(),
+                any(MesTeamLeaderReviewSignatureContext.class));
+    }
+
+    @Test
+    void shouldPropagateOrderLockFailureWithoutHoldingSubmissionGroupOrWritingReview() {
+        prepareSubmissionGroup(false);
+        var request = displayed(reviewReq());
+        var failure = new CannotAcquireLockException("active order lock timed out");
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenThrow(failure);
+        org.mockito.Mockito.clearInvocations(eventMapper, pqcTaskMapper, reviewMapper);
+
+        assertSame(failure, assertThrows(CannotAcquireLockException.class,
+                () -> service.reviewSubmission(request)));
+
+        verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        verify(eventMapper, never()).selectByIdForUpdate(anyLong());
+        verify(eventMapper, never()).selectPqcReviewGroupForUpdate(any(), any());
+        verify(pqcTaskMapper, never()).selectInitialByIdForUpdate(any());
+        verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureService, processInspectionAggregationService,
+                affectedStateCollector, handoffService);
+    }
+
+    @Test
+    void shouldRejectTaskMovedSinceOrderDiscoveryWithoutLockingAnotherOrder() {
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event());
+        var request = displayed(reviewReq());
+        // The ordinary read may retain the old RR snapshot. The locking read is authoritative.
+        when(pqcTaskMapper.selectInitialByIdForUpdate(5101L)).thenReturn(
+                MesPqcInspectionTaskDO.builder().id(5101L).activeOrderId(8102L).workOrderId(4001L)
+                        .submittedEventId(1001L).taskStatus("SUBMITTED").build());
+
+        assertContextRejectedWithoutWrite(request);
+
+        verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        verify(activeOrderMapper, never()).selectByIdForUpdate(8102L);
+    }
+
+    @Test
+    void shouldUseLockedSiblingTaskOwnershipWhenOrdinarySnapshotIsStale() {
+        prepareSubmissionGroup(false);
+        var request = displayed(reviewReq());
+        lenient().when(pqcTaskMapper.selectById(5102L)).thenReturn(
+                MesPqcInspectionTaskDO.builder().id(5102L).activeOrderId(8102L).build());
+
+        assertEquals(7001L, service.reviewSubmission(request));
+
+        verify(processInspectionAggregationService).aggregateApprovedPqcSubmission(1002L, 7002L);
+        var auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
+        verify(gxpAuditService, org.mockito.Mockito.times(2)).append(auditCaptor.capture());
+        auditCaptor.getAllValues().forEach(command -> assertHasActiveOrderRelation(command, 8101L));
+    }
+
+    @Test
+    void shouldRejectEventSourceChangedAfterOrderDiscoveryBeforeTaskLockOrSignature() {
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event());
+        var request = displayed(reviewReq());
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event().setFeedbackSourceId(5102L));
+        org.mockito.Mockito.clearInvocations(pqcTaskMapper);
+
+        assertThrows(ServiceException.class, () -> service.reviewSubmission(request));
+
+        verify(pqcTaskMapper, never()).selectInitialByIdForUpdate(any());
+        org.mockito.Mockito.verifyNoInteractions(signatureService, processInspectionAggregationService,
+                affectedStateCollector, handoffService);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -780,6 +903,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         return MesProcessPoolSubmissionReviewDO.builder().reviewRound(0)
                 .id(7004L)
                 .eventId(1001L)
+                .reviewSignatureId(9101L).reviewSignatureUserId(3001L).reviewSignatureSnapshotJson("{}")
                 .leaderUserId(3001L)
                 .leaderType(MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC)
                 .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED)

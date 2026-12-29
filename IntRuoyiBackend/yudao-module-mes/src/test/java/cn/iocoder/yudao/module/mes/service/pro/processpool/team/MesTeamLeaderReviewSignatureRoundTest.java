@@ -114,7 +114,7 @@ class MesTeamLeaderReviewSignatureRoundTest {
         transactions = new DataSourceTransactionManager(dataSource);
         var credentials = mock(AdminUserApi.class);
         audit = mock(GxpAuditService.class);
-        var unified = new ElectronicSignatureServiceImpl();
+        var unified = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         ReflectionTestUtils.setField(unified, "adminUserApi", credentials);
         cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(unified);
         var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
@@ -159,14 +159,16 @@ class MesTeamLeaderReviewSignatureRoundTest {
         for (long eventId : List.of(1001L, 1002L)) {
             var task = MesPqcInspectionTaskDO.builder().id(eventId + 4100L).activeOrderId(8101L).workOrderId(4001L)
                     .submittedEventId(eventId).taskStatus("SUBMITTED").build();
-            when(tasks.selectById(task.getId())).thenReturn(task);
+            org.mockito.Mockito.lenient().when(tasks.selectById(task.getId())).thenReturn(task);
             when(tasks.selectInitialByIdForUpdate(task.getId())).thenReturn(task);
         }
         ReflectionTestUtils.setField(target, "signatureService", transactional(mes));
         ReflectionTestUtils.setField(target, "revisionMapper", revisions);
         ReflectionTestUtils.setField(target, "pqcTaskMapper", tasks);
         ReflectionTestUtils.setField(target, "gxpAuditService", audit);
-        ReflectionTestUtils.setField(target, "adminUserApi", credentials);
+        ReflectionTestUtils.setField(target, "workflowSignatureLockService",
+                new cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService(audit,
+                        credentials, mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class)));
         ReflectionTestUtils.setField(target, "affectedStateCollector", mock(MesReleaseAffectedStateCollector.class));
         service = (MesTeamLeaderSubmissionReviewService) transactional(target);
         event = event(1001L, 5101L, "{\"outputQuantity\":10}");

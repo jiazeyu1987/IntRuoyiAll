@@ -15,6 +15,7 @@ import static org.mockito.Mockito.*;
 
 class MesProEdhrReleaseTaskEligibilityTest {
     private final MesProEdhrWorkTaskMapper mapper = mock(MesProEdhrWorkTaskMapper.class);
+    private final MesMarketReleaseAccess access = mock(MesMarketReleaseAccess.class);
     private final MesProEdhrWorkTaskServiceImpl service = new MesProEdhrWorkTaskServiceImpl();
     private MockedStatic<SecurityFrameworkUtils> security;
     private MesProEdhrWorkTaskDO task;
@@ -32,6 +33,7 @@ class MesProEdhrReleaseTaskEligibilityTest {
         lenient().when(batches.selectByTenantIdAndIdForUpdate(1L, 2L)).thenReturn(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO().setId(2L).setTenantId(1L));
         lenient().when(releases.selectByIdForUpdate(9200L)).thenReturn(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO().setId(9200L).setBatchExecutionId(2L));
         ReflectionTestUtils.setField(service, "workTaskMapper", mapper);
+        ReflectionTestUtils.setField(service, "marketReleaseAccess", access);
         task = new MesProEdhrWorkTaskDO().setId(177L).setTaskType("RELEASE_APPROVE")
                 .setBatchExecutionId(2L).setBusinessScopeType("RELEASE_TRANSACTION").setBusinessScopeId(9200L).setStatus("TODO");
         when(mapper.selectById(177L)).thenReturn(task);
@@ -56,6 +58,17 @@ class MesProEdhrReleaseTaskEligibilityTest {
         else task.setAssigneeUserId(101L).setCandidateUserSnapshot("99,100");
         if ("overdue".equals(policy)) task.setStatus("OVERDUE");
         assertSame(task, service.validateReleaseApprovalTask(177L, null));
+        verify(access).requireWritable(2L);
+        verify(mapper).selectById(177L);
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test void releaseAccessDeniedPreventsEvenAssignedUserFromActing() {
+        task.setAssigneeUserId(100L);
+        var denied = new cn.iocoder.yudao.framework.common.exception.ServiceException(403, "无放行权限");
+        doThrow(denied).when(access).requireWritable(2L);
+        assertSame(denied, assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.validateReleaseApprovalTask(177L, null)));
         verify(mapper).selectById(177L);
         verifyNoMoreInteractions(mapper);
     }

@@ -465,7 +465,7 @@ class MesActiveOrderDossierReadScopeServiceTest {
                 .setActiveOrderId(ACTIVE).setOriginalUserId(348L).setRecipientUserId(ACTOR)
                 .setRecalledAt(LocalDateTime.of(2026, 10, 27, 10, 0));
         recalled.setTenantId(TENANT);
-        when(f.handovers.history(BATCH)).thenReturn(List.of(recalled));
+        when(f.handovers.currentRoundHistory(BATCH)).thenReturn(List.of(recalled));
         when(f.handovers.activeOrderHistory(ACTIVE)).thenReturn(List.of(recalled));
         var batchFailure = assertThrows(ServiceException.class, () -> f.batch(ACTOR, BATCH, null));
         assertEquals(1040750457, batchFailure.getCode());
@@ -603,7 +603,7 @@ class MesActiveOrderDossierReadScopeServiceTest {
             ReflectionTestUtils.setField(visibility, "marketReleaseAccess", marketReleaseAccess);
             ReflectionTestUtils.setField(visibility, "batchOriginMapper", origins);
             ReflectionTestUtils.setField(visibility, "activeOrderMapper", orders);
-            when(handovers.history(BATCH)).thenReturn(List.of());
+            when(handovers.currentRoundHistory(BATCH)).thenReturn(List.of());
             when(handovers.activeOrderHistory(ACTIVE)).thenReturn(List.of());
             when(batchTasks.selectListByBatchExecutionId(BATCH)).thenReturn(List.of());
             when(transactions.selectByBatchExecutionId(BATCH)).thenReturn(transaction);

@@ -69,7 +69,6 @@ class MesReportAllocationFrontlineSnapshotGuardTest {
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "returnCorrectionResolver", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesSignedReturnCorrectionResolver.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
     }
 
     @Test
@@ -91,7 +90,8 @@ class MesReportAllocationFrontlineSnapshotGuardTest {
                         .builder().routeProcessId(5001L).processId(6001L)
                         .erpFixedQuantitySnapshot(new BigDecimal("300"))
                         .productionQuantityFactorSnapshot(BigDecimal.ONE)
-                        .plannedQuantitySnapshot(new BigDecimal("300")).overagePercentSnapshot(BigDecimal.ZERO).build()));
+                        .plannedQuantitySnapshot(new BigDecimal("300")).overagePercentSnapshot(BigDecimal.ZERO)
+                        .productionConfigSnapshotJson("{\"outputMaterialIds\":[],\"outputMaterialQuantityFactors\":{},\"lossCoefficient\":1}").build()));
         when(targetService.requireTarget(activeOrder, 5001L, 6001L)).thenReturn(
                 new MesTeamLeaderOrderProcessTarget(5001L, 6001L, new BigDecimal("300"),
                         BigDecimal.ONE, new BigDecimal("300")));
@@ -132,6 +132,7 @@ class MesReportAllocationFrontlineSnapshotGuardTest {
         return MesProProcessPoolEventDO.builder().id(1001L).eventType("PRODUCTION_SUBMIT")
                 .eventIdempotencyKey("P0-SUBMIT-F2-20260817-001").workOrderId(9001L)
                 .deviceAccountId(9001L).reportOutputQuantity(new BigDecimal("300"))
+                .rawPayload("{\"activeOrderId\":8101,\"activeOrderProcess\":{\"activeOrderId\":8101}}")
                 .actualEmployeeId(4001L).signatureId(9901L).routeProcessId(5001L).processId(6001L).build();
     }
 

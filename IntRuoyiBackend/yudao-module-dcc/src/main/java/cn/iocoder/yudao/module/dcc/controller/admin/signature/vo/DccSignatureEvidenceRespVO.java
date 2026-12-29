@@ -21,7 +21,8 @@ public class DccSignatureEvidenceRespVO extends DccElectronicSignatureRespVO {
     @Schema(description = "规范化载荷")
     private String canonicalPayload;
 
-    @Schema(description = "校验状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "VALID")
+    @Schema(description = "文件链校验状态，SOURCE_FILE_DELETED 表示原件已删除，保留签名另行核验",
+            requiredMode = Schema.RequiredMode.REQUIRED, example = "VALID")
     private String verificationStatus;
 
     @Schema(description = "校验失败原因", example = "EVIDENCE_HMAC_MISMATCH")
@@ -29,4 +30,12 @@ public class DccSignatureEvidenceRespVO extends DccElectronicSignatureRespVO {
 
     @Schema(description = "校验时间")
     private LocalDateTime verifiedAt;
+
+    @Schema(description = "原件已删除时，仅针对保留签名证据的核验诊断，不代表当前原件或受控副本核验通过")
+    private SealedSignatureVerification sealedSignatureVerification;
+
+    public record SealedSignatureVerification(Long signatureId, String verificationStatus, String verificationScope,
+            String digestStatus, String timeConsistencyStatus, String timeSource, String timeTrustStatus,
+            String auditBindingStatus, List<String> reasonCodes, String evidenceFormatVersion) {
+    }
 }

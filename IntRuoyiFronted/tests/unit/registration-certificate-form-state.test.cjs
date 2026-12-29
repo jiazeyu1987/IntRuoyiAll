@@ -32,6 +32,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
   if(id.endsWith('/applicationDisplay'))return loadDisplayModule('src/views/dcc/registration-certificate/shared/applicationDisplay.ts')
   if(id.endsWith('/state')){const state={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(state);return state}
   if(id.endsWith('/facts'))return factsModule
+  if(id==='../shared/interruptedSubmission')return require('../helpers/registration-interrupted-submission.cjs')(transpile)
   if(id.startsWith('../shared/')&&!id.endsWith('.vue'))return loadTs('src/views/dcc/registration-certificate/shared/'+id.split('/').pop()+'.ts')
   if(id==='@/utils/uuid')return loadTs('src/utils/uuid.ts')
   if(id==='./draftMaterials')return loadTs('src/views/dcc/registration-certificate/upload/draftMaterials.ts')
@@ -1088,7 +1089,7 @@ for (const [type, classification, slot, submissionType] of [
   getUploadDraft: async id => { assert.equal(id,saved.id); return structuredClone(saved) },
   submitRegistrationCertificateUpload: async (data, key) => {
     submissions.push({data, key})
-    if(submissions.length === 1) throw new Error('拒绝本次送审')
+    if(submissions.length === 1) throw Object.assign(new Error('拒绝本次送审'), { code: 400 })
     await new Promise(resolve=>{pending=resolve})
   }
  }))
@@ -1170,7 +1171,10 @@ for (const [type, classification, slot, submissionType] of [
 for (const submissionType of ['TRADITIONAL_510K','SPECIAL_510K','ABBREVIATED_510K'])
  test(submissionType+' 仅按当前客户、信函状态计入进度，保留两种商品名和日期，往返豁免清空材料',async()=>{
  const calls=[]
- const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
+ const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>{
+   calls.push(data)
+   if (calls.length === 1) throw Object.assign(new Error('退回修改申报类型'), { code: 400 })
+ }}))
  try{
   c.props.modelValue=true
   await drain()
@@ -1203,6 +1207,8 @@ for (const submissionType of ['TRADITIONAL_510K','SPECIAL_510K','ABBREVIATED_510
   s.facts.approvalLetterRevocationDate='2026-01-12'
   assert.equal(s.readyForApproval,true)
   await s.submit()
+  assert.equal(calls.length, 1, s.error)
+  assert.equal(s.error, '退回修改申报类型')
   const sent=JSON.parse(calls[0].get('factsJson'))
   assert.equal(sent.customerName,undefined)
   assert.equal(sent.customerTradeName,'Client brand')
@@ -1221,6 +1227,7 @@ for (const submissionType of ['TRADITIONAL_510K','SPECIAL_510K','ABBREVIATED_510
   assert.equal(s.readyForApproval,true,s.formHint)
   s.fdaListingFiles=[raw('listing.png')]
   await s.submit()
+  assert.equal(calls.length, 2, s.error)
   const exempt=JSON.parse(calls[1].get('factsJson'))
   for(const key of ['approvalDate','approvalLetterStatus','approvalLetterRevocationDate','kpNumber','customerName','customerHeld','certificateHolder','customerTradeName'])assert.equal(key in exempt,false,key)
   assert.equal(calls[1].has('file'),false)

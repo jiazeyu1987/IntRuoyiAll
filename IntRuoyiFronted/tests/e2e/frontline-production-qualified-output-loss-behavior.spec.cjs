@@ -80,6 +80,8 @@ function harness(materials = false, output = 10, loss = 2, missingParameters = [
     resolveErrorMessage: error => error.message ?? error,
     workflowLog: { blocked: message => deps.errors.push(message) },
     errors: [],
+    captureInputLosses: require('../../src/views/mes/pro/feedback/inputLoss.ts').captureInputLosses,
+    inputLossRows: { value: [] },
     productionDefectDraft: reactive({ 7: loss }),
     productionMaterialDrafts: reactive({
       100: {
@@ -185,7 +187,7 @@ for (const materials of [false, true]) {
       const { panel } = harness(materials, output, loss)
       const details = panel.assertProductionSubmissionReady()
       const pending = panel.buildProductionFormalSubmitConfirmation(details)
-      assert.equal(pending.text, `完成数量：${output}个`)
+      assert.equal(pending.text, `完成数量：${output}支\n${materials ? `正式输出物料 损耗 ${loss}支` : `成品损耗 ${loss}支 · 划伤`}`)
       const payload = panel.buildFrontlineFormalSubmitPayload({ fieldValues: {} }, pending)
       assert.equal(payload.feedbackPayload.outputQuantity, output)
       assert.equal(payload.feedbackPayload.lossQuantity, loss)
@@ -248,7 +250,7 @@ test('multiple materials show actual output while progress uses the maximum conv
     { materialId: 101, materialName: '杠杆', outputQuantity: 7, lossQuantity: 9 }
   ]
   const pending = panel.buildProductionFormalSubmitConfirmation(details)
-  assert.equal(pending.text, '弹簧 10个\n杠杆 7个')
+  assert.equal(pending.text, '弹簧 10支\n杠杆 7支\n弹簧 损耗 2支\n杠杆 损耗 9支')
   assert.equal(pending.quantities.outputQuantity, 7)
   assert.equal(pending.quantities.lossQuantity, 11)
 })

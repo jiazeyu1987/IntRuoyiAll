@@ -21,6 +21,8 @@ import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.ReleaseDigestContract;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.ReleaseWorkflowExecutorContract;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.SpugTestReleaseStore;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.ReleaseWorkflowLease;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +44,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.Set;
@@ -72,6 +75,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private final RuntimeControlReleasePackageConfigService releasePackageConfigService;
     private final NasSettingsService nasSettingsService;
     private final NasBrowserService nasBrowserService;
+    private final SpugTestReleaseStore spugTestReleaseStore;
+    private final ReleaseWorkflowLease actionAdmissionLease;
+    private final Map<String, List<ReleaseWorkflowLease.Handle>> actionAdmissionHandles = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ExecutorService operationExecutor = Executors.newCachedThreadPool();
     private final Set<String> canceledOperations = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -84,7 +90,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                                      RuntimeOpsCandidateService candidateService,
                                      RuntimeControlReleasePackageConfigService releasePackageConfigService,
                                      NasSettingsService nasSettingsService,
-                                     NasBrowserService nasBrowserService) {
+                                     NasBrowserService nasBrowserService,
+                                     SpugTestReleaseStore spugTestReleaseStore) {
         this.properties = properties;
         this.commandExecutor = commandExecutor;
         this.operationStore = operationStore;
@@ -93,6 +100,21 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         this.releasePackageConfigService = releasePackageConfigService;
         this.nasSettingsService = nasSettingsService;
         this.nasBrowserService = nasBrowserService;
+        this.spugTestReleaseStore = spugTestReleaseStore;
+        this.actionAdmissionLease = new ReleaseWorkflowLease(properties);
+    }
+
+    public RuntimeControlServiceImpl(RuntimeControlProperties properties,
+                                     RuntimeControlCommandExecutor commandExecutor,
+                                     RuntimeControlOperationStore operationStore,
+                                     RuntimeOpsResponsibilityService responsibilityService,
+                                     RuntimeOpsCandidateService candidateService,
+                                     RuntimeControlReleasePackageConfigService releasePackageConfigService,
+                                     NasSettingsService nasSettingsService,
+                                     NasBrowserService nasBrowserService) {
+        this(properties, commandExecutor, operationStore, responsibilityService, candidateService,
+                releasePackageConfigService, nasSettingsService, nasBrowserService,
+                new SpugTestReleaseStore(properties));
     }
 
     RuntimeControlServiceImpl(RuntimeControlProperties properties,
@@ -210,6 +232,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action == null) {
             throw exception(RUNTIME_CONTROL_INVALID_ACTION, reqVO.getAction());
         }
+        try (ReleaseActionAdmission admission = acquireReleaseActionAdmission(action, reqVO)) {
         RuntimeControlOperationRespVO operation = new RuntimeControlOperationRespVO();
         operation.setOperationId(resolveOperationId(reqVO));
         operation.setRequestedBy(operator);
@@ -254,6 +277,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             appendBackendRuntimeBaseArguments(action, command, backendRuntimeBaseConfig);
             commandExecutor.registerOperation(operation.getOperationId(), logPath);
             Path operationNasConfigPath = nasConfigPath;
+            admission.transfer(operation.getOperationId());
             if (action.requiresDetachedLinuxLocalRunner(properties)) {
                 operationExecutor.submit(() -> executeDetachedActionCommand(operation.getOperationId(), action, command,
                         logPath, operationNasConfigPath));
@@ -266,9 +290,11 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             String blockedMessage = StrUtil.blankToDefault(ex.getMessage(), "Operation blocked");
             appendOperationLog(logPath, "BLOCKED: " + blockedMessage + System.lineSeparator(), ex);
             operationStore.updateStatus(operation.getOperationId(), "blocked", blockedMessage);
+            releaseActionAdmission(operation.getOperationId());
             throw ex;
         }
         return operation;
+        }
     }
 
     @Override
@@ -303,6 +329,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             return false;
         }
         operationStore.updateStatus(operationId, "canceled", "Operation canceled after process termination");
+        releaseActionAdmission(operationId);
         return true;
     }
 
@@ -828,46 +855,107 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
     private void executeActionCommand(String operationId, RuntimeControlOperationAction action,
                                       RuntimeControlCommand command, Path logPath, Path nasConfigPath) {
-        RuntimeException failure = null;
         try {
-            commandExecutor.executeOperation(command, logPath);
-        } catch (RuntimeException ex) {
-            failure = ex;
-        }
-        failure = cleanupNasReleaseConfig(nasConfigPath, failure);
-        if (canceledOperations.contains(operationId)) {
-            if (failure != null) {
-                operationStore.updateStatus(operationId, "canceled", "Operation canceled after process termination");
+            RuntimeException failure = null;
+            try {
+                commandExecutor.executeOperation(command, logPath);
+            } catch (RuntimeException ex) {
+                failure = ex;
             }
-            canceledOperations.remove(operationId);
-            return;
+            failure = cleanupNasReleaseConfig(nasConfigPath, failure);
+            if (canceledOperations.contains(operationId)) {
+                if (failure != null) {
+                    operationStore.updateStatus(operationId, "canceled", "Operation canceled after process termination");
+                }
+                canceledOperations.remove(operationId);
+                return;
+            }
+            if (failure != null) {
+                operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(failure.getMessage(), "Operation failed"));
+                throw failure;
+            }
+            operationStore.updateStatus(operationId, "succeeded", action.getLabel() + " completed");
+        } finally {
+            releaseActionAdmission(operationId);
         }
-        if (failure != null) {
-            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(failure.getMessage(), "Operation failed"));
-            throw failure;
-        }
-        operationStore.updateStatus(operationId, "succeeded", action.getLabel() + " completed");
     }
 
     private void executeDetachedActionCommand(String operationId, RuntimeControlOperationAction action,
                                              RuntimeControlCommand command, Path logPath, Path nasConfigPath) {
-        RuntimeException failure = null;
         try {
-            commandExecutor.executeDetachedOperation(command, logPath, operationId, action.getLabel() + " completed");
-        } catch (RuntimeException ex) {
-            failure = ex;
-        }
-        failure = cleanupNasReleaseConfig(nasConfigPath, failure);
-        if (canceledOperations.contains(operationId)) {
-            if (failure != null) {
-                operationStore.updateStatus(operationId, "canceled", "Operation canceled after process termination");
+            RuntimeException failure = null;
+            try {
+                commandExecutor.executeDetachedOperation(command, logPath, operationId, action.getLabel() + " completed");
+            } catch (RuntimeException ex) {
+                failure = ex;
             }
-            canceledOperations.remove(operationId);
-            return;
+            failure = cleanupNasReleaseConfig(nasConfigPath, failure);
+            if (canceledOperations.contains(operationId)) {
+                if (failure != null) {
+                    operationStore.updateStatus(operationId, "canceled", "Operation canceled after process termination");
+                }
+                canceledOperations.remove(operationId);
+                return;
+            }
+            if (failure != null) {
+                operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(failure.getMessage(), "Operation failed"));
+                throw failure;
+            }
+        } finally {
+            releaseActionAdmission(operationId);
         }
-        if (failure != null) {
-            operationStore.updateStatus(operationId, "failed", StrUtil.blankToDefault(failure.getMessage(), "Operation failed"));
-            throw failure;
+    }
+
+    private ReleaseActionAdmission acquireReleaseActionAdmission(RuntimeControlOperationAction action,
+                                                                  RuntimeControlActionReqVO request) {
+        boolean releaseAction = action == RuntimeControlOperationAction.BUILD_RELEASE
+                || action == RuntimeControlOperationAction.PUBLISH_TEST;
+        if (!releaseAction) return new ReleaseActionAdmission(List.of());
+        List<ReleaseWorkflowLease.Handle> handles = new ArrayList<>();
+        try {
+            boolean workflowManaged = StrUtil.isNotBlank(request.getReleaseWorkflowId())
+                    && request.getReleaseWorkflowExpectedStateVersion() != null
+                    && StrUtil.isNotBlank(request.getPreassignedOperationId());
+            if (!workflowManaged) {
+                String environment = action == RuntimeControlOperationAction.BUILD_RELEASE ? "build" : "test";
+                handles.add(actionAdmissionLease.tryAcquire(environment, "runtime-control-" + UUID.randomUUID(),
+                                properties.getReleaseWorkflow().getLeaseTtl())
+                        .orElseThrow(() -> new IllegalStateException("RUNTIME_CONTROL_RELEASE_ENVIRONMENT_BUSY")));
+            }
+            handles.add(actionAdmissionLease.tryAcquire("release-dispatch", "runtime-control-" + UUID.randomUUID(),
+                            properties.getReleaseWorkflow().getLeaseTtl())
+                    .orElseThrow(() -> new IllegalStateException("RUNTIME_CONTROL_RELEASE_DISPATCH_BUSY")));
+            spugTestReleaseStore.assertNoActive();
+            return new ReleaseActionAdmission(handles);
+        } catch (RuntimeException ex) {
+            closeAdmissionHandles(handles);
+            throw ex;
+        }
+    }
+
+    private void releaseActionAdmission(String operationId) {
+        List<ReleaseWorkflowLease.Handle> handles = actionAdmissionHandles.remove(operationId);
+        if (handles != null) closeAdmissionHandles(handles);
+    }
+
+    private static void closeAdmissionHandles(List<ReleaseWorkflowLease.Handle> handles) {
+        for (int index = handles.size() - 1; index >= 0; index--) handles.get(index).close();
+    }
+
+    private final class ReleaseActionAdmission implements AutoCloseable {
+        private final List<ReleaseWorkflowLease.Handle> handles;
+        private boolean transferred;
+
+        private ReleaseActionAdmission(List<ReleaseWorkflowLease.Handle> handles) { this.handles = handles; }
+
+        private void transfer(String operationId) {
+            if (!handles.isEmpty()) actionAdmissionHandles.put(operationId, handles);
+            transferred = true;
+        }
+
+        @Override
+        public void close() {
+            if (!transferred) closeAdmissionHandles(handles);
         }
     }
 

@@ -1581,10 +1581,14 @@ async function approvePqcProductionReleaseS05(page, manifestOrder, completion, r
   assert.equal(Number(body.code), 0, `PQC生产放行提交业务失败：${body.msg || 'unknown'}`)
   const receipt = body.data || {}
   assertPqcReleaseApprovedReceipt(receipt, manifestOrder)
-  await dialog.locator('[data-pqc-production-release-batch-execution-id]').filter({
-    hasText: String(receipt.batchExecutionId)
+  await dialog.locator('[data-pqc-production-release-success]').filter({
+    hasText: '已提交上市放行'
   }).waitFor({ state: 'visible', timeout: 30000 })
-  await dialog.locator('[data-pqc-production-release-report-task-list]').waitFor({ state: 'visible', timeout: 30000 })
+  const resultText = await dialog.innerText()
+  assert.ok(resultText.includes(manifestOrder.workOrderCode), '生产放行结果缺少订单号')
+  assert.ok(resultText.includes(manifestOrder.batchCode), '生产放行结果缺少批次号')
+  assert.equal(await dialog.locator('[data-pqc-production-release-report-task-list]').count(), 0, '放行回执不展示报告任务列表')
+  assert.ok(!resultText.includes(String(receipt.batchExecutionId)), '生产放行结果不应显示内部批次执行编号')
   return {
     workOrderCode: manifestOrder.workOrderCode,
     applicationId: receipt.applicationId || completion.releaseApplication.receipt.applicationId,

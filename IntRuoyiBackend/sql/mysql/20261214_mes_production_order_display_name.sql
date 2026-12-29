@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261026_edhr_root_menu_business_order; type=menu; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261117_edhr_data_sync_root_menu; type=menu; riskLevel=low
 -- Align the existing production order menu and its status dictionary name with the ERP business term.
 SET NAMES utf8mb4;
 
@@ -15,7 +15,7 @@ BEGIN
   START TRANSACTION;
   IF NOT EXISTS (
     SELECT 1 FROM system_menu
-    WHERE id=5530 AND parent_id=900220 AND type=2 AND status=0 AND deleted=b'0'
+    WHERE id=5530 AND parent_id=991511 AND type=2 AND status=0 AND deleted=b'0'
       AND path='/mes/pro/work-order' AND component='mes/pro/workorder/index'
       AND BINARY name IN (BINARY '生产工单', BINARY '生产订单')
   ) THEN
@@ -31,7 +31,7 @@ BEGIN
 
   UPDATE system_menu
   SET name='生产订单', updater='production-order-label', update_time=NOW()
-  WHERE id=5530 AND parent_id=900220 AND path='/mes/pro/work-order'
+  WHERE id=5530 AND parent_id=991511 AND path='/mes/pro/work-order'
     AND component='mes/pro/workorder/index';
   UPDATE system_dict_type
   SET name='MES 生产订单状态', updater='production-order-label', update_time=NOW()

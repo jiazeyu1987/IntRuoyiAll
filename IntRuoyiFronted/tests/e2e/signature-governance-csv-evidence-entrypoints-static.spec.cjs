@@ -60,9 +60,9 @@ for (const entrypoint of [
   {
     id: 'edhr-field-audit-evidence',
     label: 'eDHR字段审计证据',
-    path: '/mes/pro/feedback/edhr-field-audit',
+    path: '/system/log/operate-log',
     permission: 'mes:pro-batch-record-execution:field-audit-query',
-    actionType: 'export'
+    actionType: 'view'
   },
   {
     id: 'approval-sequence-evidence',
@@ -86,11 +86,13 @@ for (const entrypoint of [
     actionType: 'view'
   }
 ]) {
-  assert.match(entrypointBlock, new RegExp(`id:\\s*'${entrypoint.id}'`), `${entrypoint.label} 必须有稳定入口ID。`)
-  assert.match(entrypointBlock, new RegExp(`label:\\s*'${entrypoint.label}'`), `${entrypoint.label} 必须显示在CSV页签。`)
-  assert.match(entrypointBlock, new RegExp(`routePath:\\s*'${entrypoint.path}'`), `${entrypoint.label} 必须跳转到正式页面。`)
-  assert.match(entrypointBlock, new RegExp(`permission:\\s*'${entrypoint.permission}'`), `${entrypoint.label} 必须保留正式权限说明。`)
-  assert.match(entrypointBlock, new RegExp(`actionType:\\s*'${entrypoint.actionType}'`), `${entrypoint.label} 必须声明统一入口动作类型。`)
+  const block = entrypointBlock.match(/\{[^{}]+\}/g)?.find(s => s.includes(`id: '${entrypoint.id}'`))
+  assert.ok(block, `缺少入口 ${entrypoint.label}`)
+  assert.match(block, new RegExp(`id:\\s*'${entrypoint.id}'`), `${entrypoint.label} 必须有稳定入口ID。`)
+  assert.match(block, new RegExp(`label:\\s*'${entrypoint.label}'`), `${entrypoint.label} 必须显示在CSV页签。`)
+  assert.match(block, new RegExp(`routePath:\\s*'${entrypoint.path}'`), `${entrypoint.label} 必须跳转到正式页面。`)
+  assert.match(block, new RegExp(`permission:\\s*'${entrypoint.permission}'`), `${entrypoint.label} 必须保留正式权限说明。`)
+  assert.match(block, new RegExp(`actionType:\\s*'${entrypoint.actionType}'`), `${entrypoint.label} 必须声明统一入口动作类型。`)
 }
 
 assert.match(
@@ -118,6 +120,15 @@ assert.doesNotMatch(
   /fetch\(|mock|模拟导出/,
   '统一入口不得使用 fetch、mock 或模拟导出绕过正式 API。'
 )
+
+// Field audit moved to the permission-filtered log source. Query permission cannot authorize an export.
+assert.match(entrypointBlock, /id: 'edhr-field-audit-evidence'[^}]*logSource: 'field'/)
+assert.match(csvPane, /canAccessOperationLogs\(userStore.getRoles\) && hasPermission\(\[entrypoint.permission\]\)/)
+assert.match(csvPane, /logSource: entrypoint.logSource/)
+assert.doesNotMatch(csvPane, /exportEdhrFieldAudit|getEdhrFieldAuditPage|firstAudit|feedback\/edhr-field-audit/)
+const auditRegistry = fs.readFileSync(path.join(root, 'src/views/system/operatelog/sources/mesRecords.ts'), 'utf8')
+assert.match(auditRegistry, /id: 'field'[^}]*field-audit-query[^}]*FieldAuditPage\.vue/)
+assert.doesNotMatch(csvPane, /dccSignatureCandidates.*\[0\]/)
 
 const forbiddenPreviousEntrypoints = [
   {

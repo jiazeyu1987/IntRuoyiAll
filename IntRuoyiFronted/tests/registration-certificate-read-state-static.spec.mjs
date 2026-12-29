@@ -96,20 +96,20 @@ for (const [status, label, tagType] of statuses) {
     `${status} label must be explicit`
   )
   assert.deepEqual(shared.REGISTRATION_CERTIFICATE_STATUS_META[status], { label, tagType })
-  assert.equal(shared.formatRegistrationCertificateStatus(status), label)
+  assert.equal(shared.formatRegistrationCertificateStatus(status), status === 'CURRENT' ? '' : label)
   assert.equal(shared.getRegistrationCertificateStatusTagType(status), tagType)
   const row = { status, factsJson: '{"certificateType":"CE","certificateStatus":"VALID"}', visualState: 'NONE', expired: false, expiryDate: '2000-01-01' }
-  const badge = await renderCurrentList({ cell: 'status', row })
-  assert.equal(badge.html, '<div><span class="' + tagType + '">' + label + '</span></div>')
+  const badge = await renderCurrentList({ cell: 'certificateStatus', row })
+  assert.equal(badge.html, '<div><span>有效</span></div>')
   assert.equal(badge.rowClass, '')
   assert.equal(row.status, status)
 }
 const expiredRow = { factsJson: '{"certificateType":"CE","certificateStatus":"EXPIRED"}', status: 'CURRENT', expired: true, visualState: 'EXPIRED', expiryDate: '2999-01-01' }
-const badge = await renderCurrentList({ cell: 'status', row: expiredRow })
-assert.equal(badge.html, '<div><span class="danger">已过期</span></div>')
+const badge = await renderCurrentList({ cell: 'certificateStatus', row: expiredRow })
+assert.equal(badge.html, '<div><span>失效</span></div>')
 assert.equal(badge.rowClass, 'certificate-expired')
 assert.equal(expiredRow.status, 'CURRENT')
-assert.equal(shared.formatRegistrationCertificateStatus('CURRENT', 'CLEARED', undefined, 'EXPIRED'), '当前版本')
+assert.equal(shared.formatRegistrationCertificateStatus('CURRENT', 'CLEARED', undefined, 'EXPIRED'), '')
 assert.equal(shared.formatRegistrationCertificateStatus('CURRENT', 'EXPIRED', undefined, 'SUSPENDED'), '暂停')
 assert.equal(shared.formatRegistrationCertificateStatus('CURRENT', 'CLEARED', undefined, 'REVOKED'), '撤销')
 assert.equal(shared.getRegistrationCertificateStatusTagType('CURRENT', 'CLEARED', undefined, 'SUSPENDED'), 'danger')
@@ -147,8 +147,7 @@ assert.match(index, /currentRequest\.run\(\(\) => requestPage\(query\)/)
 assert.match(index, /if \(canReadDirectory\.value\) return getRegistrationCatalogPage\(query\)\s+return getRegistrationCertificatePage\(query\)/)
 const currentTable = index.match(/:data-user-table-key="CURRENT_TABLE_KEY"[\s\S]*?<\/el-table>/)
 assert.ok(currentTable)
-assert.match(currentTable[0], /formatRegistrationCertificateStatus\(row\.status, row\.visualState, undefined, parseFacts\(row\.factsJson\)\.certificateStatus\)/)
-assert.match(currentTable[0], /getRegistrationCertificateStatusTagType\(row\.status, row\.visualState, undefined, parseFacts\(row\.factsJson\)\.certificateStatus\)/)
+assert.doesNotMatch(currentTable[0], /formatRegistrationCertificateStatus|getRegistrationCertificateStatusTagType/)
 assert.doesNotMatch(currentTable[0], /formatMissingMarker|hasProjectCode|hasRegistrationFile|isRegistrationCertificateExpired/)
 assert.match(api, /interface DccRegistrationCertificatePageItemVO \{[^}]*\bhasProjectCode: boolean/)
 assert.match(api, /interface DccRegistrationCertificatePageItemVO \{[^}]*\bhasRegistrationFile: boolean/)
@@ -169,7 +168,7 @@ assert.match(index, /:table-key="CURRENT_TABLE_KEY"/, 'current list must bind th
 for (const token of [
   'getRegistrationCertificatePage',
   'getRegistrationCatalogPage',
-  'formatRegistrationCertificateStatus',
+  'cellValue',
   'data-testid="registration-certificate-read-page"',
   'data-testid="registration-certificate-tabs"',
   'el-tab-pane',

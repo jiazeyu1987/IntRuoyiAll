@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 public class DccOnlyOfficePreviewProperties {
 
     private String baseUrl;
+    /** 服务端转换专用地址。未拆分部署时，浏览器和转换请求共用 baseUrl。 */
+    private String converterBaseUrl;
     private String jwtSecret;
     private String callbackUrl;
     private String publicFileBaseUrl;

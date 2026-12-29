@@ -17,6 +17,7 @@ public class ProcessPoolTimelineEventReadDO {
     private String eventType;
     private Long processPoolId;
     private LocalDateTime submittedAt;
+    private LocalDateTime initialSubmittedAt;
     private Long loginUserId;
     private String loginUserName;
     private Long actualEmployeeUserId;

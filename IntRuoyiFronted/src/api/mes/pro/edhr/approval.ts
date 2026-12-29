@@ -1,6 +1,7 @@
 import request from '@/config/axios'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import type { EdhrSignatureSummaryVO } from './signatures'
-import type { EdhrRecordCategory, EdhrRouteId, EdhrSignatureTimeReqVO, EdhrValidationProfile } from './batchExecution'
+import type { EdhrRecordCategory, EdhrRouteId, EdhrValidationProfile } from './batchExecution'
 
 export const EDHR_EXECUTION_STATUS = {
   DRAFT: 0,
@@ -92,7 +93,7 @@ export interface EdhrApprovalDetailVO extends EdhrApprovalRowVO {
   signatureSummaries?: EdhrSignatureSummaryVO[]
 }
 
-export interface EdhrApprovalActionReqVO {
+export interface EdhrApprovalActionReqVO extends SignatureFields {
   executionId: EdhrRouteId
   workTaskId: EdhrRouteId
   processInstanceId: string
@@ -101,7 +102,6 @@ export interface EdhrApprovalActionReqVO {
   bpmTaskId: string
   password: string
   comment?: string
-  signatureTime?: EdhrSignatureTimeReqVO
 }
 
 export interface EdhrRejectReqVO extends EdhrApprovalActionReqVO {

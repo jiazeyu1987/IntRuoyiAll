@@ -104,7 +104,7 @@ v-else-if="missingApprovedKinds.length" type="warning" :closable="false" show-ic
 v-if="detail && is510k(facts)" ref="draftBar"
           :detail="detail" :request-id="requestId" :disabled="saving || loading"
           :collect="collectDraft" :apply="restoreDraft" @busy="draftBusy = $event" />
-        <span v-else class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息{{ filing ? '' : '及材料' }}后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="embedded ? emit('cancel') : visible=false">取消</button><el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">核实上传结果</el-button><button v-else type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading||draftBusy" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
+        <span v-else class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息{{ filing ? '' : '及材料' }}后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="embedded ? emit('cancel') : visible=false">取消</button><el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">{{ recovery.state.value === 'UPLOADING' ? '上传中，正在核实' : '核实上传结果' }}</el-button><button v-else type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading||draftBusy" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
     </template>
   </ChangeFormFrame>
 </template>
@@ -447,7 +447,7 @@ const submit=async()=>{
    data.append('expectedRowVersion',String(detail.value.rowVersion))
    for(const file of instructionFiles.value){if(!file.raw)throw new Error('说明书内容丢失，请重新选择');data.append(facts.value.certificateType==='CE'?'ceIfuFiles':'domesticInstructionFiles',file.raw)}
    saving.value=true
-   await recovery.send(id => submitRegistrationCertificateChange(certificateId, data, id))
+   await recovery.send((id, attempt) => submitRegistrationCertificateChange(certificateId, data, id, attempt))
    submissionKey.clear();visible.value=false;emit('saved');return
  }
 
@@ -509,7 +509,7 @@ const submit=async()=>{
  if(props.requestId){data.append('sourceRequestId',String(props.requestId));selectedRetained.value.forEach(f=>data.append('retainedFileIds',String(f.id)))}
  for(const [key,list]of [['attachments',attachments.value],['modelSpecificationFiles',modelSpecificationFiles.value],['technicalRequirementFiles',technicalRequirementFiles.value],['otherChangeFiles',otherChangeFiles.value],['fdaListingFiles',fdaListingFiles.value],['fdaIndicationsFiles',fdaIndicationsFiles.value],['fdaSummaryFiles',fdaSummaryFiles.value],['fdaLabelingFiles',fdaLabelingFiles.value],['fdaOtherFiles',fdaOtherFiles.value],['ceProductProofFiles',ceProductProofFiles.value],['ceDocFiles',ceDocFiles.value],['ceIfuFiles',ceIfuFiles.value],['ceOtherFiles',ceOtherFiles.value]] as const)for(const file of list){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}
  saving.value=true
- await recovery.send(id => submitRegistrationCertificateChange(certificateId, data, id))
+ await recovery.send((id, attempt) => submitRegistrationCertificateChange(certificateId, data, id, attempt))
  if (current !== generation) return
  try {
    await draftBar.value?.clear()

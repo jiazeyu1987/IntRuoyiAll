@@ -160,7 +160,7 @@ class MesBatchRecordFrozenSubjectTest {
                 {"APPROVE", "APPROVE"},
                 {"PQC_RELEASE", "PQC_RELEASE"}
         };
-        for (String action : List.of("APPROVE", "PQC_RELEASE")) {
+        for (String action : List.of("APPROVE", "REVIEW_APPROVE", "PQC_RELEASE")) {
             for (String[] opinion : cases) {
                 String subject = withRawSource(action, "MES_OPINION_SOURCE_V1:USER");
                 assertEquals("USER", MesBatchRecordSignatureSubjectAdapter.decodeFrozenSubject(subject).opinionSource());
@@ -177,8 +177,8 @@ class MesBatchRecordFrozenSubjectTest {
     }
 
     @Test
-    void bothSystemSourceActionsKeepActionReasonAndNoUserOpinion() {
-        for (String action : List.of("APPROVE", "PQC_RELEASE")) {
+    void systemSourceActionsKeepActionReasonAndNoUserOpinion() {
+        for (String action : List.of("APPROVE", "REVIEW_APPROVE", "PQC_RELEASE")) {
             String subject = withRawSource(action, "MES_OPINION_SOURCE_V1:SYSTEM");
             assertEquals("SYSTEM", MesBatchRecordSignatureSubjectAdapter.decodeFrozenSubject(subject).opinionSource());
             assertEquals(expectedOpinionBody(action, action, "SYSTEM"),
@@ -191,7 +191,7 @@ class MesBatchRecordFrozenSubjectTest {
 
     @Test
     void identicalReasonWithDifferentSourceHasDifferentCompleteSubjectVersion() throws Exception {
-        for (String action : List.of("APPROVE", "PQC_RELEASE")) {
+        for (String action : List.of("APPROVE", "REVIEW_APPROVE", "PQC_RELEASE")) {
             String legacy = rawSubject(payloadForAction(action));
             String user = withRawSource(action, "MES_OPINION_SOURCE_V1:USER");
             String system = withRawSource(action, "MES_OPINION_SOURCE_V1:SYSTEM");
@@ -277,7 +277,7 @@ class MesBatchRecordFrozenSubjectTest {
 
     @Test
     void eighteenthSourceOnOtherActionsIsRejected() {
-        for (String action : List.of("SUBMIT", "REJECT", "REVIEW_APPROVE", "PRODUCTION_SUBMIT", "QA_DISPOSITION")) {
+        for (String action : List.of("SUBMIT", "REJECT", "PRODUCTION_SUBMIT", "QA_DISPOSITION")) {
             String subject = withRawSource(action, "MES_OPINION_SOURCE_V1:USER");
             assertFailure("MES_SIGNATURE_OPINION_SOURCE_INVALID",
                     () -> MesBatchRecordSignatureSubjectAdapter.decodeFrozenSubject(subject));
@@ -288,7 +288,7 @@ class MesBatchRecordFrozenSubjectTest {
 
     @Test
     void opinion18ActionConflictIsRejected() {
-        for (String action : List.of("APPROVE", "PQC_RELEASE")) {
+        for (String action : List.of("APPROVE", "REVIEW_APPROVE", "PQC_RELEASE")) {
             String subject = withRawSource(action, "MES_OPINION_SOURCE_V1:USER");
             assertFailure("MES_SIGNATURE_OPINION_ACTION_CONFLICT",
                     () -> MesBatchRecordSignatureSubjectAdapter.canonicalBusinessContent(subject, "REJECT", "通过"));
@@ -297,7 +297,7 @@ class MesBatchRecordFrozenSubjectTest {
 
     @Test
     void user18NullEmptyOrBlankReasonIsRejected() {
-        for (String action : List.of("APPROVE", "PQC_RELEASE")) {
+        for (String action : List.of("APPROVE", "REVIEW_APPROVE", "PQC_RELEASE")) {
             String subject = withRawSource(action, "MES_OPINION_SOURCE_V1:USER");
             for (String reason : Arrays.asList(null, "", " \t\r\n")) {
                 assertFailure("MES_SIGNATURE_USER_OPINION_REQUIRED",
@@ -308,7 +308,7 @@ class MesBatchRecordFrozenSubjectTest {
 
     @Test
     void system18ReasonMustExactlyEqualActionBeforeV1Trim() {
-        for (String action : List.of("APPROVE", "PQC_RELEASE")) {
+        for (String action : List.of("APPROVE", "REVIEW_APPROVE", "PQC_RELEASE")) {
             String subject = withRawSource(action, "MES_OPINION_SOURCE_V1:SYSTEM");
             for (String reason : Arrays.asList(null, "", " ", "人工意见", " " + action + " ")) {
                 assertFailure("MES_SIGNATURE_SYSTEM_REASON_CONFLICT",
@@ -354,7 +354,7 @@ class MesBatchRecordFrozenSubjectTest {
                 () -> assertEquals("task-900", snapshot.taskId()),
                 () -> assertEquals("node-900", snapshot.nodeCode()),
                 () -> assertEquals(Integer.valueOf(Math.abs("node-900".hashCode())), snapshot.nodeOrder()));
-        for (String action : List.of("APPROVE", "PQC_RELEASE")) {
+        for (String action : List.of("APPROVE", "REVIEW_APPROVE", "PQC_RELEASE")) {
             for (String source : List.of("USER", "SYSTEM")) {
                 String extended = withRawSource(action, "MES_OPINION_SOURCE_V1:" + source);
                 var extendedSnapshot = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(

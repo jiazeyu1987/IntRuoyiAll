@@ -21,27 +21,12 @@
       :filter-rows="filteredRows"
     >
       <template #extra-filters>
-        <el-form-item label="签名样本">
-          <el-select
-            v-model="selectedDccSignatureId"
-            class="signature-governance-list-pane__select"
-            filterable
-            clearable
-            :loading="dccSignatureCandidateLoading"
-          >
-            <el-option
-              v-for="candidate in dccSignatureCandidates"
-              :key="candidate.id"
-              :label="formatDccSignatureCandidate(candidate)"
-              :value="candidate.id"
-            />
-          </el-select>
-        </el-form-item>
+        <DccSignatureSamplePicker :samples="samples" />
       </template>
 
       <template #actions>
         <el-button :loading="refreshLoading" @click="refreshRetentionSources">刷新</el-button>
-        <el-button type="primary" @click="applySelectedDccSignatureCandidate">应用</el-button>
+        <el-button type="primary" :disabled="!samples.selected" @click="applySelectedDccSignatureCandidate">应用</el-button>
         <el-button :loading="edhrArchiveCandidateLoading" @click="loadEdhrArchiveCandidate">归档</el-button>
       </template>
 
@@ -152,11 +137,9 @@ import {
   type SignatureGovernanceRetentionReceiptRespVO
 } from '@/api/signature-governance/retention'
 import type { SignatureGovernanceBlocker } from '@/api/signature-governance/shared'
-import { useUserStore } from '@/store/modules/user'
-import {
-  getDccElectronicSignaturePage,
-  type DccElectronicSignatureVO
-} from '@/api/dcc/controlledFile/signatures'
+import DccSignatureSamplePicker from './DccSignatureSamplePicker.vue'
+import { useDccSignatureSamples } from './useDccSignatureSamples'
+import type { DccElectronicSignatureVO } from '@/api/dcc/controlledFile/signatures'
 import { getFileConfigPage, type FileConfigVO } from '@/api/infra/fileConfig'
 import {
   getEdhrExecutionArchivePage,
@@ -164,15 +147,6 @@ import {
 } from '@/api/mes/pro/edhr/archive'
 
 defineOptions({ name: 'RetentionGovernanceListPane' })
-
-const DCC_SIGNATURE_MANAGE_PERMISSION = 'dcc:controlled-file:signature:manage'
-const ALL_PERMISSION = '*:*:*'
-const userStore = useUserStore()
-const hasDccSignatureManagePermission = computed(
-  () =>
-    userStore.getPermissions.has(ALL_PERMISSION) ||
-    userStore.getPermissions.has(DCC_SIGNATURE_MANAGE_PERMISSION)
-)
 
 type GovernanceRowAction = {
   label: string
@@ -230,9 +204,6 @@ const filterDefinitions: TableQuickFilterDefinition[] = [
   { key: 'blockerImpact', label: '阻断影响', type: 'text', placeholder: '请输入阻断影响' }
 ]
 
-const dccSignatureCandidateLoading = ref(false)
-const dccSignatureCandidates = ref<DccElectronicSignatureVO[]>([])
-const selectedDccSignatureId = ref<number>()
 const candidateAutoFillError = ref('')
 const edhrArchiveCandidateLoading = ref(false)
 const refreshLoading = ref(false)
@@ -337,6 +308,8 @@ const requireNumber = (value: number | undefined, label: string) => {
   return value
 }
 
+const samples = useDccSignatureSamples(resolveErrorMessage)
+
 const failFast = (messageText: string, errorRef: { value: string }) => {
   errorRef.value = messageText
   message.error(messageText)
@@ -362,18 +335,6 @@ const loadRetentionStorageConfig = async () => {
   return missing.length > 0 ? `文件主配置缺少${missing.join('、')}` : ''
 }
 
-const formatDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
-  const fileNumber = candidate.fileNumber || `文件ID ${candidate.controlledFileId}`
-  const signer = candidate.signerName || `用户ID ${candidate.signerUserId}`
-  const action = candidate.taskActionResult || candidate.meaningCode || '签名'
-  const signedAt = candidate.signedAt || '无签名时间'
-  return `${fileNumber} / ${candidate.versionNo || '-'} / ${action} / ${signer} / ${signedAt}`
-}
-
-const selectedDccSignatureCandidate = computed(() =>
-  dccSignatureCandidates.value.find((candidate) => candidate.id === selectedDccSignatureId.value)
-)
-
 const resolveCandidateObjectKey = (candidate: DccElectronicSignatureVO) =>
   candidate.controlledCopyObjectKey || candidate.sourceObjectKey || ''
 
@@ -381,17 +342,14 @@ const resolveCandidateVersionId = (candidate: DccElectronicSignatureVO) =>
   candidate.controlledCopyVersionId || candidate.sourceVersionId || candidate.versionNo || ''
 
 const resolveCandidateContentHash = (candidate: DccElectronicSignatureVO) =>
-  candidate.controlledCopyHash || candidate.sourceFileHash || candidate.evidenceHash || ''
-
-const resolveCandidateEvidenceHash = (candidate: DccElectronicSignatureVO) =>
-  candidate.evidenceHash || candidate.controlledCopyHash || candidate.sourceFileHash || ''
+  candidate.controlledCopyHash || candidate.sourceFileHash || ''
 
 const collectCandidateMissingFields = (candidate: DccElectronicSignatureVO) => {
   const missing: string[] = []
   if (!resolveCandidateObjectKey(candidate)) missing.push('存储对象Key')
   if (!resolveCandidateVersionId(candidate)) missing.push('版本ID')
   if (!resolveCandidateContentHash(candidate)) missing.push('内容Hash')
-  if (!resolveCandidateEvidenceHash(candidate)) missing.push('证据Hash')
+  if (!candidate.evidenceHash?.trim() || '') missing.push('证据Hash')
   if (!candidate.taskId) missing.push('审计事件')
   return missing
 }
@@ -400,7 +358,7 @@ const applyDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
   const objectKey = resolveCandidateObjectKey(candidate)
   const versionId = resolveCandidateVersionId(candidate)
   const contentHash = resolveCandidateContentHash(candidate)
-  const evidenceHash = resolveCandidateEvidenceHash(candidate)
+  const evidenceHash = candidate.evidenceHash?.trim() || ''
   retentionForm.ownerUserId = candidate.signerUserId
   retentionForm.sampleDccSignatureId = candidate.id
   dccReceiptForm.sourceId = candidate.id
@@ -413,35 +371,6 @@ const applyDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
   candidateAutoFillError.value = missing.length > 0
     ? `当前签名记录缺少可回填的${missing.join('、')}，请先补齐真实留存证据后再记录回执`
     : ''
-}
-
-const loadDccSignatureCandidates = async () => {
-  dccSignatureCandidateLoading.value = true
-  candidateAutoFillError.value = ''
-  try {
-    if (!hasDccSignatureManagePermission.value) {
-      dccSignatureCandidates.value = []
-      selectedDccSignatureId.value = undefined
-      candidateAutoFillError.value =
-        '当前账号没有DCC电子签名管理权限，不能自动加载真实文件签名样本。'
-      return
-    }
-    const page = await getDccElectronicSignaturePage({ pageNo: 1, pageSize: 20 })
-    dccSignatureCandidates.value = page.list || []
-    if (dccSignatureCandidates.value.length === 0) {
-      candidateAutoFillError.value = '当前没有可用于自动回填的真实文件签名样本'
-      selectedDccSignatureId.value = undefined
-      return
-    }
-    if (!selectedDccSignatureId.value) {
-      selectedDccSignatureId.value = dccSignatureCandidates.value[0].id
-      applyDccSignatureCandidate(dccSignatureCandidates.value[0])
-    }
-  } catch (error) {
-    candidateAutoFillError.value = resolveErrorMessage(error, '真实文件签名样本加载失败')
-  } finally {
-    dccSignatureCandidateLoading.value = false
-  }
 }
 
 const loadEdhrArchiveCandidate = async () => {
@@ -476,7 +405,7 @@ const refreshRetentionSources = async () => {
   try {
     const storageMessage = await loadRetentionStorageConfig()
     if (storageMessage) messages.push(storageMessage)
-    await loadDccSignatureCandidates()
+    await samples.loadDccSignatureCandidates()
     if (messages.length > 0) retentionError.value = messages.join('；')
   } catch (error) {
     retentionError.value = resolveErrorMessage(error, '长期留存来源刷新失败')
@@ -485,8 +414,23 @@ const refreshRetentionSources = async () => {
   }
 }
 
+watch(
+  () => samples.selected,
+  () => {
+    candidateAutoFillError.value = ''
+    retentionForm.ownerUserId = undefined
+    retentionForm.sampleDccSignatureId = undefined
+    Object.assign(dccReceiptForm, {
+      sourceId: undefined, objectKey: '', versionId: '', sha256: '', evidenceHash: '', auditEventId: ''
+    })
+    dccReceiptResult.value = undefined
+    retentionResult.value = undefined
+  },
+  { flush: 'sync' }
+)
+
 const applySelectedDccSignatureCandidate = () => {
-  const candidate = selectedDccSignatureCandidate.value
+  const candidate = samples.selected
   if (!candidate) {
     failFast('请先选择真实文件签名样本', candidateAutoFillError)
     return
@@ -522,6 +466,9 @@ const createDccRetentionReceipt = async () => {
   dccReceiptLoading.value = true
   retentionError.value = ''
   try {
+    if (!samples.selected || samples.selected.id !== dccReceiptForm.sourceId) {
+      throw new Error('请先选择并应用要留存的签名样本')
+    }
     dccReceiptResult.value = await createDccSignatureRetentionReceipt({
       sourceId: requireNumber(dccReceiptForm.sourceId, 'DCC回执来源ID'),
       objectKey: requireText(dccReceiptForm.objectKey, 'DCC对象Key'),
@@ -707,12 +654,4 @@ watch(rows, () => handlePagination())
 onMounted(() => {
   void refreshRetentionSources()
 })
-
-
 </script>
-
-<style scoped>
-.signature-governance-list-pane__select {
-  width: 320px;
-}
-</style>

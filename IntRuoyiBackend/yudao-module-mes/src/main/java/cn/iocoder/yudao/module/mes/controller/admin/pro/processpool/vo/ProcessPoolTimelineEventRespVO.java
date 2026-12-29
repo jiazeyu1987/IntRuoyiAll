@@ -24,8 +24,11 @@ public class ProcessPoolTimelineEventRespVO {
     @Schema(description = "工序池编号", example = "10")
     private Long processPoolId;
 
-    @Schema(description = "服务端提交时间")
+    @Schema(description = "本次服务端提交时间，检验重提取本人签署修订的时间")
     private LocalDateTime submittedAt;
+
+    @Schema(description = "检验退回后重新提交时保留的首次服务端提交时间")
+    private LocalDateTime initialSubmittedAt;
 
     @Schema(description = "登录账号用户编号", example = "100")
     private Long loginUserId;

@@ -14,6 +14,8 @@ const frontlinePqcTest = read('IntRuoyiBackend', 'yudao-module-mes', 'src', 'tes
   'MesFrontlinePqcContextServiceTest.java');
 const frontendPqcPanel = read('IntRuoyiFronted', 'src', 'views', 'mes', 'pro', 'feedback',
   'FrontlineFixedTemplatePanel.vue');
+const display = read('IntRuoyiBackend', 'yudao-module-mes', 'src', 'main', 'java',
+  'cn', 'iocoder', 'yudao', 'module', 'mes', 'service', 'qa', 'regulation', 'QaProcessDisplayName.java');
 
 assert(frontlinePqcService.includes('arrangePqcProcessDisplayOrder(processes)'),
   'Frontline PQC must pass process responses through the display-order arranger.');
@@ -24,19 +26,19 @@ assert(frontlinePqcService.includes('List<MesFrontlinePqcProcessRespVO> productP
   'Frontline PQC display order must keep product QA before common packaging.');
 assert(/productMaxSort[\s\S]*process\.setQaProcessSort\(\+\+nextSort\)/.test(frontlinePqcService),
   'Common packaging processes must be renumbered after the max product QA display sort.');
-assert(frontlinePqcService.includes('Objects.equals("初包装过程检验规程", normalized)')
-  && frontlinePqcService.includes('return "小包装"')
-  && frontlinePqcService.includes('Objects.equals("大中包装过程检验规程", normalized)')
-  && frontlinePqcService.includes('return "中大包装"'),
+assert(/REGULATION_SOURCE_TYPE_COMMON_PACKAGING\.equals\(regulationSourceType\)\s*\? QaProcessDisplayName\.forCommonRegulation\(qaProcess\.getProcessName\(\)\) : qaProcess\.getProcessName\(\)/.test(frontlinePqcService)
+  && /case [^;]*"初包装过程检验规程"[^;]*"美联初包装过程检验规程"[^;]*-> "小包装"/.test(display)
+  && /case [^;]*"大中包装过程检验规程"[^;]*-> "中大包装"/.test(display),
   'Common packaging process names must display as 小包装 and 中大包装.');
-assert(/activeOrderTasks\.stream\(\)[\s\S]*\.sorted\(Comparator\.comparing\(MesPqcInspectionTaskDO::getId/.test(frontlinePqcService),
-  'Common QA source replay must restore frozen source order by task id before collecting version ids.');
+assert(/commonRegulationVersionIds = new LinkedHashSet<>\(\s*[\w.]*MesPqcQaSources\.requireVersionIds\(activeOrder\)\)/.test(frontlinePqcService)
+  && /commonPackagingProcesses\.sort\([\s\S]*QaProcessDisplayName\.compareCommon/.test(frontlinePqcService),
+  'Read the frozen version list in its original order, then sort the common display rows separately.');
 
 assert(frontlinePqcTest.includes('listProcessesPlacesCommonPackagingAfterAllProductQaProcesses')
   && frontlinePqcTest.includes('List.of(1, 2, 3, 4, 5, 6, 7, 8)')
   && frontlinePqcTest.includes('"小包装", "中大包装"')
   && frontlinePqcTest.includes('"PATROL", "PATROL_AM", "AM"'),
-  'Regression test must cover full 1-8 ordering, packaging names, and task-id source order.');
+  'Regression test must cover full 1-8 ordering, packaging names, and patrol tasks.');
 
 const formatProcessLabelStart = frontendPqcPanel.indexOf('const formatProcessLabel');
 const formatEmployeeLabelStart = frontendPqcPanel.indexOf('const formatEmployeeLabel', formatProcessLabelStart);

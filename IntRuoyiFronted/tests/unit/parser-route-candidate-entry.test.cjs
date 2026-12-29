@@ -17,6 +17,32 @@ function load(source, imports) {
   return context.exports
 }
 
+test('进入工艺草稿的两次查询和创建都交给页面统一提示，创建失败继续抛出', async () => {
+  const requests = []
+  const failure = Object.assign(new Error('系统异常'), { code: 500 })
+  const client = {
+    async get(options) {
+      requests.push(options)
+      return options.url.includes('list-by-route') ? [] : { id: 21, activeRouteVersionId: 22 }
+    },
+    async post(options) {
+      requests.push(options)
+      throw failure
+    }
+  }
+  const api = load(read('src/api/mes/pro/route/index.ts'), { '@/config/axios': { default: client } })
+  const entry = load(read('src/views/mes/pro/route/routeCandidateEntry.ts'), {
+    '@/api/mes/pro/route': api,
+    '@/utils/routeQueryId': load(read('src/utils/routeQueryId.ts'), {})
+  })
+  await assert.rejects(entry.ensureSameSourceDraftCandidateForProductionConfig({
+    routeId: 21, actionName: '编辑', changeReason: '列表编辑'
+  }), error => error === failure)
+  assert.deepEqual(requests.map(request => request.ignoreErrorMessage), [true, true, true])
+  await api.ProRouteApi.getRoute(21)
+  assert.equal(requests[3].ignoreErrorMessage, undefined)
+})
+
 test('流程编辑替换、恢复页签不遍历 matched 中的组件实例和计算属性', async () => {
   const lodash = await import('lodash-es')
   const helper = load(read('src/utils/routerHelper.ts').replace(

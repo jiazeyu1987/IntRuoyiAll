@@ -72,7 +72,7 @@ assert.doesNotMatch(
   'PQC context must not narrow the collection to one production leader.'
 )
 
-const pickerStart = panel.indexOf('v-if="activePicker && (isPqcMode || activePicker === \'order\')"')
+const pickerStart = panel.indexOf('v-if="activePicker && (isPqcMode || activePicker !== \'employee\')"')
 const pickerEnd = panel.indexOf('</section>', pickerStart)
 assert.ok(pickerStart >= 0 && pickerEnd > pickerStart, 'PQC picker must exist.')
 const picker = panel.slice(pickerStart, pickerEnd)
@@ -84,6 +84,8 @@ for (const token of [
   'data-pqc-order-search-input',
   'aria-label="输入生产订单号或批次号筛选活跃订单"',
   '@keydown.enter="handleActiveOrderSearchEnter"',
+  'v-if="activePicker === \'order\' && isPqcMode"',
+  '@click="refreshPqcOrderPicker"',
   '<template #empty>',
   '{{ activeOrderPickerEmptyText }}'
 ]) {
@@ -98,8 +100,8 @@ assert.match(
 
 assert.match(
   panel,
-  /const filteredActiveOrderOptions = computed\([\s\S]*deviceState\.activeOrderOptions[\s\S]*workOrderCode[\s\S]*includes\(keyword\)/,
-  'Order-number input must filter the already loaded unified ACTIVE order collection.'
+  /const fillableActiveOrderOptions = computed\([\s\S]*deviceState\.activeOrderOptions\.filter\(\(order\) => !order\.readBlocked\)[\s\S]*const filteredActiveOrderOptions = computed\([\s\S]*fillableActiveOrderOptions\.value\.filter[\s\S]*workOrderCode[\s\S]*includes\(keyword\)/,
+  'Order-number search must exclude blocked orders before filtering by keyword.'
 )
 assert.match(
   panel,
@@ -108,7 +110,7 @@ assert.match(
 )
 assert.match(
   panel,
-  /const handleActiveOrderSearchEnter = async \(\) => \{[\s\S]*exactMatch[\s\S]*filteredActiveOrderOptions\.value\.length === 1[\s\S]*handleSelectActiveOrder/,
+  /const handleActiveOrderSearchEnter = async \(\) => \{[\s\S]*await refreshPqcOrderPicker\(\)[\s\S]*exactMatch[\s\S]*filteredActiveOrderOptions\.value\.length === 1[\s\S]*handleSelectActiveOrder/,
   'Enter must select only an exact order-number match or the unique filtered result.'
 )
 assert.match(

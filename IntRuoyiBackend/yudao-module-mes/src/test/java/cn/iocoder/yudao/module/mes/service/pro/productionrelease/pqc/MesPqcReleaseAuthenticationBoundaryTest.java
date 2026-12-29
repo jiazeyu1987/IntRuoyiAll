@@ -55,9 +55,25 @@ class MesPqcReleaseAuthenticationBoundaryTest {
                 .when(f.authentication).lockAndRevalidate(any(),any());
         assertThrows(RuntimeException.class,()->f.proxy.approve(2L,f.command()));
         assertEquals(1,f.db.queryForObject("SELECT attempts FROM auth",Integer.class));
+        var order=inOrder(f.authentication,f.ledger);
+        order.verify(f.authentication).authenticate(any());order.verify(f.ledger).acquireLedgerLock();
+        order.verify(f.authentication).lockAndRevalidate(any(),any());
+        verifyNoInteractions(f.authority);
+    }
+    @Test void signerLocksBeforeAuthorityAndBusinessFailureRollsBackDecisionOnly() {
+        var f = new Fixture(true);
+        doAnswer(call -> {
+            assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+            f.db.update("UPDATE auth SET attempts=attempts+10");
+            return call.getArgument(0);
+        }).when(f.authentication).lockAndRevalidate(any(), any());
+        var failure = new IllegalStateException("authority unavailable");
+        doThrow(failure).when(f.authority).lockTenantApprovalAuthority(71L);
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> f.proxy.approve(2L, f.command())));
+        assertEquals(1, f.db.queryForObject("SELECT attempts FROM auth", Integer.class));
         var order=inOrder(f.authentication,f.ledger,f.authority);
         order.verify(f.authentication).authenticate(any());order.verify(f.ledger).acquireLedgerLock();
-        order.verify(f.authority).lockTenantApprovalAuthority(71L);order.verify(f.authentication).lockAndRevalidate(any(),any());
+        order.verify(f.authentication).lockAndRevalidate(any(),any());order.verify(f.authority).lockTenantApprovalAuthority(71L);
     }
     @Test void lockConflictReturnsBoundReceiptOnlyAfterDecisionRollback() {
         var f = new Fixture(true);

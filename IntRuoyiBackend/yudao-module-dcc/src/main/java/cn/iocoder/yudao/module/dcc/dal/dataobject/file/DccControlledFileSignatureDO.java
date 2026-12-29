@@ -12,7 +12,7 @@ import lombok.ToString;
 
 import java.time.LocalDateTime;
 
-@TableName("dcc_controlled_file_signature")
+@TableName("dcc_file_signature_fact")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @ToString(callSuper = true)
@@ -51,6 +51,9 @@ public class DccControlledFileSignatureDO extends BaseDO {
     private Boolean passwordVerified;
     private String comment;
     private LocalDateTime signedAt;
+    private LocalDateTime businessOccurredAt;
+    private String assignmentPayloadHash;
+    private String relationPayloadHash;
     private LocalDateTime selectedEffectiveTime;
     private Integer attributeRound;
     private Long sourceFileId;

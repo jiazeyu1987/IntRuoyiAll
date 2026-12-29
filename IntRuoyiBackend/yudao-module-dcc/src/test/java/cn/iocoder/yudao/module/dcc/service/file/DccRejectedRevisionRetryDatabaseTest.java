@@ -116,7 +116,7 @@ class DccRejectedRevisionRetryDatabaseTest extends DccWorkflowSelectedIterationD
         jdbc.update("DELETE FROM system_electronic_signature");
         var configuration=sql.getConfiguration();
         if(!configuration.hasMapper(cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class))configuration.addMapper(cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class);
-        var unified=new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
+        var unified=new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         wire(unified,"adminUserApi",org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class),
                 "signatureRecordMapper",sql.getMapper(cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class),
                 "gxpAuditService",org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class),"subjectAdapters",List.of(new DccControlledFileSignatureSubjectAdapter()));

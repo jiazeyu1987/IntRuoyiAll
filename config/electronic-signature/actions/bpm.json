@@ -1,0 +1,343 @@
+[
+  {
+    "id": "bpm-detail-approve",
+    "name": "流程详情普通审批通过",
+    "role": "当前任务办理人，具有 bpm:task:update，节点启用手写签名，任务运行中且未被领域业务接管",
+    "ui": [
+      "views/bpm/processInstance/detail/ProcessInstanceOperationButton.vue#confirmSignedApproval"
+    ],
+    "api": "BpmTaskController.java#approveTask",
+    "service": "BpmTaskServiceImpl.java#approveTaskFromDetail",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "先签署本次任务与手写图，再保存表单、意见和下一个节点的审批人并完成任务；失败不完成任务。普通驳回是否要求签名尚未明确，不计作已签署动作。",
+    "tests": {
+      "R01": [
+        "tests/unit/bpm-next-assignees.test.cjs"
+      ],
+      "R03": [
+        "tests/unit/bpm-next-assignees.test.cjs"
+      ],
+      "R05": [
+        "BpmTaskServiceImplOpinionTest#detailRequiresCredentialAndSignsBeforeCompletingTheSameTask"
+      ],
+      "R12": [
+        "BpmTaskServiceImplOpinionTest#detailRequiresCredentialAndSignsBeforeCompletingTheSameTask"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-detail-delegate-approve",
+    "name": "流程详情被委派人签署并归还",
+    "role": "当前被委派人，具有 bpm:task:update，任务处于 PENDING 委派状态且节点启用签名",
+    "ui": [
+      "views/bpm/processInstance/detail/ProcessInstanceOperationButton.vue#confirmSignedApproval"
+    ],
+    "api": "BpmTaskController.java#approveTask",
+    "service": "BpmTaskServiceImpl.java#approveTaskFromDetail",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "签名关联本轮委派，保存被委派人提交的表单字段与意见并归还原办理人；不完成当前流程节点，不替原办理人设置最终审批人及其选人决定。",
+    "tests": {
+      "R05": [
+        "BpmTaskServiceImplOpinionTest#signedDelegatePersistsSubmittedFieldsBeforeReturningTaskWithoutFinalApproval"
+      ],
+      "R09": [
+        "ApprovalSignatureRecordServiceImplTest#repeatedDelegationsAreDistinctAndRetriesKeepTheSameIdentity"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-detail-before-sign-child-approve",
+    "name": "流程详情前加签人员审批通过",
+    "role": "当前前加签子任务办理人，具有 bpm:task:update，子任务运行中且节点启用签名",
+    "ui": [
+      "views/bpm/processInstance/detail/ProcessInstanceOperationButton.vue#confirmSignedApproval"
+    ],
+    "api": "BpmTaskController.java#approveTask",
+    "service": "BpmTaskServiceImpl.java#approveTaskFromDetail",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "按独立子任务编号签署并完成子任务；全部前加签任务完成后重新激活父任务，父任务仍由原办理人正式审批。",
+    "tests": {
+      "R05": [
+        "BpmTaskServiceImplOpinionTest#signedChildApprovalCompletesItsOwnTaskBeforeAdvancingEligibleParent",
+        "ApprovalSignatureRecordServiceImplTest#addSignChildrenAndParentHaveDistinctSubjectsWhileSameChildRetryKeepsIdentity"
+      ],
+      "R08": [
+        "ApprovalSignatureRecordServiceImplTest#addSignChildrenAndParentHaveDistinctSubjectsWhileSameChildRetryKeepsIdentity"
+      ],
+      "R09": [
+        "ApprovalSignatureRecordServiceImplTest#addSignChildrenAndParentHaveDistinctSubjectsWhileSameChildRetryKeepsIdentity"
+      ],
+      "R12": [
+        "BpmTaskServiceImplOpinionTest#childSignatureFailurePreventsChildAndParentAdvancement"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "实测审批服务的签署对象和轮次判断，流程引擎、统一内核、权限、图片使用测试替身。 核对加签子任务与父任务各自的签署对象和推进顺序。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-detail-after-sign-parent-approve",
+    "name": "流程详情后加签父任务审批通过",
+    "role": "后加签父任务当前办理人，具有 bpm:task:update，父任务运行中且节点启用签名",
+    "ui": [
+      "views/bpm/processInstance/detail/ProcessInstanceOperationButton.vue#confirmSignedApproval"
+    ],
+    "api": "BpmTaskController.java#approveTask",
+    "service": "BpmTaskServiceImpl.java#approveTaskFromDetail",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "签署并保存父任务表单、下一审批人及手写图，父任务变为 APPROVING 后激活后加签子任务；缺少要求的下一审批人时不激活子任务。",
+    "tests": {
+      "R12": [
+        "BpmTaskServiceImplOpinionTest#afterSignParentSavesConfirmedFormNextApproversAndTaskImageBeforeActivatingChildren",
+        "BpmTaskServiceImplOpinionTest#afterSignParentStillRequiresNextApproverBeforeActivatingChildren"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-detail-after-sign-child-approve",
+    "name": "流程详情后加签人员审批通过",
+    "role": "已被激活的后加签子任务当前办理人，具有 bpm:task:update，子任务运行中且节点启用签名",
+    "ui": [
+      "views/bpm/processInstance/detail/ProcessInstanceOperationButton.vue#confirmSignedApproval"
+    ],
+    "api": "BpmTaskController.java#approveTask",
+    "service": "BpmTaskServiceImpl.java#approveTaskFromDetail",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "按独立子任务编号签署并完成子任务；最后一个子任务完成时，只有已处于 APPROVING 的后加签父任务才完成并流转下一节点。",
+    "tests": {
+      "R05": [
+        "BpmTaskServiceImplOpinionTest#signedChildApprovalCompletesItsOwnTaskBeforeAdvancingEligibleParent",
+        "ApprovalSignatureRecordServiceImplTest#addSignChildrenAndParentHaveDistinctSubjectsWhileSameChildRetryKeepsIdentity"
+      ],
+      "R08": [
+        "ApprovalSignatureRecordServiceImplTest#addSignChildrenAndParentHaveDistinctSubjectsWhileSameChildRetryKeepsIdentity"
+      ],
+      "R09": [
+        "ApprovalSignatureRecordServiceImplTest#addSignChildrenAndParentHaveDistinctSubjectsWhileSameChildRetryKeepsIdentity"
+      ],
+      "R12": [
+        "BpmTaskServiceImplOpinionTest#childSignatureFailurePreventsChildAndParentAdvancement"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "实测审批服务的签署对象和轮次判断，流程引擎、统一内核、权限、图片使用测试替身。 核对加签子任务与父任务各自的签署对象和推进顺序。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-center-approve",
+    "name": "审批中心普通流程审批通过",
+    "role": "具有 bpm:task:update 和原生任务办理权限，任务归普通 BPM 办理且无需补填表单或选择下一审批人",
+    "ui": [
+      "views/approval-center/index.vue#submitReview"
+    ],
+    "api": "ApprovalCenterController.java#reviewTask",
+    "service": "ApprovalCenterServiceImpl.java#reviewTask",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "先按正式待办身份预检查并签署，再通过 BpmNativeApprovalTaskProvider.review 完成任务；需要表单或选人的待办转流程详情办理；不包含领域业务专用审批。",
+    "tests": {
+      "R05": [
+        "BpmNativeApprovalTaskProviderTest#reviewApprovesNativeBpmTodoTaskWithApprovalCenterSignatureImageUrl"
+      ],
+      "R12": [
+        "BpmNativeApprovalTaskProviderTest#directCenterApprovalCannotSkipRequiredDetailPage"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-center-reject",
+    "name": "审批中心普通流程审批驳回",
+    "role": "具有 bpm:task:update 和原生任务办理权限，任务归普通 BPM 办理，必须填写驳回原因",
+    "ui": [
+      "views/approval-center/index.vue#submitReview"
+    ],
+    "api": "ApprovalCenterController.java#reviewTask",
+    "service": "ApprovalCenterServiceImpl.java#reviewTask",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "REJECT",
+    "result": "先签署驳回意见，再由原生任务服务按节点驳回规则处理；原因为空时不签署、不领取任务也不办理驳回。",
+    "tests": {
+      "R05": [
+        "BpmNativeApprovalTaskProviderTest#reviewRejectsNativeBpmTodoTaskThroughTaskService"
+      ],
+      "R12": [
+        "BpmNativeApprovalTaskProviderTest#reviewRejectsBlankRejectionBeforeAnyClaimOrTaskWrite"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-center-delegate-approve",
+    "name": "审批中心被委派人签署并归还",
+    "role": "具有 bpm:task:update 和原生任务办理权限的当前被委派人，任务无需补填表单或选择下一审批人",
+    "ui": [
+      "views/approval-center/index.vue#submitReview"
+    ],
+    "api": "ApprovalCenterController.java#reviewTask",
+    "service": "ApprovalCenterServiceImpl.java#reviewTask",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "签名绑定当前委派轮次，签署后归还原办理人，流程节点保持运行；同任务再次委派使用新的轮次编号。",
+    "tests": {
+      "R09": [
+        "ApprovalSignatureRecordServiceImplTest#repeatedDelegationsAreDistinctAndRetriesKeepTheSameIdentity"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-center-delegate-reject",
+    "name": "审批中心被委派人签署驳回",
+    "role": "具有 bpm:task:update 和原生任务办理权限的当前被委派人，填写非空驳回原因",
+    "ui": [
+      "views/approval-center/index.vue#submitReview"
+    ],
+    "api": "ApprovalCenterController.java#reviewTask",
+    "service": "ApprovalCenterServiceImpl.java#reviewTask",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "REJECT",
+    "result": "签名绑定当前委派轮次并执行任务节点的驳回规则；此入口不会调用委派同意时的归还分支。",
+    "tests": {
+      "R08": [
+        "ApprovalSignatureRecordServiceImplTest#repeatedDelegationsAreDistinctAndRetriesKeepTheSameIdentity"
+      ],
+      "R09": [
+        "BpmTaskServiceImplOpinionTest#centerDelegatedRejectBindsCurrentRoundAndStopsIfRoundChangesAfterSigning",
+        "ApprovalSignatureRecordServiceImplTest#repeatedDelegationsAreDistinctAndRetriesKeepTheSameIdentity"
+      ],
+      "R12": [
+        "BpmTaskServiceImplOpinionTest#centerDelegatedRejectBindsCurrentRoundAndStopsIfRoundChangesAfterSigning"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "实测审批服务的签署对象和轮次判断，流程引擎、统一内核、权限、图片使用测试替身。 驳回绑定当前委派，签后轮次改变不得推进。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-policy-enable-approval",
+    "name": "审批策略开启 BPM 审批",
+    "role": "具有 bpm:business-approval-policy:publish，来源策略已发布，目标流程定义及业务执行器可确定",
+    "ui": [
+      "views/bpm/businessApprovalPolicy/index.vue#confirmPolicySwitch"
+    ],
+    "api": "BusinessApprovalPolicyController.java#switchPolicyMode",
+    "service": "BusinessApprovalPolicyAdministrationService.java#switchPolicyMode",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "停用原版本并新建已发布的 BPM_REQUIRED 策略，以新策略编号签署，意见记录目标模式；同一事务失败时策略切换回滚。",
+    "tests": {
+      "R05": [
+        "BusinessApprovalPolicyAdministrationServiceTest#switchPublishedDirectPolicyWithInheritedProcessKeyToBpmPublishesBpmPolicyAndRecordsSignature"
+      ],
+      "R12": [
+        "BusinessApprovalPolicyAdministrationServiceTest#switchPublishedDirectPolicyToBpmRequiresRecoverableProcessDefinitionKeyAndKeepsOldPolicyPublished"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "bpm-policy-disable-approval",
+    "name": "审批策略关闭 BPM 审批",
+    "role": "具有 bpm:business-approval-policy:publish，来源策略已发布，目标业务执行器已注册",
+    "ui": [
+      "views/bpm/businessApprovalPolicy/index.vue#confirmPolicySwitch"
+    ],
+    "api": "BusinessApprovalPolicyController.java#switchPolicyMode",
+    "service": "BusinessApprovalPolicyAdministrationService.java#switchPolicyMode",
+    "writer": "ApprovalSignatureRecordServiceImpl.java#recordReviewSignature",
+    "action": "APPROVE",
+    "result": "停用原版本并新建已发布的 DIRECT 策略，以新策略编号签署，意见记录目标模式；不等同于只停用策略接口，也不等同于发布草稿。",
+    "tests": {
+      "R02": [
+        "BusinessApprovalPolicyAdministrationServiceTest#policySwitchPreservesTheExactPasswordIncludingEdgeSpaces"
+      ],
+      "R05": [
+        "BusinessApprovalPolicyAdministrationServiceTest#switchPublishedBpmPolicyToDirectDisablesOldPolicyAndPublishesDirectPolicy"
+      ],
+      "R12": [
+        "BusinessApprovalPolicyAdministrationServiceTest#switchPublishedPolicyRequiresElectronicSignaturePasswordAndKeepsOldPolicyPublished"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#approvalKeepsTaskAndRoundWithoutUsingBusinessKey"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

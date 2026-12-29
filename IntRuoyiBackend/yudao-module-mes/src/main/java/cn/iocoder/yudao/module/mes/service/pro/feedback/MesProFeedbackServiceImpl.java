@@ -60,6 +60,17 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     @Resource
     private MesProFeedbackMapper feedbackMapper;
     @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackApprovalEventMapper approvalEventMapper;
+
+    private void recordApprovalEvent(Long id, String action, String reason, String signatureEvidenceHash) {
+        Long actor = java.util.Objects.requireNonNull(
+                cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(),
+                "报工审批事件缺少实际操作人");
+        approvalEventMapper.insert(cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackApprovalEventDO.builder()
+                .feedbackId(id).action(action).actorId(actor)
+                .actedAt(java.time.LocalDateTime.now()).reason(reason).signatureEvidenceHash(signatureEvidenceHash).build());
+    }
+    @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
@@ -164,11 +175,13 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void submitFeedback(Long id) {
         submitFeedback(id, false);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void submitFeedback(Long id, boolean allowImportedDraft) {
         // 1. 校验存在 + 草稿状态
         MesProFeedbackDO feedback = validateFeedbackStatusPrepare(id);
@@ -180,6 +193,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         // 2. 更新状态为审批中（报工人和报工时间由表单保存时确定，提交不覆盖）
         feedbackMapper.updateById(new MesProFeedbackDO().setId(id)
                 .setStatus(MesProFeedbackStatusEnum.APPROVING.getStatus()));
+        recordApprovalEvent(id, "SUBMITTED", null, null);
         syncScheduleOrderProgressIfLinked(feedback);
     }
 
@@ -192,22 +206,37 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void rejectFeedback(Long id, String reason) {
+        rejectFeedback(id, reason, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void rejectFeedback(Long id, String reason, String signatureEvidenceHash) {
         formalReviewProjection.assertLegacyOperationAllowed(id);
         // 1. 校验存在 + 审批中状态
-        validateFeedbackStatusApproving(id);
+        MesProFeedbackDO feedback = validateFeedbackStatusApproving(id);
 
         // 2. 更新状态为草稿，并保留审批中心驳回原因
         feedbackMapper.updateById(new MesProFeedbackDO().setId(id)
                 .setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus())
                 .setRemark(trimToNull(reason)));
+        recordApprovalEvent(id, "REJECT", trimToNull(reason), signatureEvidenceHash);
+        syncScheduleOrderProgressIfLinked(feedback);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean approveFeedback(Long id) {
+        return approveFeedback(id, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean approveFeedback(Long id, String signatureEvidenceHash) {
         formalReviewProjection.assertLegacyOperationAllowed(id);
         // 1.1 校验存在 + 审批中状态
         MesProFeedbackDO feedback = validateFeedbackStatusApproving(id);
+        recordApprovalEvent(id, "APPROVE", null, signatureEvidenceHash);
         nonconformanceReviewService.ensureWorkOrderNotFrozen(feedback.getWorkOrderId(), "PQC提交");
         // 1.2 校验报工数量 > 0
         if (feedback.getFeedbackQuantity() == null

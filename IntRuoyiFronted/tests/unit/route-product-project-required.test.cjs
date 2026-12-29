@@ -19,10 +19,12 @@ function setup({ bound = false, readError } = {}) {
   const recordWrite = async (action, payload) => {
     calls.writes.push({ action, payload })
     if (action === 'create') products.push({ ...product, ...payload })
+    return { routeVersionId: 12, previousRouteSnapshotSha256: 'old-hash', routeSnapshotSha256: 'saved-hash' }
   }
   const context = {
     ...vue, exports: {}, defineOptions() {}, watch() {},
     defineProps: () => ({ routeId: 7, formType: 'update',
+      getRouteSnapshotSha256: () => 'old-hash',
       routeVersionEditContext: { routeVersionId: 12, lifecycleStatus: 'DRAFT' } }),
     defineEmits: () => () => {}, useI18n: () => ({ t: value => value }),
     useRouter: () => ({ push: async () => {} }),
@@ -38,10 +40,9 @@ function setup({ bound = false, readError } = {}) {
       } }
       if (id === '@/api/mes/pro/route/product') return { ProRouteProductApi: {
         getRouteProductListByRoute: async () => [...products],
-        createRouteProduct: payload => recordWrite('create', payload),
-        updateRouteProduct: payload => recordWrite('update', payload),
-        copyCandidateRouteProduct: payload => recordWrite('copy', payload),
-        unbindRouteProduct: (...args) => recordWrite('unbind', args)
+        saveCandidateRouteProduct: payload => recordWrite('create', payload),
+        copyCandidateRouteProductWithReceipt: payload => recordWrite('copy', payload),
+        unbindRouteProductWithReceipt: (...args) => recordWrite('unbind', args)
       } }
       if (id === '@/api/mes/md/item') return { MdItemApi: { getItemByCode: async () => item } }
       if (id === '@/utils/constants') return { CommonStatusEnum: { ENABLE: 0 } }
@@ -83,7 +84,7 @@ test('a saved project allows product selection and association to the current dr
   await h.submitSelectedProducts([h.item])
   assert.deepEqual(h.calls.reads, [7, 7])
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls.writes)), [{
-    action: 'create', payload: { routeId: 7, routeVersionId: 12, itemId: 2 }
+    action: 'create', payload: { routeId: 7, routeVersionId: 12, itemId: 2, expectedRouteSnapshotSha256: 'old-hash' }
   }])
   assert.equal(h.productSelectorVisible.value, false)
 })
@@ -122,5 +123,5 @@ test('deleting an existing association does not require a project', async () => 
   await h.handleDelete(h.product)
   assert.deepEqual(h.calls.errors, [])
   assert.deepEqual(h.calls.reads, [])
-  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.writes)), [{ action: 'unbind', payload: [7, 2] }])
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.writes)), [{ action: 'unbind', payload: [7, 2, 12, 'old-hash'] }])
 })

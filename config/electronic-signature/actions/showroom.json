@@ -1,0 +1,148 @@
+[
+  {
+    "id": "showroom-supervisor-approve",
+    "name": "展厅主管审核通过",
+    "role": "变更单指定的部门主管，变更单处于 PENDING_SUPERVISOR_REVIEW，本人已启用电子签名",
+    "ui": [
+      "views/showroom-admin/approval/ApprovalTaskPanel.vue#handleSignatureConfirm",
+      "views/showroom-admin/product/ProductDetailDialog.vue#handleApprovalSignatureConfirm",
+      "views/showroom-admin/approval/ShowroomApprovalSignatureDialog.vue#handleConfirm"
+    ],
+    "api": "ShowroomAdminController.java#supervisorApprove",
+    "service": "ShowroomWorkflowFacade.java#supervisorApprove",
+    "writer": "ShowroomApprovalSignatureService.java#recordSignedDecision",
+    "action": "APPROVE",
+    "result": "签署后进入企宣审批并通知企宣人员。相同变更单、主管阶段及签署人的原样重试复用统一签名并直接返回当前变更单，不再推进或发送通知。动作、意见或实际完成时间改变时拒绝复用。签署或后续业务失败时同一事务回滚。产品详情入口适用于产品变更，审批队列也承载公司变更。",
+    "tests": {
+      "R03": [
+        "tests/unit/showroom-approval-submission.test.cjs"
+      ],
+      "R08": [
+        "ShowroomApprovalRetryTest#lostResponseRetryDoesNotRepeatDecisionsPublishingOrNotifications",
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R12": [
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ]
+    },
+    "module": "SHOWROOM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "showroom-supervisor-reject",
+    "name": "展厅主管审核驳回",
+    "role": "变更单指定的部门主管，变更单处于 PENDING_SUPERVISOR_REVIEW，本人已启用电子签名并填写驳回原因",
+    "ui": [
+      "views/showroom-admin/approval/ApprovalTaskPanel.vue#handleSignatureConfirm",
+      "views/showroom-admin/product/ProductDetailDialog.vue#handleApprovalSignatureConfirm",
+      "views/showroom-admin/approval/ShowroomApprovalSignatureDialog.vue#handleConfirm"
+    ],
+    "api": "ShowroomAdminController.java#supervisorReject",
+    "service": "ShowroomWorkflowFacade.java#supervisorReject",
+    "writer": "ShowroomApprovalSignatureService.java#recordSignedDecision",
+    "action": "REJECT",
+    "result": "签署后变更单及明细标记为已驳回，重新打开该产品的整品补充指派并通知发起人。相同变更单、主管阶段及签署人的原样重试复用统一签名并直接返回当前变更单，不重复驳回、重开指派或通知。动作、意见或实际完成时间改变时拒绝复用。签署或后续业务失败时同一事务回滚。产品详情入口适用于产品变更，审批队列也承载公司变更。",
+    "tests": {
+      "R03": [
+        "tests/unit/showroom-approval-submission.test.cjs"
+      ],
+      "R08": [
+        "ShowroomApprovalRetryTest#lostResponseRetryDoesNotRepeatDecisionsPublishingOrNotifications",
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R12": [
+        "ShowroomApprovalSignatureServiceTest#invalidCredentialStopsWorkflow",
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ]
+    },
+    "module": "SHOWROOM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "showroom-publicity-approve",
+    "name": "展厅企宣批准并发布",
+    "role": "变更单指定的企宣审批人，变更单处于 PENDING_GAOXIN_APPROVAL，本人已启用电子签名",
+    "ui": [
+      "views/showroom-admin/approval/ApprovalTaskPanel.vue#handleSignatureConfirm",
+      "views/showroom-admin/product/ProductDetailDialog.vue#handleApprovalSignatureConfirm",
+      "views/showroom-admin/approval/ShowroomApprovalSignatureDialog.vue#handleConfirm"
+    ],
+    "api": "ShowroomAdminController.java#gaoxinApprove",
+    "service": "ShowroomWorkflowFacade.java#gaoxinApproveAndPublish",
+    "writer": "ShowroomApprovalSignatureService.java#recordSignedDecision",
+    "action": "APPROVE",
+    "result": "签署后批准变更单及明细并发布公司或产品修订，产品同步生成版本包，变更单标记为 PUBLISHED 后通知相关人员。相同变更单、企宣阶段及签署人的原样重试复用统一签名并直接返回当前变更单，不重复发布、生成版本包或通知。动作、意见或实际完成时间改变时拒绝复用。签署或后续发布失败时同一事务回滚。产品详情入口适用于产品变更，审批队列也承载公司变更。",
+    "tests": {
+      "R03": [
+        "tests/unit/showroom-approval-submission.test.cjs"
+      ],
+      "R05": [
+        "ShowroomApprovalSignatureServiceTest#recordDecisionThroughUnifiedSignatureService"
+      ],
+      "R08": [
+        "ShowroomApprovalSignatureServiceTest#committedRetryStillValidatesTheOriginalCommandBeforeReturningTheReceipt",
+        "ShowroomApprovalSignatureServiceTest#changedRetryIsNeverAcceptedMerelyBecauseAReceiptExists",
+        "ShowroomApprovalRetryTest#lostResponseRetryDoesNotRepeatDecisionsPublishingOrNotifications",
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R12": [
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ]
+    },
+    "module": "SHOWROOM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "showroom-publicity-reject",
+    "name": "展厅企宣审批驳回",
+    "role": "变更单指定的企宣审批人，变更单处于 PENDING_GAOXIN_APPROVAL，本人已启用电子签名并填写驳回原因",
+    "ui": [
+      "views/showroom-admin/approval/ApprovalTaskPanel.vue#handleSignatureConfirm",
+      "views/showroom-admin/product/ProductDetailDialog.vue#handleApprovalSignatureConfirm",
+      "views/showroom-admin/approval/ShowroomApprovalSignatureDialog.vue#handleConfirm"
+    ],
+    "api": "ShowroomAdminController.java#gaoxinReject",
+    "service": "ShowroomWorkflowFacade.java#gaoxinReject",
+    "writer": "ShowroomApprovalSignatureService.java#recordSignedDecision",
+    "action": "REJECT",
+    "result": "签署后变更单及明细标记为已驳回，重新打开该产品的整品补充指派并通知发起人。相同变更单、企宣阶段及签署人的原样重试复用统一签名并直接返回当前变更单，不重复驳回、重开指派或通知。动作、意见或实际完成时间改变时拒绝复用。签署或后续业务失败时同一事务回滚。产品详情入口适用于产品变更，审批队列也承载公司变更。",
+    "tests": {
+      "R03": [
+        "tests/unit/showroom-approval-submission.test.cjs"
+      ],
+      "R08": [
+        "ShowroomApprovalRetryTest#lostResponseRetryDoesNotRepeatDecisionsPublishingOrNotifications",
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R12": [
+        "ShowroomApprovalRetryTest#conflictingReceiptNeverReturnsSuccessOrRunsBusinessActions"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#showroomKeepsStageAndDecision"
+      ]
+    },
+    "module": "SHOWROOM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

@@ -94,4 +94,19 @@ class ErpKingdeeSyncResumeAdminTest {
         assertFalse(service.enrichResumeInfo(run).isResumeAvailable());
         assertTrue(run.getResumeUnavailableReason().contains("坏记录"));
     }
+
+    @Test void automaticMaterialOnlyOffersActionsForAnAutomaticCheckpoint() {
+        var run = new ErpKingdeeSyncRunRespVO();
+        run.setId(91L); run.setSyncType(TYPE); run.setTriggerType("AUTO"); run.setStatus(10);
+        var cp = ErpKingdeeSyncCheckpointDO.builder().mode("AUTO_UPDATE").syncType(TYPE)
+                .exhausted(false).resumeCount(1).build();
+        when(checkpoints.get(91L)).thenReturn(cp);
+        assertTrue(service.enrichResumeInfo(run).isPauseAvailable());
+        run.setStatus(60);
+        assertTrue(service.enrichResumeInfo(run).isResumeAvailable());
+        cp.setMode("FULL_UPDATE");
+        assertFalse(service.enrichResumeInfo(run).isResumeAvailable());
+        run.setStatus(10);
+        assertFalse(service.enrichResumeInfo(run).isPauseAvailable());
+    }
 }

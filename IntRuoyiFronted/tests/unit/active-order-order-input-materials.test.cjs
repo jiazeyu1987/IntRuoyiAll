@@ -14,12 +14,15 @@ const body = names.map(name => {
   return statement.getText(ast)
 }).join('\n')
 const js = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-const setup = detail => Function('props', 'computed', `${js}; return { pickListMaterials, pickListDocuments, productionMaterialListActualUsageByCode }`)({ detail }, computed)
+const { hasFormalInputMaterialEvidence, inputMaterialEvidenceKey } = require('../helpers/load-source-module.cjs')(
+  'src/views/mes/pro/processpool/components/activeOrderMaterialTrace.ts'
+)
+const setup = detail => Function('props', 'computed', 'hasFormalInputMaterialEvidence', 'inputMaterialEvidenceKey', `${js}; return { pickListMaterials, pickListDocuments, productionMaterialListActualUsageByCode }`)({ detail }, computed, hasFormalInputMaterialEvidence, inputMaterialEvidenceKey)
 const issue = (overrides = {}) => ({
   id: '2118566488787140609', billNo: 'PICK-1', productionOrderNos: ['WO-1'],
   actualQuantity: 10, batchCodes: ['LOT-1'], sourcePickListItemIds: ['31'], ...overrides
 })
-const material = (overrides = {}) => ({ materialCode: 'MAT-1', actualQuantity: 10, baseActualQuantity: 10, batchCodes: ['LOT-1'], sourcePickListNos: ['PICK-1'], sourcePickListDocuments: [issue()], ...overrides })
+const material = (overrides = {}) => ({ materialCode: 'MAT-1', sourcePickListIds: ['2118566488787140609'], sourcePickListItemIds: ['31'], actualQuantity: 10, baseActualQuantity: 10, batchCodes: ['LOT-1'], sourcePickListNos: ['PICK-1'], sourcePickListDocuments: [issue()], ...overrides })
 
 test('order inputs render without process bindings and retain document and batch evidence', () => {
   const detail = { inputMaterialUsages: [material()], processes: [{ processName: '初包装', inputMaterials: [] }] }
@@ -81,7 +84,7 @@ test('process-only manual evidence is not relabelled as an order issue; missing 
 })
 
 test('distinct batches remain separate and absent document metadata is not invented', () => {
-  const s = setup({ inputMaterialUsages: [material(), material({ batchCodes: ['LOT-2'], sourcePickListNos: [], sourcePickListDocuments: [] })] })
+  const s = setup({ inputMaterialUsages: [material(), material({ batchCodes: ['LOT-2'], sourcePickListItemIds: ['32'], sourcePickListNos: [], sourcePickListDocuments: [] })] })
   assert.equal(s.pickListMaterials.value.length, 2)
   assert.equal(s.pickListDocuments.value.length, 1)
   assert.equal(s.pickListDocuments.value[0].rows.length, 1)

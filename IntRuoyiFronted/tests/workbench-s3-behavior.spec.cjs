@@ -487,14 +487,16 @@ test('actual Axios response interceptor rejects S3 401 without authentication re
  visit(ast);assert.ok(callback);assert.ok(creator)
  const createApiError=Function(...Object.keys(errorMessages),'return '+compile('const value='+creator+';').replace(/const value = /,'').replace(/;\s*$/,''))(...Object.values(errorMessages))
  let refreshes=0,replays=0
- const deps={...errorMessages,ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
-  createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),isRefreshToken:false,getTenantId:()=>1,getRefreshToken:()=> 'refresh',refreshToken:async()=>{refreshes++;return {data:{code:0,data:{accessToken:'a',refreshToken:'r'}}}},
-  setRefreshedToken(){},getAccessToken:()=> 'a',requestList:[],service:()=>{replays++},handleAuthorized:()=>{throw new Error('unexpected relogin')}}
+ const revisionGuard=ast.statements.find(node=>ts.isVariableStatement(node)&&node.declarationList.declarations.some(d=>d.name.getText(ast)==='assertAuthRevision'))
+ const assertAuthRevision=Function('authContextRevision','createApiError',compile(revisionGuard.getText(ast))+';return assertAuthRevision')({value:1},createApiError)
+ const deps={assertAuthRevision,sessionExit:{active:false,pending:false},getAuthSessionId:()=> 'session',...errorMessages,ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
+  createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),getRefreshToken:()=> 'refresh',
+  refreshForRequest:async()=>{refreshes++},getAccessToken:()=> 'a',service:()=>{replays++},handleAuthorized:()=>{throw new Error('unexpected relogin')}}
  const handler=Function(...Object.keys(deps),compile('const callback='+callback+';')+';return callback;')(...Object.values(deps))
- await assert.rejects(handler({data:{code:401,msg:'登录过期'},headers:{},config:{skipAuthRefreshReplay:true,ignoreErrorMessage:true}}),e=>e.code===401)
- await assert.rejects(handler({data:{code:401,msg:'登录过期'},headers:{},config:{skipAuthRefreshReplay:true,isRequestContextCurrent:()=>false}}),{code:'REQUEST_CONTEXT_EXPIRED'})
+ await assert.rejects(handler({data:{code:401,msg:'登录过期'},headers:{},config:{authRevision:1,skipAuthRefreshReplay:true,ignoreErrorMessage:true}}),e=>e.code===401)
+ await assert.rejects(handler({data:{code:401,msg:'登录过期'},headers:{},config:{authRevision:1,skipAuthRefreshReplay:true,isRequestContextCurrent:()=>false}}),{code:'REQUEST_CONTEXT_EXPIRED'})
  assert.equal(refreshes,0);assert.equal(replays,0)
- await handler({data:{code:401,msg:'登录过期'},headers:{},config:{headers:{}}})
+ await handler({data:{code:401,msg:'访问令牌已过期'},headers:{},config:{authRevision:1,authSession:'session',method:'get',headers:{Authorization:'Bearer a'}}})
  assert.equal(refreshes,1);assert.equal(replays,1,'ordinary existing callers keep their original refresh policy')
 })
 
@@ -561,6 +563,26 @@ test('module Long bounds/canonical values and unsafe formal response identities 
  }
 })
 
+test('returning to the cached workbench refreshes rows and badge once without a browser focus event',async()=>{
+ const f=fixture()
+ try {
+  f.hooks.mount();f.hooks.activate();await tick()
+  const pageReads=()=>f.requests.filter(r=>r.url.endsWith('/page')).length
+  assert.equal(pageReads(),1)
+  assert.equal(f.page.todoRows.value.length,1)
+  assert.equal(f.badge.todoTotal,3)
+  f.hooks.deactivate()
+  f.setTransport(async(r,next)=>{
+   const data=await next(r)
+   return r.url.endsWith('/page')?{...data,rows:[],filteredTotal:0,businessTotal:2}:data
+  })
+  f.hooks.activate();await tick()
+  assert.equal(pageReads(),2)
+  assert.equal(f.page.todoRows.value.length,0)
+  assert.equal(f.badge.todoTotal,2)
+ } finally {f.hooks.unmount();f.scope.stop()}
+})
+
 test('actual Menu/store focus and visibility refresh without page; page takes sole listener ownership',async()=>{
  const f=fixture(),menu=f.mountMenu();await tick();assert.equal(f.badge.todoTotal,3)
  const gate=deferred();let once=true
@@ -585,7 +607,7 @@ test('actual request and response rejection diagnostics redact workbench config/
  const callbacks=[];const walk=node=>{if(ts.isCallExpression(node)&&['service.interceptors.request.use','service.interceptors.response.use'].includes(node.expression.getText(ast)))callbacks.push(node.arguments[1].getText(ast));ts.forEachChild(node,walk)};walk(ast)
  assert.equal(callbacks.length,2)
  const diagnostics=ast.statements.filter(node=>ts.isVariableStatement(node) &&
-  node.declarationList.declarations.some(d=>['diagnosticRequestStartedAt','diagnosticRequestPath','logTransportFailure'].includes(d.name.getText(ast)))
+  node.declarationList.declarations.some(d=>['diagnosticRequestStartedAt','diagnosticRequestPath','logTransportFailure','failureMessage'].includes(d.name.getText(ast)))
  ).map(node=>node.getText(ast)).join('\n')
  for(const [index,callback] of callbacks.entries()){
   const logs=[],error={message:'Network Error',config:{baseURL:'https://example.test',url:'/workbench?queryVersion=secret-token',skipAuthRefreshReplay:true,ignoreErrorMessage:true,params:{queryVersion:'secret-token'},headers:{Authorization:'secret-auth'}}}

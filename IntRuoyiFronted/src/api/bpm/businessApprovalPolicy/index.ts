@@ -1,4 +1,5 @@
 import request from '@/config/axios'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 
 export type BusinessApprovalPolicyMode = 'BPM_REQUIRED' | 'SIGNATURE_REQUIRED' | 'DIRECT'
 
@@ -45,9 +46,9 @@ export interface BusinessApprovalPolicySaveReqVO {
   remark?: string
 }
 
-export interface BusinessApprovalPolicySwitchModeReqVO {
+export interface BusinessApprovalPolicySwitchModeReqVO extends SignatureFields {
   policyMode: BusinessApprovalPolicyMode
-  signaturePassword?: string
+  signaturePassword: string
 }
 
 const BASE_URL = '/business-approval/policies'

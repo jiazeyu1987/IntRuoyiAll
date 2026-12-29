@@ -603,6 +603,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         lenient().when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(10L)).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
         lenient().when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));

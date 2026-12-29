@@ -35,6 +35,10 @@ public final class CanonicalPqcSubmissionV2 {
         canonical.put("actualInspectionQuantity", command.getActualInspectionQuantity());
         if (command.getInspectionTotal() != null) {
             canonical.put("inspectionTotal", command.getInspectionTotal());
+            if (command.getProductionEvidence() != null) {
+                canonical.put("dailyProductionQuantity", command.getReportedDailyQuantity());
+                canonical.put("productionEvidence", command.getProductionEvidence());
+            }
             canonical.put("quantitySourceEventId", command.getQuantitySourceEventId());
         }
         canonical.put("scrapQuantity", command.getScrapQuantity());

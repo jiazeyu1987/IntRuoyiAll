@@ -1,17 +1,22 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService.Stage;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureSubjectAdapter;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureActionDefinition;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectSnapshot;
+import cn.iocoder.yudao.module.system.service.user.AdminUserService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 @Component
 public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatureSubjectAdapter {
@@ -20,6 +25,26 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
     public static final String SUBJECT_TYPE = "MES_BATCH_RECORD";
     static final String POLICY_VERSION = "mes-batch-record-signature-v1";
     private static final String OPINION_SOURCE_PREFIX = "MES_OPINION_SOURCE_V1:";
+    private static final Set<String> FORM_ACTIONS = Set.of("SUBMIT", "FORM_REVIEW", "FIELD_CHANGE",
+            "REVIEW_APPROVE", "APPROVE", "REJECT", "ARCHIVE_SEAL", "RECORD_CHANGE_REQUEST");
+    private static final Set<String> OPINION_ACTIONS = Set.of("PQC_RELEASE", "APPROVE", "REVIEW_APPROVE");
+    private final Function<SignatureSubjectCommand, String> personnelAfterContent;
+
+    /** Pure reconstruction used by evidence readers. It never samples current personnel data. */
+    public MesBatchRecordSignatureSubjectAdapter() {
+        personnelAfterContent = command -> null;
+    }
+
+    /** The signing instance records personnel in the existing, hash-covered after-state. */
+    @Autowired
+    public MesBatchRecordSignatureSubjectAdapter(AdminUserService users,
+            MesBatchRecordSignatureActorSnapshot snapshots) {
+        personnelAfterContent = command -> {
+            var user = users.getUser(command.actorId());
+            var actor = snapshots.capture(user);
+            return JsonUtils.toJsonString(Map.of("personnelSnapshot", actor));
+        };
+    }
 
     @Override
     public String moduleCode() {
@@ -30,6 +55,7 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
     public Set<SignatureActionDefinition> supportedActions() {
         return Set.of(
                 action(MesProBatchRecordExecutionSignatureService.ACTION_SUBMIT, "批记录提交"),
+                action(MesProBatchRecordExecutionSignatureService.ACTION_RECORD_CHANGE_REQUEST, "批记录变更申请"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE, "批记录审批通过"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_REVIEW_APPROVE, "批记录复核通过"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_REJECT, "批记录审批驳回"),
@@ -65,17 +91,20 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
     }
 
     @Override
-    public boolean allowsSessionConfirmation(String actionCode, String subjectType) {
-        return MesProBatchRecordExecutionSignatureService.ACTION_PQC_PATROL_ROUND_CORRECTION.equals(actionCode)
-                && SUBJECT_TYPE.equals(subjectType);
+    public Set<SignatureActionDefinition> authenticatedActions() {
+        var actions = new java.util.HashSet<>(supportedActions());
+        for (Stage stage : Stage.values()) actions.add(stage.signatureAction());
+        return Set.copyOf(actions);
     }
 
     @Override
     public SignatureSubjectSnapshot loadAndAuthorize(SignatureSubjectCommand command) {
         DecodedSubject decoded = decodeFrozenSubject(command.subjectId());
         String canonicalJson = canonicalBusinessContent(command.subjectId(), command.actionCode(), command.reason());
+        String afterContent = FORM_ACTIONS.contains(command.actionCode())
+                && decoded.executionId().matches("[1-9][0-9]*") ? personnelAfterContent.apply(command) : null;
         return new SignatureSubjectSnapshot(SUBJECT_TYPE, command.subjectId(), subjectVersion(command.subjectId()),
-                canonicalJson, null, null, null, decoded.processInstanceId(), decoded.bpmTaskId(),
+                canonicalJson, null, afterContent, null, decoded.processInstanceId(), decoded.bpmTaskId(),
                 decoded.bpmTaskDefinitionKey(), nodeOrder(decoded.bpmTaskDefinitionKey()));
     }
 
@@ -102,6 +131,7 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
                 + "\"fieldAuditHeadHash\":\"" + json(decoded.fieldAuditHeadHash()) + "\","
                 + "\"cellValuesHash\":\"" + json(decoded.cellValuesHash()) + "\","
                 + "\"signatureChallengeHash\":\"" + json(decoded.signatureChallengeHash()) + "\""
+                + (decoded.businessContext() == null ? "" : ",\"businessContext\":" + decoded.businessContext())
                 + (decoded.opinionSource() == null ? "" : ",\"opinionSource\":\"" + json(decoded.opinionSource()) + "\"")
                 + "}";
         return canonicalJson;
@@ -123,6 +153,12 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
                 .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
     }
 
+    static String withBusinessContext(String subjectId, Map<String, Object> context) {
+        String payload = new String(Base64.getUrlDecoder().decode(subjectId), StandardCharsets.UTF_8);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(
+                (payload + "\n" + JsonUtils.toJsonString(context)).getBytes(StandardCharsets.UTF_8));
+    }
+
     public static String subjectVersion(String subjectId) {
         return sha256(subjectId);
     }
@@ -130,8 +166,7 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
     /** An explicit V1 opinion fact; historical 17-part subjects are never rewritten. */
     public static String withOpinionSource(String subjectId, String opinion) {
         DecodedSubject subject = decodeFrozenSubject(subjectId);
-        if (subject.opinionSource() != null || !("PQC_RELEASE".equals(subject.actionType())
-                || "APPROVE".equals(subject.actionType()))) {
+        if (subject.opinionSource() != null || !OPINION_ACTIONS.contains(subject.actionType())) {
             throw new IllegalArgumentException("MES_SIGNATURE_OPINION_SOURCE_INVALID");
         }
         String payload = new String(Base64.getUrlDecoder().decode(subjectId), StandardCharsets.UTF_8);
@@ -172,8 +207,14 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
             throw new IllegalArgumentException("MES_SIGNATURE_SUBJECT_INVALID");
         }
         String source = null;
-        if (values.length == 18) {
-            if (!("PQC_RELEASE".equals(values[1]) || "APPROVE".equals(values[1]))
+        String businessContext = null;
+        if (values.length == 18 && ("ARCHIVE_SEAL".equals(values[1]) || "RECORD_CHANGE_REQUEST".equals(values[1]))) {
+            if (!JsonUtils.parseTree(values[17]).isObject()) {
+                throw new IllegalArgumentException("MES_SIGNATURE_BUSINESS_CONTEXT_INVALID");
+            }
+            businessContext = values[17];
+        } else if (values.length == 18) {
+            if (!OPINION_ACTIONS.contains(values[1])
                     || !(OPINION_SOURCE_PREFIX.concat("USER").equals(values[17])
                     || OPINION_SOURCE_PREFIX.concat("SYSTEM").equals(values[17]))) {
                 throw new IllegalArgumentException("MES_SIGNATURE_OPINION_SOURCE_INVALID");
@@ -182,7 +223,7 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
         }
         return new DecodedSubject(values[0], values[1], values[2], values[3], values[4], values[5], values[6],
                 values[7], values[8], values[9], values[10], values[11], values[12], values[13], values[14],
-                values[15], values[16], source);
+                values[15], values[16], source, businessContext);
     }
 
     private static Integer nodeOrder(String taskDefinitionKey) {
@@ -216,6 +257,6 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
                                   String signatureRowIndex, String signatureColumnIndex, String reviewSourceType,
                                   String reviewSourceId, String reviewSourceName, String approvalResult,
                                   String fieldAuditRevision, String fieldAuditHeadHash, String cellValuesHash,
-                                  String signatureChallengeHash, String opinionSource) {
+                                  String signatureChallengeHash, String opinionSource, String businessContext) {
     }
 }

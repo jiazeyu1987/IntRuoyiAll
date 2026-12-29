@@ -33,6 +33,22 @@ class QaBatchRangesTest {
     }
 
     @Test
+    void commonOrderHandlesIncompleteHistoricalLabelsAndRetainsUnrelatedNames() {
+        assertEquals("小包装", QaProcessDisplayName.forCommonRegulation(" 小包装 "));
+        assertEquals("中大包装", QaProcessDisplayName.forCommonRegulation(" 中大包装 "));
+        assertEquals(" 其他检验 ", QaProcessDisplayName.forCommonRegulation(" 其他检验 "));
+        assertEquals(0, QaProcessDisplayName.compareCommon(null, null, "其他检验", 10L));
+        assertEquals(1, QaProcessDisplayName.compareCommon(" 小包装 ", null, "初包装", 1L));
+    }
+
+    @Test
+    void meilianSmallPackagingIsBeforeLargePackagingForRangeBoundaries() {
+        var reversed = List.of(steps.get(2), new QaBatchRanges.Step(5L, 10L, "A", "美联初包装过程检验规程", 1));
+        assertEquals(Map.of(5L, "ONLY", 4L, "AFTER"),
+                QaBatchRanges.resolve(List.of(rule("ONLY", "C:10:A"), rule("AFTER", "C:10:A")), reversed));
+    }
+
+    @Test
     void supportsOpenClosedAndNoncontiguousRanges() {
         var middle = rule("BETWEEN", "P:A");
         middle.setEndKey("C:20:A");

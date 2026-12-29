@@ -99,7 +99,7 @@
           <button v-if="!requestId" type="button" class="certificate-button" :disabled="saving || hydrating || projectLoading || !!prefillError" @click="saveDraft">
             {{ savingDraft ? '正在暂存...' : '暂存' }}
           </button>
-          <el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">核实上传结果</el-button><button v-else type="button" class="certificate-button is-primary" :disabled="saving || !readyForApproval" @click="submit">
+          <el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">{{ recovery.state.value === 'UPLOADING' ? '上传中，正在核实' : '核实上传结果' }}</el-button><button v-else type="button" class="certificate-button is-primary" :disabled="saving || !readyForApproval" @click="submit">
             <svg v-if="!saving" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
             {{ saving && !savingDraft ? '正在提交...' : '确认提交审批' }}
           </button>
@@ -561,7 +561,7 @@ const submit=async()=>{
   payload.append('entrustedProduction',String(entrustedProduction.value ?? false));payload.append('selfProduction',String(selfProduction.value ?? false))
   enterpriseNames().forEach(name => payload.append('entrustedEnterpriseNames',name))
   appendMaterials(payload, submittedFacts, materialSlots, false)
-  saving.value=true;await recovery.send(id => submitRegistrationCertificateUpload(payload,id));submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
+  saving.value=true;await recovery.send((id, attempt) => submitRegistrationCertificateUpload(payload,id, attempt));submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
  }catch(e){
    error.value=e instanceof Error?e.message:String(e)
    localValidationError.value = !saving.value ? error.value : ''
@@ -726,7 +726,7 @@ watch([() => props.modelValue, () => props.requestId, () => props.draftId], asyn
    savedSnapshot.value = draftSnapshot()
    hydrating.value = false
    if (!prefillError.value) {
-     await recovery.restore(({ retainedFiles: previous, otherTypes, retry, taskId, ...draft }) => {
+     await recovery.restore(async ({ retainedFiles: previous, otherTypes, retry, taskId, ...draft }) => {
        hydrating.value = true
        Object.assign(activeDraft, draft)
        typeDrafts.clear()
@@ -737,7 +737,8 @@ watch([() => props.modelValue, () => props.requestId, () => props.draftId], asyn
          const saved = previous.find((item: { id: string | number }) => item.id === file.id)
          if (saved) file.retained = saved.retained
        }
-       void nextTick(() => { if (current === generation) hydrating.value = false })
+       await nextTick()
+       if (current === generation) hydrating.value = false
      })
    }
   }

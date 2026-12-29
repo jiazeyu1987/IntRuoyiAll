@@ -79,11 +79,14 @@
         <el-form-item label="交接原因" prop="reason">
           <el-input v-model="handover.reason" type="textarea" maxlength="500" show-word-limit />
         </el-form-item>
-        <el-form-item v-if="source === 'DCC_TASK'" label="本人签名" prop="password" :rules="[{ required: true, message: '请输入当前管理员本人的签名凭据', trigger: 'blur' }]">
-          <SignatureCredentialInput :signature="handoverFields" v-if="visible" v-model="handover.password" :disabled="saving" allow-pin-visibility assignment-presentation />
-        </el-form-item>
+      <ElectronicSignatureDialog v-model="signatureOpen" title="本人签名确认交接"
+        v-model:credential="handover.password" :signature="handoverFields"
+        :confirm-action="submit" :loading="saving" :blocked="!canUpdate || !selected"
+        :field-error="error" v-if="source === 'DCC_TASK' && selected" :input-attrs="{ allowPinVisibility: true, assignmentPresentation: true }">
+        <p>{{ handover.reason }}</p>
+      </ElectronicSignatureDialog>
         <el-form-item>
-          <el-button type="primary" :loading="saving" @click="submit">确认交接</el-button>
+          <el-button type="primary" :loading="saving" @click="source === 'DCC_TASK' ? signatureOpen = true : submit()">确认交接</el-button>
           <el-button :disabled="saving" @click="selected = undefined">取消选择</el-button>
         </el-form-item>
       </el-form>
@@ -98,13 +101,14 @@
 </template>
 <script setup lang="ts">
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import request from '@/config/axios'
 import { useUserStore } from '@/store/modules/user'
 import * as UserApi from '@/api/system/user'
 import { checkPermi } from '@/utils/permission'
 import type { SupervisorHandoverContext } from './supervisor-handover'
+const signatureOpen = ref(false)
 const handoverFields = createSignature()
 interface HandoverTask {
   id: string
@@ -229,6 +233,7 @@ const submit = async () => {
       }
     })
     if (current !== generation || !visible.value) return
+    signatureOpen.value = false
     message.success('任务已交接，仍须接收人继续办理')
     await load()
   } catch (cause) {
@@ -240,7 +245,7 @@ const submit = async () => {
   }
 }
 watch(visible, (value) => {
-  if (!value) { generation++; rows.value = []; selected.value = undefined; handover.password = '' }
+  if (!value) { signatureOpen.value = false; generation++; rows.value = []; selected.value = undefined; handover.password = '' }
 })
 watch(() => userStore.getUser.id, () => { visible.value = false; generation++; rows.value = []; total.value = 0; selected.value = undefined; handover.password = '' })
 onBeforeUnmount(() => { generation++; handover.password = '' })

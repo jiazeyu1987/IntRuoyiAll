@@ -169,6 +169,8 @@ export interface ServerListFilterOptions {
   appliedFilters?: () => string | undefined
   /** Ownership shared by all query entry points on the page. */
   queryVersion?: () => number | undefined
+  /** Only consume a failure already displayed by the owner of this query. */
+  consumeDisplayedError?: (cause: unknown) => boolean
 }
 
 /** Wire values deliberately exclude UI ids and display getters. The server validates its whitelist. */
@@ -266,6 +268,7 @@ export const useListColumnFilter = (
           if (currentGeneration === generation && ownsServerQuery) {
             model.listFilters = previousFilters
             model.pageNo = previousPage
+            if (server.consumeDisplayedError?.(cause)) return false
           }
           throw cause
         }

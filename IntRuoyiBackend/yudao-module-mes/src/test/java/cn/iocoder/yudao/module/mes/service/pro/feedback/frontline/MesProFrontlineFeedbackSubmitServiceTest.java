@@ -410,6 +410,10 @@ class MesProFrontlineFeedbackSubmitServiceTest {
                 .thenReturn(4001L);
         stubValidLossReason();
         MesProFrontlineFeedbackSubmitReqVO request = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
+        var submission = new java.util.LinkedHashMap<>(request.getRawPayload());
+        submission.put("inputLosses", List.of(Map.of("materialId", "503", "quantity", 3)));
+        submission.put("inputLossReasonIds", List.of("8301", "8302", "-1"));
+        request.setRawPayload(submission);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
@@ -420,6 +424,12 @@ class MesProFrontlineFeedbackSubmitServiceTest {
                 .map(item -> item.getMaterialId()).toList());
         verify(processPoolSubmitEventService).createSubmitEvent(argThat(payload -> {
             Object raw = payload.getRawPayload().get("inputMaterialDetails");
+            var losses = (List<?>) payload.getRawPayload().get("inputLosses");
+            assertEquals(1, losses.size());
+            assertEquals(new BigDecimal("3"), ((InputMaterialLoss) losses.get(0)).quantity());
+            assertEquals(List.of(new InputMaterialLoss.Reason(8301L, "正常损耗"),
+                    new InputMaterialLoss.Reason(8302L, "划伤"),
+                    new InputMaterialLoss.Reason(-1L, "其他损耗")), payload.getRawPayload().get("inputLossReasons"));
             assertNotNull(raw);
             List<?> inputs = (List<?>) raw;
             assertEquals(1, inputs.size());

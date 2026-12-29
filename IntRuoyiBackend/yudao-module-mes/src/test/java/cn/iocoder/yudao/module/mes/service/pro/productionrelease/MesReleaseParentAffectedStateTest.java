@@ -42,9 +42,11 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.BeanPropertyRowMapper;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.time.LocalDateTime;
@@ -77,6 +79,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     @MockitoSpyBean private MesProcessPoolActiveOrderReleaseApplicationMapper applications;
     @Resource private MesProEdhrWorkTaskMapper tasks;
     @Resource private DataSource dataSource;
+    @Resource private MesReleaseAffectedStateCollector affectedStates;
     @MockitoBean private MesTeamLeaderActiveOrderReleaseGenerationService generation;
     @MockitoBean private MesTeamLeaderActiveOrderCompletionService completion;
     @MockitoBean private MesTeamLeaderActiveOrderCompletionBatchExecutionService completionBatch;
@@ -120,6 +123,38 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     @AfterEach
     void removeOwnedApplicationFixture() {
         jdbc.update("DELETE FROM mes_pro_process_pool_active_order_release_application WHERE active_order_id=9200 AND tenant_id=1");
+    }
+
+    @Test
+    void marketAuditKeepsOnlyRelatedTasksOnceInIdOrderAcrossLockedScopes() {
+        insertBatch();
+        jdbc.update("""
+                INSERT INTO mes_pro_edhr_work_task
+                    (id, task_code, task_type, batch_execution_id, business_scope_type, business_scope_id,
+                     status, action_url, tenant_id, deleted)
+                VALUES
+                    (9704, 'BATCH', 'FILL', 9500, 'BATCH_TASK', 9501, 'DONE', '/', 1, FALSE),
+                    (9703, 'BOTH', 'RELEASE_APPROVE', 9500, 'RELEASE_TRANSACTION', 9800, 'TODO', '/', 1, FALSE),
+                    (9702, 'PQC', 'PQC_PRODUCTION_RELEASE', NULL, 'RELEASE_APPLICATION', 9600, 'DONE', '/', 1, FALSE),
+                    (9701, 'MARKET', 'RELEASE_APPROVE', NULL, 'RELEASE_TRANSACTION', 9800, 'DONE', '/', 1, FALSE),
+                    (9705, 'OTHER', 'RELEASE_APPROVE', 9502, 'RELEASE_TRANSACTION', 9801, 'TODO', '/', 1, FALSE),
+                    (9706, 'TENANT', 'RELEASE_APPROVE', 9500, 'RELEASE_TRANSACTION', 9800, 'TODO', '/', 2, FALSE),
+                    (9707, 'REMOVED', 'FILL', 9500, 'BATCH_TASK', 9501, 'DONE', '/', 1, TRUE),
+                    (9708, 'WRONG_SCOPE', 'FILL', 9502, 'BATCH_TASK', 9600, 'TODO', '/', 1, FALSE)
+                """);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        tx.executeWithoutResult(status -> {
+            var before = affectedStates.capture(9500L, 9600L, 9800L, 9300L, false);
+            var snapshot = JSON.parseObject(JsonUtils.toJsonString(before));
+            var workTasks = snapshot.getJSONArray("workTasks").toJavaList(JSONObject.class);
+            assertEquals(List.of(9701L, 9702L, 9703L, 9704L),
+                    workTasks.stream().map(task -> task.getLong("id")).toList());
+            assertEquals("TODO", row(snapshot, "workTasks", 9703L).getString("status"));
+            jdbc.update("UPDATE mes_pro_edhr_work_task SET status='DONE' WHERE id=9703");
+            var after = affectedStates.capture(9500L, 9600L, 9800L, 9300L, false);
+            assertEquals("DONE", row(JSON.parseObject(JsonUtils.toJsonString(after)), "workTasks", 9703L)
+                    .getString("status"));
+        });
     }
 
     @Test

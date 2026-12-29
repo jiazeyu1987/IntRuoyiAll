@@ -59,6 +59,8 @@ export interface EdhrRecordChangeRespVO {
   correctionWorkTaskId?: EdhrRouteId
   previousChangeEventId?: EdhrRouteId
   decisionReason?: string
+  remark?: string
+  approvalComment?: string
   revisionWorkTaskId?: EdhrRouteId
   revisionActionUrl?: string
   requestSignatureId?: number
@@ -129,7 +131,12 @@ export const approveReopenExecution = async (data: EdhrRecordChangeApproveReqVO)
 export const requestSupplement = async (data: EdhrRecordChangeRequestReqVO) =>
   request.post<EdhrRecordChangeRespVO>({ url: '/mes/pro/edhr-change/supplement/request', data })
 
-export const saveSupplementDraft = async (data: EdhrRecordChangeRequestReqVO) =>
+export type EdhrSupplementDraftReqVO = Pick<
+  EdhrRecordChangeRequestReqVO,
+  'batchExecutionId' | 'executionId' | 'reasonCategory' | 'reasonText' | 'comment'
+>
+
+export const saveSupplementDraft = async (data: EdhrSupplementDraftReqVO) =>
   request.put<EdhrRecordChangeRespVO>({ url: '/mes/pro/edhr-change/supplement/save-draft', data })
 
 export const submitSupplement = async (data: EdhrRecordChangeApproveReqVO) =>
@@ -147,7 +154,7 @@ export const getEdhrRecordChange = async (id: EdhrRouteId) =>
 export const getEdhrRecordChangeApprovers = async () =>
   request.get<Array<{ id: EdhrRouteId; nickname: string; username: string }>>({ url: '/mes/pro/edhr-change/approvers' })
 
-export const decideEdhrRecordChange = async (data: { changeEventId: EdhrRouteId; decision: 'REJECTED' | 'RETURNED'; reason: string; password: string }) =>
+export const decideEdhrRecordChange = async (data: { changeEventId: EdhrRouteId; decision: 'REJECTED' | 'RETURNED'; reason: string; comment?: string; password: string }) =>
   request.post<EdhrRecordChangeRespVO>({ url: '/mes/pro/edhr-change/decide', data })
 
 export const resubmitEdhrRecordChange = async (data: EdhrRecordChangeRequestReqVO & { changeEventId: EdhrRouteId }) =>

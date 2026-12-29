@@ -3589,8 +3589,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 "T3 特殊节点跳过必须显式要求原因和签名密码。");
         assertTrue((serviceImpl + errorConstants).contains("必填路线表单不允许跳过"),
                 "必填 ROUTE_FORM 调用跳过 API 时必须失败并提示“必填路线表单不允许跳过”。");
-        assertTrue(serviceImpl.contains("特殊节点跳过必须填写原因和签名密码"),
-                "特殊节点跳过缺少原因或密码时必须失败并提示。");
+        assertTrue(serviceImpl.contains("特殊节点跳过必须填写原因和签名凭据"),
+                "特殊节点跳过缺少原因或凭据时必须失败并提示。");
         assertTrue(serviceImpl.contains("ROUTE_FORM"),
                 "跳过逻辑必须显式区分普通 ROUTE_FORM 与四类允许跳过的特殊节点。");
     }
@@ -3916,6 +3916,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .findFirst()
                 .orElseThrow();
         markBatchOwner(batch.getId(), 188L);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO().setId(specialNode.getId())
+                .setSpecialPayloadJson("{\"attachments\":[{\"fileId\":302,\"attachmentHash\":\"ledger-fact\"}]}"));
         doThrow(new ServiceException(USER_PASSWORD_FAILED))
                 .when(signatureService).recordBatchActionSignature(eq(188L), any(), eq("wrong-pass"), any(),
                         eq("SPECIAL_NODE_SKIP"), any(), any());
@@ -3925,6 +3927,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
             ServiceException reasonException = assertThrows(ServiceException.class,
                     () -> batchExecutionService.skipSpecialNode(specialNode.getId(), "", "wrong-pass", List.of()));
             assertEquals(BAD_REQUEST.getCode(), reasonException.getCode());
+            assertEquals("特殊节点跳过必须填写原因和签名凭据", reasonException.getMessage());
 
             ServiceException passwordException = assertThrows(ServiceException.class,
                     () -> batchExecutionService.skipSpecialNode(specialNode.getId(), "现场确认后跳过", "wrong-pass", List.of()));
@@ -3948,14 +3951,52 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
             assertEquals(0, batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).stream()
                     .filter(signature -> "SPECIAL_NODE_SKIP".equals(signature.getActionType()))
                     .count());
-            verify(signatureService).recordBatchActionSignature(eq(188L), eq(batch.getId()), eq("secret"),
-                    eq("现场确认后跳过"), eq("SPECIAL_NODE_SKIP"), any(), any());
+            var hash = ArgumentCaptor.forClass(String.class);
+            verify(signatureService, times(2)).recordBatchActionSignature(eq(188L), eq(batch.getId()), any(),
+                    eq("现场确认后跳过"), eq("SPECIAL_NODE_SKIP"), any(), hash.capture());
+            verify(adminUserApi, never()).reauthenticateForSignature(any(), any());
+            assertEquals(hash.getAllValues().get(0), hash.getAllValues().get(1));
+            JSONObject payload = JSON.parseObject(updatedTask.getSpecialPayloadJson());
+            assertEquals("ledger-fact", payload.getJSONArray("attachments").getJSONObject(0).getString("attachmentHash"));
+            assertEquals(specialNode.getId(), payload.getLong("batchTaskId"));
+            assertEquals(batch.getId(), payload.getLong("batchExecutionId"));
+            assertEquals("SPECIAL_NODE_SKIP", payload.getString("signatureAction"));
+            assertEquals(hash.getValue(), payload.remove("skipSignatureHash"));
+            payload.remove("skipSignatureId");
+            payload.remove("skippedAt");
+            assertEquals(hash.getValue(), DigestUtil.sha256Hex(
+                    MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(payload.toJSONString())));
+            verify(operationAuditService).record(argThat(command -> "SPECIAL_NODE_SKIP".equals(command.getOperationType())
+                    && "FAILED".equals(command.getResultStatus()) && !command.getMetadataJson().contains("wrong-pass")
+                    && USER_PASSWORD_FAILED.getCode().equals(JSON.parseObject(command.getMetadataJson()).getInteger("errorCode"))));
             verify(workTaskService).createNextFillAfterSpecialNodeResolved(argThat(task ->
                     task != null
                             && specialNode.getId().equals(task.getId())
                             && Objects.equals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED,
                             task.getStatus())));
         }
+    }
+
+    @Test
+    void specialNodeSkip_zeroUpdatedRowsRollsBackAndDoesNotAdvance() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var batch = openBatchFixture(new EdhrBatchExecutionOpenOrCreateReqVO().setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SKIP-ROW-ROLLBACK").setRouteId(fixture.routeId()));
+        var task = batch.getTasks().stream().filter(t -> t.getBatchRecordReportId() == null).findFirst().orElseThrow();
+        markBatchOwner(batch.getId(), 188L);
+        doAnswer(call -> {
+            assertEquals(1, batchTaskMapper.deleteById(task.getId()));
+            return 9201L;
+        }).when(signatureService).recordBatchActionSignature(any(), any(), any(), any(), eq("SPECIAL_NODE_SKIP"), any(), any());
+        clearInvocations(workTaskService);
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            assertServiceException(() -> batchExecutionService.skipSpecialNode(task.getId(), "跳过原因",
+                    "unit-credential", List.of()), PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
+        verify(signatureService).recordBatchActionSignature(any(), any(), any(), any(), eq("SPECIAL_NODE_SKIP"), any(), any());
+        assertEquals(task.getStatus(), batchTaskMapper.selectById(task.getId()).getStatus());
+        verify(workTaskService, never()).createNextFillAfterSpecialNodeResolved(any());
     }
 
     @Test
@@ -6979,8 +7020,18 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                             + ", actions=" + activeOptionalTask.getAllowedActions());
             assertNull(activeOptionalTask.getDisabledReason());
 
+            when(signatureService.recordBatchActionSignature(eq(10001L), eq(batch.getId()), any(),
+                    eq("本工序无需填写过程检验单"), eq("ROUTE_FORM_OPTIONAL_SKIP"), any(), any()))
+                    .thenReturn(null, 0L, -1L, 9201L);
+            for (int attempt = 0; attempt < 3; attempt++) {
+                assertThrows(IllegalStateException.class, () -> batchExecutionService.skipSpecialNode(
+                        optionalTask.getId(), "本工序无需填写过程检验单", "  unit-credential  ", List.of()));
+                assertEquals(optionalTask.getStatus(), batchTaskMapper.selectById(optionalTask.getId()).getStatus());
+                assertEquals(workTask.getStatus(), workTaskMapper.selectById(workTask.getId()).getStatus());
+                verify(workTaskService, never()).completeOptionalFillTaskBySkip(any(), any());
+            }
             EdhrBatchExecutionRespVO skipped = batchExecutionService.skipSpecialNode(optionalTask.getId(),
-                    "本工序无需填写过程检验单", "secret", List.of());
+                    "本工序无需填写过程检验单", "  unit-credential  ", List.of());
             EdhrBatchExecutionTaskRespVO skippedTask = skipped.getTasks().stream()
                     .filter(task -> task.getId().equals(optionalTask.getId()))
                     .findFirst()
@@ -6993,6 +7044,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(optionalTask.getId());
         assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED, persistedTask.getStatus());
         assertEquals(10001L, persistedTask.getSkippedBy());
+        JSONObject payload = JSON.parseObject(persistedTask.getSpecialPayloadJson());
+        assertEquals(9201L, payload.getLong("skipSignatureId"));
+        assertEquals(workTask.getId(), payload.getLong("workTaskId"));
+        assertEquals("ROUTE_FORM_OPTIONAL_SKIP", payload.getString("signatureAction"));
+        verify(signatureService, times(4)).recordBatchActionSignature(eq(10001L), eq(batch.getId()),
+                eq("  unit-credential  "), eq("本工序无需填写过程检验单"), eq("ROUTE_FORM_OPTIONAL_SKIP"), any(),
+                eq(payload.getString("skipSignatureHash")));
+        verify(adminUserApi, never()).reauthenticateForSignature(any(), any());
         assertTrue(persistedTask.getSpecialPayloadJson().contains("\"skipReason\":\"本工序无需填写过程检验单\""));
         MesProEdhrWorkTaskDO persistedWorkTask = workTaskMapper.selectById(workTask.getId());
         assertEquals(MesProEdhrWorkTaskStatus.DONE, persistedWorkTask.getStatus());
@@ -7473,7 +7532,48 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .count());
         verify(signatureService).recordBatchActionSignature(eq(188L), eq(batch.getId()), eq("sign-pass"),
                 eq("质量负责人终态拒收。"), eq("QUALITY_REJECT"), any(), any());
+        verify(adminUserApi, never()).reauthenticateForSignature(any(), any());
         verify(workTaskService).cancelActiveTasksByBatch(batch.getId(), "质量终态拒收：质量负责人终态拒收。");
+    }
+
+    @Test
+    void qualityReject_disallowsSigningClockOverrideAndRequiresReceiptAndUpdatedBatch() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var batch = openBatchFixture(new EdhrBatchExecutionOpenOrCreateReqVO().setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-REJECT-INVALID-RECEIPT").setRouteId(fixture.routeId()));
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO().setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED).setClosedAt(LocalDateTime.now()));
+        var request = new EdhrBatchExecutionQualityRejectReqVO().setId(batch.getId())
+                .setReason("拒收原因").setPassword("  unit-credential  ");
+        clearInvocations(workTaskService, signatureService);
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            for (var override : List.of(
+                    new MesProBatchRecordExecutionSignatureTimeReqVO().setSelectedSignedAt(LocalDateTime.now().minusDays(1)),
+                    new MesProBatchRecordExecutionSignatureTimeReqVO().setSelectedTimeZone("Asia/Shanghai"),
+                    new MesProBatchRecordExecutionSignatureTimeReqVO().setSelectedTimeReason("尝试指定签署时间"))) {
+                var failure = assertThrows(ServiceException.class,
+                        () -> batchExecutionService.qualityReject(request.setSignatureTime(override)));
+                assertEquals(BAD_REQUEST.getCode(), failure.getCode());
+            }
+            verifyNoInteractions(signatureService);
+            request.setSignatureTime(null);
+            when(signatureService.recordBatchActionSignature(eq(188L), eq(batch.getId()), eq("  unit-credential  "),
+                    eq("拒收原因"), eq("QUALITY_REJECT"), any(), any())).thenReturn(null, 0L, -1L).thenAnswer(call -> {
+                assertEquals(1, batchExecutionMapper.deleteById(batch.getId()));
+                return 9201L;
+            });
+            for (int attempt = 0; attempt < 3; attempt++) {
+                assertThrows(IllegalStateException.class, () -> batchExecutionService.qualityReject(request));
+            }
+            assertServiceException(() -> batchExecutionService.qualityReject(request), PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
+        verify(adminUserApi, never()).reauthenticateForSignature(any(), any());
+        verify(workTaskService, never()).cancelActiveTasksByBatch(any(), any());
+        var stored = batchExecutionMapper.selectById(batch.getId());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED, stored.getStatus());
+        assertNull(stored.getRejectSignatureId());
+        assertNull(stored.getRejectedAt());
     }
 
     @Test
@@ -8223,6 +8323,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertNull(after.getRejectedAt());
         assertNull(after.getRejectSignatureId());
         assertTrue(batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).isEmpty());
+        verify(operationAuditService).record(argThat(command -> "QUALITY_REJECT".equals(command.getOperationType())
+                && "DENY".equals(command.getPermissionDecision()) && "FAILED".equals(command.getResultStatus())
+                && !command.getMetadataJson().contains("wrong-pass")));
+        verify(adminUserApi, never()).reauthenticateForSignature(any(), any());
     }
 
     @Test
@@ -8288,23 +8392,28 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
                 .setAggregateHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
                 .setClosedAt(LocalDateTime.now()));
+        var signed = LocalDateTime.of(2026, 6, 15, 16, 0);
+        var completed = signed.minusDays(1);
+        var batchHash = "d".repeat(64);
+        // The H2 fixture mirrors the read-only unified projection. A colliding id from a different
+        // business source, a different batch and an old-table row must not appear on this timeline.
+        for (String source : List.of("EDHR_BATCH", "EDHR_BATCH_VOID", "PROCESS_POOL_EVENT", "OTHER_BATCH")) {
+            boolean otherBatch = "OTHER_BATCH".equals(source);
+            boolean voidRequest = "EDHR_BATCH_VOID".equals(source);
+            signatureMapper.insert(new MesProBatchRecordExecutionSignatureDO()
+                    .setExecutionId(0L).setActorId(1L).setActorName("签署人")
+                    .setReviewSourceType(otherBatch ? "EDHR_BATCH" : source)
+                    .setReviewSourceId(otherBatch ? batch.getId() + 1 : batch.getId())
+                    .setActionType(voidRequest ? "BATCH_VOID_REQUEST" : "SPECIAL_NODE_SKIP")
+                    .setSignatureMode("PIN").setPasswordVerified(true)
+                    .setComment("核对批次").setCellValuesHash(batchHash)
+                    .setSignedAt(voidRequest ? signed.plusHours(1) : signed)
+                    .setBusinessOccurredAt(voidRequest ? null : completed));
+        }
         batchSignatureMapper.insert(new MesProEdhrBatchExecutionSignatureDO()
-                .setBatchExecutionId(batch.getId())
-                .setActorId(1L)
-                .setActorName("关闭人")
-                .setActionType("BATCH_CLOSE")
-                .setSignatureMode("PASSWORD")
-                .setPasswordVerified(true)
-                .setComment("close")
-                .setAggregateHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
-                .setSignedAt(LocalDateTime.of(2026, 6, 15, 16, 0))
-                .setSelectedSignedAt(LocalDateTime.of(2026, 6, 15, 15, 45))
-                .setSignatureDisplayAt(LocalDateTime.of(2026, 6, 15, 15, 45))
-                .setSignatureTimeMode("USER_SELECTED")
-                .setSelectedTimeZone("Asia/Shanghai")
-                .setSelectedTimeReason("关闭批次按纸面完成时间显示")
-                .setSelectedTimePolicyVersion("EDHR_SIGNATURE_TIME_V1")
-                .setSelectedTimeAuditHash("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"));
+                .setBatchExecutionId(batch.getId()).setActorId(1L).setActorName("旧签名")
+                .setActionType("BATCH_CLOSE").setSignatureMode("PASSWORD")
+                .setPasswordVerified(true).setComment("旧表").setAggregateHash(batchHash).setSignedAt(signed));
         when(workTaskService.validateArchiveTask(9910L, batch.getId()))
                 .thenReturn(new MesProEdhrWorkTaskDO()
                         .setId(9910L)
@@ -8320,23 +8429,34 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(batch.getId(), timeline.getBatchExecutionId());
         assertEquals(1, timeline.getBatchEvents().size());
         assertEquals(6, timeline.getTaskEvents().size());
-        assertFalse(timeline.getSignatureRecords().isEmpty());
-        EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord closeSignature =
-                timeline.getSignatureRecords().stream()
-                        .filter(item -> "BATCH_CLOSE".equals(item.getActionType()))
-                        .findFirst()
-                        .orElseThrow();
-        assertEquals(LocalDateTime.of(2026, 6, 15, 15, 45), closeSignature.getSelectedSignedAt());
-        assertEquals(LocalDateTime.of(2026, 6, 15, 15, 45), closeSignature.getSignatureDisplayAt());
-        assertEquals("USER_SELECTED", closeSignature.getSignatureTimeMode());
-        assertEquals("Asia/Shanghai", closeSignature.getSelectedTimeZone());
-        assertEquals("关闭批次按纸面完成时间显示", closeSignature.getSelectedTimeReason());
-        assertEquals("EDHR_SIGNATURE_TIME_V1", closeSignature.getSelectedTimePolicyVersion());
-        assertEquals("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                closeSignature.getSelectedTimeAuditHash());
+        assertEquals(List.of("SPECIAL_NODE_SKIP", "BATCH_VOID_REQUEST"), timeline.getSignatureRecords().stream()
+                .map(EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord::getActionType).toList());
+        var skip = timeline.getSignatureRecords().get(0);
+        assertEquals(signed, skip.getSignedAt());
+        assertEquals(signed, skip.getSignatureDisplayAt());
+        assertEquals(completed, skip.getBusinessOccurredAt());
+        assertEquals(batchHash, skip.getAggregateHash());
+        assertEquals("PIN", skip.getSignatureMode());
+        assertEquals("签署人", skip.getActorName());
+        assertNull(timeline.getSignatureRecords().get(1).getBusinessOccurredAt());
         assertEquals(1, timeline.getApprovalRecords().size());
         assertEquals(1, timeline.getExecutionReviews().size());
         assertEquals("BRE-8001", timeline.getExecutionReviews().get(0).getExecutionCode());
+        // A later record change must be visible without replacing the approval of the original form.
+        var changeAt = LocalDateTime.now().plusHours(1);
+        for (String action : List.of("RECORD_CHANGE_REQUEST", "APPROVE")) {
+            signatureMapper.insert(new MesProBatchRecordExecutionSignatureDO()
+                    .setExecutionId(8001L).setActorId(2L).setActorName("变更签署人")
+                    .setReviewSourceType("RECORD_CHANGE").setReviewSourceId(766L)
+                    .setActionType(action).setSignatureMode("PIN").setPasswordVerified(true)
+                    .setComment("变更单备注").setSignedAt(changeAt));
+            changeAt = changeAt.plusMinutes(1);
+        }
+        var changed = batchExecutionService.getReviewTimeline(batch.getId());
+        assertEquals("签名人", changed.getApprovalRecords().get(0).getActorName());
+        assertEquals(5, changed.getExecutionReviews().get(0).getSignatureSummary().getTotalCount());
+        assertTrue(changed.getExecutionReviews().get(0).getSignatureRecords().stream()
+                .anyMatch(s -> "RECORD_CHANGE_REQUEST".equals(s.getActionType()) && "变更单备注".equals(s.getComment())));
         assertEquals("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"产品信息\"}}}}}",
                 timeline.getExecutionReviews().get(0).getFormViewModel().getSheetLayoutJson());
         assertEquals("{\"tableTitle\":\"产品信息\"}",

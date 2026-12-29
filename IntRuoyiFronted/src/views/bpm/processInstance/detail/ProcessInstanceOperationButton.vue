@@ -41,6 +41,8 @@
           <el-form-item :label="`${nodeTypeName}意见`" prop="reason">
             <el-input
               v-model="approveReasonForm.reason"
+              :maxlength="1000"
+              show-word-limit
               :placeholder="`可填写${nodeTypeName}意见（选填）`"
               type="textarea"
               :rows="4"
@@ -115,6 +117,8 @@
           <el-form-item label="驳回原因" prop="reason">
             <el-input
               v-model="rejectReasonForm.reason"
+              :maxlength="1000"
+              show-word-limit
               placeholder="请输入驳回原因"
               type="textarea"
               :rows="4"
@@ -531,6 +535,18 @@
 
   <!-- 签名弹窗 -->
   <SignDialog ref="signRef" @success="handleSignFinish" />
+  <ElectronicSignatureDialog
+    v-model="approvalSignatureVisible"
+    v-model:credential="approvalCredential"
+    :signature="approvalSignature"
+    :context-key="runningTask?.id"
+    :confirm-action="confirmSignedApproval"
+    title="审批电子签名"
+    confirm-label="签名并通过"
+  >
+    <p>确认本次审批意见和手写签名，签署后将通过当前任务。</p>
+    <el-image v-if="approveReasonForm.signPicUrl" class="w-180px h-80px" :src="approveReasonForm.signPicUrl" />
+  </ElectronicSignatureDialog>
 </template>
 <script lang="ts" setup>
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
@@ -553,6 +569,8 @@ import { BpmModelFormType, BpmProcessInstanceStatus } from '@/utils/constants'
 import type { FormInstance, FormRules } from 'element-plus'
 import { until, useDebounceFn } from '@vueuse/core'
 import SignDialog from './SignDialog.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import ProcessInstanceTimeline from '../detail/ProcessInstanceTimeline.vue'
 import { isEmpty } from '@/utils/is'
 import { resolveProcessFormDisplayName, resolveProcessNodeDisplayName } from './display-name'
@@ -598,6 +616,10 @@ const nodeTypeName = ref('审批') // 节点类型名称
 // 审批通过意见表单
 const approveFormRef = ref<FormInstance>()
 const signRef = ref()
+const approvalSignatureVisible = ref(false)
+const approvalCredential = ref('')
+const approvalSignature = createSignature()
+const confirmSignedApproval = () => handleAudit(true, approveFormRef.value, true)
 const approveSignFormRef = ref()
 const nextAssigneesActivityNode = ref<ProcessInstanceApi.ApprovalNodeInfo[]>([]) // 下一个审批节点信息
 const nextAssigneesTimelineRef = ref() // 下一个节点审批人时间线组件的引用
@@ -616,6 +638,7 @@ const approveReasonForm = reactive({
 })
 const approveReasonRule = computed(() => {
   return {
+    reason: [{ max: 1000, message: '审批意见不能超过1000字', trigger: 'blur' }],
     signPicUrl: [{ required: true, message: '签名不能为空', trigger: 'change' }],
     nextAssignees: [{ required: true, message: '审批人不能为空', trigger: 'blur' }]
   }
@@ -628,7 +651,10 @@ const rejectReasonForm = reactive({
 })
 const rejectReasonRule = computed(() => {
   return {
-    reason: [{ required: true, whitespace: true, message: '驳回原因不能为空', trigger: 'blur' }]
+    reason: [
+      { required: true, whitespace: true, message: '驳回原因不能为空', trigger: 'blur' },
+      { max: 1000, message: '审批意见不能超过1000字', trigger: 'blur' }
+    ]
   }
 })
 
@@ -761,6 +787,11 @@ const closePopover = (type: string, formRef: FormInstance | undefined) => {
   if (formRef) {
     formRef.resetFields()
   }
+  if (type === 'approve') {
+    signRef.value?.close()
+    approvalSignatureVisible.value = false
+    approveReasonForm.signPicUrl = ''
+  }
   popOverVisible.value[type] = false
   nextApprovalRequestId += 1
   nextAssigneesActivityNode.value = []
@@ -843,7 +874,9 @@ const validateNextAssignees = () => {
 }
 
 /** 处理审批通过和不通过的操作 */
-const handleAudit = async (pass: boolean, formRef: FormInstance | undefined) => {
+const handleAudit = async (pass: boolean, formRef: FormInstance | undefined, signing = false) => {
+  if (formLoading.value) return
+  const taskId = runningTask.value?.id
   formLoading.value = true
   try {
     if (isDccControlledFileProcess.value) {
@@ -878,7 +911,7 @@ const handleAudit = async (pass: boolean, formRef: FormInstance | undefined) => 
       const variables = getUpdatedProcessInstanceVariables()
       // 审批通过数据
       const data = {
-        id: runningTask.value.id,
+        id: taskId,
         reason: approveReasonForm.reason.trim(),
         variables, // 审批通过, 把修改的字段值赋于流程实例变量
         nextAssignees: approveReasonForm.nextAssignees // 下个自选节点选择的审批人信息
@@ -892,7 +925,17 @@ const handleAudit = async (pass: boolean, formRef: FormInstance | undefined) => 
       if (Object.keys(formCreateApi)?.length > 0) {
         await formCreateApi.validate()
       }
+      if (!taskId || taskId !== runningTask.value?.id) throw new Error('审批任务已变化，请重新打开')
+      if (runningTask.value.signEnable) {
+        if (!signing) {
+          approvalSignatureVisible.value = true
+          return
+        }
+        Object.assign(data, approvalSignature.capture(), { signaturePassword: approvalCredential.value })
+      }
       await TaskApi.approveTask(data)
+      if (taskId !== runningTask.value?.id) return
+      approvalSignatureVisible.value = false
       popOverVisible.value.approve = false
       nextApprovalRequestId += 1
       nextAssigneesActivityNode.value = []
@@ -1155,6 +1198,13 @@ const getButtonDisplayName = (btnType: OperationButtonType) => {
 
 const loadTodoTask = (task: any) => {
   approveForm.value = {}
+  if (runningTask.value?.id !== task?.id) {
+    signRef.value?.close()
+    approvalSignatureVisible.value = false
+    popOverVisible.value.approve = false
+    approveReasonForm.reason = ''
+    approveReasonForm.signPicUrl = ''
+  }
   runningTask.value = task
   approveFormFApi.value = {}
   // 切换任务时重置请求序号与 pending 重算，避免旧任务飞行中的请求/Promise 串到新任务

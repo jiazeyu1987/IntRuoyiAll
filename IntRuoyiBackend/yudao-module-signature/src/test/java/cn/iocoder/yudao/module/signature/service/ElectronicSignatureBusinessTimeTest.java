@@ -10,6 +10,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,6 +48,52 @@ class ElectronicSignatureBusinessTimeTest {
             request.addHeader(SignatureBusinessTime.HEADER, selected);
             assertThrows(ServiceException.class, () -> SignatureBusinessTime.bindRequest(fields));
             assertThrows(ServiceException.class, () -> SignatureBusinessTime.matchesRequest(selected));
+        } finally {
+            RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    @Test
+    void replayAndReceiptUseOneRuleForMissingChangedAndClearedTime() {
+        var previous = RequestContextHolder.getRequestAttributes();
+        var request = new MockHttpServletRequest();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            var stored = LocalDateTime.of(2025, 1, 23, 16, 40);
+            String original = "2025-01-23T16:40:00";
+            var receipt = Map.of("businessOccurredAt", original, "businessTimeZone", "Asia/Shanghai");
+            assertTrue(SignatureBusinessTime.matchesStored(null));
+            assertFalse(SignatureBusinessTime.matchesStored(stored));
+            assertTrue(SignatureBusinessTime.matchesReceipt(Map.of()));
+            assertFalse(SignatureBusinessTime.matchesReceipt(receipt));
+            request.addHeader(SignatureBusinessTime.HEADER, original);
+            assertFalse(SignatureBusinessTime.matchesStored(null));
+            assertTrue(SignatureBusinessTime.matchesStored(stored));
+            assertFalse(SignatureBusinessTime.matchesStored(stored.plusSeconds(1)));
+            assertFalse(SignatureBusinessTime.matchesReceipt(Map.of()));
+            assertTrue(SignatureBusinessTime.matchesReceipt(receipt));
+            assertFalse(SignatureBusinessTime.matchesReceipt(Map.of("businessOccurredAt", original)));
+            assertFalse(SignatureBusinessTime.matchesReceipt(Map.of("businessTimeZone", "Asia/Shanghai")));
+            assertFalse(SignatureBusinessTime.matchesReceipt(Map.of("businessOccurredAt", original, "businessTimeZone", "UTC")));
+            assertThrows(ServiceException.class, () -> SignatureBusinessTime.matchesStored(stored.plusNanos(1)));
+        } finally {
+            RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    @Test
+    void receiptReconstructionIgnoresCurrentRequestAndPreservesSecondsAndZone() {
+        var previous = RequestContextHolder.getRequestAttributes();
+        var request = new MockHttpServletRequest();
+        request.addHeader(SignatureBusinessTime.HEADER, "2025-02-01T01:02:03");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            var original = command(null, null);
+            assertEquals(original, SignatureBusinessTime.withRecordedTime(original, null));
+            assertEquals(command("2026-12-24T08:30:00", "Asia/Shanghai"),
+                    SignatureBusinessTime.withRecordedTime(original, SIGNED));
+            assertThrows(ServiceException.class, () ->
+                    SignatureBusinessTime.withRecordedTime(SignatureBusinessTime.bind(original), SIGNED));
         } finally {
             RequestContextHolder.setRequestAttributes(previous);
         }

@@ -49,12 +49,14 @@ test('重算只提交已确认的所属订单和版本，成功刷新，取消�
   const js = ts.transpileModule(`${ids}\n${action.getText(script)}\nexports.run = handleRecalculateOutputRules`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   }).outputText
-  const writes = [], errors = []
+  const writes = [], errors = [], changes = []
   let refreshes = 0, cancel = false
   const context = {
     exports: {}, isOwnedActiveOrder, requireWritableHandoff: () => true, maintenanceSubmitting: { value: false },
     ElMessageBox: { confirm: async () => { if (cancel) throw 'cancel' } },
     recalculateTeamLeaderOutputRules: async (id, version) => { writes.push([id, version]); return 1 },
+    MES_OUTPUT_RULES_RECALCULATED: 'recalculated',
+    outputRuleEvents: { emit: (name, id) => changes.push([name, id]) },
     loadActiveOrders: async () => { refreshes++ }, resolveErrorMessage: e => e.message,
     ElMessage: { success: () => {}, error: message => errors.push(message) }
   }
@@ -69,6 +71,31 @@ test('重算只提交已确认的所属订单和版本，成功刷新，取消�
   cancel = false
   await context.exports.run(row)
   assert.deepEqual(writes, [[row.id, 0]])
+  assert.deepEqual(changes, [['recalculated', row.id]])
   assert.equal(refreshes, 1)
   assert.equal(context.maintenanceSubmitting.value, false)
+})
+
+test('重算后只有匹配的缓存生产订单需要重新加载，其他订单和检验草稿不受影响', () => {
+  const panel = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')
+  const tree = ts.createSourceFile('panel.ts', parse(panel).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const listener = tree.statements.find(s => ts.isVariableStatement(s) &&
+    s.declarationList.declarations.some(d => d.name.getText(tree) === 'invalidateRecalculatedOrder'))
+  const js = ts.transpileModule(listener.getText(tree), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const run = Function('isPqcMode', 'deviceState', 'id',
+    `let deactivatedPqcRouteFullPath = '/cached'; ${js}; invalidateRecalculatedOrder(id); return deactivatedPqcRouteFullPath`)
+  const cache = { runtimeConfigByProcessKey: { '123:1:2:3': {} }, employeeSwitchByKey: { '123:1:2:3:4:MES': {} } }
+  const order = {
+    selectedActiveOrder: { activeOrderId: 123 }, productionRuntimeCache: cache,
+    productionActiveOrderSelectionRequestToken: 3, processSelectionRequestToken: 7, employeeSwitchRequestToken: 11
+  }
+  assert.equal(run({ value: false }, order, '456'), '/cached')
+  assert.equal(run({ value: true }, order, '123'), '/cached')
+  assert.equal(run({ value: false }, {}, '123'), '/cached')
+  assert.equal(order.productionRuntimeCache, cache)
+  assert.equal(run({ value: false }, order, '123'), undefined)
+  assert.deepEqual(order.productionRuntimeCache, { runtimeConfigByProcessKey: {}, employeeSwitchByKey: {} })
+  assert.equal(order.productionActiveOrderSelectionRequestToken, 4)
+  assert.equal(order.processSelectionRequestToken, 8)
+  assert.equal(order.employeeSwitchRequestToken, 12)
 })

@@ -19,7 +19,7 @@ vm.runInNewContext(ts.transpileModule(availabilitySource, {
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', script, ts.ScriptTarget.Latest, true)
 const names = ['buildPqcInspectionSubmitPayloads', 'handleConfirmPqcSubmit', 'handlePqcBatchSignatureAction',
-  'savePendingInspectionDrafts', 'saveInspectionDraft', 'inspectionDraftKey', 'requirePqcScrapQuantity',
+  'savePendingInspectionDrafts', 'saveInspectionDraft', 'inspectionDraftKey', 'storedInspectionDraftKeys', 'requirePqcScrapQuantity',
   'assertPqcFormalSubmissionReady', 'getPqcProcessForTaskOption', 'isFrontlinePqcProcess', 'hasPqcTaskOptionSnapshot']
 const statements = ast.statements.filter(node => ts.isFunctionDeclaration(node)
   ? names.includes(node.name.text)
@@ -60,14 +60,14 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     pqcSamplingPreviewPending: { value: false }, pqcPatrolRoundCreating: { value: false },
     pqcPatrolQuantitySavingKeys: new Set(), pqcBatchSignatureValidating: { value: false },
     pqcBatchSelectionMode: { value: true }, pqcMissingInspectionCell: {}, pqcTaskAvailabilityIssue: {},
-    findPqcMissingInspectionCell() {}, getSignatureSettings: () => ({ credentialType: 'PASSWORD' }),
+    findPqcMissingInspectionCell() {},
     activePqcTaskOptionId: { value: options[0].pqcTaskId },
     buildPqcInspectionSubmitPayloadForTask: option => payloads.find(p => p.pqcTaskId === option.pqcTaskId),
     activePqcTaskOption: { value: options[0] },
     buildPqcInspectionSubmitPayload: () => { singleBuilds++; return { ...payloads[0], itemResults: ['single-task-items'] } },
     hasReturnNotification: { value: false }, isInitialHandoffBlocked: { value: false },
     pqcPostSubmitRefreshing: { value: false }, payloadLoading: { value: false }, pqcSubmitResultUncertain: { value: false },
-    pqcFields: { capture: () => ({}) }, pqcSignatureCredentialType: { value: 'PASSWORD' }, pqcSignaturePassword: { value: 'test-signature' },
+    pqcFields: { capture: () => ({}) }, pqcSignaturePassword: { value: 'test-signature' },
     pqcSubmitGuard: { capture: () => () => true },
     approvalInvalidation: {
       syncSession: () => ({ key: 'session' }), captureHandoffSourceSuccess: () => ({ session: { key: 'session' } }),

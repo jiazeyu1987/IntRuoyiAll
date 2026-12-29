@@ -89,7 +89,21 @@ class MesProductionSignatureEvidenceServiceTest {
         clearInvocations(signatures, audits, events);
         assertTrue(service.isValidForEvent(event));
         verifyNoInteractions(signatures, audits);
+        verify(projections).selectSimulationActivity(1101L);
+        verify(projections, never()).selectById(any());
         verify(events, never()).updateById(any(MesProProcessPoolEventDO.class));
+    }
+
+    @Test void formalEvidenceWithTheSameIdCannotReplaceMissingSimulationActivity() {
+        simulationFixture();
+        when(projections.selectSimulationActivity(1101L)).thenReturn(null);
+        when(projections.selectById(1101L)).thenReturn(profileProjection());
+        stubUnified(CONTEXT, 2101L);
+        clearInvocations(signatures, audits);
+        assertThrows(ServiceException.class, () -> service.isValidForEvent(event));
+        verify(projections).selectSimulationActivity(1101L);
+        verify(projections, never()).selectById(any());
+        verifyNoInteractions(signatures, audits);
     }
 
     @Test void formalPayloadMayExplicitlyDisableSimulationWithoutChangingFormalValidation() {
@@ -181,7 +195,9 @@ class MesProductionSignatureEvidenceServiceTest {
 
     @Test void nonFormalSimulationSignatureCannotAuthenticateAFormalSubmission() {
         simulationFixture();
+        clearInvocations(projections);
         assertThrows(ServiceException.class, () -> service.snapshotForSubmission(2101L, 1101L, CONTEXT));
+        verifyNoInteractions(projections);
     }
 
     private MesProBatchRecordExecutionSignatureDO simulationFixture() {
@@ -209,7 +225,7 @@ class MesProductionSignatureEvidenceServiceTest {
                 .reviewSourceType("MES_ACTIVE_ORDER_SIMULATION").reviewSourceId(10L)
                 .reviewSourceName(sourceName).comment(sourceName).actorUsernameSnapshot("TEST-2101")
                 .actorNicknameSnapshot("模拟员工").signaturePurpose("一线生产报工提交").build();
-        when(projections.selectById(1101L)).thenReturn(projection); when(signatures.getById(1101L)).thenReturn(null);
+        when(projections.selectSimulationActivity(1101L)).thenReturn(projection); when(signatures.getById(1101L)).thenReturn(null);
         return projection;
     }
 
@@ -378,7 +394,7 @@ class MesProductionSignatureEvidenceServiceTest {
                 "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD", evidence.contentHash(), evidence.evidenceHash(), evidence.algorithm(),
                 evidence.keyVersion(), evidence.policyVersion(), evidence.verificationStatus(), evidence.processInstanceId(),
                 evidence.taskId(), evidence.nodeCode(), evidence.nodeOrder(), content.toJSONString(), evidence.beforeContentJson(),
-                evidence.afterContentJson(), evidence.fieldDiffJson(), "临时员工", evidence.timeZone());
+                evidence.afterContentJson(), evidence.fieldDiffJson(), "临时员工", evidence.timeZone(), evidence.businessOccurredAt(), evidence.evidenceFormatVersion());
         when(signatures.getById(1101L)).thenReturn(profile);
         signatureAudit = signatureAudit(profile);
         productionAudit.setPerformedByJson(JsonUtils.toJsonString(Map.of("actorId", 2101L, "actorType", "MES_EMPLOYEE_PROFILE")));
@@ -396,9 +412,87 @@ class MesProductionSignatureEvidenceServiceTest {
     }
 
     @Test void numericCollisionInLegacyTableDoesNotChangeUnifiedAuthority() {
+        when(projections.selectSimulationActivity(1101L)).thenReturn(MesProBatchRecordExecutionSignatureDO.builder()
+                .id(1101L).signatureMode("SIMULATION_SESSION").passwordVerified(false).build());
         String snapshot = service.snapshotForSubmission(2101L, 1101L, CONTEXT);
         assertEquals("UNIFIED_SYSTEM_USER", JsonUtils.parseObject(snapshot, Map.class).get("authority"));
         verifyNoInteractions(projections);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"SESSION_PLUS_PASSWORD", "SESSION_PLUS_PIN",
+            "SESSION_PLUS_SELECTED_USER_PASSWORD", "SESSION_PLUS_SELECTED_USER_PIN"})
+    void v2SystemSignerMaySelectThemselvesWithEitherSupportedCredential(String method) {
+        stubV2Identity(method, "SYSTEM_USER", "1", "2101", "2101");
+        var snapshot = JsonUtils.parseTree(service.snapshotForSubmission(2101L, 1101L, CONTEXT));
+        assertEquals("UNIFIED_SYSTEM_USER", snapshot.path("authority").asText());
+        assertEquals(1101L, snapshot.path("signatureId").asLong());
+    }
+
+    @Test void v2SelectedSignerMayDifferFromTheOperator() {
+        stubV2Identity("SESSION_PLUS_SELECTED_USER_PASSWORD", "SYSTEM_USER", "1", "2101", "2102");
+        assertNotNull(service.snapshotForSubmission(2101L, 1101L, CONTEXT));
+    }
+
+    @Test void v2SessionAuthenticationCannotSelectADifferentSigner() {
+        stubV2Identity("SESSION_PLUS_PASSWORD", "SYSTEM_USER", "1", "2101", "2102");
+        assertInvalidV2Identity();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"OTHER,1,2101", "SYSTEM_USER,2,2101", "SYSTEM_USER,1,2102"})
+    void v2IdentityStillRejectsWrongDomainTenantOrSigner(String domain, String tenant, String signer) {
+        stubV2Identity("SESSION_PLUS_SELECTED_USER_PASSWORD", domain, tenant, signer, "2101");
+        assertInvalidV2Identity();
+    }
+
+    @Test void evidenceAuthenticationMethodMustEqualTheTrustedMethod() {
+        var evidence = stubV2Identity("SESSION_PLUS_SELECTED_USER_PASSWORD", "SYSTEM_USER", "1", "2101", "2101");
+        var trusted = consumerVerifiedPort().requireVerifiedFact(1101L);
+        var verified = mock(ElectronicSignatureVerifiedFactService.class);
+        when(verified.requireVerifiedFact(1101L)).thenReturn(trusted);
+        ReflectionTestUtils.setField(service, "verifiedSignatures", verified);
+        when(signatures.getById(1101L)).thenReturn(withAuthentication(evidence, "SESSION_PLUS_PASSWORD", evidence.canonicalContentJson()));
+        var error = assertThrows(ServiceException.class, () -> service.snapshotForSubmission(2101L, 1101L, CONTEXT));
+        assertEquals(MesProductionSignatureEvidenceService.EVIDENCE_INVALID.getCode(), error.getCode());
+    }
+
+    private void assertInvalidV2Identity() {
+        var error = assertThrows(ServiceException.class, () -> service.snapshotForSubmission(2101L, 1101L, CONTEXT));
+        assertEquals(MesProductionSignatureEvidenceService.EVIDENCE_INVALID.getCode(), error.getCode());
+        assertInstanceOf(IllegalArgumentException.class, error.getCause());
+    }
+
+    private ElectronicSignatureEvidenceDTO stubV2Identity(String method, String domain, String tenant,
+            String signer, String operator) {
+        var original = stubUnified(CONTEXT, 2101L);
+        var content = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(original.canonicalContentJson());
+        content.put("evidenceFormatVersion", "V2").put("commandHashVersion", "V2");
+        content.putObject("signatureIdentity").put("domain", domain).put("tenantId", tenant)
+                .put("signerId", signer).put("operatorId", operator).put("displayName", "正式员工");
+        content.putObject("signatureTime"); content.putObject("signatureImage"); content.putObject("nodePosition");
+        var evidence = withAuthentication(original, method, JsonUtils.toJsonString(content));
+        when(signatures.getById(1101L)).thenReturn(evidence);
+        when(signatures.verifyEvidence(1101L)).thenReturn(new ElectronicSignatureVerificationDTO(1101L, "VALID",
+                "content-hash", "content-hash", "evidence-hash", "evidence-hash", "SHA-256", "v1",
+                "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", "CONSISTENT", "CONSISTENT", "SERVER_CLOCK", "NOT_BOUND",
+                "CONSISTENT", List.of(), LocalDateTime.of(2026, 10, 7, 12, 0), "V2"));
+        signatureAudit = signatureAudit(evidence);
+        signatureAudit.setSourceLocator("ElectronicSignatureTransactionExecutor.executeAuthenticated");
+        seal(signatureAudit);
+        when(audits.selectList(any())).thenReturn(List.of(signatureAudit), List.of(productionAudit));
+        return evidence;
+    }
+
+    private static ElectronicSignatureEvidenceDTO withAuthentication(ElectronicSignatureEvidenceDTO evidence,
+            String authenticationMethod, String canonical) {
+        return new ElectronicSignatureEvidenceDTO(evidence.id(), evidence.moduleCode(), evidence.actionCode(), evidence.subjectType(),
+                evidence.subjectId(), evidence.subjectVersion(), evidence.actorId(), evidence.meaningCode(), evidence.meaningLabel(),
+                evidence.reason(), evidence.signedAt(), evidence.timeEvidenceId(), authenticationMethod,
+                evidence.contentHash(), evidence.evidenceHash(), evidence.algorithm(), evidence.keyVersion(),
+                evidence.policyVersion(), evidence.verificationStatus(), evidence.processInstanceId(), evidence.taskId(),
+                evidence.nodeCode(), evidence.nodeOrder(), canonical, evidence.beforeContentJson(), evidence.afterContentJson(),
+                evidence.fieldDiffJson(), evidence.actorDisplayName(), evidence.timeZone(), evidence.businessOccurredAt(), "V2");
     }
 
     private MesProBatchRecordExecutionSignatureDO profileProjection() {
@@ -429,7 +523,7 @@ class MesProductionSignatureEvidenceServiceTest {
                     || !"MES".equals(evidence.moduleCode()) || !"MES_BATCH_RECORD".equals(evidence.subjectType())
                     || !"PRODUCTION_SUBMIT".equals(evidence.actionCode())
                     || !"VALID".equals(evidence.verificationStatus()) || !"VALID".equals(verification.verificationStatus())
-                    || !"V1".equals(verification.evidenceFormatVersion())
+                    || !java.util.Set.of("V1", "V2").contains(verification.evidenceFormatVersion())
                     || !"LOCAL_DIGEST_TIME_AND_CREATION_AUDIT".equals(verification.verificationScope())
                     || !"CONSISTENT".equals(verification.digestStatus())
                     || !"CONSISTENT".equals(verification.timeConsistencyStatus())
@@ -495,7 +589,7 @@ class MesProductionSignatureEvidenceServiceTest {
                 evidence.contentHash(), evidence.evidenceHash(), evidence.algorithm(), evidence.keyVersion(),
                 evidence.policyVersion(), evidence.verificationStatus(), evidence.processInstanceId(), evidence.taskId(),
                 evidence.nodeCode(), evidence.nodeOrder(), canonical, evidence.beforeContentJson(), evidence.afterContentJson(),
-                evidence.fieldDiffJson(), evidence.actorDisplayName(), evidence.timeZone());
+                evidence.fieldDiffJson(), evidence.actorDisplayName(), evidence.timeZone(), evidence.businessOccurredAt(), evidence.evidenceFormatVersion());
     }
 
     private static GxpAuditEventDO profileAudit(MesProBatchRecordExecutionSignatureDO projection) {

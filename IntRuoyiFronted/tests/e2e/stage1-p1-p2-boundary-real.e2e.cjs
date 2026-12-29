@@ -679,7 +679,7 @@ const approvePqcReleaseAndVerifyReleasedDetail = async (page) => {
   assert.equal(result.code, 0, `PQC生产放行失败：${result.msg}`)
   assert.equal(result.data?.decision, 'APPROVE', 'PQC生产放行必须返回APPROVE决定')
   assert.ok(result.data?.signatureId, 'PQC生产放行必须产生电子签名')
-  await dialog.locator('[data-pqc-production-release-batch-execution-id]').waitFor({
+  await dialog.locator('[data-pqc-production-release-success]').waitFor({
     state: 'visible',
     timeout: 60000
   })

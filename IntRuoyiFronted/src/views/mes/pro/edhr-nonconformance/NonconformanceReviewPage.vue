@@ -103,7 +103,8 @@
           <el-button data-edhr-ncr-refresh @click="loadReviews">刷新</el-button>
         </template>
         <template #table="{ resolveRows }">
-          <el-table height="100%"
+          <el-table
+            height="100%"
             v-loading="listLoading"
             :data="resolveRows(reviews)"
             border
@@ -162,16 +163,19 @@
       </UnifiedListTemplate>
     </div>
 
-    <el-dialog
+    <ElectronicSignatureDialog
       v-model="createDialogVisible"
       title="新建不合格评审"
       width="720px"
       class="edhr-ncr-create-dialog"
       top="8vh"
-      destroy-on-close
       data-edhr-ncr-create-dialog
       :data-entry-active-order-id="entryActiveOrderId || ''"
       :data-selected-active-order-id="selectedActiveOrderId || ''"
+      v-model:credential="entryForm.signaturePassword"
+      :signature="createFields"
+      :confirm-action="submitCreateReview"
+      :loading="createLoading"
     >
       <el-form label-position="top" :model="entryForm">
         <el-form-item v-if="!entryActiveOrderId" label="活跃订单" required>
@@ -210,22 +214,19 @@
             placeholder="请描述不合格现象、发生环节及相关情况"
           />
         </el-form-item>
-        <el-form-item label-width="0" required>
-          <SignatureCredentialInput :signature="createFields" v-if="createDialogVisible" v-model="entryForm.signaturePassword" :disabled="createLoading" role="group" aria-label="电子签名" />
-        </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="closeCreateDialog">取消</el-button>
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="closeCreateDialog">取消</el-button>
         <el-button
           type="danger"
           :loading="createLoading"
           data-edhr-ncr-create-submit
-          @click="submitCreateReview"
+          @click="confirm"
         >
           提交不合格评审
         </el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
 
 
   </ContentWrap>
@@ -235,7 +236,7 @@
 import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -780,7 +781,7 @@ const submitCreateReview = async () => {
       } : {}),
       qaReviewerUserId: entryForm.qaReviewerUserId,
       nonconformanceReason: reason,
-      ...createFields.capture(), signaturePassword: entryForm.signaturePassword.trim()
+      ...createFields.capture(), signaturePassword: entryForm.signaturePassword
     }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     writeSucceeded = true
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
@@ -878,7 +879,7 @@ const handleDispose = async (disposition: EdhrNonconformanceReviewDisposition) =
       reviewMaterials: buildReviewMaterials(),
       reviewMaterialEvents: disposeForm.reviewMaterialEvents,
       reviewOpinion: disposeForm.reviewOpinion.trim(),
-      ...disposeFields.capture(), signaturePassword: disposeForm.signaturePassword.trim()
+      ...disposeFields.capture(), signaturePassword: disposeForm.signaturePassword
     }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     writeSucceeded = true
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
@@ -948,25 +949,18 @@ watch(reviewTabOpen, (visible) => {
   }
 }, { flush: 'sync' })
 
-watch(() => approvalInvalidation.syncSession().key, () => {
+const leaveReviewContext = () => {
   closeOrderDetail()
   invalidateReviewContext()
   createDialogVisible.value = false
   reviewTabOpen.value = false
-}, { flush: 'sync' })
+  disposeForm.signaturePassword = ''
+}
 
-watch(() => route.fullPath, () => {
-  closeOrderDetail()
-  invalidateReviewContext()
-  createDialogVisible.value = false
-  reviewTabOpen.value = false
-}, { flush: 'sync' })
-
-onBeforeUnmount(() => {
-  closeOrderDetail()
-  invalidateReviewContext()
-  invalidateCreateContext()
-})
+watch(() => approvalInvalidation.syncSession().key, leaveReviewContext, { flush: 'sync' })
+watch(() => route.fullPath, leaveReviewContext, { flush: 'sync' })
+onDeactivated(leaveReviewContext)
+onBeforeUnmount(leaveReviewContext)
 
 const requireReviewIdentity = (value: unknown): string => {
   if (typeof value === 'string' && /^[1-9]\d*$/.test(value)) return value

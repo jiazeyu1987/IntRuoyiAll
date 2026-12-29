@@ -1,16 +1,14 @@
 <template>
-  <el-dialog
+  <ElectronicSignatureDialog
     v-model="dialogVisible"
     :title="title"
     width="520px"
-    destroy-on-close
+    v-model:credential="password"
+    :signature="signatureFields"
+    :confirm-action="handleConfirm"
+    :loading="loading"
   >
     <el-form label-width="96px">
-      <el-form-item label="签名凭据">
-        <SignatureCredentialInput :signature="signatureFields"
-          v-model="password"
-        />
-      </el-form-item>
       <el-form-item :label="mode === 'reject' ? '驳回原因' : '审批意见'">
         <el-input
           v-model="approvalComment"
@@ -21,15 +19,15 @@
       </el-form-item>
     </el-form>
 
-    <template #footer>
-      <el-button @click="dialogVisible = false">取消</el-button>
-      <el-button type="primary" :loading="loading" @click="handleConfirm">确认签名</el-button>
+    <template #footer="{ confirm, pending }">
+      <el-button :disabled="pending" @click="dialogVisible = false">取消</el-button>
+      <el-button type="primary" :loading="loading" @click="confirm">确认签名</el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 </template>
 
 <script setup lang="ts">
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 const signatureFields = createSignature()
 defineOptions({ name: 'ShowroomApprovalSignatureDialog' })
@@ -71,7 +69,7 @@ watch(
 
 const handleConfirm = () => {
   emit('confirm', {
-    ...signatureFields.capture(), password: password.value.trim(),
+    ...signatureFields.capture(), password: password.value,
     comment: approvalComment.value.trim()
   })
 }

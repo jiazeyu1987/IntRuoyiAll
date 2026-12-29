@@ -95,6 +95,6 @@ test('production approval requires a unique displayed review matching the event 
     [], [review, review], [{ ...review, eventId: 43 }], [{ ...review, allocationVersion: null }]
   ]) {
     h.reviewEvent.value = { ...pending, expectedReviews }
-    assert.throws(h.displayedReview, /缺少复核上下文/)
+    assert.throws(h.displayedReview, /缺少复核信息，请刷新后重新复核/)
   }
 })

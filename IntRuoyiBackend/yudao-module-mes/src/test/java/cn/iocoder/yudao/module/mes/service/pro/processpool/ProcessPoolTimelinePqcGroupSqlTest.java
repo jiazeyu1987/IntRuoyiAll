@@ -155,6 +155,74 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void pqcOwnerResubmissionControlsQueueDateAndHistoryWithoutReplacingFirstSubmission() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, "g"); event(db, 1, 102, "g"); event(db, 1, 103, null);
+            linkInitialReviewSources(db);
+            review(db, 1, 301, 101, "REJECTED");
+            correction(db, 1, 501, 101, 301, 901L);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=81,qa_process_id=41,actual_employee_id=7");
+                st.executeUpdate("UPDATE mes_pro_process_pool_submission_review SET leader_type='PQC'");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET raw_payload='{\"pqcSubmissionGroupId\":\"g\","
+                        + "\"supersededReviewId\":301,\"pqcResubmissionRejectedReviewId\":301}' WHERE id=101");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event_revision SET before_payload='{}',"
+                        + "after_payload=(SELECT raw_payload FROM mes_pro_process_pool_event WHERE id=101),"
+                        + "revision_signature_snapshot=REPLACE(revision_signature_snapshot,'2026-10-02','2026-10-03'),"
+                        + "server_revision_time='2026-10-03 13:00:01' WHERE id=501");
+                st.executeUpdate("INSERT INTO system_electronic_signature(id,tenant_id,module_code,action_code,actor_id,"
+                        + "verification_status,signed_at) VALUES(901,1,'MES','FIELD_CHANGE',7,'VALID','2026-10-03 13:00:00')");
+            }
+            var params = request("PENDING", 1, 1);
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setPqcFormView("CURRENT");
+            // A lower event id in the same group was re-signed, ahead of a different uncorrected group.
+            assertEquals(List.of("101:0:原始记录已修改 1 次"), productionPageRows(db, params));
+            var nextDay = java.time.LocalDate.of(2026, 10, 3).atStartOfDay();
+            req.setSubmittedAtStart(nextDay).setSubmittedAtEnd(nextDay.plusDays(1));
+            assertEquals(1, productionCount(db, params));
+            assertResubmissionTimes(db, "selectTimelinePage", params);
+            req.setSubmittedAtStart(nextDay.minusDays(1)).setSubmittedAtEnd(nextDay);
+            assertEquals(List.of("103:0:原始记录暂无修改"), productionPageRows(db, params));
+
+            review(db, 1, 302, 101, "APPROVED");
+            review(db, 1, 303, 102, "APPROVED");
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_submission_review SET leader_type='PQC',"
+                        + "reviewed_at='2026-10-03 14:00:00', review_round=2 WHERE id IN (302,303)");
+                // An ordinary later correction retains the marker and must not move the submission time again.
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_event_revision(id,tenant_id,event_id,revision_status,"
+                        + "revision_signature_id,revision_signature_user_id,modified_by_user_id,before_payload,after_payload,server_revision_time) "
+                        + "SELECT 502,tenant_id,event_id,'EFFECTIVE',902,7,7,after_payload,after_payload,'2026-10-04 15:00:00' "
+                        + "FROM mes_pro_process_pool_event_revision WHERE id=501");
+                st.executeUpdate("INSERT INTO system_electronic_signature(id,tenant_id,module_code,action_code,actor_id,"
+                        + "verification_status,signed_at) VALUES(902,1,'MES','FIELD_CHANGE',7,'VALID','2026-10-04 15:00:00')");
+            }
+            req.setSubmissionReviewStatus("APPROVED").setPqcFormView("HISTORY");
+            req.setSubmittedAtStart(nextDay).setSubmittedAtEnd(nextDay.plusDays(1));
+            assertResubmissionTimes(db, "selectTimelinePage", params);
+            assertResubmissionTimes(db, "selectTimelineDetailById", Map.of("id", 101L));
+            assertResubmissionTimes(db, "selectPqcProcessSubmissions", Map.of("eventId", 101L,
+                    "activeOrderId", 11L, "history", true, "allowedIds", List.of(101L)));
+        }
+    }
+
+    private static void assertResubmissionTimes(Connection db, String query, Map<String, Object> params) throws Exception {
+        var sql = configuration().getMappedStatement(NAMESPACE + "." + query).getBoundSql(params);
+        try (var st = db.prepareStatement(tenantSql(sql))) {
+            bind(st, sql, params);
+            try (var rows = st.executeQuery()) {
+                assertTrue(rows.next(), query);
+                assertEquals(101L, rows.getLong("id"));
+                assertEquals(java.sql.Timestamp.valueOf("2026-10-03 13:00:01"), rows.getTimestamp("submittedAt"));
+                assertEquals(java.sql.Timestamp.valueOf("2026-10-02 10:00:00"), rows.getTimestamp("initialSubmittedAt"));
+                assertFalse(rows.next(), query);
+            }
+        }
+    }
+
+    @Test
     void pqcPageKeepsGroupRepresentativeAndFiltersBeforePagination() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
@@ -225,8 +293,9 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         }
     }
 
-    @Test
-    void pqcProcessFilterUsesDisplayedCommonNamesBeforePagination() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"初包装过程检验规程", "美联初包装过程检验规程", "美联初包装"})
+    void pqcProcessFilterUsesDisplayedCommonNamesBeforePagination(String smallPackaging) throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
             for (long id = 101; id <= 103; id++) {
@@ -235,11 +304,11 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=id+200");
                 st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_process(id,tenant_id,process_name,regulation_version_id) "
-                        + "VALUES(301,1,'初包装过程检验规程',401),(302,1,'大中包装过程检验规程',401),(303,1,'初包装过程检验规程',402)");
+                        + "VALUES(301,1,'" + smallPackaging + "',401),(302,1,'大中包装过程检验规程',401),(303,1,'" + smallPackaging + "',402)");
                 st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_version(id,tenant_id,regulation_id) VALUES(401,1,501),(402,1,502)");
                 st.executeUpdate("INSERT INTO mes_qa_inspection_regulation(id,tenant_id,owner_module) VALUES(501,1,'MES_QA_COMMON'),(502,1,'MES_QA')");
             }
-            for (var expected : Map.of("小包装", 101, "中大包装", 102, "初包装过程检验规程", 103).entrySet()) {
+            for (var expected : Map.of("小包装", 101, "中大包装", 102, smallPackaging, 103).entrySet()) {
                 var params = new java.util.HashMap<>(request(null, 1, 1));
                 var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
                 req.setListFilters("[{\"key\":\"process\",\"operator\":\"eq\",\"value\":\"" + expected.getKey() + "\"}]");

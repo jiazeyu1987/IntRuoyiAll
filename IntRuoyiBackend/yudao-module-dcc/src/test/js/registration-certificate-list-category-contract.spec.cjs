@@ -32,10 +32,16 @@ const extract = (source, startNeedle, endNeedle, label) => {
 const pageItemMapping = extract(queryService, 'private DccRegistrationCertificatePageItem pageItem', 'private DccRegistrationCertificateDetail detail', 'page item mapping')
 const oldIndexMapping = extract(queryService, 'private static DccRegistrationCertificateOldIndexItem oldIndexItem', 'private static DccRegistrationCertificatePageQuery normalize', 'old index mapping')
 
+const classification = extract(queryMapper, 'private static String classificationExpression()', 'public static String selectClassifications()', 'classification SQL')
+assert.ok(queryMapper.includes(`return "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + key + "')), 'null')";`))
+assert.ok(classification.includes('String raw = fact("classification");'))
+assert.ok(classification.includes('DccRegistrationCertificateClassification.LABELS.forEach'))
+assert.ok(classification.includes('return sql.append(" ELSE TRIM(").append(raw).append(") END")'))
+assert.ok(queryMapper.includes('String CLASSIFICATION = classificationExpression();'))
 assert.match(
   queryMapper,
-  /NULLIF\(JSON_UNQUOTE\(JSON_EXTRACT\(s\.facts_json, '\$\.classification'\)\), 'null'\) AS classification/,
-  'registration certificate lists must read classification from the selected snapshot'
+  /""" \+ CLASSIFICATION \+ """\s+AS classification,/,
+  'registration certificate lists must project the classification of the selected snapshot'
 )
 assert.match(
   pageItem,

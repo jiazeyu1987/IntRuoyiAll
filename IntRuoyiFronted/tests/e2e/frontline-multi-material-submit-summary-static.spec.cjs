@@ -8,6 +8,8 @@ const { buildProductionFormalSubmitConfirmation } = loadPanelFunctions(
   ['buildProductionFormalSubmitConfirmation', 'resolveProductionLossQuantity', 'buildProductionLossDetailsForSubmitScope'],
   {
     draft: { fieldValues: {} },
+    captureInputLosses: require('../../src/views/mes/pro/feedback/inputLoss.ts').captureInputLosses,
+    inputLossRows: { value: [] },
     productionDefectDraft: {},
     resolveProductionProgressQuantity: (rows) => {
       assert.equal(rows, materials)
@@ -17,7 +19,7 @@ const { buildProductionFormalSubmitConfirmation } = loadPanelFunctions(
 )
 assert.equal(
   buildProductionFormalSubmitConfirmation(materials).text,
-  '弹簧 2000个\n杠杆 1000个'
+  '弹簧 2000支\n杠杆 1000支\n弹簧 损耗 2支\n杠杆 损耗 1支'
 )
 const payload = declaration('buildFrontlineFormalSubmitPayload')
 assert.match(payload, /selectedDevices: submittedSelectedDevices/)

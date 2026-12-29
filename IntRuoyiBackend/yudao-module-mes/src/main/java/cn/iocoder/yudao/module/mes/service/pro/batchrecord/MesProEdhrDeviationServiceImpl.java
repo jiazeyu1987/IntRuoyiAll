@@ -298,6 +298,13 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
             if (existing == null) {
                 throw new IllegalStateException("EDHR_DEVIATION_IDEMPOTENCY_RESULT_MISSING");
             }
+            if (!Objects.equals(existing.getInitiatorUserId(), actorUserId)
+                    || !Objects.equals(existing.getCreateIdempotencyKey(), idempotencyKey)
+                    || !Objects.equals(existing.getCreatePayloadHash(), payloadHash)) {
+                throw readableBusinessFailure(PRO_EDHR_DEVIATION_IDEMPOTENCY_CONFLICT, new Object[]{}, idempotencyKey);
+            }
+            executionSignatureService.requireDeviationInitiationReceipt(actorUserId, existing.getId(),
+                    existing.getInitiatorSignatureId(), existing.getInitiatorContentHash());
             return toResp(existing);
         }
         if (signer == null) {

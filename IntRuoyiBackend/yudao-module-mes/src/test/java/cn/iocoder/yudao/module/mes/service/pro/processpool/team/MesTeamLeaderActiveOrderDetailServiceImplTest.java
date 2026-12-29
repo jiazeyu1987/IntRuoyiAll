@@ -184,8 +184,8 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         var detail = pqcDetail();
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "attachPqcProductionRelease", detail, pqcApplication(), purpose);
         var projection = detail.getPqcProductionRelease().getSignature();
-        // V2 reports a missing verification dimension as MISMATCH as well.
-        assertEquals("VALID".equals(status) ? "VALID" : "MISMATCH", projection.getVerification().verificationStatus());
+        // A missing audit dimension is incomplete. A conflicting dimension is a mismatch.
+        assertEquals(status, projection.getVerification().verificationStatus());
         assertEquals("VALID".equals(status) ? "签署时正式姓名" : "签时姓名未核验", projection.getSignerName());
     }
 
@@ -196,7 +196,8 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         var diagnostic = MesActiveOrderSignatureEvidenceServiceTest.v2PqcVerification(evidence, "INCOMPLETE");
         var json = (com.fasterxml.jackson.databind.node.ObjectNode) cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(
                 cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(diagnostic));
-        json.put("verificationStatus", "INCOMPLETE");
+        assertEquals("MISSING", diagnostic.auditBindingStatus());
+        json.put("verificationStatus", "MISMATCH");
         when(signatureQueryService.verifyEvidence(7701L)).thenReturn(
                 cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(json.toString(), ElectronicSignatureVerificationDTO.class));
         var purposeType = Class.forName(MesTeamLeaderActiveOrderDetailServiceImpl.class.getName() + "$PqcSignaturePurpose");
@@ -315,7 +316,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                 original.contentHash(), original.evidenceHash(), original.algorithm(), original.keyVersion(), original.policyVersion(),
                 original.verificationStatus(), original.processInstanceId(), original.taskId(), original.nodeCode(), original.nodeOrder(),
                 content.toString(), original.beforeContentJson(), original.afterContentJson(), original.fieldDiffJson(),
-                "签署时正式姓名", original.timeZone());
+                "签署时正式姓名", original.timeZone(), original.businessOccurredAt(), original.evidenceFormatVersion());
     }
 
     private static Object formalPqcPurpose() {
@@ -374,7 +375,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         return new ElectronicSignatureEvidenceDTO(7701L, "MES", "PQC_RELEASE", "MES_BATCH_RECORD", subject, version, 3001L,
                 "PQC_RELEASE", "PQC生产放行", reason, LocalDateTime.of(2026, 9, 18, 21, 22, 52),
                 "SERVER_CLOCK:2026-09-18T21:22:52", "SESSION_PLUS_PASSWORD", "content", "evidence", "SHA-256", "v1", "p1", "VALID",
-                null, null, null, null, content, null, null, null, "PQC组长", "Asia/Shanghai");
+                null, null, null, null, content, null, null, null, "PQC组长", "Asia/Shanghai", null, "V1");
     }
     static ElectronicSignatureVerificationDTO pqcVerification(ElectronicSignatureEvidenceDTO evidence, String overall, String digest, String time, String audit) {
         return new ElectronicSignatureVerificationDTO(evidence.id(), overall, evidence.contentHash(), evidence.contentHash(),
@@ -607,7 +608,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
-    void completedDetailAcceptsFrozenRouteOutputAsInputWithoutInventingPickEvidence() {
+    void completedDetailSeparatesRouteOutputConfigurationFromSameCodeFormalIssues() {
         when(activeOrderMapper.selectById(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
                 .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build());
         when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
@@ -641,8 +642,23 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals(List.of(), material.getBatchCodes());
         assertNull(material.getActualQuantity());
         assertNull(material.getSourceSnapshotHash());
+        assertNull(material.getSourceMatchWarning());
+        assertEquals(List.of("粗洗"), material.getRouteOutputProcessNames());
         assertEquals("MAT-A", detail.getInputMaterialUsages().get(0).getMaterialCode());
         assertEquals(List.of("LOT-A", "LOT-B"), detail.getInputMaterialUsages().get(0).getBatchCodes());
+
+        backfill.setPayloadJson(JsonUtils.toJsonString(java.util.Map.of(
+                "type", "BATCH_RECORD", "status", "SUCCESS", "sourceSnapshotHash", "completion-hash",
+                "formalSourceSnapshot", seed.replace("\"MAT-A\"", "\"A006.011.2003\""))));
+        var sameCodeDetail = service.getDetail(3001L, 8101L);
+        var sameCodeInput = sameCodeDetail.getProcesses().get(1).getInputMaterials().get(0);
+        assertEquals(List.of("粗洗"), sameCodeInput.getRouteOutputProcessNames());
+        assertEquals(List.of("LOT-A", "LOT-B"), sameCodeInput.getBatchCodes());
+        assertEquals(List.of(31L, 32L), sameCodeInput.getSourcePickListItemIds());
+        assertEquals(new BigDecimal("9"), sameCodeInput.getActualQuantity());
+        assertNull(sameCodeInput.getSourceMatchWarning());
+        var view = MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(sameCodeDetail);
+        assertEquals(List.of("粗洗"), view.getProcesses().get(1).getInputMaterials().get(0).getRouteOutputProcessNames());
     }
 
     @Test
@@ -825,6 +841,35 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
+    void archivedDetailUsesCommonPackagingOrderWithoutReassigningSourceEvents() {
+        stubSignatureProjection();
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        var large = signaturePqcTask(4101L, 8869L).setQaProcessId(5102L).setRegulationVersionId(5202L);
+        var small = signaturePqcTask(4102L, 8872L).setQaProcessId(5103L).setRegulationVersionId(5203L);
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(large, small));
+        var original = MesQaInspectionRegulationProcessDO.builder().id(5103L)
+                .regulationVersionId(5203L).processName("美联初包装过程检验规程").sort(1).build();
+        when(qaProcessMapper.selectBatchIds(List.of(5102L, 5103L))).thenReturn(List.of(
+                MesQaInspectionRegulationProcessDO.builder().id(5102L)
+                        .regulationVersionId(5202L).processName("大中包装过程检验规程").sort(1).build(), original));
+        when(detailReadMapper.selectEventPartiesByEventIds(List.of(8869L, 8872L))).thenReturn(List.of(
+                new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8869L).setSubmitterName("中大包装检验员"),
+                new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8872L).setSubmitterName("小包装检验员")));
+
+        var rows = service.getArchivedFormalDetail(8101L).getPqcSubmissions();
+        assertEquals(2, rows.size());
+        assertEquals("小包装", rows.get(0).getQaProcessName());
+        assertEquals(1, rows.get(0).getQaProcessSort());
+        assertEquals(5103L, rows.get(0).getQaProcessId());
+        assertEquals(List.of(8872L), rows.get(0).getSubmittedEventIds());
+        assertEquals("中大包装", rows.get(1).getQaProcessName());
+        assertEquals(2, rows.get(1).getQaProcessSort());
+        assertEquals(List.of(8869L), rows.get(1).getSubmittedEventIds());
+        assertEquals("美联初包装过程检验规程", original.getProcessName());
+    }
+
+    @Test
     void archivedDetailKeepsConfirmedFirstAndPatrolForTheSameQaItem() {
         stubSignatureProjection();
         when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
@@ -909,9 +954,12 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals(1, submissions.size());
         assertEquals(List.of(4101L), submissions.get(0).getPqcTaskIds());
         assertEquals(List.of(8869L), submissions.get(0).getSubmittedEventIds());
+        var review = submissions.get(0).getReviewerSignatures().get(0);
+        assertEquals(28869L, review.getSignatureId());
+        assertEquals("FORM_REVIEW", review.getRole());
         org.mockito.Mockito.verify(eventMapper).selectBatchIds(List.of(8869L));
-        org.mockito.Mockito.verify(eventRevisionMapper).selectListByEventId(8869L);
-        org.mockito.Mockito.verify(eventRevisionMapper, org.mockito.Mockito.never()).selectListByEventId(8872L);
+        org.mockito.Mockito.verify(eventRevisionMapper).selectList(any(cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX.class));
+        org.mockito.Mockito.verify(eventRevisionMapper, org.mockito.Mockito.never()).selectListByEventId(anyLong());
         org.mockito.Mockito.verify(submissionSignatureIdentityReader).read(18869L, 8869L, 8101L, "PQC_SUBMIT");
         org.mockito.Mockito.verify(submissionSignatureIdentityReader, org.mockito.Mockito.never())
                 .read(18872L, 8872L, 8101L, "PQC_SUBMIT");
@@ -1003,9 +1051,13 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         when(detailReadMapper.selectRejectedProductionTrace(1L, 8101L, 9001L, 9201L)).thenReturn(List.of(event));
         var rejected = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO()
                 .setId(7001L).setEventId(7001L).setLeaderType("PRODUCTION").setLeaderUserId(3002L)
-                .setReviewSignatureId(26001L).setReviewStatus("REJECTED").setReviewedAt(submitted.plusMinutes(1))
+                .setReviewSignatureId(26001L).setReviewSignatureUserId(3002L).setReviewStatus("REJECTED").setReviewedAt(submitted.plusMinutes(1))
                 .setReviewRemark("补记弹簧损耗");
         rejected.setTenantId(1L);
+        when(businessReviewMapper.selectById(7001L)).thenReturn(rejected);
+        var rejectedSignature = MesRejectedReviewActorNamesTest.evidence(26001L, 7001L, 3002L, "驳回复核组长", true);
+        when(signatureQueryService.getById(26001L)).thenReturn(rejectedSignature);
+        when(signatureQueryService.verifyEvidence(26001L)).thenReturn(MesRejectedReviewActorNamesTest.verification(rejectedSignature));
         var accepted = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO()
                 .setId(7002L).setEventId(7001L).setLeaderType("PRODUCTION").setLeaderUserId(3003L)
                 .setReviewSignatureId(27001L).setReviewStatus("APPROVED").setReviewedAt(submitted.plusMinutes(3));
@@ -1015,9 +1067,11 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
             var change = MesProProcessPoolEventRevisionDO.builder().id(7001L).eventId(7001L)
                     .workOrderId(9001L).routeId(9201L).routeProcessId(5001L).processId(6001L)
                     .beforePayload(initial).afterPayload(changed).revisionStatus("EFFECTIVE").changeReason("补正损耗")
-                    .modifiedByUserId(3004L).revisionSignatureUserId(3001L).serverRevisionTime(submitted.plusMinutes(2)).build();
+                    .modifiedByUserId(3004L).revisionSignatureUserId(3004L).serverRevisionTime(submitted.plusMinutes(2)).build();
             change.setTenantId(1L);
             when(eventRevisionMapper.selectListByEventId(7001L)).thenReturn(List.of(change));
+            when(correctionSignatureEvidenceReader.read(event, change)).thenReturn(
+                    new MesCorrectionSignatureEvidenceReader.Verified(null, null, "原补正操作人", List.of()));
         }
         var process = approved ? row(9101L, 5001L, 6001L, "粗洗", "100", 7001L, "17", "甲", "组长", submitted.toString())
                 .setOriginalPayloadJson(changed).setReviewerSignatureId(27001L).setReviewStatus("APPROVED")
@@ -1040,10 +1094,12 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals("补记弹簧损耗", rejection.getReviewOpinion());
         assertEquals(submitted.plusMinutes(1), rejection.getOccurredAt());
         assertEquals(3002L, rejection.getActorUserId());
+        assertEquals("驳回复核组长", rejection.getActorName());
         if (corrected) {
             var correction = facts.get(facts.size() - 3);
             assertEquals("补正生产记录：粗洗（产出 17，损耗 1）", correction.getOperationName());
             assertEquals(3004L, correction.getActorUserId());
+            assertEquals("原补正操作人", correction.getActorName());
             assertEquals("补正损耗", correction.getReviewOpinion());
         }
         if (approved) {
@@ -1343,6 +1399,8 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     @Mock
     private MesProProcessPoolEventRevisionMapper eventRevisionMapper;
     @Mock
+    private MesCorrectionSignatureEvidenceReader correctionSignatureEvidenceReader;
+    @Mock
     private ElectronicSignatureQueryService signatureQueryService;
     @Mock
     private AdminUserService adminUserService;
@@ -1458,6 +1516,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "marketReleaseAccess", marketReleaseAccess);
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "businessReviewMapper", businessReviewMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "correctionSignatureEvidenceReader", correctionSignatureEvidenceReader);
         // These detail tests exercise the real business identity projection. Supply
         // its independently read event/review records as well as the existing row DTOs.
         lenient().when(eventMapper.selectById(anyLong())).thenAnswer(invocation -> {
@@ -1543,7 +1602,9 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         when(activeOrderMapper.selectById(8101L)).thenReturn(active);
         when(activeOrderMapper.selectByIdIgnoreDeleted(8101L)).thenReturn(active);
         when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
-                row(9101L,5001L,6001L,"粗洗","100",7003L,"1","模拟组长",null,"2026-08-13T08:10:00")));
+                row(9101L,5001L,6001L,"粗洗","100",7003L,"1","模拟组长","模拟复核人","2026-08-13T08:10:00")
+                        .setReviewerSignatureId(27003L).setReviewerSimulated(true)
+                        .setReviewerSignedAt(LocalDateTime.parse("2026-08-13T08:12:00"))));
         when(submissionSignatureIdentityReader.read(17003L,7003L,8101L,"PRODUCTION_SUBMIT"))
                 .thenReturn(new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignerName("模拟组长（模拟）")
                         .setRole("SIMULATION_SESSION").setSignedAt(LocalDateTime.parse("2026-08-13T08:10:00")));
@@ -1551,6 +1612,11 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
             var signature=detail.getProcesses().get(0).getSubmissions().get(0).getSubmitterSignature();
             assertEquals("模拟组长（模拟）",signature.getSignerName());
             assertEquals("SIMULATION_SESSION",signature.getRole());assertNull(signature.getSignatureId());
+            var review = detail.getProcesses().get(0).getSubmissions().get(0).getReviewerSignature();
+            assertEquals("模拟复核人（模拟）", review.getSignerName());
+            assertEquals("SIMULATION_SESSION", review.getRole());
+            assertEquals(LocalDateTime.parse("2026-08-13T08:12:00"), review.getSignedAt());
+            assertNull(review.getSignatureId());
         }
     }
 
@@ -1824,12 +1890,15 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                                 {"pqcItemDetails":[{"itemCode":"WIDTH","itemName":"宽度","inspectionMethod":"卡尺","standardText":"10-15","sampleValues":["15.5"],"judgement":"FAIL","selectedEquipmentName":"游标卡尺","selectedEquipmentNumber":"EQ-NEW"}]}
                                 """)
                         .build()));
-        when(eventRevisionMapper.selectListByEventId(7101L)).thenReturn(List.of(
+        when(eventRevisionMapper.selectList(any(cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX.class))).thenReturn(List.of(
                 MesProProcessPoolEventRevisionDO.builder()
                         .id(9001L)
                         .eventId(7101L)
                         .beforePayload("""
                                 {"actualInspectionQuantity":13,"scrapQuantity":1,"pqcItemDetails":[{"itemCode":"WIDTH","itemName":"宽度","inspectionMethod":"卡尺","standardText":"10-15","sampleValues":["12.3"],"judgement":"PASS","selectedEquipmentName":"游标卡尺","selectedEquipmentNumber":"EQ-OLD"}]}
+                                """)
+                        .afterPayload("""
+                                {"pqcItemDetails":[{"itemCode":"WIDTH","itemName":"宽度","inspectionMethod":"卡尺","standardText":"10-15","sampleValues":["15.5"],"judgement":"FAIL","selectedEquipmentName":"游标卡尺","selectedEquipmentNumber":"EQ-NEW"}]}
                                 """)
                         .serverRevisionTime(LocalDateTime.parse("2026-08-13T10:00:00"))
                         .revisionStatus(MesProProcessPoolEventRevisionDO.STATUS_EFFECTIVE)
@@ -1986,7 +2055,9 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                         .setEventId(7101L)
                         .setProductionEventId(7001L)
                         .setSubmitterName("PQC管理员")
-                        .setReviewerName("PQC管理员"),
+                        .setReviewerName("PQC管理员")
+                        .setReviewerSimulated(true).setReviewerSignatureId(27101L)
+                        .setReviewerSignedAt(LocalDateTime.parse("2026-08-13T08:14:00")),
                 new MesTeamLeaderActiveOrderEventPartyReadDO()
                         .setEventId(7102L)
                         .setProductionEventId(7002L)
@@ -2027,6 +2098,12 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals("", submission.getQaItemCode());
         assertEquals("WIDTH", submission.getProcessInspectionItems().get(0).getItemCode());
         assertEquals(List.of(7101L), submission.getSubmittedEventIds());
+        assertEquals(1, submission.getReviewerSignatures().size());
+        var review = submission.getReviewerSignatures().get(0);
+        assertEquals("PQC管理员（模拟）", review.getSignerName());
+        assertEquals("SIMULATION_SESSION", review.getRole());
+        assertEquals(LocalDateTime.parse("2026-08-13T08:14:00"), review.getSignedAt());
+        assertNull(review.getSignatureId());
         assertEquals(1, submission.getProcessInspectionItems().size());
     }
 
@@ -2804,7 +2881,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                 s.contentHash(),s.evidenceHash(),s.algorithm(),s.keyVersion(),s.policyVersion(),s.verificationStatus(),
                 s.processInstanceId(),s.taskId(),s.nodeCode(),s.nodeOrder(),canonical,s.beforeContentJson(),s.afterContentJson(),
                 s.fieldDiffJson(),JSON.parseObject(canonical).containsKey("signatureIdentity")
-                        ? JSON.parseObject(canonical).getJSONObject("signatureIdentity").getString("displayName") : null,s.timeZone());
+                        ? JSON.parseObject(canonical).getJSONObject("signatureIdentity").getString("displayName") : null,s.timeZone(), s.businessOccurredAt(), s.evidenceFormatVersion());
     }
 
     private MesProcessPoolActiveOrderDO reworkFixture() {

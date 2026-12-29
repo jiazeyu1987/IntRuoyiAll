@@ -158,7 +158,6 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         if (signaturePassword == null || signaturePassword.isBlank()) {
             throw new IllegalArgumentException("APPROVAL_SIGNATURE_PASSWORD_REQUIRED");
         }
-        signaturePassword = signaturePassword.trim();
         boolean globalView = hasApprovalAdminRole(loginUserId);
         ApprovalTaskProvider provider = providerRegistry.requireProvider(command.getModuleCode());
         assertProviderVisible(provider, loginUserId);

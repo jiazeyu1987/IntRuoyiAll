@@ -79,6 +79,47 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public CandidateProductSaveReceipt saveCandidateRouteProduct(MesProRouteProductSaveReqVO reqVO,
+                                                                 String expectedRouteSnapshotSha256) {
+        return saveCandidateProductWithReceipt(reqVO.getRouteId(), reqVO.getRouteVersionId(),
+                expectedRouteSnapshotSha256, () -> createRouteProduct(reqVO));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public CandidateProductSaveReceipt copyCandidateRouteProductWithReceipt(Long routeId, Long routeVersionId,
+            Long sourceItemId, Long targetItemId, String expectedRouteSnapshotSha256) {
+        return saveCandidateProductWithReceipt(routeId, routeVersionId, expectedRouteSnapshotSha256,
+                () -> copyCandidateRouteProduct(routeId, routeVersionId, sourceItemId, targetItemId));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public CandidateProductSaveReceipt unbindRouteProductWithReceipt(Long routeId, Long itemId, Long routeVersionId,
+                                                                    String expectedRouteSnapshotSha256) {
+        return saveCandidateProductWithReceipt(routeId, routeVersionId, expectedRouteSnapshotSha256,
+                () -> unbindRouteProduct(routeId, itemId));
+    }
+
+    private CandidateProductSaveReceipt saveCandidateProductWithReceipt(Long routeId, Long routeVersionId,
+            String expectedRouteSnapshotSha256, Runnable save) {
+        if (routeVersionId == null || StrUtil.isBlank(expectedRouteSnapshotSha256)) {
+            throw exception(PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED, routeVersionId);
+        }
+        // 与候选快照写入共用目录锁。校验、产品变更和回执读取之间不能插入他人保存。
+        craftService.lockCatalog();
+        MesProRouteVersionDO before = requireDraftCandidateVersion(routeVersionId, routeId);
+        if (!Objects.equals(expectedRouteSnapshotSha256, before.getRouteSnapshotSha256())) {
+            throw exception(PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT, routeVersionId);
+        }
+        save.run();
+        MesProRouteVersionDO after = requireDraftCandidateVersion(routeVersionId, routeId);
+        return new CandidateProductSaveReceipt(routeVersionId, expectedRouteSnapshotSha256,
+                after.getRouteSnapshotSha256());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Long createRouteProduct(MesProRouteProductSaveReqVO createReqVO) {
         MesProRouteVersionDO candidateVersion = requireDraftCandidateVersion(
                 createReqVO.getRouteVersionId(), createReqVO.getRouteId());

@@ -30,102 +30,155 @@ export function useInterruptedSubmission(
   const visit = getVisitTenantId()
   const session = getAuthSessionId()
   const scope = () => JSON.stringify([tenant, visit, user.user.id, page, ...record()])
+  const marker = (owner: string) => 'dcc:interrupted:' + owner
+  const pendingFor = (owner: string) => window.sessionStorage.getItem(marker(owner))
   let pending: string | undefined
+  let sending = false
+  let disposed = false
+  let timer: number | undefined
+  type State = 'IDLE' | 'UPLOADING' | 'UNKNOWN' | 'SUCCESS' | 'FAILED'
+  const state = ref<State>('IDLE')
   const uncertain = ref(false)
   const checking = ref(false)
-  const current = () => session && session === getAuthSessionId() && user.user.id && active()
+  const current = () => !disposed && session && session === getAuthSessionId() && user.user.id && active()
   const save = () => {
     if (active() && user.user.id && session && (!getAuthSessionId() || session === getAuthSessionId())) {
       retain(scope(), collect(), pending)
     }
   }
   onMounted(() => window.addEventListener('session-interrupted', save))
-  onBeforeUnmount(() => window.removeEventListener('session-interrupted', save))
+  onBeforeUnmount(() => {
+    disposed = true
+    window.clearTimeout(timer)
+    window.removeEventListener('session-interrupted', save)
+  })
 
-  const check = async (id: string) => {
-    const receipt = await request.get<string | null>({
-      url: '/dcc/registration-certificates/uploads/receipt', params: { key: id }
-    })
-    if (receipt != null && !/^[1-9]\d*$/.test(receipt)) throw new Error('上传回执格式异常')
-    return receipt
+  // Store only the random submission number. Inputs and files remain in memory.
+  // Expiring a draft must never turn an unconfirmed write into permission to resend.
+  function schedule(owner: string, id: string, delay: number) {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      if (current() && scope() === owner && pending === id && !sending) void verify()
+    }, delay)
   }
 
+  function clear(owner: string, id: string) {
+    if (pendingFor(owner) === id) window.sessionStorage.removeItem(marker(owner))
+    if (drafts.get(owner)?.pending === id) drafts.delete(owner)
+    if (pending !== id) return
+    window.clearTimeout(timer)
+    pending = undefined
+    uncertain.value = false
+  }
+
+  const base = '/dcc/registration-certificates/uploads'
+  const retryMessage = '服务端确认本次上传未成功，请核对后重新提交'
+  const unknownMessage = '上传结果仍待确认，请稍后核实，勿重复上传'
+
   async function verify() {
-    if (!pending) return
+    if (!pending || checking.value || !current() || sessionExit.pending) return
     const id = pending
     const owner = scope()
-    if (checking.value) return
+    if (pendingFor(owner) !== id) return
     checking.value = true
     try {
-      const receipt = await check(id)
+      const [attempt, businessKey] = id.split(':')
+      const result = await request.post<{ state: string; requestId?: string }>({
+        url: base + '/receipt', params: { key: businessKey, attempt }, ignoreErrorMessage: true
+      })
       if (!current() || owner !== scope() || pending !== id) return
-      if (receipt) {
-        drafts.delete(owner)
-        pending = undefined
-        uncertain.value = false
-        ElMessage.success('服务端已收到申请 ' + receipt + '，无需重复上传')
+      if (result?.state === 'UPLOADING') {
+        state.value = 'UPLOADING'
+        schedule(owner, id, 5000)
+        return
+      }
+      if (result?.state === 'FAILED' && result.requestId == null) {
+        state.value = 'FAILED'
+        clear(owner, id)
+        if (!sending) ElMessage.warning(retryMessage)
+        return
+      }
+      if (result?.state !== 'SUCCESS' || typeof result.requestId !== 'string' ||
+          !/^[1-9]\d*$/.test(result.requestId)) throw new Error('上传回执格式异常')
+      state.value = 'SUCCESS'
+      clear(owner, id)
+      if (!sending) {
+        ElMessage.success('服务端已收到申请 ' + result.requestId + '，无需重复上传')
         onConfirmed()
-      } else {
-        ElMessage.warning('暂未查到上传回执，结果仍待确认。请稍后再次核实，勿重复上传')
       }
     } catch (error) {
-      if (current() && !sessionExit.pending) {
-        ElMessage.error('暂时无法核实上传结果，请稍后再查。' + (error instanceof Error ? error.message : String(error)))
+      if (state.value === 'SUCCESS') throw error
+      if (pending !== id || !current() || owner !== scope()) return
+      state.value = 'UNKNOWN'
+      if (!sending && !sessionExit.pending) {
+        ElMessage.error(unknownMessage + '。' + (error instanceof Error ? error.message : String(error)))
       }
     } finally {
       checking.value = false
     }
   }
 
-  async function send(action: (id: string) => Promise<unknown>) {
-    if (pending) throw new Error('上次上传结果待确认，请先核实')
+  async function send(action: (id: string, attempt: string) => Promise<unknown>) {
     if (!current() || sessionExit.pending) throw new Error('登录状态已变化，请重新登录后核对')
     const owner = scope()
-    const id = key.get()
-    pending = id
+    if (sending || pending || pendingFor(owner)) throw new Error(unknownMessage)
+    sending = true
     try {
-      await action(id)
-    } catch (error) {
-      const failure = error as { code?: string | number; response?: { status: number } }
-      const code = failure.response?.status ?? failure.code
-      if (code === 'SESSION_EXPIRED' || (typeof code === 'number' && code !== 408 && (code < 500 || code >= 600))) {
-        pending = undefined
-        throw error
+      const businessKey = key.get()
+      const attempt = await request.post<string>({ url: base + '/attempt', params: { key: businessKey } })
+      const id = attempt + ':' + businessKey
+      if (!/^DCC-UP2-[0-9a-f-]{36}$/.test(attempt)) throw new Error('获取上传编号失败')
+      if (!current() || sessionExit.pending || owner !== scope() || pendingFor(owner)) {
+        throw new Error('申请页面或登录状态已变化，请重新核对')
       }
-      if (!current() || owner !== scope()) throw error
-      uncertain.value = true
-      save()
-      if (sessionExit.pending) throw new Error('上传结果待核实，请重新登录后打开原申请')
-      let receipt
+      window.sessionStorage.setItem(marker(owner), id)
+      pending = id
+      state.value = 'UPLOADING'
       try {
-        receipt = await check(id)
-      } catch (cause) {
-        throw new Error('暂时无法核实上传结果，请稍后核实，勿重复上传。' +
-          (cause instanceof Error ? cause.message : String(cause)))
+        await action(businessKey, attempt)
+      } catch (error) {
+        if (!current() || owner !== scope() || pending !== id) throw error
+        uncertain.value = true
+        state.value = 'UNKNOWN'
+        save()
+        schedule(owner, id, 30 * 60_000)
+        await verify()
+        const outcome = state.value as State
+        if (outcome === 'FAILED') {
+          const code = (error as { code?: number }).code
+          if (typeof code === 'number' && code !== 408 && (code < 500 || code >= 600)) throw error
+          throw new Error(retryMessage)
+        }
+        if (outcome === 'UPLOADING') throw new Error('正在上传，请等待服务端确认')
+        if (outcome !== 'SUCCESS') throw new Error(unknownMessage)
       }
-      if (!receipt) throw new Error('上传结果待确认，请稍后核实，勿重复上传')
+      if (!current() || owner !== scope()) throw new Error('申请已提交，请返回原账号核对')
+      state.value = 'SUCCESS'
+      clear(owner, id)
+    } finally {
+      sending = false
     }
-    if (drafts.get(owner)?.pending === id) drafts.delete(owner)
-    pending = undefined
-    uncertain.value = false
-    if (!current() || owner !== scope()) throw new Error('申请已提交，请返回原账号核对')
   }
 
-  async function restore(apply: (value: any) => void) {
-    pending = undefined
-    uncertain.value = false
+  async function restore(apply: (value: any) => void | Promise<void>) {
+    if (!current()) return
     const owner = scope()
+    window.clearTimeout(timer)
+    pending = pendingFor(owner) ?? undefined
+    uncertain.value = !!pending
+    state.value = pending ? 'UNKNOWN' : 'IDLE'
     const draft = drafts.get(owner)
-    if (!draft || !current()) return
     drafts.delete(owner)
-    if (draft.expires <= Date.now()) return
-    pending = draft.pending
-    apply(draft.data)
-    if (pending) {
-      uncertain.value = true
-      drafts.set(owner, draft)
+    if (draft && draft.expires > Date.now() && draft.pending === pending) {
+      await apply(draft.data)
+      if (!current() || owner !== scope()) return
+      if (!pending) ElMessage.info('已恢复本页未提交的内容，请核对后再提交')
+      else drafts.set(owner, draft)
+    }
+    if (pending && owner === scope()) {
+      schedule(owner, pending, 30 * 60_000)
       await verify()
-    } else ElMessage.info('已恢复本页未提交的内容，请核对后再提交')
+    }
   }
-  return { send, restore, uncertain, checking, verify }
+  return { send, restore, uncertain, checking, verify, state }
 }

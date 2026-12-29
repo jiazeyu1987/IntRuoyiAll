@@ -97,6 +97,8 @@ function timeline(file) {
     getSignatureActionLabel: labels.getDccSignatureTaskActionLabel,
     getSignatureMeaningLabel: labels.getDccSignatureMeaningLabel,
     getDccSignatureOpinionLabel: labels.getDccSignatureOpinionLabel,
+    signatureTimeLines: module('src/views/signature-governance/components/signatureRecordEvidence.ts',
+      () => { throw Error('Unexpected time helper import') }).signatureTimeLines,
     getSignatureActorSummary: () => '甲'
   }
   vm.runInNewContext(
@@ -149,7 +151,8 @@ test('stamped copy is controlled, and timeline opinions never mix machine eviden
     signatureSummaries: [
       {
         id: 3,
-        signedAt: '2026-10-06',
+        signedAt: '2026-10-06T08:00:00',
+        businessOccurredAt: '2026-10-05T16:00:00',
         taskActionResult: 'ASSIGNED',
         meaningCode: 'MATRIX_REVIEW_ASSIGN',
         comment: raw
@@ -158,6 +161,7 @@ test('stamped copy is controlled, and timeline opinions never mix machine eviden
   })
   assert.equal(items.find((item) => item.key === 'file-stamped').categoryLabel, '受控')
   const description = items.find((item) => item.key === 'signature-3').description
+  assert.match(description, /实际完成时间（北京时间） 2026-10-05 16:00:00/)
   assert.equal(description.includes('指派载荷'), false)
   assert.equal(description.includes('MATRIX_REVIEW_ASSIGN'), false)
   assert.equal(raw.includes('指派载荷'), true)

@@ -16,6 +16,7 @@ function harness() {
     selectedReviewReadOnly: ref(false), selectedReview: ref({ id: 109 }), reviewContextGeneration: 1,
     materialUploadsPending: ref(0), materialSelectionError: ref(''), reviewValidationRequested: ref(false),
     disposeForm: reactive({ reviewMaterialUrls: [], reviewOpinion: '', signaturePassword: '' }),
+    disposeFields: { capture: () => ({ signatureBusinessOccurredAt: '2026-12-23T23:59:58' }) },
     errorText: ref(''),
     resolveErrorMessage: error => error.message,
     approvalInvalidation: { captureHandoffSourceSuccess: () => ({ session: { key: 'test' } }), syncSession: () => ({ key: 'test' }), isCurrent: () => true },
@@ -51,6 +52,7 @@ test('each disposition submits without attachments when opinion and signature ar
     await h.context.dispose(disposition)
     assert.equal(h.writes.length, 1)
     assert.equal(h.writes[0].disposition, disposition)
+    assert.equal(h.writes[0].signatureBusinessOccurredAt, '2026-12-23T23:59:58')
     assert.equal(h.writes[0].reviewMaterialUrl, '')
     assert.equal(h.writes[0].reviewMaterials.length, 0)
     assert.equal(h.context.errors.value.materials, '')

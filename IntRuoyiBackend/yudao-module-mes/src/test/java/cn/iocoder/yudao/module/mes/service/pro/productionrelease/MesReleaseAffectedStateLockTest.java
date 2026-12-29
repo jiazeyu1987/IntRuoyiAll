@@ -2,7 +2,10 @@ package cn.iocoder.yudao.module.mes.service.pro.productionrelease;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -13,21 +16,27 @@ import java.sql.ParameterMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLTransactionRollbackException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 class MesReleaseAffectedStateLockTest {
+    private final Connection connection = mock(Connection.class);
+    private final PreparedStatement statement = mock(PreparedStatement.class);
+    private MesReleaseAffectedStateCollector collector;
+    private TransactionTemplate tx;
+
     @AfterEach void clearTenant() {
         TenantContextHolder.clear();
     }
 
-    @Test void onlyWorkOrderSnapshotsLockProductionTasks() throws SQLException {
+    @BeforeEach void setUp() throws SQLException {
         TenantContextHolder.setTenantId(71L);
         var source = mock(DataSource.class);
-        var connection = mock(Connection.class);
-        var statement = mock(PreparedStatement.class);
         var metadata = mock(DatabaseMetaData.class);
         when(source.getConnection()).thenReturn(connection);
         when(connection.getMetaData()).thenReturn(metadata);
@@ -36,8 +45,48 @@ class MesReleaseAffectedStateLockTest {
         when(statement.getConnection()).thenReturn(connection);
         when(statement.getParameterMetaData()).thenReturn(mock(ParameterMetaData.class));
         when(statement.executeQuery()).thenReturn(mock(ResultSet.class));
-        var collector = new MesReleaseAffectedStateCollector(source);
-        var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+        collector = new MesReleaseAffectedStateCollector(source);
+        tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+    }
+
+    @Test void marketReleaseLocksOnlyIndividualTaskScopesInFixedOrder() throws SQLException {
+        tx.executeWithoutResult(status -> collector.capture(94L, 433L, 101L, 1201479L, false));
+
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(connection, atLeastOnce()).prepareStatement(sql.capture());
+        var taskLocks = sql.getAllValues().stream()
+                .filter(query -> query.contains(" FROM mes_pro_edhr_work_task "))
+                .map(query -> query.substring(query.indexOf(" WHERE "))).toList();
+        String scope = " WHERE tenant_id = ? AND deleted = FALSE AND ";
+        assertEquals(List.of(
+                scope + "batch_execution_id = ? ORDER BY id FOR UPDATE",
+                scope + "business_scope_type = 'RELEASE_APPLICATION' AND business_scope_id = ? ORDER BY id FOR UPDATE",
+                scope + "business_scope_type = 'RELEASE_TRANSACTION' AND business_scope_id = ? ORDER BY id FOR UPDATE"
+        ), taskLocks);
+    }
+
+    @Test void priorToBatchCreationNoWorkTaskRangesAreLocked() throws SQLException {
+        var before = tx.execute(status -> collector.capture(null, null, null, null, true));
+        assertEquals(List.of(), before.get("workTasks"));
+        verify(connection, never()).prepareStatement(contains(" FROM mes_pro_edhr_work_task "));
+    }
+
+    @Test void taskLockFailureRollsBackWithoutRetryOrPartialAudit() throws SQLException {
+        var failedLock = mock(PreparedStatement.class);
+        when(connection.prepareStatement(contains(" FROM mes_pro_edhr_work_task "))).thenReturn(failedLock);
+        var deadlock = new SQLTransactionRollbackException("Deadlock", "40001", 1213);
+        when(failedLock.executeQuery()).thenThrow(deadlock);
+
+        var error = assertThrows(DataAccessException.class, () ->
+                tx.executeWithoutResult(status -> collector.capture(94L, 433L, 101L, 1201479L, false)));
+        assertSame(deadlock, error.getRootCause());
+        verify(failedLock).executeQuery();
+        verify(connection).rollback();
+        verify(connection, never()).commit();
+        verify(connection, never()).prepareStatement(contains(" FROM mes_pro_work_order "));
+    }
+
+    @Test void onlyWorkOrderSnapshotsLockProductionTasks() throws SQLException {
 
         var pqc = tx.execute(status -> collector.capture(94L, 94L, null, null, false));
         assertEquals(List.of(), pqc.get("workOrders"));

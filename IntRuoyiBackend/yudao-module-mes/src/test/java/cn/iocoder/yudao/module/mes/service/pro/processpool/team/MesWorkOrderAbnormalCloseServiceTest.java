@@ -97,7 +97,7 @@ class MesWorkOrderAbnormalCloseServiceTest {
             assertEquals(cmd.expectedSubjectVersion(), actual.subjectVersion());
             assertTrue(actual.canonicalContentJson().contains("已核对演练记录"));
             assertFalse(actual.canonicalContentJson().contains(cmd.credential()));
-            return new ElectronicSignatureResult(72L, "VALID", now, null, actual.subjectVersion(), null, null, null, null);
+            return new ElectronicSignatureResult(72L, "VALID", now, null, null, actual.subjectVersion(), null, null, null, null);
         });
     }
 

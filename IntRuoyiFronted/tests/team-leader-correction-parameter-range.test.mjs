@@ -9,11 +9,12 @@ import { renderToString } from 'vue/server-renderer'
 import ts from 'typescript'
 
 const require = createRequire(import.meta.url)
+const { requireDisplay } = require('./helpers/decimalDisplay.cjs')
 const filename = 'CorrectionParameterInput.vue'
 const source = readFileSync(new URL('../src/views/mes/pro/processpool/' + filename, import.meta.url), 'utf8')
 const { descriptor } = parse(source, { filename })
 const script = compileScript(descriptor, { id: 'correction', inlineTemplate: true }).content
-const context = { require, exports: {} }
+const context = { require: requireDisplay, exports: {} }
 runInNewContext(ts.transpileModule(script, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020
 } }).outputText, context)

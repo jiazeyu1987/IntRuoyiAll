@@ -105,7 +105,7 @@ class DccG02ControlledSignatureTimeTransactionTest {
 
     @Test void tamperedOriginalSignedTimeFailsRealHmacAndCannotControl() {
         f.confirmCommitted(); f.artifacts();
-        f.jdbc.update("UPDATE dcc_controlled_file_signature SET signed_at=? WHERE id=?", f.signedAt.plusSeconds(1), f.confirmSignatureId);
+        f.jdbc.update("UPDATE dcc_file_signature_fact SET signed_at=? WHERE id=?", f.signedAt.plusSeconds(1), f.confirmSignatureId);
         f.jdbc.update("UPDATE dcc_controlled_file SET delayed_effective_confirmed_at=? WHERE id=20", f.signedAt.plusSeconds(1));
         var verify = f.verifier.verifySignatureEvidence(f.confirmSignatureId);
         assertEquals("INVALID", verify.getVerificationStatus());
@@ -127,7 +127,7 @@ class DccG02ControlledSignatureTimeTransactionTest {
 
     @Test void changedSelectedTimeFailsActualHmacWithoutRewritingTheOriginalSignature() {
         f.confirmCommitted();f.artifacts();
-        f.jdbc.update("UPDATE dcc_controlled_file_signature SET selected_effective_time=? WHERE id=?",f.selected.plusHours(1),f.confirmSignatureId);
+        f.jdbc.update("UPDATE dcc_file_signature_fact SET selected_effective_time=? WHERE id=?",f.selected.plusHours(1),f.confirmSignatureId);
         f.jdbc.update("UPDATE dcc_controlled_file SET delayed_effective_time=? WHERE id=20",f.selected.plusHours(1));
         assertEquals("INVALID",f.verifier.verifySignatureEvidence(f.confirmSignatureId).getVerificationStatus());
         var before=f.rows();assertThrows(RuntimeException.class,f::control);assertEquals(before,f.rows());
@@ -179,6 +179,8 @@ class DccG02ControlledSignatureTimeTransactionTest {
         final DccControlledFileLifecycleService lifecycle = new DccControlledFileLifecycleService();
         final DccDelayedEffectiveConfirmationEvidence confirmation = new DccDelayedEffectiveConfirmationEvidence();
         final DccControlledFileSignatureEvidenceServiceImpl signer = new DccControlledFileSignatureEvidenceServiceImpl();
+        final cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService query =
+                mock(cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService.class);
         final DccElectronicSignatureManagementServiceImpl verifier = new DccElectronicSignatureManagementServiceImpl();
         final DccControlledFileSignatureBindingService binding = new DccControlledFileSignatureBindingService();
         final DccDistributionBatchService batches = mock(DccDistributionBatchService.class);
@@ -256,6 +258,7 @@ class DccG02ControlledSignatureTimeTransactionTest {
             wire(binding,"bindingMapper",bindingRows,"signatureMapper",signatures,"fileService",storage);
             wire(signer,"controlledFileMapper",files,"fileService",storage,"signatureEvidenceProperties",properties);
             wire(verifier,"signatureMapper",signatures,"controlledFileMapper",files,"fileService",storage,"signatureEvidenceProperties",properties,"signatureImageService",images,"signatureBindingService",binding);
+            wire(verifier,"signatureQueryService",query);
             byte[] source;
             try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument();var output=new java.io.ByteArrayOutputStream()) {
                 pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());pdf.save(output);source=output.toByteArray();
@@ -349,7 +352,9 @@ class DccG02ControlledSignatureTimeTransactionTest {
             row.setControlledFileId(20L);row.setActorId(88L);row.setTaskId(taskId);row.setActionType(action);row.setMeaningCode(meaning);
             row.setActorUsernameSnapshot(req.getSignerUsername());row.setActorNicknameSnapshot(req.getSignerNickname());row.setActorPostNamesSnapshot(req.getSignerPostNames());row.setActorRoleNamesSnapshot(req.getSignerRoleNames());
             row.setSignaturePurpose(req.getSignaturePurpose());row.setAuthorizationBasis(req.getAuthorizationBasis());row.setAuthenticationMethod("PASSWORD");row.setPasswordVerified(true);row.setSignedAt(req.getSignedAt());row.setComment(reason);
-            signatures.insert(row);var checked=verifier.verifySignatureEvidence(row.getId());assertEquals("VALID",checked.getVerificationStatus(),checked.getVerificationReason());return row;
+            signatures.insert(row);
+            when(query.inspect(row.getId())).thenReturn(DccSignatureInspectionFixture.inspection(row, "VALID"));
+            var checked=verifier.verifySignatureEvidence(row.getId());assertEquals("VALID",checked.getVerificationStatus(),checked.getVerificationReason());return row;
         }
 
         void saveSignedProjection() {
@@ -366,6 +371,7 @@ class DccG02ControlledSignatureTimeTransactionTest {
             row.setActorUsernameSnapshot(req.getSignerUsername());row.setActorNicknameSnapshot(req.getSignerNickname());row.setActorPostNamesSnapshot(req.getSignerPostNames());row.setActorRoleNamesSnapshot(req.getSignerRoleNames());
             row.setSignaturePurpose(req.getSignaturePurpose());row.setAuthorizationBasis(req.getAuthorizationBasis());row.setAuthenticationMethod("PASSWORD");row.setPasswordVerified(true);
             row.setSignedAt(actualSignedAt);row.setSelectedEffectiveTime(selected);row.setAttributeRound(2);row.setComment(req.getReasonText());signatures.insert(row);confirmSignatureId=row.getId();
+            when(query.inspect(row.getId())).thenReturn(DccSignatureInspectionFixture.inspection(row, "VALID"));
             var verified=verifier.verifySignatureEvidence(confirmSignatureId);assertEquals("VALID",verified.getVerificationStatus(),verified.getVerificationReason());
             files.updateById(DccControlledFileDO.builder().id(20L).delayedEffectiveTime(selected).delayedEffectiveSignatureId(confirmSignatureId).delayedEffectiveConfirmedAt(actualSignedAt).delayedEffectiveProcessInstanceId(processId).build());
         }
@@ -378,7 +384,7 @@ class DccG02ControlledSignatureTimeTransactionTest {
         void artifacts(){jdbc.update("UPDATE dcc_controlled_file SET status='READY_TO_PUBLISH',published_file_id=211,stamped_file_id=211 WHERE id=20");binding.bindPublishedCopy(files.selectById(20L),211L,99L,"g02-committed-artifact");}
         void control(){tx.executeWithoutResult(s->{var master=masters.selectByIdForUpdate(3L);var file=files.selectByIdAndTenantForUpdate(1L,20L);lifecycle.completeControl(file,master,99L);});}
         int events(String type){return jdbc.queryForObject("SELECT COUNT(*) FROM dcc_workflow_lifecycle_event WHERE event_type=?",Integer.class,type);}
-        Map<String,List<Map<String,Object>>> rows(){var result=new TreeMap<String,List<Map<String,Object>>>();for(String table:List.of("dcc_controlled_file","dcc_controlled_file_master","dcc_controlled_file_signature","dcc_workflow_lifecycle_event"))result.put(table,jdbc.queryForList("SELECT * FROM "+table+" ORDER BY id"));return result;}
+        Map<String,List<Map<String,Object>>> rows(){var result=new TreeMap<String,List<Map<String,Object>>>();for(String table:List.of("dcc_controlled_file","dcc_controlled_file_master","dcc_file_signature_fact","dcc_workflow_lifecycle_event"))result.put(table,jdbc.queryForList("SELECT * FROM "+table+" ORDER BY id"));return result;}
         void store(Long id,String path,byte[] content){bytes.put(path,content);physicalRows.insert(FileDO.builder().id(id).configId(7L).path(path).url("g02-task://"+path).name("G02.pdf").type("application/pdf").size((long)content.length).build());}
         void table(Class<?> type){var annotation=type.getAnnotation(com.baomidou.mybatisplus.annotation.TableName.class);var columns=new LinkedHashMap<String,String>();
             for(var cls=type;cls!=Object.class;cls=cls.getSuperclass())for(var field:cls.getDeclaredFields()){if(Modifier.isStatic(field.getModifiers()))continue;

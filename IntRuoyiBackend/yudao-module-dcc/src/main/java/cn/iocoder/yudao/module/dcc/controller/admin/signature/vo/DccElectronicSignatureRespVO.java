@@ -10,6 +10,9 @@ import java.time.LocalDateTime;
 public class DccElectronicSignatureRespVO {
     private Boolean canReadDetail;
 
+    @Schema(description = "受控文件记录已不存在，与当前用户能否打开现存文件分别判断")
+    private Boolean controlledFileDeleted;
+
 
     @Schema(description = "签名记录ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Long id;
@@ -195,4 +198,7 @@ public class DccElectronicSignatureRespVO {
 
     @Schema(description = "签名时间", example = "2026-05-16 19:50:00")
     private LocalDateTime signedAt;
+
+    @Schema(description = "实际完成时间（北京时间），签名人可选")
+    private LocalDateTime businessOccurredAt;
 }

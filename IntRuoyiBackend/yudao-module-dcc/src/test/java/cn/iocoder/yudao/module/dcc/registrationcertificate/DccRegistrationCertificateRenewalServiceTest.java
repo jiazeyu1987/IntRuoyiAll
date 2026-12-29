@@ -138,6 +138,10 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
 
     @BeforeEach
     void stubOwnerCompany() {
+        jdbcTemplate.update("""
+                INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
+                VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
+                """);
         lenient().when(enterpriseApi.getEnabledEnterprises(
                         List.of(10L), Set.of(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType())))
                 .thenReturn(List.of(MdmEnterpriseRespDTO.builder()
@@ -485,12 +489,6 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     void approvedChangesBeforeAndDuringRenewalUseActualApprovalDatesIgnoringOldSelection(
             boolean voidOriginal, boolean voidA, boolean voidB) {
         CurrentFixture current = seedCurrentCertificate();
-        if (count("SELECT COUNT(*) FROM mdm_enterprise WHERE tenant_id=1 AND id=10") == 0) {
-            jdbcTemplate.update("""
-                    INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
-                    VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
-                    """);
-        }
         AtomicLong fileIds = new AtomicLong(9100);
         when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
                 .thenAnswer(call -> fileIds.incrementAndGet());
@@ -663,11 +661,6 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     @org.junit.jupiter.params.provider.CsvSource({"2026-07-31,false", "2026-08-01,false", "2026-08-02,false", "2026-08-02,true"})
     void lateStructuredChangeUsesItsApprovalDateAndPreservesOriginalSnapshot(String approvalDate, boolean administratorEdited) {
         CurrentFixture current = prepareRenewalWithFiles(false);
-        jdbcTemplate.update("""
-                INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
-                SELECT 10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0
-                 WHERE NOT EXISTS (SELECT 1 FROM mdm_enterprise WHERE id=10 AND tenant_id=1)
-                """);
         String oldName = snapshotMapper.selectById(current.currentSnapshotId()).getProductName();
         Long requestId = changes.submitChangeForApproval(new DccRegistrationCertificateChangeCommand(
                 1L, 99L, "late-change", "late-change", current.certificateId(), 1, LocalDate.parse(approvalDate),
@@ -1284,12 +1277,6 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     @Test
     void renewalIgnoresHistoricalManualSelectionsWithoutChangingTheirSourceRecords() {
         var current = prepareRenewalWithFiles(false);
-        if (count("SELECT COUNT(*) FROM mdm_enterprise WHERE tenant_id=1 AND id=10") == 0) {
-            jdbcTemplate.update("""
-                    INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
-                    VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
-                    """);
-        }
         Long change = approveProductChange(current, "A");
         Long request = jdbcTemplate.queryForObject("SELECT approval_request_id FROM dcc_registration_certificate_change WHERE id=?", Long.class, change);
         String original = jdbcTemplate.queryForObject("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", String.class, request);

@@ -53,6 +53,8 @@ const modules = getSignatureSettings => ({
 })
 const settle = async () => { await Promise.resolve(); await vue.nextTick() }
 global.window = new EventTarget()
+global.document = new EventTarget()
+document.fullscreenElement = null
 for (const type of ['PASSWORD', 'PIN']) test(`signing input reads ${type} and refreshes after personal settings are saved`, async () => {
   let credentialType = type
   const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue', { modelValue: 'old' }, modules(async () => ({ credentialType })))
@@ -246,4 +248,74 @@ test('两个弹窗互不串用，未挂载、已关闭和输入无效时均不�
   assert.throws(() => signature.capture(), /未打开/)
   assert.equal(batch.signatureBusinessOccurredAt, '2025-12-23T11:30:00')
   b.close()
+})
+
+test('统一签名弹框在提交期间禁止重复确认、取消和关闭，完成后恢复', async () => {
+  let finish
+  let submissions = 0
+  let validations = 0
+  const h = mountScript('src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue', {
+    modelValue: true, signing: true, signature: time.createSignature(),
+    confirmAction() {
+      submissions++
+      return new Promise(resolve => { finish = resolve })
+    }
+  }, { './SignatureCredentialInput.vue': {} })
+  try {
+    h.state.input.value = { validate() { validations++ } }
+    const first = h.state.confirm()
+    assert.equal(h.state.pending.value, true)
+    await h.state.confirm()
+    await settle()
+    h.state.cancel()
+    h.state.beforeClose(() => assert.fail('提交中不能关闭'))
+    h.state.changeVisibility(false)
+    assert.equal(h.props.modelValue, true)
+    assert.equal(submissions, 1)
+    assert.equal(validations, 1)
+    finish()
+    await first
+    assert.equal(h.state.pending.value, false)
+    h.state.cancel()
+    assert.equal(h.props.modelValue, false)
+  } finally { h.close() }
+})
+
+test('统一签名弹框校验失败时阻止提交，切换业务对象会清理凭据与报错', async () => {
+  let submissions = 0
+  const h = mountScript('src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue', {
+    modelValue: true, signing: true, signature: time.createSignature(), contextKey: 1,
+    confirmAction() { submissions++ }
+  }, { './SignatureCredentialInput.vue': {} })
+  try {
+    h.state.input.value = { validate() { throw new Error('实际完成时间不能晚于当前北京时间') } }
+    await h.state.confirm()
+    assert.equal(submissions, 0)
+    assert.match(h.state.error.value, /实际完成时间/)
+    assert.equal(h.state.pending.value, false)
+    h.props.contextKey = 2
+    await settle()
+    assert.equal(h.state.error.value, '')
+    assert.deepEqual(h.emitted.at(-1), { name: 'update:credential', value: '' })
+  } finally { h.close() }
+})
+
+test('签名弹框在全屏面板打开，进入与退出全屏均调整挂载位置并在卸载时移除监听', () => {
+  const panel = {}
+  document.fullscreenElement = panel
+  const h = mountScript('src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue', {
+    modelValue: true, signing: true, signature: time.createSignature(), confirmAction() {}
+  }, { './SignatureCredentialInput.vue': {} })
+  try {
+    assert.equal(h.state.dialogTarget.value, panel)
+    document.fullscreenElement = null
+    document.dispatchEvent(new Event('fullscreenchange'))
+    assert.equal(h.state.dialogTarget.value, 'body')
+    document.fullscreenElement = panel
+    document.dispatchEvent(new Event('fullscreenchange'))
+    assert.equal(h.state.dialogTarget.value, panel)
+  } finally { h.close() }
+  document.fullscreenElement = null
+  document.dispatchEvent(new Event('fullscreenchange'))
+  assert.equal(h.state.dialogTarget.value, panel)
 })

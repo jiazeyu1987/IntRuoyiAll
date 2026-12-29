@@ -21,7 +21,12 @@ assert.equal(normalize(actual), normalize(expected))
 assert.match(actual, /latest_review\.review_status = 'APPROVED' AND latest_review\.leader_type = 'PRODUCTION'/)
 assert.match(actual, /'APPROVED_PRODUCTION_CORRECTION'/)
 assert.equal((detail.match(/<include refid="EffectiveSubmissionReviewStatus"\/> AS reviewStatus/g) || []).length, 2)
-assert.equal((detail.match(/SELECT id, tenant_id, event_id, leader_user_id, leader_type, review_signature_id/g) || []).length, 2)
-assert.equal((detail.match(/review_log.leader_type,/g) || []).length, 2)
+const joins = fragment(detail, 'LatestReviewJoins')
+assert.match(joins, /SELECT id, tenant_id, event_id, leader_user_id, leader_type, review_signature_id/)
+assert.match(joins, /review_log\.leader_type,/)
+for (const id of ['FormalActiveOrderDetailRead', 'selectEventPartiesByEventIds']) {
+  const query = detail.split(' id="' + id + '"')[1]?.split(/<\/(?:sql|select)>/)[0]
+  assert.match(query, /<include refid="LatestReviewJoins"\/>/, id)
+}
 for (const alias of ['ranked_review.', 'review_event.']) assert.ok(!actual.includes(alias))
 console.log('PASS: both detail review projections match Timeline correction, superseded review and handoff facts with complete aliases')

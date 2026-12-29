@@ -163,6 +163,12 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         validateConsistentDeviceMeteringValidity(reqVO.getMaterialDetails());
         var selectedPick = activeOrderSnapshotResolver.lockPickSelection(reqVO.getProcessPoolContext().getActiveOrderId());
         attachInputMaterialEvidence(reqVO, inputMaterials, selectedPick);
+        var raw = reqVO.getRawPayload();
+        var inputLosses = InputMaterialLoss.validate(raw.get("inputLosses"), inputMaterials);
+        var inputLossReasons = InputMaterialLoss.validateReasons(raw.remove("inputLossReasonIds"),
+                !inputLosses.isEmpty(), identityTrace.sessionSnapshot().content().defectReasons());
+        raw.put("inputLosses", inputLosses);
+        raw.put("inputLossReasons", inputLossReasons);
         if (inputMaterials.stream().anyMatch(m -> m.sourceSnapshotHash() != null)) {
             activeOrderSnapshotResolver.markPickReferenced(reqVO.getProcessPoolContext().getActiveOrderId());
         }
@@ -400,6 +406,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         after.put("outputQuantity", eventPayload.getOutputQuantity());
         after.put("lossQuantity", eventPayload.getLossQuantity());
         after.put("materialDetails", rawPayload.get("materialDetails"));
+        after.put("inputLosses", rawPayload.get("inputLosses"));
+        after.put("inputLossReasons", rawPayload.get("inputLossReasons"));
         after.put("devices", eventPayload.getSelectedDevices());
         after.put("parameterReadings", eventPayload.getDeviceParameterReadings());
         after.put("equipmentParameters", eventPayload.getEquipmentParameters());

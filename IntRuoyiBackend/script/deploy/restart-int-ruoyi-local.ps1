@@ -16,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'worktree-port-map.ps1')
 
 $InitialRepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$WorkspaceRoot = (Resolve-Path (Join-Path $InitialRepoRoot '..')).Path
 $EffectiveWorktreeName = if ([string]::IsNullOrWhiteSpace($WorktreeName)) { 'int_main' } else { $WorktreeName }
 if ($RegistrationCertificateDailyAutoRun -and ($EffectiveWorktreeName -ne 'int_main' -or $Component -notin @('backend', 'full'))) {
     throw 'RegistrationCertificateDailyAutoRun is restricted to explicit int_main backend/full startup.'
@@ -45,7 +46,6 @@ $WebsiteScript = 'D:\ProjectPackage\Website\run-website.bat'
 $LocalMysqlContainer = 'int-ruoyi-mysql'
 $LocalMysqlDatabase = 'ruoyi-vue-pro'
 $LocalMysqlUser = 'root'
-$LocalMysqlPassword = '123456'
 $LocalMinioContainer = 'docker-minio-1'
 $LocalDockerRuntimeHost = '127.0.0.2'
 $ProtectedShowroomFileConfigId = 28
@@ -1127,10 +1127,11 @@ function Invoke-LocalMySqlCommand {
     }
     $dockerArguments += @(
         $LocalMysqlContainer,
-        'mysql',
-        "-u$LocalMysqlUser",
-        "-p$LocalMysqlPassword",
-        '--default-character-set=utf8mb4',
+        'sh',
+        '-lc',
+        'user="$1"; shift; MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -u"$user" --default-character-set=utf8mb4 "$@"',
+        'local-mysql',
+        $LocalMysqlUser,
         '-D',
         $LocalMysqlDatabase
     ) + $MySqlArguments
@@ -1141,6 +1142,18 @@ function Invoke-LocalMySqlCommand {
         Fail "Local MySQL command failed: $errorText"
     }
     return $result.StdOut
+}
+
+function Get-LocalMySqlPassword {
+    Require-Command 'docker'
+    Require-RunningContainer $LocalMysqlContainer
+    $result = Invoke-ProcessWithCapture -FilePath 'docker' -Arguments @(
+        'exec', $LocalMysqlContainer, 'sh', '-lc', 'printf %s "$MYSQL_ROOT_PASSWORD"'
+    )
+    if ($result.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($result.StdOut)) {
+        Fail 'Unable to read the local MySQL credential from its container environment'
+    }
+    return $result.StdOut.Trim()
 }
 
 function Test-LocalTableExists([string]$TableName) {
@@ -1708,10 +1721,12 @@ function Start-Backend {
     Assert-LocalDockerRuntimePortRoute -Name 'Redis' -Port 26379
     $backendLogDir = Join-Path $RuntimeDir 'logs'
     $backendLogFile = Join-Path $backendLogDir 'yudao-server.log'
+    $backendMysqlPasswordLiteral = (Get-LocalMySqlPassword).Replace("'", "''")
     New-Item -ItemType Directory -Force -Path $backendLogDir | Out-Null
     $backendScript = @"
 `$env:DCC_ONLYOFFICE_BASE_URL = '$OnlyOfficeBaseUrl'
 `$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = '$OnlyOfficePublicFileBaseUrl'
+`$env:MYSQL_ROOT_PASSWORD = '$backendMysqlPasswordLiteral'
 . '$($PortContext.WorkspaceRoot)\scripts\runtime-config\dcc-signature-evidence-config.ps1'
 `$null = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot '$($PortContext.WorkspaceRoot)' -AllowLocalConfig
 Remove-Item -Path 'Env:\CODEX_TEST_RUNNER_TOKEN' -ErrorAction SilentlyContinue
@@ -1728,10 +1743,8 @@ $(if ($RegistrationCertificateDailyAutoRun) { '  "--yudao.local-job-control.quar
   "--yudao.dcc.preview.onlyoffice.public-file-base-url=`$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL"
   "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true"
   "--spring.datasource.dynamic.datasource.master.username=root"
-  "--spring.datasource.dynamic.datasource.master.password=123456"
   "--spring.datasource.dynamic.datasource.slave.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&nullCatalogMeansCurrent=true"
   "--spring.datasource.dynamic.datasource.slave.username=root"
-  "--spring.datasource.dynamic.datasource.slave.password=123456"
   "--spring.data.redis.host=$LocalDockerRuntimeHost"
   "--spring.data.redis.port=26379"
   "--logging.file.name=$backendLogFile"

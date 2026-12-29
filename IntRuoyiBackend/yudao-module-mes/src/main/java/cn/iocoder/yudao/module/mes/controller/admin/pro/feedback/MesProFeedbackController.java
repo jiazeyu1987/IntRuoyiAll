@@ -117,6 +117,10 @@ public class MesProFeedbackController {
     @PreAuthorize("isAuthenticated()")
     public CommonResult<MesProFrontlineFeedbackSubmitRespVO> frontlineSubmit(
             @Valid @RequestBody MesProFrontlineFeedbackSubmitReqVO reqVO) {
+        if (cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.fromRequest(
+                java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))) == null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择实际生产完成时间");
+        }
         return success(frontlineFeedbackSubmitService.submit(reqVO));
     }
 
@@ -250,7 +254,7 @@ public class MesProFeedbackController {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         List<MesProFeedbackDO> list = feedbackService.getFeedbackPage(pageReqVO).getList();
         List<MesProFeedbackRespVO> voList = buildFeedbackRespVOList(list);
-        ExcelUtils.write(response, "生产报工.xls", "数据", MesProFeedbackRespVO.class, voList);
+        ExcelUtils.write(response, "生产报工.xlsx", "数据", MesProFeedbackRespVO.class, voList);
     }
 
     @PutMapping("/submit")

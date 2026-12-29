@@ -62,6 +62,7 @@ export interface DistributionRecipientFact {
   acknowledgedAt?: string | number | number[]
   signatureId?: WorkflowId
   signedAt?: string | number | number[]
+  businessOccurredAt?: string | number | number[] | null
   distributionCompletedAt?: string | number | number[]
 }
 
@@ -81,7 +82,7 @@ export const validateDistributionFacts = (
     ids.add(String(row.recipientId))
     if (!['PENDING', 'SENT', 'FAILED'].includes(row.messageStatus)
       || (row.messageStatus === 'SENT') !== Boolean(row.sentAt)
-      || !row.acknowledgedAt && Boolean(row.signatureId || row.signedAt || row.signerNameSnapshot)
+      || !row.acknowledgedAt && (row.businessOccurredAt != null || Boolean(row.signatureId || row.signedAt || row.signerNameSnapshot))
       || row.acknowledgedAt && (!row.signatureId || !validId(row.signatureId) || !row.signedAt))
       throw new Error('发送或签名事实不完整，请核对正式记录')
   }

@@ -80,6 +80,8 @@ assert.match(
   '签名摘要必须继续展示签名含义中文标签'
 )
 assert.match(recordsTable, /row\.signedAt/, '签名摘要必须继续展示签名时间')
+assert.match(recordsTable, /signatureTimeLines\(row\.signedAt, row\.businessOccurredAt\)/)
+assert.doesNotMatch(recordsTable, /row\.signerName\s*\|\|/)
 assert.match(
   recordsTable,
   /row\.actorUsernameSnapshot\s*\|\|\s*'旧版证据未记录'/,
@@ -102,7 +104,7 @@ assert.match(
 )
 assert.match(
   recordsTable,
-  /formatDccSignatureSnapshotValue\(row\.signaturePurpose\s*\|\|\s*row\.meaningCode\)/,
+  /formatDccSignatureSnapshotValue\(row\.signaturePurpose\)/,
   '签名摘要必须展示签名目的快照'
 )
 

@@ -245,7 +245,7 @@ class MesProBatchRecordExecutionFieldResponsibilityMapperTest extends BaseDbUnit
         assertEquals(1, tenantInterceptors.size());
         assertInstanceOf(TenantLineInnerInterceptor.class, tenantInterceptors.get(0));
         assertTenantTableMetadata("mes_pro_batch_record_execution", MesProBatchRecordExecutionDO.class);
-        assertTenantTableMetadata("mes_pro_batch_record_execution_signature",
+        assertTenantTableMetadata("mes_batch_signature_fact",
                 MesProBatchRecordExecutionSignatureDO.class);
         assertTenantTableMetadata("mes_pro_edhr_work_task", MesProEdhrWorkTaskDO.class);
 
@@ -261,17 +261,17 @@ class MesProBatchRecordExecutionFieldResponsibilityMapperTest extends BaseDbUnit
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, 2001L, "EXEC-T223", 22L, "WO-22", "BATCH-22", "{}", 223L);
         jdbcTemplate.update("""
-                INSERT INTO mes_pro_batch_record_execution_signature
+                INSERT INTO mes_batch_signature_fact
                     (id, execution_id, actor_id, action_type, signature_mode, password_verified, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, 501L, 1001L, 31L, "FIELD_CHANGE", "PASSWORD", true, 122L);
         jdbcTemplate.update("""
-                INSERT INTO mes_pro_batch_record_execution_signature
+                INSERT INTO mes_batch_signature_fact
                     (id, execution_id, actor_id, action_type, signature_mode, password_verified, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, 502L, 1001L, 32L, "FIELD_CHANGE", "PASSWORD", true, 223L);
         jdbcTemplate.update("""
-                INSERT INTO mes_pro_batch_record_execution_signature
+                INSERT INTO mes_batch_signature_fact
                     (id, execution_id, actor_id, action_type, signature_mode, password_verified, tenant_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, 503L, 2001L, 33L, "FIELD_CHANGE", "PASSWORD", true, 223L);

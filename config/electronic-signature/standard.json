@@ -1,0 +1,106 @@
+{
+  "rules": {
+    "R01": {
+      "name": "统一电子签名弹框",
+      "tests": [
+        "tests/unit/signature-credential-input.test.cjs"
+      ]
+    },
+    "R02": {
+      "name": "按本人设置使用密码或 PIN",
+      "tests": [
+        "tests/unit/signature-credential-input.test.cjs",
+        "ElectronicSignatureServiceImplTest#profileIdentityUsesOwnCredentialDomainAndVerifiesPersistedEvidence"
+      ]
+    },
+    "R03": {
+      "name": "实际完成时间选填且不得晚于签署时间",
+      "tests": [
+        "ElectronicSignatureBusinessTimeTest#invalidOrFutureTimeFails",
+        "ElectronicSignatureBusinessTimeTest#timeMustHaveExactlyOneSourceAndBeijingZone",
+        "tests/unit/signature-credential-input.test.cjs",
+        "tests/e2e/edhr-signature-time-optional-static.spec.js"
+      ]
+    },
+    "R04": {
+      "name": "由服务器独立记录真实签署时间",
+      "tests": [
+        "ElectronicSignatureServiceImplTest#lateSignatureKeepsDeclarationSeparateAndDetectsChangedTime",
+        "ElectronicSignatureServiceImplTest#emptyCompletionIsPreservedOnOriginalAndRepeatedReceipt",
+        "ElectronicSignatureServiceImplTest#testSign_successBindsActorServerTimeAndContentHash",
+        "tests/e2e/edhr-formal-signature-time-compliance-static.spec.js"
+      ]
+    },
+    "R05": {
+      "name": "统一服务且动作与对象已登记",
+      "tests": [
+        "ElectronicSignatureCapturedImageVerificationTest#lockedSnapshotsRequireRegisteredActionAndPolicyBeforeAnyWrite"
+      ]
+    },
+    "R06": {
+      "name": "正式签名只写统一表",
+      "tests": [
+        "ElectronicSignatureQueryServiceImplTest#generatedV2FactsPassActualDigestTimeAndCreationAudit"
+      ]
+    },
+    "R07": {
+      "name": "业务与签名同一事务",
+      "tests": [
+        "ElectronicSignatureServiceImplTest#testSign_auditAppendFailureRollsBackSignatureRecord"
+      ]
+    },
+    "R08": {
+      "name": "同次重试须核对原内容与时间，增删改均冲突",
+      "tests": [
+        "ElectronicSignatureBusinessTimeTest#replayAndReceiptUseOneRuleForMissingChangedAndClearedTime",
+        "ElectronicSignatureServiceImplTest#testSign_sameIdempotencyDifferentCommandRejected"
+      ]
+    },
+    "R09": {
+      "name": "不同业务轮次独立签名",
+      "tests": []
+    },
+    "R10": {
+      "name": "统一查询并核验签名证据",
+      "tests": [
+        "ElectronicSignatureVerifiedFactServiceTest#actualWritersAndVerifierCreateFullyBoundFrozenToken",
+        "SignatureGovernanceRecordServiceTest#centralSignatureQueriesParseAndScopeRegisteredSourcesToCurrentTenant",
+        "DccElectronicSignatureManagementServiceTest#rejectsCompletionTimeDifferentFromTheUnifiedRecord"
+      ]
+    },
+    "R11": {
+      "name": "统一导出经过核验的签名 PDF",
+      "tests": [
+        "SignatureGovernanceRecordServiceTest#centralPdfVerifiesEvidenceAndUsesOnlyFrozenImage",
+        "SignatureGovernanceRecordServiceTest#centralPdfRejectsMissingFrozenImageAndInvalidEvidence",
+        "tests/unit/signature-governance-samples.test.cjs",
+        "tests/e2e/signature-governance-csv-evidence-entrypoints-static.spec.cjs",
+        "DccDelayedSignatureRoundtripTest#bothPdfExportsRejectMissingOrChangedImage",
+        "DccDelayedSignatureRoundtripTest#fileBundleKeepsEachSignaturesOwnNameAndOptionalCompletionTime"
+      ]
+    },
+    "R12": {
+      "name": "签名失败不得推进业务",
+      "tests": [
+        "ElectronicSignatureServiceImplTest#selectedSignerWrongCredentialAndProfileAuthenticationFailureLeaveNoRecord"
+      ]
+    }
+  },
+  "definitionsWithoutWriter": {
+    "MES:BATCH_CLOSE": "仅发现定义，批次关闭由放行结果驱动，无独立签署入口。",
+    "DCC:DISTRIBUTION_SIGN": "仅发现定义。当前分发确认签署使用 DISTRIBUTION_ACK。"
+  },
+  "writersWithoutEntry": {
+    "MesProBatchRecordExecutionSignatureService.java#recordProductionSubmitSignatureForEmployeeProfile": "旧内部方法仅有同类重载调用，现行一线报工由 MesProductionAuthenticatedSignatureService.record 签署。"
+  },
+  "credentialOnly": {
+    "views/mes/pro/processpool/ProductionLeaderWorkbenchPage.vue": "组长入场凭据核对，不签署业务。",
+    "views/mes/pro/feedback/EmployeeSignaturePasswordDialog.vue": "设置本人凭据，不签署业务。"
+  },
+  "forwardedSessions": {
+    "views/mes/pro/edhr-nonconformance/NonconformanceReviewWorkspace.vue#signatureSession": "views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue#disposeFields"
+  },
+  "initialCredentials": {
+    "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#temporaryEmployeeForm.signaturePassword": "新建临时员工时设置初始密码，不提交业务签名。"
+  }
+}

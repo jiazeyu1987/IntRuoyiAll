@@ -1,6 +1,6 @@
 <template>
-  <el-dialog v-model="signDialogVisible" title="签名" width="935">
-    <div class="position-relative">
+  <el-dialog :model-value="signDialogVisible" :before-close="close" title="手写签名" width="935" destroy-on-close>
+    <div class="position-relative" v-loading="uploading">
       <Vue3Signature class="b b-solid b-gray" ref="signature" w="900px" h="400px" />
       <el-button
         class="pos-absolute bottom-20px right-10px"
@@ -15,8 +15,8 @@
     </div>
     <template #footer>
       <div class="dialog-footer">
-        <el-button @click="signDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submit"> 提交 </el-button>
+        <el-button @click="close">取消</el-button>
+        <el-button type="primary" :loading="uploading" @click="submit"> 提交 </el-button>
       </div>
     </template>
   </el-dialog>
@@ -31,19 +31,40 @@ const message = useMessage() // 消息弹窗
 const signDialogVisible = ref(false)
 const signature = ref()
 
-const open = async () => {
+const uploading = ref(false)
+let generation = 0
+const open = () => {
   signDialogVisible.value = true
 }
-defineExpose({ open })
+const close = () => {
+  generation++
+  uploading.value = false
+  signature.value?.clear()
+  signDialogVisible.value = false
+}
+onBeforeUnmount(close)
+defineExpose({ open, close })
 
 const emits = defineEmits(['success'])
 const submit = async () => {
-  message.success('签名上传中请稍等。。。')
-  const res = await FileApi.updateFile({
-    file: download.base64ToFile(signature.value.save('image/png'), '签名')
-  })
-  emits('success', res.data)
-  signDialogVisible.value = false
+  if (!signDialogVisible.value || uploading.value) return
+  if (signature.value.isEmpty()) {
+    message.warning('请先手写签名')
+    return
+  }
+  const current = generation
+  uploading.value = true
+  try {
+    const res = await FileApi.updateFile({
+      file: download.base64ToFile(signature.value.save('image/png'), '签名')
+    })
+    if (current !== generation) return
+    if (!res.data) throw new Error('手写签名上传后未取得文件地址')
+    emits('success', res.data)
+    close()
+  } finally {
+    if (current === generation) uploading.value = false
+  }
 }
 </script>
 

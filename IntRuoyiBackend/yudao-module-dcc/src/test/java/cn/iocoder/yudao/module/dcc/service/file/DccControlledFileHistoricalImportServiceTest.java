@@ -48,6 +48,7 @@ class DccControlledFileHistoricalImportServiceTest {
         TenantContextHolder.setTenantId(1L);TransactionSynchronizationManager.initSynchronization();
         service=new DccControlledFileHistoricalImportService();
         files=mock(DccControlledFileMapper.class);masters=mock(DccControlledFileMasterMapper.class);
+        when(masters.lockDeletedImport(anyLong(),anyLong(),anyLong(),anyString(),anyString())).thenReturn(null);
         edit=mock(DccControlledFileImportPermissionSupport.class);
         storage=mock(FileService.class);converter=mock(DccDocumentPdfConversionService.class);
         platform=mock(ControlledContentLifecycleCoreService.class);ownership=mock(DccControlledFileSourceOwnershipService.class);
@@ -322,11 +323,18 @@ class DccControlledFileHistoricalImportServiceTest {
         verify(storage,times(1)).createFileAndReturnId(any(byte[].class),anyString(),anyString(),any());
     }
     @Test void rejectsDuplicateFormalIdentityBeforeAllocatingBytes() {
-        when(files.lockUploadCandidates(1L,10L,30L,"original-controlled.pdf")).thenReturn(java.util.List.of(
-                DccControlledFileDO.builder().sourceOriginalFileName("original-controlled.pdf")
-                        .fileNumber(" e2e-import-001 ").versionNo("b∕2").build()));
+        var existing = DccControlledFileDO.builder().sourceOriginalFileName("original-controlled.pdf")
+                .fileNumber("e2e-import-001").versionNo("b / 2").build();
+        when(files.lockUploadCandidates(1L,10L,30L,"original-controlled.pdf")).thenReturn(List.of(existing));
         var duplicate=assertThrows(ServiceException.class,()->service.create(88L,request()));
         assertEquals(CONTROLLED_IMPORT_DUPLICATE.getCode(),duplicate.getCode());verifyNoInteractions(storage);
+    }
+    @Test void sameSourceAndNumberWithAnotherVersionIsAdmitted() throws Exception {
+        var existing = DccControlledFileDO.builder().sourceOriginalFileName("original-controlled.pdf")
+                .fileNumber("E2E-IMPORT-001").versionNo("B/1").build();
+        when(files.lockUploadCandidates(1L,10L,30L,"original-controlled.pdf")).thenReturn(List.of(existing));
+        var result = service.create(88L,request());
+        assertEquals("B/2",saved.get(result.id()).getVersionNo());
     }
     @Test void rejectsTargetScopeBeforeAllocatingStorage() {
         doThrow(exception(CONTROLLED_FILE_ACCESS_DENIED)).when(edit).assertProjectCategory(88L,10L,20L);

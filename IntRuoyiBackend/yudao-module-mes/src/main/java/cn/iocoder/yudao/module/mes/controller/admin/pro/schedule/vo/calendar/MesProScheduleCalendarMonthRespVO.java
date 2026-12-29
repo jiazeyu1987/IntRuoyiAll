@@ -6,7 +6,7 @@ import lombok.Data;
 
 import java.util.List;
 
-@Schema(description = "绠＄悊鍚庡彴 - MES 鎺掔▼鏃ュ巻鏈堜唤瑙嗗浘 Response VO")
+@Schema(description = "管理后台 - MES 排程日历月份视图 Response VO")
 @Data
 public class MesProScheduleCalendarMonthRespVO {
 

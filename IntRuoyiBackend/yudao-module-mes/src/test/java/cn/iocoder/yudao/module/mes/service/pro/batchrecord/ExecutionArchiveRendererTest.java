@@ -27,12 +27,92 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class ExecutionArchiveRendererTest {
+
+    @Test
+    void pdfRenderer_usesBusinessOccurredAtAndKeepsServerSignedAt() throws Exception {
+        var context = validContext();
+        context.getSignatures().get(0).setSelectedSignedAt(LocalDateTime.of(2026, 5, 23, 8, 0));
+
+        var result = new PdfExecutionArchiveRenderer().render(context);
+
+        try (PDDocument document = PDDocument.load(result.getContent())) {
+            String text = new PDFTextStripper().getText(document);
+            assertTrue(text.contains("BusinessOccurredAt=2026-05-24 09:10:00"));
+            assertTrue(text.contains("SignedAt=2026-05-24 09:20:00"));
+            assertFalse(text.contains("BusinessOccurredAt=2026-05-23 08:00:00"));
+        }
+    }
+
+    @Test
+    void pdfRenderer_omitsAbsentBusinessTimeWithoutUsingLegacySelectedTime() throws Exception {
+        var context = validContext();
+        var signature = context.getSignatures().get(0);
+        signature.setBusinessOccurredAt(null);
+        signature.setSelectedSignedAt(LocalDateTime.of(2026, 5, 23, 8, 0));
+
+        var result = new PdfExecutionArchiveRenderer().render(context);
+
+        try (PDDocument document = PDDocument.load(result.getContent())) {
+            String text = new PDFTextStripper().getText(document);
+            assertFalse(text.contains("BusinessOccurredAt="));
+            assertTrue(text.contains("SignedAt=2026-05-24 09:20:00"));
+        }
+    }
+
+    @Test
+    void excelRenderer_usesOptionalBusinessTimeAndKeepsServerSignedAt() throws Exception {
+        var context = validContext();
+        var signature = context.getSignatures().get(0);
+        signature.setSelectedSignedAt(LocalDateTime.of(2026, 5, 23, 8, 0));
+
+        var completed = new ExcelExecutionArchiveRenderer().render(context);
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(completed.getContent()))) {
+            var row = workbook.getSheet("Signatures").getRow(1);
+            assertEquals("2026-05-24T09:10", row.getCell(7).getStringCellValue());
+            assertEquals("2026-05-24T09:20", row.getCell(6).getStringCellValue());
+            assertEquals("2026-05-24T09:20", row.getCell(8).getStringCellValue());
+        }
+
+        signature.setBusinessOccurredAt(null);
+        var absent = new ExcelExecutionArchiveRenderer().render(context);
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(absent.getContent()))) {
+            var row = workbook.getSheet("Signatures").getRow(1);
+            assertEquals("", row.getCell(7).getStringCellValue());
+            assertEquals("2026-05-24T09:20", row.getCell(6).getStringCellValue());
+            assertEquals("2026-05-24T09:20", row.getCell(8).getStringCellValue());
+        }
+    }
+
+    @Test
+    void archiveSignatureHash_coversBusinessTimeWithoutUsingLegacySelectedTime() throws Exception {
+        var signature = validContext().getSignatures().get(0);
+        var service = new MesProBatchRecordExecutionArchiveServiceImpl();
+        Method hash = MesProBatchRecordExecutionArchiveServiceImpl.class
+                .getDeclaredMethod("sourceHashFromSignatures", List.class);
+        hash.setAccessible(true);
+        Object completedHash = hash.invoke(service, List.of(signature));
+
+        signature.setBusinessOccurredAt(LocalDateTime.of(2026, 5, 23, 8, 0));
+        Object changedHash = hash.invoke(service, List.of(signature));
+        assertNotEquals(completedHash, changedHash);
+
+        signature.setBusinessOccurredAt(null);
+        Object absentHash = hash.invoke(service, List.of(signature));
+        assertNotEquals(changedHash, absentHash);
+        assertNotEquals(completedHash, absentHash);
+
+        signature.setSelectedSignedAt(LocalDateTime.of(2026, 5, 22, 8, 0));
+        assertEquals(absentHash, hash.invoke(service, List.of(signature)));
+        signature.setSignedAt(signature.getSignedAt().plusSeconds(1));
+        assertNotEquals(absentHash, hash.invoke(service, List.of(signature)));
+    }
 
     @Test
     void pdfRenderer_generatesRealPdfBytesAndDigestFromRenderContext() {
@@ -72,7 +152,7 @@ class ExecutionArchiveRendererTest {
                         .signatureMode("PASSWORD")
                         .passwordVerified(true)
                         .signedAt(LocalDateTime.of(2026, 5, 24, 9, 25))
-                        .selectedSignedAt(LocalDateTime.of(2026, 5, 24, 9, 10))
+                        .businessOccurredAt(LocalDateTime.of(2026, 5, 24, 9, 10))
                         .signatureDisplayAt(LocalDateTime.of(2026, 5, 24, 9, 10))
                         .signatureTimeMode("USER_SELECTED")
                         .selectedTimeZone("America/New_York")
@@ -495,7 +575,7 @@ class ExecutionArchiveRendererTest {
                         .signatureMode("PASSWORD")
                         .passwordVerified(true)
                         .signedAt(LocalDateTime.of(2026, 5, 24, 9, 20))
-                        .selectedSignedAt(LocalDateTime.of(2026, 5, 24, 9, 10))
+                        .businessOccurredAt(LocalDateTime.of(2026, 5, 24, 9, 10))
                         .signatureDisplayAt(LocalDateTime.of(2026, 5, 24, 9, 10))
                         .signatureTimeMode("USER_SELECTED")
                         .selectedTimeZone("Asia/Shanghai")

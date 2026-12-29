@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
@@ -181,6 +182,7 @@ public class MesProTaskController {
         List<MesProWorkOrderDO> workOrders = workOrderService.getWorkOrderPageByIds(
                 reqVO, convertSet(allTasks, MesProTaskDO::getWorkOrderId)).getList();
         List<MesProTaskDO> scheduledTasks = allTasks.stream()
+                .filter(task -> ObjUtil.notEqual(task.getStatus(), MesProTaskStatusEnum.CANCELED.getStatus()))
                 .filter(task -> isScheduledGanttProcessTask(taskExtMap.get(task.getId()), activeScheduleOrderMap))
                 .toList();
         if (CollUtil.isEmpty(scheduledTasks)) {
@@ -389,6 +391,7 @@ public class MesProTaskController {
 
     private boolean isCurrentGanttScheduleOrder(MesProScheduleOrderDO scheduleOrder) {
         return scheduleOrder != null
+                && !Boolean.TRUE.equals(scheduleOrder.getRemovedFromSchedule())
                 && ObjUtil.notEqual(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.FINISHED.getStatus())
                 && ObjUtil.notEqual(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.CANCELED.getStatus());
     }

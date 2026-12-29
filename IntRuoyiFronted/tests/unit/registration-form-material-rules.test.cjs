@@ -32,6 +32,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
   if(id.endsWith('/applicationDisplay'))return loadDisplayModule('src/views/dcc/registration-certificate/shared/applicationDisplay.ts')
   if(id.endsWith('/state')){const state={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(state);return state}
   if(id.endsWith('/facts'))return factsModule
+  if(id==='../shared/interruptedSubmission')return require('../helpers/registration-interrupted-submission.cjs')(transpile)
   if(id.startsWith('../shared/')&&!id.endsWith('.vue'))return loadTs('src/views/dcc/registration-certificate/shared/'+id.split('/').pop()+'.ts')
   if(id==='./fdaChange')return loadTs('src/views/dcc/registration-certificate/change/fdaChange.ts')
   if(id.endsWith('.vue'))return {default:{}}
@@ -325,6 +326,13 @@ for(const scene of ['upload','change','renewal'])test(`CE ${scene}: primary requ
   if(scene==='renewal')c.state.selectedFile=new Blob(['primary'],{type:'application/pdf'})
   else c.state.files=[raw('primary.pdf')]
   await c.state.submit();assert.equal(calls.length,1,`optional materials are not required${c.state.error?`: ${c.state.error}`:''}`)
+  if (scene === 'upload') {
+    c.props.modelValue=false;await drain()
+    c.state.handleClosed();await drain()
+    c.props.modelValue=true;await drain()
+    c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,ceUpload())
+    c.state.files=[raw('primary.pdf')]
+  }
   c.state.ceDocFiles=[raw('DOC1.pdf'),raw('DOC2.pdf')];c.state.ceIfuFiles=[raw('IFU.pdf')];c.state.ceOtherFiles=[raw('other.pdf')]
   await c.state.submit();assert.equal(calls.length,2)
   const data=calls[1]
@@ -752,7 +760,7 @@ for (const scene of ['change', 'renewal']) {
       assert.equal(sendsBeforeRetry,1)
       assert.equal(savingWhilePending,true)
       assert.equal(c.state.saving,false)
-      assert.match(scene==='change'?c.state.error:c.state.submitError,/本次请求未确认/)
+      assert.match(scene==='change'?c.state.error:c.state.submitError,/服务端确认本次上传未成功/)
       assert.equal(c.messages.filter(([kind])=>kind==='success').length,0)
       await c.state.submit()
       assert.equal(calls.length,2)
@@ -917,7 +925,7 @@ test('国内无附件可提交，补件不能清掉服务端错误', async () =>
   let attempts = 0
   const c = mount('upload/UploadDialog.vue', {modelValue:false}, uploadApi({
     getUploadOwnerCompanies:async()=>[{id:10,name:'上海瑛泰医疗器械股份有限公司'}],
-    submitRegistrationCertificateUpload: async () => { attempts++; throw new Error('本次申请保存失败') }
+    submitRegistrationCertificateUpload: async () => { attempts++; throw Object.assign(new Error('本次申请保存失败'), { code: 400 }) }
   }))
   try {
     c.props.modelValue = true

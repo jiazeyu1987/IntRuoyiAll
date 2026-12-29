@@ -20,7 +20,8 @@ function extract(names, dependencies) {
   }).outputText
   return new Function(...Object.keys(dependencies), executable)(...Object.values(dependencies))
 }
-const item = (code, quantity) => ({ itemCode: code, plannedInspectionQuantity: quantity })
+const item = (code, quantity) => ({ itemCode: code, plannedInspectionQuantity: quantity,
+  applicableInspectionTypes: ['FIRST', 'PATROL'] })
 const task = (id, rule) => ({
   pqcTaskId: id, routeProcessId: null, processId: null, qaItemCode: '', taskStatus: 'PENDING',
   inspectionType: rule === 'FIRST' ? 'FIRST' : 'PATROL', inspectionRuleKey: rule,
@@ -32,6 +33,9 @@ function harness() {
   const process = { activeOrderId: 425, qaProcessId: 170, regulationVersionId: 70,
     pqcTaskOptions: tasks, inspectionItems: tasks[0].inspectionItems, productionSubmitCandidates: [] }
   const dependencies = {
+    selectedPqcBusinessDate: ref(tasks[0].businessDate),
+    selectedPqcDailyProcesses: ref([process]),
+    resolveFrontlinePqcTaskInvalidFields: () => [],
     getPqcTaskDraft: () => ({}),
     hasPqcTaskOptionSnapshot: option => option.taskStatus === 'PENDING',
     deviceState: { selectedProcess: process }, activePqcTaskOption: ref(tasks[0]),
@@ -41,7 +45,7 @@ function harness() {
     pqcTaskOptionIncludesItem: (option, key) => option.inspectionItems.some(item => item.itemCode === key)
   }
   return { process, ...dependencies, ...extract(['getPqcTaskOptions',
-    'getPqcCurrentSubmitTaskOptions', 'getPqcPlannedQuantityForItem', 'getPqcInspectionQuantityForItem'], dependencies) }
+    'getBrowsablePqcTaskOptions', 'getPqcCurrentSubmitTaskContexts', 'getPqcCurrentSubmitTaskOptions', 'getPqcPlannedQuantityForItem', 'getPqcInspectionQuantityForItem'], dependencies) }
 }
 
 test('QA stages are executable before any production submission or production selection', () => {
@@ -57,7 +61,7 @@ test('multiple inspection items submit as one stage task with independent sample
   assert.equal(h.getPqcCurrentSubmitTaskOptions().length, 1)
   assert.equal(h.getPqcInspectionQuantityForItem(option, 'A'), 2)
   assert.equal(h.getPqcInspectionQuantityForItem(option, 'B'), 5)
-  assert.throws(() => h.getPqcInspectionQuantityForItem(option, 'missing'), /冻结抽样数量/)
+  assert.throws(() => h.getPqcInspectionQuantityForItem(option, 'missing'), /当前检验项目缺少抽样数量，请联系组长核对检验规程/)
 })
 
 test('submitted stages disappear from executable options without hiding other stages', () => {

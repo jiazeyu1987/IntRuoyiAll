@@ -295,7 +295,7 @@ export interface DccRegistrationCertificateVoidReqVO {
 export interface DccRegistrationCertificateUploadSubmitReqVO {
   companyId: number | string
   productName: string
-  projectCodeId: number | string
+  projectCodeId?: number | string
   certificateNo: string
   firstObtainedDate: string
   effectiveDate: string
@@ -594,14 +594,15 @@ export const downloadUploadDraftFile = async (id: string, fileId: string | numbe
 
 export const submitRegistrationCertificateUpload = async (
   data: FormData,
-  idempotencyKey: string
+  idempotencyKey: string,
+  attempt: string
 ) => {
   return await request.upload({
     url: '/dcc/registration-certificates/uploads',
     data,
     timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS,
     headers: {
-      'Idempotency-Key': idempotencyKey,
+      'Idempotency-Key': idempotencyKey, 'X-DCC-Upload-Attempt': attempt,
       [REGISTRATION_CERTIFICATE_UPLOAD_REQUEST_ID_HEADER]: idempotencyKey
     }
   })
@@ -647,13 +648,14 @@ export const voidRegistrationCertificateRenewalCandidate = async (
 export const submitRegistrationCertificateChange = async (
   certificateId: number | string,
   data: FormData,
-  idempotencyKey: string
+  idempotencyKey: string,
+  attempt: string
 ) => {
   return await request.upload({
     url: `/dcc/registration-certificates/${certificateId}/changes`,
     data,
     timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS,
-    headers: { 'Idempotency-Key': idempotencyKey }
+    headers: { 'Idempotency-Key': idempotencyKey, 'X-DCC-Upload-Attempt': attempt }
   })
 }
 
@@ -765,14 +767,15 @@ export interface DccRegistrationCertificateRenewalUploadReqVO {
 export const submitRegistrationCertificateRenewal = async (
   certificateId: number | string,
   data: FormData,
-  idempotencyKey: string
+  idempotencyKey: string,
+  attempt: string
 ) => {
   return await request.upload<number | string>({
     url: `/dcc/registration-certificates/${certificateId}/renewals`,
     data,
     timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS,
     ignoreErrorMessage: true,
-    headers: { 'Idempotency-Key': idempotencyKey }
+    headers: { 'Idempotency-Key': idempotencyKey, 'X-DCC-Upload-Attempt': attempt }
   })
 }
 

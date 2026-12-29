@@ -1,0 +1,307 @@
+[
+  {
+    "id": "mes-pqc-production-release-approve",
+    "name": "PQC生产放行通过",
+    "role": "具备mes:pro-production-release:pqc-approve的正式PQC任务候选人，申请和任务版本一致，资料与双100%完工条件通过",
+    "ui": [
+      "views/mes/pro/production-release/PqcProductionReleasePage.vue#submitRelease"
+    ],
+    "api": "MesProductionReleaseController.java#approve",
+    "service": "MesPqcProductionReleaseServiceImpl.java#approveAuthenticated",
+    "writer": "MesPqcReleaseAuthenticatedSignatureService.java#record",
+    "action": "PQC_RELEASE",
+    "result": "同一事务保存PQC决定和签名，完成PQC任务，初始化上市放行正式任务。重试核对原决定及可选完成时间，时间的增、删、改均冲突。PQC驳回转补正本身不产生电子签名。",
+    "tests": {
+      "R05": [
+        "MesEdhrOpinionSignatureChainTest#actualSystemUserV2KernelAuditQueryAndPqcConsumersKeepFrozenIdentity"
+      ],
+      "R10": [
+        "MesEdhrOpinionSignatureChainTest#actualPqcSignatureAndCreationAuditFeedBothFormalConsumers",
+        "CrossModuleSignatureExportTest#releaseKeepsBatchAndOpinion",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ],
+      "R08": [
+        "MesPqcReleaseBatchExecutionServiceTest#signedDecisionReplayChecksOptionalTimeAndDoesNotSignAgain",
+        "tests/unit/frontline-employee-signature-settings.test.cjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#releaseKeepsBatchAndOpinion",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-release-owner-submit",
+    "name": "放行负责人签署并提交放行申请",
+    "role": "具备mes:pro-edhr-release:submit的工艺指定放行负责人，正式事务已通过预检且批记录资料完整",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue#submitReleaseByOwnerSignature",
+      "views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue#confirmReleaseSignatureSubmit"
+    ],
+    "api": "MesProEdhrReleaseController.java#submit",
+    "service": "MesProEdhrReleaseServiceImpl.java#submit",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "RELEASE_SUBMIT",
+    "result": "保存负责人签名和提交事件，事务进入待批准并创建正式审批任务。原幂等键重试核对已存完成时间和事件。",
+    "tests": {
+      "R07": [
+        "MesProEdhrReleaseServiceImplTest#m8SubmitAuditFailureRollsBackState"
+      ],
+      "R08": [
+        "MesProEdhrReleaseServiceImplTest#releaseScopeSubmitCapturesPersistedTaskCandidatesAndReplay"
+      ],
+      "R12": [
+        "MesProEdhrReleaseServiceImplTest#submitRejectsWhenOwnerSignaturePasswordIsMissingOrInvalid",
+        "MesProEdhrReleaseServiceImplTest#submitRejectsWhenCurrentUserIsNotRouteReleaseOwner"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#releaseKeepsBatchAndOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#releaseKeepsBatchAndOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-market-release-approve",
+    "name": "上市放行批准",
+    "role": "具备mes:pro-edhr-release:approve的管理者代表正式候选人或当前交接办理人，待批准任务与预览资料版本一致",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionListPage.vue#submitRelease",
+      "views/approval-center/index.vue#submitReview"
+    ],
+    "api": "ApprovalCenterController.java#reviewTask",
+    "service": "MesProEdhrReleaseServiceImpl.java#approveFromCenter",
+    "writer": "ApprovalCenterReviewExecutor.java#execute",
+    "action": "APPROVE",
+    "result": "统一审批中心创建BPM签名，MES核对签名、创建审计和正式事务归属后同一事务完成上市放行、任务和后续归档。当前正式前端使用该路径。",
+    "tests": {
+      "R10": [
+        "MesEdhrOpinionSignatureChainTest#actualBpmSignatureReadsThroughReleasedOwnerGraphWithoutMesProtocolConversion",
+        "CrossModuleSignatureExportTest#marketCenterUsesFrozenApprovalContent"
+      ],
+      "R03": [
+        "ApprovalCenterReceiptBindingTest#receiptRebuildsOriginalTimeFromVerifiedFactRegardlessOfCurrentRequest"
+      ],
+      "R08": [
+        "ApprovalCenterReceiptBindingTest#successfulReleaseRetryRequiresOriginalTimeDeclaration"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#marketCenterUsesFrozenApprovalContent"
+      ]
+    },
+    "module": "BPM",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。 审批内容签名使用冻结放行内容。原审批入口的意见传递测试单列，不代替审批中心操作。"
+  },
+  {
+    "id": "mes-market-release-reject",
+    "name": "不予上市放行并交QA评审",
+    "role": "具备mes:pro-edhr-release:reject的管理者代表正式候选人，待批准事务、任务和申请版本一致，已指定QA",
+    "ui": [
+      "views/mes/pro/production-release/components/MarketReleaseNegativeDecision.vue#submit"
+    ],
+    "api": "MesProEdhrReleaseController.java#reject",
+    "service": "MesProEdhrReleaseServiceImpl.java#finalizeReject",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "MARKET_RELEASE_REJECT",
+    "result": "保存正式拒绝决定，完成原上市任务，并复用同一份已验证签名创建原订单原批次的QA评审及冻结记录。允许上市前已关闭批次进入本次QA交接。任何交接失败回滚整笔事务，相同请求和实际完成时间重试不会再签名或再建评审，改动时间则冲突。",
+    "tests": {
+      "R07": [
+        "MesProEdhrReleaseServiceImplTest#managedNegativeDecisionPersistsOrRollsBackOriginalGraph"
+      ],
+      "R08": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#marketRejectionHandoffReusesItsSignatureWithoutAnotherCredential",
+        "MesProEdhrReleaseServiceImplTest#managedNegativeDecisionPersistsOrRollsBackOriginalGraph"
+      ],
+      "R12": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#marketRejectionHandoffRejectsDifferentDecisionBeforeCreatingReview"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-active-order-nonconformance-create",
+    "name": "从活跃订单发起不合格评审",
+    "role": "具备mes:pro-edhr-nonconformance-review:create的当前用户，订单有效且没有未结束评审，已选QA责任人",
+    "ui": [
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue#submitCreateReview"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#create",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#createFromActiveOrder",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "NONCONFORMANCE_REVIEW_CREATE",
+    "result": "保留原文凭据完成签名，创建QA交接和冻结状态，并记录签名证据。活跃订单尚无下游批次时可按正式订单建立评审。",
+    "tests": {
+      "R12": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#activeOrderCreationWithoutSignatureRejectsBeforeAnyWrites"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-pqc-submission-nonconformance-create",
+    "name": "从PQC提交来源发起不合格评审",
+    "role": "具备mes:pro-edhr-nonconformance-review:create的当前用户，指定PQC提交来源属于所选活跃订单，已选QA责任人",
+    "ui": [
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue#submitCreateReview"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#create",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#createFromActiveOrder",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "NONCONFORMANCE_REVIEW_CREATE",
+    "result": "核对正式PQC来源和订单关系后创建签署评审、QA任务与冻结证据，评审保留PQC_SUBMISSION来源。",
+    "tests": {
+      "R02": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#activeOrderPqcEntryPreservesFormalEventSource"
+      ],
+      "R05": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#activeOrderPqcEntryPreservesFormalEventSource"
+      ],
+      "R12": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#activeOrderPqcEntryRejectsEventFromAnotherOrder",
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#activeOrderPqcEntryRejectsEventFromAnotherWorkOrder"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "实测不合格评审应用服务分支，签名与数据访问使用替身。未实测统一表写入、事务回滚和真实页面。 核对巡检来源事件与对应工单和活跃订单。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-batch-nonconformance-reject",
+    "name": "批次发起不合格评审",
+    "role": "具备mes:pro-production-release:pqc-reject或mes:pro-edhr-release:approve的批次可写办理人，批次状态允许评审并指定QA",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionListPage.vue#submitRejectBatchExecution"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#rejectBatch",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#rejectBatch",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "NONCONFORMANCE_REJECT",
+    "result": "保留原文凭据签署不合格发起，创建待评审、QA交接和批次工单冻结记录。",
+    "tests": {
+      "R02": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#releaseOwnerRejectCreatesSignedPendingReviewAndFreezesBatch"
+      ],
+      "R05": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#releaseOwnerRejectCreatesSignedPendingReviewAndFreezesBatch"
+      ],
+      "R12": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#releaseOwnerRejectWithInvalidSignatureDoesNotCreateReviewOrFreezeBatch"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "实测不合格评审应用服务分支，签名与数据访问使用替身。未实测统一表写入、事务回滚和真实页面。 验证拒绝时签名绑定与冻结结果。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-nonconformance-concession",
+    "name": "QA不合格评审让步放行",
+    "role": "具备mes:pro-edhr-nonconformance-review:dispose的指定QA责任人，评审待处置且资料有效",
+    "ui": [
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue#handleDispose",
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewWorkspace.vue#confirmDisposition"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#dispose",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#dispose",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "QA_DISPOSITION",
+    "result": "签署concession_release处置并验证持久化签名，关闭评审和QA任务，按原冻结归属恢复原批次与工单，供后续PQC放行核对让步依据。",
+    "tests": {
+      "R12": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#invalidSignatureNeverWritesReviewOrUnifiedSuccess"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-nonconformance-rework",
+    "name": "QA不合格评审返工",
+    "role": "具备mes:pro-edhr-nonconformance-review:dispose的指定QA责任人，评审待处置且资料有效",
+    "ui": [
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue#handleDispose",
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewWorkspace.vue#confirmDisposition"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#dispose",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#dispose",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "QA_DISPOSITION",
+    "result": "签署rework处置，关闭原放行链路并建立正式返工周期。重试必须匹配原签名、意见、材料、实际完成时间及统一审计回执，不能重复建周期。",
+    "tests": {
+      "R08": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#reworkReplayRequiresOriginalCompletionTime",
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#replayingSameQaReworkReturnsClosedReviewWithoutCreatingAnotherCycle"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "mes-nonconformance-void",
+    "name": "QA不合格评审作废",
+    "role": "具备mes:pro-edhr-nonconformance-review:dispose的指定QA责任人，评审待处置且资料有效",
+    "ui": [
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewPage.vue#handleDispose",
+      "views/mes/pro/edhr-nonconformance/NonconformanceReviewWorkspace.vue#confirmDisposition"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#dispose",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#dispose",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "QA_DISPOSITION",
+    "result": "签署void处置，关闭评审和原放行任务，作废批次并保留工单冻结与正式处置证据。",
+    "tests": {
+      "R05": [
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#batchVoidKeepsWorkOrderFrozen",
+        "MesProEdhrNonconformanceReviewApplicationScopeTest#voidClosesApplicationAndPqcTaskAndKeepsWorkOrderFrozen"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "实测不合格评审应用服务分支，签名与数据访问使用替身。未实测统一表写入、事务回滚和真实页面。 核对 QA 作废签名关联、申请和任务关闭、工单继续冻结。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

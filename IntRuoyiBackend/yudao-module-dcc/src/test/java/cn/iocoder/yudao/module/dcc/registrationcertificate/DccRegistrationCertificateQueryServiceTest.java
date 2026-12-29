@@ -2377,7 +2377,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals(1, jdbcTemplate.update("""
                 INSERT INTO mdm_enterprise
                     (id, enterprise_code, name, type, status, tenant_id, deleted)
-                VALUES (?, ?, ?, 'OWNED_COMPANY', 'ENABLED', ?, 0)
+                VALUES (?, ?, ?, 'OWNED_COMPANY', 'ENABLE', ?, 0)
                 """, ownerCompanyId, "OWNER-" + ownerCompanyId, "Owner A", tenantId));
     }
 

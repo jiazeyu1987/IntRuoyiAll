@@ -1,0 +1,45 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool;
+
+/** 检验退回后复用原事件。审批、历史筛选和检验员回显统一取本人重签的服务端修订时间。 */
+public final class MesPqcSubmissionTimeSql {
+    private MesPqcSubmissionTimeSql() {}
+
+    public static final String HAS_RESUBMISSION = """
+            pool_event.event_type = 'PQC_INSPECTION' AND JSON_VALID(pool_event.raw_payload)
+            AND JSON_EXTRACT(pool_event.raw_payload, '$.pqcResubmissionRejectedReviewId') IS NOT NULL
+            """;
+
+    // 后续组长更正可能保留同一个退回标记。仅标记发生变化的那次有效签署算重新提交。
+    static final String RESUBMITTED_AT = """
+            (SELECT resub.server_revision_time
+             FROM mes_pro_process_pool_event_revision resub
+             JOIN mes_pro_process_pool_submission_review rejected
+               ON rejected.tenant_id = resub.tenant_id AND rejected.event_id = resub.event_id
+              AND rejected.deleted = 0 AND rejected.leader_type = 'PQC' AND rejected.review_status = 'REJECTED'
+              AND rejected.reviewed_at <= resub.server_revision_time
+             JOIN system_electronic_signature resub_sign
+               ON resub_sign.tenant_id = resub.tenant_id AND resub_sign.id = resub.revision_signature_id
+              AND resub_sign.deleted = 0 AND resub_sign.module_code = 'MES' AND resub_sign.action_code = 'FIELD_CHANGE'
+              AND resub_sign.verification_status = 'VALID' AND resub_sign.actor_id = resub.revision_signature_user_id
+             WHERE resub.tenant_id = pool_event.tenant_id AND resub.event_id = pool_event.id
+               AND resub.deleted = 0 AND resub.revision_status = 'EFFECTIVE'
+               AND resub.revision_signature_user_id = pool_event.actual_employee_id
+               AND resub.modified_by_user_id = pool_event.actual_employee_id
+               AND JSON_TYPE(JSON_EXTRACT(pool_event.raw_payload, '$.pqcResubmissionRejectedReviewId')) IN ('INTEGER','UNSIGNED INTEGER')
+               AND JSON_UNQUOTE(JSON_EXTRACT(pool_event.raw_payload, '$.pqcResubmissionRejectedReviewId')) = CONCAT('', rejected.id)
+               AND JSON_VALID(resub.before_payload) AND JSON_VALID(resub.after_payload)
+               AND JSON_EXTRACT(resub.after_payload, '$.pqcResubmissionRejectedReviewId') =
+                   JSON_EXTRACT(pool_event.raw_payload, '$.pqcResubmissionRejectedReviewId')
+               AND JSON_EXTRACT(resub.after_payload, '$.supersededReviewId') =
+                   JSON_EXTRACT(resub.after_payload, '$.pqcResubmissionRejectedReviewId')
+               AND (JSON_EXTRACT(resub.before_payload, '$.pqcResubmissionRejectedReviewId') IS NULL
+                    OR JSON_EXTRACT(resub.before_payload, '$.pqcResubmissionRejectedReviewId') <>
+                       JSON_EXTRACT(resub.after_payload, '$.pqcResubmissionRejectedReviewId')))
+            """;
+
+    public static final String SUBMITTED_AT = "CASE WHEN " + HAS_RESUBMISSION + " THEN " + RESUBMITTED_AT
+            + " ELSE pool_event.server_submit_time END";
+
+    public static final String GROUP_RESUBMITTED_AT = ("CASE WHEN " + HAS_RESUBMISSION + " THEN "
+            + RESUBMITTED_AT + " END").replace("pool_event.", "group_event.");
+}

@@ -1,4 +1,5 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamEmployeeProfileMapper;
 import cn.iocoder.yudao.module.signature.api.dto.*;
@@ -12,11 +13,11 @@ import java.util.Map;
 @Service
 public class MesProductionAuthenticatedSignatureService {
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService signatureAuthorization;
-    private final ElectronicSignatureTransactionExecutor executor;
+    private final ElectronicSignatureService executor;
     private final ElectronicSignatureVerifiedFactService verifier;
     private final MesProcessPoolTeamEmployeeProfileMapper profiles;
     private final AdminUserApi users;
-    public MesProductionAuthenticatedSignatureService(ElectronicSignatureTransactionExecutor executor,ElectronicSignatureVerifiedFactService verifier,MesProcessPoolTeamEmployeeProfileMapper profiles,AdminUserApi users) {this.executor=executor;this.verifier=verifier;this.profiles=profiles;this.users=users;}
+    public MesProductionAuthenticatedSignatureService(ElectronicSignatureService executor,ElectronicSignatureVerifiedFactService verifier,MesProcessPoolTeamEmployeeProfileMapper profiles,AdminUserApi users) {this.executor=executor;this.verifier=verifier;this.profiles=profiles;this.users=users;}
     @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
     public Long record(AuthenticatedSigner signer,MesProductionSubmitSignatureContext context) {
         String name;

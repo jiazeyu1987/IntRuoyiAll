@@ -1491,15 +1491,22 @@
                             已选物料
                           </span>
                           <div class="route-flow-graph-designer__frontline-report-material-selected-tags">
-                            <el-tag
-                              v-for="item in getSelectedRouteProcessMaterialOptions('input')"
-                              :key="`input-${item.id}`"
-                              closable
-                              disable-transitions
-                              @close="removeRouteProcessMaterial('input', item.id)"
-                            >
-                              {{ formatRouteProcessMaterialSelectedLabel(item) }}
-                            </el-tag>
+                            <div v-for="item in getSelectedRouteProcessMaterialOptions('input')" :key="`input-${item.id}`" class="flex items-center gap-2">
+                              <el-tag
+                                :closable="!recordBindingEditorDisabled"
+                                disable-transitions
+                                @close="removeRouteProcessMaterial('input', item.id)"
+                              >
+                                {{ formatRouteProcessMaterialSelectedLabel(item) }}
+                              </el-tag>
+                              <label>物料平衡
+                                <select :disabled="recordBindingEditorDisabled"
+                                  :value="selectedProcessAttributes.inputBalanceClasses?.[String(item.id)] ?? 'A'"
+                                  @change="changeInputClass(item.id, ($event.target as HTMLSelectElement).value)">
+                                  <option v-for="level in ['A','B','C']" :key="level" :value="level">{{ level }} 类</option>
+                                </select>
+                              </label>
+                            </div>
                           </div>
                         </div>
                         <el-autocomplete
@@ -2630,6 +2637,7 @@ type SelectedProcessAttributes = {
   inputMaterialGroups?: RouteMaterialGroup[]
   outputMaterialGroups?: RouteMaterialGroup[]
   outputCompletionMode?: 'ALL' | 'ANY' | 'REPORT_ANY'
+  inputBalanceClasses?: Record<string, string>
   outputMaterialQuantityFactors?: Record<string, number>
   hourlyCapacity?: number
   shiftHours?: number
@@ -4422,6 +4430,18 @@ const handleSelectedBatchRecordReportIdsChange = (
   syncSelectedLegacyBatchRecordsToDraft()
 }
 
+const inputClasses = (ids: string[], classes?: Record<string, string>) =>
+  Object.fromEntries(ids.map(id => [id, classes?.[id] ?? 'A']))
+
+const changeInputClass = (id: string | number, level: string) => {
+  if (recordBindingEditorDisabled.value) return
+  const { draft } = ensureSelectedProcessAttributeDraft()
+  const classes = { ...draft.inputBalanceClasses, [String(id)]: level }
+  draft.inputBalanceClasses = classes
+  selectedProcessAttributes.inputBalanceClasses = classes
+  markGraphDraftChanged()
+}
+
 const handleRouteProcessMaterialIdsChange = (
   kind: RouteProcessMaterialKind,
   values: Array<number | string>
@@ -4440,6 +4460,8 @@ const handleRouteProcessMaterialIdsChange = (
     selectedProcessAttributes.inputMaterialIds = materialIds
     selectedProcessAttributeDrafts[routeProcessId].inputMaterialIds = materialIds
     draft.inputMaterialIds = materialIds
+    draft.inputBalanceClasses = inputClasses(materialIds, draft.inputBalanceClasses)
+    selectedProcessAttributes.inputBalanceClasses = draft.inputBalanceClasses
   } else {
     const retained = { ...draft.outputMaterialQuantityFactors }
     for (const id of normalizeRouteProcessMaterialIds(draft.outputMaterialIds)) {
@@ -6286,6 +6308,7 @@ const resetSelectedProcessAttributes = () => {
   selectedProcessAttributes.scheduleConfigVersion = undefined
   selectedProcessAttributes.capacityMode = undefined
   selectedProcessAttributes.productionQuantityFactor = DEFAULT_PRODUCTION_QUANTITY_FACTOR
+  selectedProcessAttributes.inputBalanceClasses = {}
   selectedProcessAttributes.inputMaterialIds = []
   selectedProcessAttributes.inputMaterialGroups = undefined
   selectedProcessAttributes.outputMaterialGroups = undefined
@@ -6423,6 +6446,7 @@ const buildSelectedProcessAttributesDraftSnapshot = (draft: SelectedProcessAttri
   routeScheduleConfigId: draft.routeScheduleConfigId ?? null,
   capacityMode: draft.capacityMode ?? null,
   productionQuantityFactor: normalizeProductionQuantityFactor(draft.productionQuantityFactor),
+  inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputBalanceClasses),
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
   inputMaterialGroups: copyMaterialGroups(draft.inputMaterialGroups),
@@ -6478,6 +6502,7 @@ const serializeSelectedProcessScheduleDraft = (draft: SelectedProcessAttributesD
   const {
     recordBindings: _recordBindings,
     legacyBatchRecords: _legacyBatchRecords,
+    inputBalanceClasses: _inputBalanceClasses,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
     inputMaterialGroups: _inputMaterialGroups,
@@ -6492,6 +6517,7 @@ const serializeSelectedProcessScheduleDraft = (draft: SelectedProcessAttributesD
 const serializeSelectedProcessRecordBindingDraft = (draft: SelectedProcessAttributesDraft) => {
   const snapshot = buildSelectedProcessAttributesDraftSnapshot(draft)
   return JSON.stringify({
+    inputBalanceClasses: snapshot.inputBalanceClasses,
     inputMaterialIds: snapshot.inputMaterialIds,
     outputMaterialIds: snapshot.outputMaterialIds,
     inputMaterialGroups: snapshot.inputMaterialGroups,
@@ -6520,6 +6546,7 @@ const hasSelectedProcessScheduleDraftChanged = (draft: SelectedProcessAttributes
   const {
     recordBindings: _recordBindings,
     legacyBatchRecords: _legacyBatchRecords,
+    inputBalanceClasses: _inputBalanceClasses,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
     inputMaterialGroups: _inputMaterialGroups,
@@ -6539,6 +6566,7 @@ const hasSelectedProcessRecordBindingDraftChanged = (draft: SelectedProcessAttri
   )
   if (!baselineSnapshot) return true
   const baselineRecordBindingSnapshot = {
+    inputBalanceClasses: baselineSnapshot.inputBalanceClasses,
     inputMaterialIds: baselineSnapshot.inputMaterialIds || [],
     outputMaterialIds: baselineSnapshot.outputMaterialIds || [],
     inputMaterialGroups: baselineSnapshot.inputMaterialGroups,
@@ -6558,6 +6586,7 @@ const cloneSelectedProcessAttributesDraft = (
   draft: SelectedProcessAttributesDraft
 ): SelectedProcessAttributesDraft => ({
   ...draft,
+  inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputBalanceClasses),
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
   inputMaterialGroups: copyMaterialGroups(draft.inputMaterialGroups),
@@ -6577,6 +6606,7 @@ const applySelectedProcessAttributesDraft = (draft: SelectedProcessAttributesDra
   selectedProcessAttributes.productionQuantityFactor = normalizeProductionQuantityFactor(
     draft.productionQuantityFactor
   )
+  selectedProcessAttributes.inputBalanceClasses = { ...draft.inputBalanceClasses }
   selectedProcessAttributes.inputMaterialIds = normalizeRouteProcessMaterialIds(draft.inputMaterialIds)
   selectedProcessAttributes.outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
   selectedProcessAttributes.inputMaterialGroups = copyMaterialGroups(draft.inputMaterialGroups)
@@ -6612,6 +6642,7 @@ const buildSelectedProcessAttributesDraft = (
   scheduleConfigVersion: routeScheduleConfig?.configVersion ?? null,
   capacityMode: normalizeScheduleCapacityMode(routeScheduleConfig?.capacityMode),
   productionQuantityFactor: normalizeProductionQuantityFactor(scheduleRow?.productionQuantityFactor),
+  inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds), batchRow?.inputBalanceClasses),
   inputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds),
   inputMaterialGroups: copyMaterialGroups(batchRow?.inputMaterialGroups),
@@ -6856,6 +6887,7 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
   return {
     routeProcessId: draft.routeProcessId,
     enabled: true,
+    inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputBalanceClasses),
     inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
     outputMaterialIds,
     inputMaterialGroups: draft.inputMaterialGroups && copyMaterialGroups(draft.inputMaterialGroups),
@@ -7422,6 +7454,7 @@ const saveSelectedProcessAttributeDrafts = async () => {
         processConfigs: batchProcessConfigs.map((processConfig) => ({
           routeProcessId: processConfig.routeProcessId,
           enabled: true,
+          inputBalanceClasses: processConfig.inputBalanceClasses,
           inputMaterialIds: processConfig.inputMaterialIds,
           outputMaterialIds: processConfig.outputMaterialIds,
           inputMaterialGroups: processConfig.inputMaterialGroups,
@@ -10855,9 +10888,19 @@ onBeforeUnmount(() => {
   )
 })
 
-// 仅接续本页已加载快照上的名称保存，不重载尚未保存的配置。
+const getRouteSnapshotSha256 = async (routeVersionId: MesRouteId) => {
+  // 初次打开起点产品区域时也加载版本。已有缓存直接复用，不能刷新成他人的最新指纹。
+  await ensureSelectedProcessRouteConfigCache()
+  const snapshot = selectedProcessRouteConfigCache.value?.productionProcessConfigSnapshot
+  if (!snapshot || !sameRouteProcessId(snapshot.routeVersionId, routeVersionId) || !snapshot.routeSnapshotSha256) {
+    throw new Error('当前路线版本快照尚未加载，请重新读取版本后重试')
+  }
+  return snapshot.routeSnapshotSha256
+}
+
+// 仅接续本页已加载快照上的保存回执，不重载尚未保存的配置。
 // 指纹不同表示期间已有其他修改，保留旧指纹，让后续保存明确报冲突。
-const acknowledgeRouteNameDraftSave = (
+const acknowledgeCandidateSnapshotSave = (
   routeVersionId: MesRouteId,
   previousRouteSnapshotSha256: string,
   routeSnapshotSha256: string
@@ -10874,7 +10917,11 @@ const acknowledgeRouteNameDraftSave = (
   }
 }
 
+const acknowledgeRouteNameDraftSave = acknowledgeCandidateSnapshotSave
+
 defineExpose({
+  getRouteSnapshotSha256,
+  acknowledgeCandidateSnapshotSave,
   acknowledgeRouteNameDraftSave,
   autoLayoutOnEntry,
   validateBeforeSubmit,

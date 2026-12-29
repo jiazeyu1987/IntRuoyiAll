@@ -1,0 +1,2941 @@
+[
+  {
+    "id": "dcc-upload-supervisor-review-approve",
+    "name": "上传申请－直接主管审核通过",
+    "role": "冻结路由中的直接主管，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次上传申请的SUPERVISOR_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。 另从独立上传工作流核对本轮签署、真实统一表和创建审计。外部身份及图片目录隔离。"
+  },
+  {
+    "id": "dcc-upload-supervisor-review-reject",
+    "name": "上传申请－直接主管审核驳回",
+    "role": "冻结路由中的直接主管，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次上传申请的SUPERVISOR_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-matrix-review-approve",
+    "name": "上传申请－部门实际会签通过",
+    "role": "已经由部门负责人正式指派的实际会签人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次上传申请的MATRIX_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。 另从独立上传工作流核对本轮签署、真实统一表和创建审计。外部身份及图片目录隔离。"
+  },
+  {
+    "id": "dcc-upload-matrix-review-reject",
+    "name": "上传申请－部门实际会签驳回",
+    "role": "已经由部门负责人正式指派的实际会签人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次上传申请的MATRIX_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-matrix-approval-approve",
+    "name": "上传申请－文件批准通过",
+    "role": "冻结路由中的批准人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次上传申请的MATRIX_APPROVAL精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。必须选择并绑定文件负责人，需要培训时检查培训前置条件。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。 另从独立上传工作流核对本轮签署、真实统一表和创建审计。外部身份及图片目录隔离。"
+  },
+  {
+    "id": "dcc-upload-matrix-approval-reject",
+    "name": "上传申请－文件批准驳回",
+    "role": "冻结路由中的批准人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次上传申请的MATRIX_APPROVAL精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-doc-control-review-approve",
+    "name": "上传申请－文控标准化审核通过",
+    "role": "冻结路由中的文控审核人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次上传申请的DOC_CONTROL_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。先检查生效方式和正式材料，记录标准化签名效果，后续按合同进入培训、延迟确认或受控完成。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-doc-control-review-reject",
+    "name": "上传申请－文控标准化审核驳回",
+    "role": "冻结路由中的文控审核人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次上传申请的DOC_CONTROL_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-signoff-assignment",
+    "name": "上传申请－部门负责人签名指派会签人",
+    "role": "本轮MATRIX_REVIEW部门责任快照中的负责人，任务和部门匹配，可选人员具有正式签署资格",
+    "ui": [
+      "views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue#submit"
+    ],
+    "api": "DccWorkflowLifecycleController.java#assign",
+    "service": "DccWorkflowSignoffAssignmentService.java#assign",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ASSIGN",
+    "result": "冻结本节点完整关联和指派安排，生成独立会签成员任务并保存签名编号、服务器指派时间及载荷摘要。完全相同请求复用原签名，完成时间修改、补填、清空均拒绝，签署和冻结、任务更新同一事务。",
+    "tests": {
+      "R08": [
+        "DccSignedRelationAssignmentContractTest#replayRequiresExactlyTheOriginalCompletionTime"
+      ],
+      "R09": [
+        "DccWorkflowSignoffAssignmentTest#contextUsesTheExactCurrentTaskDefinitionEvenWhenTheFileRetainsAnOlderUploadRound"
+      ],
+      "R12": [
+        "DccWorkflowSignoffAssignmentTest#enabledCrossDepartmentAssigneeIsRejectedBeforeSigningInEveryAssignmentFlow",
+        "DccNativeUploadSupervisorWorkflowTest#failedMultipleTaskExpansionRollsBackTasksSignaturesAndDepartmentAssignment",
+        "DccNativeUploadSupervisorWorkflowTest#peopleWithoutReviewOrApproveMenusSignIndependentlyBeforeApprovalAndDocumentControl"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately",
+        "DccNativeUploadSupervisorWorkflowTest#realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R07": [
+        "DccNativeUploadSupervisorWorkflowTest#failedMultipleTaskExpansionRollsBackTasksSignaturesAndDepartmentAssignment"
+      ],
+      "R05": [
+        "DccNativeUploadSupervisorWorkflowTest#peopleWithoutReviewOrApproveMenusSignIndependentlyBeforeApprovalAndDocumentControl"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "按上传、修订和作废流程分别验证签名指派、会签人、长意见、本轮标识及选填的实际完成时间。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。 另从独立上传工作流核对本轮签署、真实统一表和创建审计。外部身份及图片目录隔离。"
+  },
+  {
+    "id": "dcc-upload-delayed-effective-confirm",
+    "name": "上传申请－原编制人确认延迟生效",
+    "role": "本轮原编制人，文件为延迟生效且前序签名、必要培训均已完成，持有精确延迟确认活动任务",
+    "ui": [
+      "views/dcc/controlled-file/workflow/DelayedEffectiveConfirmationPanel.vue#confirmEffective"
+    ],
+    "api": "DccControlledFileWorkflowController.java#confirmDelayedEffective",
+    "service": "DccDelayedEffectiveConfirmationService.java#confirm",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "选定生效时间不得早于服务器实际签署时间。签名、文件确认投影、审计和BPM办理同一事务，最终按延迟时点受控生效。相同请求复用，修改生效时间、意见、幂等键或选填完成时间冲突，服务器签署时间保持不变。",
+    "tests": {
+      "R08": [
+        "DccDelayedEffectiveConfirmationServiceTest#committedReplayRequiresOriginalOptionalCompletionTime"
+      ],
+      "R12": [
+        "DccDelayedEffectiveConfirmationServiceTest#failedCasOrAuditNeverAdvancesBpm",
+        "DccDelayedEffectiveConfirmationServiceTest#bpmLateFailurePropagatesWithoutReturningSuccessfulConfirmation"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "按上传和修订流程核对生效时间、实际完成时间与服务器签名时间各自独立。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-supervisor-review-approve",
+    "name": "修订申请－直接主管审核通过",
+    "role": "冻结路由中的直接主管，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次修订申请的SUPERVISOR_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-supervisor-review-reject",
+    "name": "修订申请－直接主管审核驳回",
+    "role": "冻结路由中的直接主管，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次修订申请的SUPERVISOR_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-matrix-review-approve",
+    "name": "修订申请－部门实际会签通过",
+    "role": "已经由部门负责人正式指派的实际会签人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次修订申请的MATRIX_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-matrix-review-reject",
+    "name": "修订申请－部门实际会签驳回",
+    "role": "已经由部门负责人正式指派的实际会签人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次修订申请的MATRIX_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R12": [
+        "DccWorkflowSignoffAssignmentTest#assignedReviewRequiresActualAssigneeForBothDecisions"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-matrix-approval-approve",
+    "name": "修订申请－文件批准通过",
+    "role": "冻结路由中的批准人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次修订申请的MATRIX_APPROVAL精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。必须选择并绑定文件负责人，需要培训时检查培训前置条件。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-matrix-approval-reject",
+    "name": "修订申请－文件批准驳回",
+    "role": "冻结路由中的批准人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次修订申请的MATRIX_APPROVAL精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-doc-control-review-approve",
+    "name": "修订申请－文控标准化审核通过",
+    "role": "冻结路由中的文控审核人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#approveTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次修订申请的DOC_CONTROL_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。签署与任务办理在同一事务，按冻结路由推进。先检查生效方式和正式材料，记录标准化签名效果，后续按合同进入培训、延迟确认或受控完成。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-doc-control-review-reject",
+    "name": "修订申请－文控标准化审核驳回",
+    "role": "冻结路由中的文控审核人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次修订申请的DOC_CONTROL_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-signoff-assignment",
+    "name": "修订申请－部门负责人签名指派会签人",
+    "role": "本轮MATRIX_REVIEW部门责任快照中的负责人，任务和部门匹配，可选人员具有正式签署资格",
+    "ui": [
+      "views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue#submit"
+    ],
+    "api": "DccWorkflowLifecycleController.java#assign",
+    "service": "DccWorkflowSignoffAssignmentService.java#assign",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ASSIGN",
+    "result": "冻结本节点完整关联和指派安排，生成独立会签成员任务并保存签名编号、服务器指派时间及载荷摘要。完全相同请求复用原签名，完成时间修改、补填、清空均拒绝，签署和冻结、任务更新同一事务。",
+    "tests": {
+      "R08": [
+        "DccSignedRelationAssignmentContractTest#replayRequiresExactlyTheOriginalCompletionTime"
+      ],
+      "R09": [
+        "DccWorkflowSignoffAssignmentTest#contextUsesTheExactCurrentTaskDefinitionEvenWhenTheFileRetainsAnOlderUploadRound"
+      ],
+      "R12": [
+        "DccWorkflowSignoffAssignmentTest#enabledCrossDepartmentAssigneeIsRejectedBeforeSigningInEveryAssignmentFlow"
+      ],
+      "R07": [
+        "DccWorkflowSignoffAssignmentTest#actualOuterTransactionRollsBackSignatureStageAssignmentAndTaskWhenLateBpmReassignmentFails"
+      ],
+      "R04": [
+        "DccWorkflowSignoffAssignmentTest#assignmentSignatureWithoutAuthoritativeTimeCannotPersistOrReassign",
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "按上传、修订和作废流程分别验证签名指派、会签人、长意见、本轮标识及选填的实际完成时间。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-delayed-effective-confirm",
+    "name": "修订申请－原编制人确认延迟生效",
+    "role": "本轮原编制人，文件为延迟生效且前序签名、必要培训均已完成，持有精确延迟确认活动任务",
+    "ui": [
+      "views/dcc/controlled-file/workflow/DelayedEffectiveConfirmationPanel.vue#confirmEffective"
+    ],
+    "api": "DccControlledFileWorkflowController.java#confirmDelayedEffective",
+    "service": "DccDelayedEffectiveConfirmationService.java#confirm",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "选定生效时间不得早于服务器实际签署时间。签名、文件确认投影、审计和BPM办理同一事务，最终按延迟时点受控生效。相同请求复用，修改生效时间、意见、幂等键或选填完成时间冲突，服务器签署时间保持不变。",
+    "tests": {
+      "R08": [
+        "DccDelayedEffectiveConfirmationServiceTest#committedReplayRequiresOriginalOptionalCompletionTime"
+      ],
+      "R12": [
+        "DccDelayedEffectiveConfirmationServiceTest#failedCasOrAuditNeverAdvancesBpm",
+        "DccDelayedEffectiveConfirmationServiceTest#bpmLateFailurePropagatesWithoutReturningSuccessfulConfirmation"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#delayedProofKeepsEffectiveTimeIndependentOfCompletionAndSigning"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "按上传和修订流程核对生效时间、实际完成时间与服务器签名时间各自独立。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-obsolete-supervisor-review-approve",
+    "name": "作废申请－直接主管审核通过",
+    "role": "冻结路由中的直接主管，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccWorkflowSignoffAssignmentService.java#reviewObsolete",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次作废申请的SUPERVISOR_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。绑定本次作废Form和流程轮次及既有受控副本。通过后推进作废审批，末节点完成后作废；驳回只结束本次作废申请，不能把原有效文件当作新申请驳回。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。 另从独立作废重提工作流核对旧驳回及新轮次四笔签名，保留原证据。"
+  },
+  {
+    "id": "dcc-obsolete-supervisor-review-reject",
+    "name": "作废申请－直接主管审核驳回",
+    "role": "冻结路由中的直接主管，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccWorkflowSignoffAssignmentService.java#reviewObsolete",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次作废申请的SUPERVISOR_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。绑定本次作废Form和流程轮次及既有受控副本。通过后推进作废审批，末节点完成后作废；驳回只结束本次作废申请，不能把原有效文件当作新申请驳回。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。 另从独立作废重提工作流核对旧驳回及新轮次四笔签名，保留原证据。"
+  },
+  {
+    "id": "dcc-obsolete-matrix-review-approve",
+    "name": "作废申请－部门实际会签通过",
+    "role": "已经由部门负责人正式指派的实际会签人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccWorkflowSignoffAssignmentService.java#reviewObsolete",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次作废申请的MATRIX_REVIEW精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。绑定本次作废Form和流程轮次及既有受控副本。通过后推进作废审批，末节点完成后作废；驳回只结束本次作废申请，不能把原有效文件当作新申请驳回。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。 另从独立作废重提工作流核对旧驳回及新轮次四笔签名，保留原证据。"
+  },
+  {
+    "id": "dcc-obsolete-matrix-review-reject",
+    "name": "作废申请－部门实际会签驳回",
+    "role": "已经由部门负责人正式指派的实际会签人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccWorkflowSignoffAssignmentService.java#reviewObsolete",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次作废申请的MATRIX_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。绑定本次作废Form和流程轮次及既有受控副本。通过后推进作废审批，末节点完成后作废；驳回只结束本次作废申请，不能把原有效文件当作新申请驳回。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-obsolete-matrix-approval-approve",
+    "name": "作废申请－文件批准通过",
+    "role": "冻结路由中的批准人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#approveTask",
+    "service": "DccWorkflowSignoffAssignmentService.java#reviewObsolete",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "对本次作废申请的MATRIX_APPROVAL精确活动任务生成APPROVE签名，使用独立服务器签署时间，选填完成时间另存。绑定本次作废Form和流程轮次及既有受控副本。通过后推进作废审批，末节点完成后作废；驳回只结束本次作废申请，不能把原有效文件当作新申请驳回。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。 另从独立作废重提工作流核对旧驳回及新轮次四笔签名，保留原证据。"
+  },
+  {
+    "id": "dcc-obsolete-matrix-approval-reject",
+    "name": "作废申请－文件批准驳回",
+    "role": "冻结路由中的批准人，当前租户、本轮活动任务的办理人，账号及签名资格有效",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccWorkflowSignoffAssignmentService.java#reviewObsolete",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "对本次作废申请的MATRIX_APPROVAL精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。绑定本次作废Form和流程轮次及既有受控副本。通过后推进作废审批，末节点完成后作废；驳回只结束本次作废申请，不能把原有效文件当作新申请驳回。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-obsolete-signoff-assignment",
+    "name": "作废申请－部门负责人签名指派会签人",
+    "role": "本轮MATRIX_REVIEW部门责任快照中的负责人，任务和部门匹配，可选人员具有正式签署资格",
+    "ui": [
+      "views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue#submit"
+    ],
+    "api": "DccWorkflowLifecycleController.java#assign",
+    "service": "DccWorkflowSignoffAssignmentService.java#assign",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ASSIGN",
+    "result": "冻结本节点完整关联和指派安排，生成独立会签成员任务并保存签名编号、服务器指派时间及载荷摘要。完全相同请求复用原签名，完成时间修改、补填、清空均拒绝，签署和冻结、任务更新同一事务。",
+    "tests": {
+      "R09": [
+        "DccWorkflowObsoleteRoundSignatureTest#obsoleteAssignmentHmacBindsActualObsoleteRoundInsteadOfOriginalUploadRound",
+        "DccWorkflowSignoffAssignmentTest#contextUsesTheExactCurrentTaskDefinitionEvenWhenTheFileRetainsAnOlderUploadRound",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R12": [
+        "DccWorkflowSignoffAssignmentTest#enabledCrossDepartmentAssigneeIsRejectedBeforeSigningInEveryAssignmentFlow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately",
+        "DccObsoleteFormReworkSourceTest#rejectedSourceReworkRequiresFourFreshSignedActionsAndPreservesOldSignatureAndHead"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#assignmentRoundTripBindsLongMultilineOpinionAndCompletionTimeSeparately"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "按上传、修订和作废流程分别验证签名指派、会签人、长意见、本轮标识及选填的实际完成时间。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。 另从独立作废重提工作流核对旧驳回及新轮次四笔签名，保留原证据。"
+  },
+  {
+    "id": "dcc-external-doc-control-review-approve",
+    "name": "外来文件－文控审核通过",
+    "role": "本租户文控审核人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#approveTask",
+    "service": "DccExternalFileReviewServiceImpl.java#approveTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "外来文件DOC_CONTROL_REVIEW精确活动任务生成APPROVE签名。通过后推进冻结评审路由，文控末节点须有评审结论和正式输出上传票据。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-review-reject",
+    "name": "外来文件－文控审核驳回",
+    "role": "本租户文控审核人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#rejectTask",
+    "service": "DccExternalFileReviewServiceImpl.java#rejectTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "外来文件DOC_CONTROL_REVIEW精确活动任务生成REJECT签名。驳回工作流并标记文件REJECTED。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-review-return",
+    "name": "外来文件－文控审核回退",
+    "role": "本租户文控审核人，当前活动任务办理人，持有对应review/approve权限；另须选择真实目标节点",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#returnTask",
+    "service": "DccExternalFileReviewServiceImpl.java#returnTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "RETURN",
+    "result": "外来文件DOC_CONTROL_REVIEW精确活动任务生成RETURN签名。目标须为真实可回退节点，签署后回退并同步待审状态。签名另存本轮流程编号与回退目标，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-review-transfer",
+    "name": "外来文件－文控审核转办",
+    "role": "本租户文控审核人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#transferTask",
+    "service": "DccExternalFileReviewServiceImpl.java#transferTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "外来文件DOC_CONTROL_REVIEW精确活动任务生成TRANSFER签名。接收人和签署资格通过后转办，更新阶段人员快照。签名另存本轮流程编号与接收人，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-review-add-sign-before",
+    "name": "外来文件－文控审核向前加签",
+    "role": "本租户文控审核人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件DOC_CONTROL_REVIEW精确活动任务生成ADD_SIGN签名。使用before加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-review-add-sign-after",
+    "name": "外来文件－文控审核向后加签",
+    "role": "本租户文控审核人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件DOC_CONTROL_REVIEW精确活动任务生成ADD_SIGN签名。使用after加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-review-approve",
+    "name": "外来文件－审核会签通过",
+    "role": "本租户冻结人员名单中的评审会签人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#approveTask",
+    "service": "DccExternalFileReviewServiceImpl.java#approveTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "外来文件MATRIX_REVIEW精确活动任务生成APPROVE签名。通过后推进冻结评审路由，文控末节点须有评审结论和正式输出上传票据。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-review-reject",
+    "name": "外来文件－审核会签驳回",
+    "role": "本租户冻结人员名单中的评审会签人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#rejectTask",
+    "service": "DccExternalFileReviewServiceImpl.java#rejectTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "外来文件MATRIX_REVIEW精确活动任务生成REJECT签名。驳回工作流并标记文件REJECTED。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-review-return",
+    "name": "外来文件－审核会签回退",
+    "role": "本租户冻结人员名单中的评审会签人，当前活动任务办理人，持有对应review/approve权限；另须选择真实目标节点",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#returnTask",
+    "service": "DccExternalFileReviewServiceImpl.java#returnTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "RETURN",
+    "result": "外来文件MATRIX_REVIEW精确活动任务生成RETURN签名。目标须为真实可回退节点，签署后回退并同步待审状态。签名另存本轮流程编号与回退目标，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-review-transfer",
+    "name": "外来文件－审核会签转办",
+    "role": "本租户冻结人员名单中的评审会签人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#transferTask",
+    "service": "DccExternalFileReviewServiceImpl.java#transferTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "外来文件MATRIX_REVIEW精确活动任务生成TRANSFER签名。接收人和签署资格通过后转办，更新阶段人员快照。签名另存本轮流程编号与接收人，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-review-add-sign-before",
+    "name": "外来文件－审核会签向前加签",
+    "role": "本租户冻结人员名单中的评审会签人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件MATRIX_REVIEW精确活动任务生成ADD_SIGN签名。使用before加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-review-add-sign-after",
+    "name": "外来文件－审核会签向后加签",
+    "role": "本租户冻结人员名单中的评审会签人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件MATRIX_REVIEW精确活动任务生成ADD_SIGN签名。使用after加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-approval-approve",
+    "name": "外来文件－批准通过",
+    "role": "本租户冻结批准人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#approveTask",
+    "service": "DccExternalFileReviewServiceImpl.java#approveTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "外来文件MATRIX_APPROVAL精确活动任务生成APPROVE签名。通过后推进冻结评审路由，文控末节点须有评审结论和正式输出上传票据。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-approval-reject",
+    "name": "外来文件－批准驳回",
+    "role": "本租户冻结批准人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#rejectTask",
+    "service": "DccExternalFileReviewServiceImpl.java#rejectTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "外来文件MATRIX_APPROVAL精确活动任务生成REJECT签名。驳回工作流并标记文件REJECTED。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-approval-return",
+    "name": "外来文件－批准回退",
+    "role": "本租户冻结批准人，当前活动任务办理人，持有对应review/approve权限；另须选择真实目标节点",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#returnTask",
+    "service": "DccExternalFileReviewServiceImpl.java#returnTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "RETURN",
+    "result": "外来文件MATRIX_APPROVAL精确活动任务生成RETURN签名。目标须为真实可回退节点，签署后回退并同步待审状态。签名另存本轮流程编号与回退目标，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-approval-transfer",
+    "name": "外来文件－批准转办",
+    "role": "本租户冻结批准人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#transferTask",
+    "service": "DccExternalFileReviewServiceImpl.java#transferTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "外来文件MATRIX_APPROVAL精确活动任务生成TRANSFER签名。接收人和签署资格通过后转办，更新阶段人员快照。签名另存本轮流程编号与接收人，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-approval-add-sign-before",
+    "name": "外来文件－批准向前加签",
+    "role": "本租户冻结批准人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件MATRIX_APPROVAL精确活动任务生成ADD_SIGN签名。使用before加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-approval-add-sign-after",
+    "name": "外来文件－批准向后加签",
+    "role": "本租户冻结批准人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件MATRIX_APPROVAL精确活动任务生成ADD_SIGN签名。使用after加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-approval-approve",
+    "name": "外来文件－文控批准通过",
+    "role": "本租户文控批准人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#approveTask",
+    "service": "DccExternalFileReviewServiceImpl.java#approveTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "外来文件DOC_CONTROL_APPROVAL精确活动任务生成APPROVE签名。通过后推进冻结评审路由，文控末节点须有评审结论和正式输出上传票据。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccWorkflowFinalApprovalSignatureTest#finalApprovalAndRejectionUseRealUnifiedSigningWithOptionalCompletionTime",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccWorkflowFinalApprovalSignatureTest#finalApprovalAndRejectionUseRealUnifiedSigningWithOptionalCompletionTime",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccWorkflowFinalApprovalSignatureTest#finalApprovalAndRejectionUseRealUnifiedSigningWithOptionalCompletionTime",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-approval-reject",
+    "name": "外来文件－文控批准驳回",
+    "role": "本租户文控批准人，当前活动任务办理人，持有对应review/approve权限；当前任务和阶段快照一致",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#rejectTask",
+    "service": "DccExternalFileReviewServiceImpl.java#rejectTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "外来文件DOC_CONTROL_APPROVAL精确活动任务生成REJECT签名。驳回工作流并标记文件REJECTED。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccWorkflowFinalApprovalSignatureTest#finalApprovalAndRejectionUseRealUnifiedSigningWithOptionalCompletionTime",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccWorkflowFinalApprovalSignatureTest#finalApprovalAndRejectionUseRealUnifiedSigningWithOptionalCompletionTime",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccWorkflowFinalApprovalSignatureTest#finalApprovalAndRejectionUseRealUnifiedSigningWithOptionalCompletionTime",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-approval-return",
+    "name": "外来文件－文控批准回退",
+    "role": "本租户文控批准人，当前活动任务办理人，持有对应review/approve权限；另须选择真实目标节点",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#returnTask",
+    "service": "DccExternalFileReviewServiceImpl.java#returnTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "RETURN",
+    "result": "外来文件DOC_CONTROL_APPROVAL精确活动任务生成RETURN签名。目标须为真实可回退节点，签署后回退并同步待审状态。签名另存本轮流程编号与回退目标，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-approval-transfer",
+    "name": "外来文件－文控批准转办",
+    "role": "本租户文控批准人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#transferTask",
+    "service": "DccExternalFileReviewServiceImpl.java#transferTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "外来文件DOC_CONTROL_APPROVAL精确活动任务生成TRANSFER签名。接收人和签署资格通过后转办，更新阶段人员快照。签名另存本轮流程编号与接收人，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-approval-add-sign-before",
+    "name": "外来文件－文控批准向前加签",
+    "role": "本租户文控批准人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件DOC_CONTROL_APPROVAL精确活动任务生成ADD_SIGN签名。使用before加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-approval-add-sign-after",
+    "name": "外来文件－文控批准向后加签",
+    "role": "本租户文控批准人，当前活动任务办理人，持有对应review/approve权限；新增或接收人员须通过资格检查",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitTaskActionDialog"
+    ],
+    "api": "DccExternalFileReviewController.java#createSignTask",
+    "service": "DccExternalFileReviewServiceImpl.java#createSignTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "ADD_SIGN",
+    "result": "外来文件DOC_CONTROL_APPROVAL精确活动任务生成ADD_SIGN签名。使用after加签方式，校验新增人员并更新阶段人员快照。签名另存本轮流程编号与加签方向和人员，保留原意见。",
+    "tests": {
+      "R07": [
+        "DccExternalReviewSignatureTransactionTest#workflowFailureRollsBackEarlierWrite",
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R12": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#externalRoutingBindsRoundAndTargetAndRollsBackWithWorkflow"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从外来文件服务提交，流程引擎与人员目录使用测试替身。另测下游失败时签名和创建审计回滚。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-applicant-rework-approve",
+    "name": "外来文件－原申请人补正后通过",
+    "role": "外来评审流程回退到APPLICANT_REWORK的原申请人，持有该阶段权限",
+    "ui": [],
+    "api": "DccExternalFileReviewController.java#approveTask",
+    "service": "DccExternalFileReviewServiceImpl.java#approveTask",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "校验原申请人和补正活动任务，生成APPROVE签名并继续评审。该节点不允许驳回，转办和加签按钮对申请人补正任务隐藏。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccControlledFileSignatureServiceTest#verifyPasswordAndCreateSignature_applicantReworkApproveUsesApplicantReworkMeaningCode",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "gap": "后端保留APPLICANT_REWORK的原申请人APPROVE签署分支，但详情页对该任务只显示去修改正文，未确认直接签署入口；不能作为页面已接入通过。",
+    "module": "DCC",
+    "testScope": "测试外来文件申请人返工办理的签署服务。页面只提供编辑重提，该测试不证明存在单独批准入口。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-public-distribution-recipient-ack",
+    "name": "电子文件下发－指定签收人确认收到",
+    "role": "精确下发记录中的SIGNER本人，文件已受控、生效和下发，已真实打开正文",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitElectronicReceiptDialog",
+      "views/dcc/controlled-file/workflow/DistributionReceiptConfirm.vue#confirmReceipt"
+    ],
+    "api": "DccDistributionReceiptController.java#acknowledgeElectronicDistribution",
+    "service": "DccDistributionReceiptServiceImpl.java#acknowledgeElectronicDistribution",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "DISTRIBUTION_ACK",
+    "result": "为精确文件版本、下发记录和收件人签署，绑定电子受控副本，以服务器签署时间保存签收时间。所有指定签收人完成后汇总下发为ACKNOWLEDGED。已签收请求明确报已完成，签名不会制造阅读时间。",
+    "tests": {
+      "R07": [
+        "DccDistributionSignatureTransactionTest#emptyCommentSignsThroughActualKernelProjectionReceiptAndAuditInOneTransaction"
+      ],
+      "R12": [
+        "DccDistributionSignatureTransactionTest#wrongPasswordHasNoSignatureProjectionAuditOrReceipt",
+        "DccDistributionSignatureTransactionTest#missingReadbackRollsBackRealKernelAndAudit"
+      ],
+      "R03": [
+        "DccDistributionRecipientProjectionTest#signedProjectionUsesExactPersistedEvidenceAndTime",
+        "DccDelayedSignatureRoundtripTest#distributionProofKeepsOriginalFileAndProcessWhenTheFileAdvances"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#distributionProofKeepsOriginalFileAndProcessWhenTheFileAdvances"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#distributionProofKeepsOriginalFileAndProcessWhenTheFileAdvances"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#distributionProofKeepsOriginalFileAndProcessWhenTheFileAdvances"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#distributionProofKeepsOriginalFileAndProcessWhenTheFileAdvances"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "通过文控分发签署服务验证原流程、签署时文件编号、选填的完成时间和文件改名后的编号检索。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-supervisor-review-personnel-handover",
+    "name": "上传申请－直接主管审核待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对SUPERVISOR_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccLifecycleHandoverServiceTest#nativeSupervisorAndApprovalHandoverUsesTaskQualificationWhileLegacyKeepsMenuQualification",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-matrix-review-personnel-handover",
+    "name": "上传申请－部门实际会签待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对MATRIX_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-matrix-approval-personnel-handover",
+    "name": "上传申请－文件批准待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对MATRIX_APPROVAL未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccLifecycleHandoverServiceTest#nativeSupervisorAndApprovalHandoverUsesTaskQualificationWhileLegacyKeepsMenuQualification",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-doc-control-review-personnel-handover",
+    "name": "上传申请－文控标准化审核待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对DOC_CONTROL_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-supervisor-review-personnel-handover",
+    "name": "修订申请－直接主管审核待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对SUPERVISOR_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccLifecycleHandoverServiceTest#nativeSupervisorAndApprovalHandoverUsesTaskQualificationWhileLegacyKeepsMenuQualification",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-matrix-review-personnel-handover",
+    "name": "修订申请－部门实际会签待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对MATRIX_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-matrix-approval-personnel-handover",
+    "name": "修订申请－文件批准待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对MATRIX_APPROVAL未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccLifecycleHandoverServiceTest#nativeSupervisorAndApprovalHandoverUsesTaskQualificationWhileLegacyKeepsMenuQualification",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-doc-control-review-personnel-handover",
+    "name": "修订申请－文控标准化审核待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对DOC_CONTROL_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-review-personnel-handover",
+    "name": "外来文件－文控审核待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对DOC_CONTROL_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-review-personnel-handover",
+    "name": "外来文件－审核会签待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对MATRIX_REVIEW未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccLifecycleHandoverServiceTest#userWithoutSystemPostsCanReceiveSignedHandoverWithoutApprovingOrChangingDepartmentObligation",
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R12": [
+        "DccLifecycleHandoverServiceTest#duplicateUserRecipientIsRejectedBeforeAdministratorSigns"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-matrix-approval-personnel-handover",
+    "name": "外来文件－批准待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对MATRIX_APPROVAL未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-external-doc-control-approval-personnel-handover",
+    "name": "外来文件－文控批准待办人员交接签名",
+    "role": "具备system:user:update和dcc:controlled-file:approve权限的管理员作为签署人，提供有效人员异动单据，原人与接收人同租户且接收人可用",
+    "ui": [
+      "views/system/user/SupervisorHandoverDialog.vue#submit"
+    ],
+    "api": "DccLifecycleHandoverController.java#handover",
+    "service": "DccLifecycleHandoverService.java#handover",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "TRANSFER",
+    "result": "对DOC_CONTROL_APPROVAL未签署活动任务生成管理员TRANSFER签名，更新对应路由或部门责任成员、引擎办理人及人员交接台账，不完成审批。已有批准/驳回/回退签名、待委派、接收人重复承担责任时拒绝。作废冻结合同禁止交接。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-policy-adapter-doc-control-review-approve",
+    "name": "文控签名政策适配器－文控审核通过",
+    "role": "政策来源已确认且允许PRODUCTION_SIGNING，当前文控审核办理人",
+    "ui": [],
+    "api": "",
+    "service": "SignatureGovernancePolicyServiceImpl.java#evaluate",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "APPROVE",
+    "result": "政策动作DCC_DOC_CONTROL_REVIEW_APPROVE映射为文控DOC_CONTROL_REVIEW阶段的APPROVE，最终由DCC统一签署服务创建正式签名。当前仅确认内部适配执行链，不计可达业务入口。",
+    "tests": {
+      "R02": [
+        "SignatureGovernancePolicyDccAdapterTest#execute_preservesCredentialExactlyThroughPolicyAndDccSigning"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#policyAdapterProducesTheSameVerifiableFileProof"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#policyAdapterProducesTheSameVerifiableFileProof"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#policyAdapterProducesTheSameVerifiableFileProof"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#policyAdapterProducesTheSameVerifiableFileProof"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#policyAdapterProducesTheSameVerifiableFileProof"
+      ]
+    },
+    "gap": "未找到调用政策生产签署执行链的前端或HTTP接口；当前政策页面是查询。该登记保留真实内部动作，不能宣称已接入正式页面。",
+    "module": "DCC",
+    "testScope": "从内部策略适配器提交，策略来源为测试数据。仅检查适配器调用至签署及导出的路径，未证明页面入口。核对 H2 中的统一签名、文控视图和核验结果。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。身份、目录和文件存储为测试替身，未计为页面签署。"
+  },
+  {
+    "id": "dcc-upload-matrix-review-leader-reject-before-assignment",
+    "name": "上传申请－部门负责人指派前驳回",
+    "role": "本轮MATRIX_REVIEW部门负责人，尚无指派签名及指派时间，当前任务仍由本人办理",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "requireReviewActor允许负责人未指派时签名驳回，通过仍必须先指派并由实际会签人办理。对本次上传申请的MATRIX_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-revision-matrix-review-leader-reject-before-assignment",
+    "name": "修订申请－部门负责人指派前驳回",
+    "role": "本轮MATRIX_REVIEW部门负责人，尚无指派签名及指派时间，当前任务仍由本人办理",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccControlledFileWorkflowServiceImpl.java#rejectTaskWithProcessDefinitionKey",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "requireReviewActor允许负责人未指派时签名驳回，通过仍必须先指派并由实际会签人办理。对本次修订申请的MATRIX_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。签署后驳回流程并把申请标记REJECTED，新上传释放名称占用；签署失败不得推进。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R12": [
+        "DccWorkflowSignoffAssignmentTest#unassignedDepartmentLeaderCanRejectButCannotApproveOrUseAnotherLeader"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  },
+  {
+    "id": "dcc-obsolete-matrix-review-leader-reject-before-assignment",
+    "name": "作废申请－部门负责人指派前驳回",
+    "role": "本轮MATRIX_REVIEW部门负责人，尚无指派签名及指派时间，当前任务仍由本人办理",
+    "ui": [
+      "views/dcc/controlled-file/detail/index.vue#submitActionDialog"
+    ],
+    "api": "DccControlledFileController.java#rejectTask",
+    "service": "DccWorkflowSignoffAssignmentService.java#reviewObsolete",
+    "writer": "DccSignatureVerificationServiceImpl.java#createSignature",
+    "action": "REJECT",
+    "result": "requireReviewActor允许负责人未指派时签名驳回，通过仍必须先指派并由实际会签人办理。对本次作废申请的MATRIX_REVIEW精确活动任务生成REJECT签名，使用独立服务器签署时间，选填完成时间另存。绑定本次作废Form和流程轮次及既有受控副本。通过后推进作废审批，末节点完成后作废；驳回只结束本次作废申请，不能把原有效文件当作新申请驳回。",
+    "tests": {
+      "R02": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R03": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R04": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R05": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R06": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R09": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R10": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ],
+      "R11": [
+        "DccDelayedSignatureRoundtripTest#workflowProducerPersistsTimesAndVerifiesOriginalRound"
+      ]
+    },
+    "module": "DCC",
+    "testScope": "用独立 H2 数据库核对本节点的文控签署、统一记录、只读视图和两套核验。验证文件进入下一轮后仍可核验原签名。从文控签署服务开始，该测试不验证办理人资格与前后流程流转。核对签署时编号、标题、文件名和签名含义。在 H2 执行统一查询，生成单笔及文件级 PDF，解析文本和图片。签署服务分别按本人密码和 PIN 设置核验，错用另一种凭据时不留签名。核对统一模块、对象版本、动作和认证方式。账号目录、岗位、密码期限配置和文件存储隔离，未计为页面签署。"
+  }
+]

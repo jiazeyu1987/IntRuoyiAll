@@ -19,7 +19,7 @@ assert.ok(resultDialogStateStart > -1 && resultDialogStateEnd > resultDialogStat
 const resultDialogStateSource = source.slice(resultDialogStateStart, resultDialogStateEnd)
 
 const resultDialogLogicStart = source.indexOf('const resolveFillActionResultOrderText')
-const resultDialogLogicEnd = source.indexOf('const resolveAssistFieldTypeLabel', resultDialogLogicStart)
+const resultDialogLogicEnd = source.indexOf('const resolveTemplateSnapshotField', resultDialogLogicStart)
 assert.ok(resultDialogLogicStart > -1 && resultDialogLogicEnd > resultDialogLogicStart, '填写工作区操作结果大弹框缺少取值和展示逻辑。')
 const resultDialogLogicSource = source.slice(resultDialogLogicStart, resultDialogLogicEnd)
 const resultDialogContractSource = [resultDialogTemplate, resultDialogStateSource, resultDialogLogicSource].join('\n')

@@ -13,14 +13,14 @@ public interface ElectronicSignatureSubjectAdapter {
 
     Set<SignatureActionDefinition> supportedActions();
 
+    /** Only actions whose owning business transaction supplies a locked, authenticated snapshot. */
+    default Set<SignatureActionDefinition> authenticatedActions() {
+        return Set.of();
+    }
+
     /** Explicit action policy, consulted only after resolving a registered adapter/action/object tuple. */
     default boolean isReasonRequired(String actionCode, String subjectType) {
         return true;
-    }
-
-    /** Only explicit business actions may use the logged-in operator's confirmation. */
-    default boolean allowsSessionConfirmation(String actionCode, String subjectType) {
-        return false;
     }
 
     SignatureSubjectSnapshot loadAndAuthorize(SignatureSubjectCommand command);

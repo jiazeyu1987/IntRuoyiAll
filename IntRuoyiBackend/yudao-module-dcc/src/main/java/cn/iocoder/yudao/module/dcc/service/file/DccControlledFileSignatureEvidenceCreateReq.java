@@ -33,6 +33,9 @@ public class DccControlledFileSignatureEvidenceCreateReq {
     private LocalDateTime selectedEffectiveTime;
     private Integer attributeRound;
     private String reasonText;
+    private DccSignoffAssignmentFacts assignment;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private DccWorkflowRoutingFacts routing;
     private String controlledCopyHashStatus;
     private Long controlledCopyFileId;
     private Long signatureImageId;

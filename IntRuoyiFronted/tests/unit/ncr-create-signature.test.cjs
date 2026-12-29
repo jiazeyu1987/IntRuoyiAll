@@ -36,11 +36,12 @@ test('missing create credential stops before sending any business write', async 
   assert.match(errors[0], /签名凭据/)
 })
 test('create submits actor credential and clears it after the receipt', async () => {
-  const { c, calls } = harness(' 123456 ')
+  const credential = ' 两侧空格应保留 '
+  const { c, calls } = harness(credential)
   c.createFields.capture = () => ({ signatureBusinessOccurredAt: '2025-12-23T16:30:00' })
   await c.submitCreateReview()
   assert.equal(calls.length, 1)
-  assert.equal(calls[0].signaturePassword, '123456')
+  assert.equal(calls[0].signaturePassword, credential)
   assert.equal(calls[0].signatureBusinessOccurredAt, '2025-12-23T16:30:00')
   assert.equal(calls[0].activeOrderId, 8101)
   assert.equal(c.entryForm.signaturePassword, '')

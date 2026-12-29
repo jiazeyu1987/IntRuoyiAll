@@ -145,6 +145,8 @@
                 :form-type="productionConfigFormType"
                 :route-version-edit-context="routeVersionEditContext"
                 :submitting="formLoading"
+                :get-route-snapshot-sha256="getRouteProductSnapshotSha256"
+                @candidate-saved="handleRouteProductCandidateSaved"
                 @request-submit="handleSubmitRequest"
               />
             </div>
@@ -345,6 +347,19 @@ const formRef = ref()
 const routeFlowGraphDesignerRef =
   ref<InstanceType<(typeof import('./RouteFlowGraphDesigner.vue'))['default']>>()
 const pendingFlowAutoLayout = ref(false)
+
+const getRouteProductSnapshotSha256 = (routeVersionId: MesRouteId) => {
+  const designer = routeFlowGraphDesignerRef.value
+  if (!designer) throw new Error('路线版本尚未加载，请等待加载完成后重试')
+  return designer.getRouteSnapshotSha256(routeVersionId)
+}
+const handleRouteProductCandidateSaved = (
+  receipt: import('@/api/mes/pro/route/product').RouteProductSaveReceipt
+) => {
+  routeFlowGraphDesignerRef.value?.acknowledgeCandidateSnapshotSave(
+    receipt.routeVersionId, receipt.previousRouteSnapshotSha256, receipt.routeSnapshotSha256
+  )
+}
 const pendingFlowAutoLayoutKey = ref('')
 const completedFlowAutoLayoutEntryKey = ref('')
 const dccProjectBinding = ref<RouteDccProjectBindingVO>({

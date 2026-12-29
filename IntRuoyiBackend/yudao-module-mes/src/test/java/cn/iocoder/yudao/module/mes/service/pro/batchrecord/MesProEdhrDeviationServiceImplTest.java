@@ -156,11 +156,14 @@ class MesProEdhrDeviationServiceImplTest {
     @Test
     void signedOrderReplayDoesNotResolveANewBatchOrSignAgain() {
         var req = request().setWorkOrderId(51L).setBatchExecutionId(null).setReceiverName(null);
-        var signed = new MesProEdhrDeviationDO().setId(901L).setTenantId(71L).setActiveOrderId(991L).setBatchExecutionId(null);
+        var signed = new MesProEdhrDeviationDO().setId(901L).setTenantId(71L).setActiveOrderId(991L)
+                .setInitiatorUserId(201L).setCreateIdempotencyKey("req-1").setCreatePayloadHash(service.buildCreatePayloadHash(req))
+                .setInitiatorSignatureId(61L).setInitiatorContentHash("a".repeat(64));
         when(createRequestMapper.selectForUpdate(71L, "req-1")).thenReturn(
                 new MesProEdhrDeviationCreateRequestDO().setPayloadHash(service.buildCreatePayloadHash(req)).setDeviationId(901L));
         when(deviationMapper.selectByTenantAndId(71L, 901L)).thenReturn(signed);
         assertEquals(901L, service.createByWorkOrder(201L, req).getId());
+        verify(signatureService).requireDeviationInitiationReceipt(201L, 901L, 61L, "a".repeat(64));
         verify(activeOrderMapper, never()).selectDeviationSourcesForUpdate(any(), any());
         verify(deviationMapper, never()).insert(any(MesProEdhrDeviationDO.class));
         verify(signatureService, never()).recordActiveOrderDeviationInitiationSignature(any(), any(), any(), any(), any(), any(), any());
@@ -512,6 +515,7 @@ class MesProEdhrDeviationServiceImplTest {
         MesProEdhrDeviationDO existing = new MesProEdhrDeviationDO()
                 .setId(901L).setTenantId(71L).setCreateIdempotencyKey("req-1")
                 .setCreatePayloadHash(service.buildCreatePayloadHash(reqVO))
+                .setInitiatorUserId(201L).setInitiatorSignatureId(61L).setInitiatorContentHash("a".repeat(64))
                 .setDeviationCode("PC-202610-0001").setBatchExecutionId(41L)
                 .setBatchExecutionCode("BR-41").setBatchCode("LOT-41")
                 .setLevel("NORMAL").setStatus("OPEN");
@@ -525,6 +529,7 @@ class MesProEdhrDeviationServiceImplTest {
         var result = service.create(201L, reqVO);
 
         assertEquals(901L, result.getId());
+        verify(signatureService).requireDeviationInitiationReceipt(201L, 901L, 61L, "a".repeat(64));
         verify(batchExecutionMapper, never()).selectByTenantIdAndIdForUpdate(any(), any());
         verify(numberGenerator, never()).nextCode(any());
     }

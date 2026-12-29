@@ -1887,7 +1887,13 @@ const selectedDaySummaryTaskRows = computed<DaySummaryTaskDetailRow[]>(() => {
   return group?.rows || []
 })
 
-watch(daySummaryDialogTaskRows, () => resetSelectedDaySummaryWorkOrder(), { immediate: true })
+watch(daySummaryDialogTaskRows, () => {
+  // 刷新期间数据暂时为空，不丢弃用户当前选择。
+  if (!dayDetail.value) return
+  if (!daySummaryTaskWorkOrderGroups.value.some((group) => group.key === selectedDaySummaryWorkOrderKey.value)) {
+    resetSelectedDaySummaryWorkOrder()
+  }
+}, { immediate: true })
 watch(daySummaryDialogType, () => resetSelectedDaySummaryWorkOrder())
 
 const daySummaryDialogOrderRows = computed<DaySummaryWorkOrderDetailRow[]>(() => {
@@ -2179,11 +2185,15 @@ async function saveRules() {
 
 async function handleGenerateCapacityPlans() {
   if (!rulesLoaded.value || rulesLoading.value) throw new Error('日历规则尚未成功加载，禁止保存或生成')
+  const startDate = simulationDateLabel.value
+  const days = capacityGenerateDays.value
+  const endDate = dayjs(startDate).add(days - 1, 'day').format('YYYY-MM-DD')
+  await message.confirm(`生成日期：${startDate} 至 ${endDate}（共 ${days} 天）。目标范围：当前租户全部已启用且绑定排班计划的产线。是否继续？`, '确认生成产能范围')
   capacityGenerateLoading.value = true
   try {
     const summary = await ProScheduleCalendarApi.generateCapacityPlans({
-      startDate: simulationDateLabel.value,
-      days: capacityGenerateDays.value
+      startDate,
+      days
     })
     capacityGenerateSummary.value = summary
     message.success(capacityGenerateSummaryText.value)
@@ -2263,18 +2273,18 @@ async function toggleTaskLock(task: ProScheduleCalendarTaskVO) {
   taskActionLoadingId.value = task.taskId
   try {
     if (task.locked) {
-      await message.confirm('确认解锁当前任务吗？')
+      await message.confirm(`确认解锁工单 ${task.workOrderCode} 的任务 ${task.taskCode} 吗？`)
       await ProTaskApi.unlockTask(task.taskId)
-      message.success('任务已解锁')
+      message.success(`工单 ${task.workOrderCode} 的任务 ${task.taskCode} 已解锁`)
     } else {
-      const result = await message.prompt('请输入锁定原因', '锁定任务', {
+      const result = await message.prompt(`工单 ${task.workOrderCode} 的任务 ${task.taskCode}：请输入锁定原因`, '锁定任务', {
         inputValidator: (value) => !!value?.trim() || '请填写锁定原因，不能只输入空格'
       })
       await ProTaskApi.lockTask({
         taskId: task.taskId,
         lockedReason: result.value.trim()
       })
-      message.success('任务已锁定')
+      message.success(`工单 ${task.workOrderCode} 的任务 ${task.taskCode} 已锁定`)
     }
     clearPreview()
     calendarShiftEditorDate.value = ''

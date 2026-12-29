@@ -596,9 +596,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         LocalDateTime now = LocalDateTime.now();
         MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
                 buildSignatureTimeCommand(reqVO.getSignatureTime());
+        var subject = MesExecutionSignatureSubject.submission(execution, reqVO.getWorkTaskId());
         Long submitSignatureId = signatureTimeCommand == null
-                ? executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment())
-                : executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment(),
+                ? executionSignatureService.recordExecutionSignature(subject, reqVO.getPassword(), reqVO.getComment())
+                : executionSignatureService.recordExecutionSignature(subject, reqVO.getPassword(), reqVO.getComment(),
                         signatureTimeCommand);
         String snapshotJson = buildApprovalSnapshotJson(execution, approvalContext, domainTrace, now, userId,
                 reviewAssignments);
@@ -631,9 +632,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         LocalDateTime now = LocalDateTime.now();
         MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
                 buildSignatureTimeCommand(reqVO.getSignatureTime());
+        var subject = MesExecutionSignatureSubject.submission(execution, reqVO.getWorkTaskId());
         Long submitSignatureId = signatureTimeCommand == null
-                ? executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment())
-                : executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment(),
+                ? executionSignatureService.recordExecutionSignature(subject, reqVO.getPassword(), reqVO.getComment())
+                : executionSignatureService.recordExecutionSignature(subject, reqVO.getPassword(), reqVO.getComment(),
                 signatureTimeCommand);
         executionSignatureService.bindSignatureFieldAuditEvidence(submitSignatureId, execution.getId(),
                 fieldAuditEvidence.fieldAuditRevision(), fieldAuditEvidence.fieldAuditHeadHash(),
@@ -681,9 +683,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         LocalDateTime now = LocalDateTime.now();
         MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
                 buildSignatureTimeCommand(reqVO.getSignatureTime());
+        var subject = MesExecutionSignatureSubject.submission(execution, reqVO.getWorkTaskId());
         Long submitSignatureId = signatureTimeCommand == null
-                ? executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment())
-                : executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment(),
+                ? executionSignatureService.recordExecutionSignature(subject, reqVO.getPassword(), reqVO.getComment())
+                : executionSignatureService.recordExecutionSignature(subject, reqVO.getPassword(), reqVO.getComment(),
                         signatureTimeCommand);
         executionSignatureService.bindSignatureFieldAuditEvidence(submitSignatureId, execution.getId(),
                 approvalContext.fieldAuditRevision(), approvalContext.fieldAuditHeadHash(), approvalContext.cellValuesHash());
@@ -1124,7 +1127,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                         .setActorName(signature.getActorName())
                         .setResult("REJECT".equals(signature.getActionType()) ? "REJECT" : "PASS")
                         .setComment(signature.getComment())
-                        .setRejectReason(signature.getReason())
+                        .setRejectReason("REJECT".equals(signature.getActionType()) ? signature.getReason() : null)
                         .setSignatureId(signature.getId())
                         .setOccurredAt(signature.getSignedAt()))
                 .toList();
@@ -2190,6 +2193,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private String resolveTrackingEvidenceCategory(String actionType) {
         return switch (String.valueOf(actionType)) {
             case "SUBMIT" -> "ORDINARY_FILL_SIGNATURE";
+            case "RECORD_CHANGE_REQUEST" -> "RECORD_CHANGE_REQUEST";
             case "APPROVE", "REVIEW_APPROVE", "REJECT" -> "RELEASE_REVIEW_APPROVAL";
             case "FORM_REVIEW" -> "HISTORICAL_FORM_REVIEW_APPROVAL";
             case "ARCHIVE_SEAL" -> "ARCHIVE_SEAL";
@@ -2200,6 +2204,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private String resolveTrackingEvidenceCategoryName(String actionType) {
         return switch (resolveTrackingEvidenceCategory(actionType)) {
             case "ORDINARY_FILL_SIGNATURE" -> "普通工序填写提交证据";
+            case "RECORD_CHANGE_REQUEST" -> "批记录变更申请证据";
             case "RELEASE_REVIEW_APPROVAL" -> "放行阶段审核/批准证据";
             case "HISTORICAL_FORM_REVIEW_APPROVAL" -> "历史工序审核/批准证据（只读）";
             case "ARCHIVE_SEAL" -> "归档封存证据";
@@ -2231,6 +2236,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private String resolveSignatureMeaning(String actionType) {
         return switch (StrUtil.nullToEmpty(actionType)) {
             case MesProBatchRecordExecutionSignatureService.ACTION_SUBMIT -> "提交审批";
+            case MesProBatchRecordExecutionSignatureService.ACTION_RECORD_CHANGE_REQUEST -> "变更申请";
             case MesProBatchRecordExecutionSignatureService.ACTION_APPROVE -> "最终批准";
             case MesProBatchRecordExecutionSignatureService.ACTION_REVIEW_APPROVE -> "审核签名";
             case MesProBatchRecordExecutionSignatureService.ACTION_REJECT -> "审批驳回";

@@ -255,6 +255,7 @@ const TRACKING_EVENT_LABELS: Record<EdhrTrackingEventType, string> = {
   FIELD_CHANGE: '字段变更',
   FORM_REVIEW: '表单复核',
   SUBMIT: '填写提交签名',
+  RECORD_CHANGE_REQUEST: '变更申请',
   REVIEW_APPROVE: '审核签名',
   APPROVE: '审批通过',
   REJECT: '审批驳回',
@@ -373,6 +374,7 @@ const resolveEvidenceCategoryName = (eventType?: EdhrTrackingEventType) => {
   if (eventType === 'APPROVE' || eventType === 'REVIEW_APPROVE' || eventType === 'REJECT') {
     return '放行阶段审核/批准证据'
   }
+  if (eventType === 'RECORD_CHANGE_REQUEST') return '批记录变更申请证据'
   if (eventType === 'ARCHIVE_SEAL') return '归档封存证据'
   return '技术追踪证据'
 }
