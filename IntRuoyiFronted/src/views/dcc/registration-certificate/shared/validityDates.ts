@@ -6,7 +6,7 @@ export function addNaturalYears(value: string, years: number): string {
   const last = new Date(Date.UTC(target, month, 0)).getUTCDate()
   return `${target}-${String(month).padStart(2,'0')}-${String(Math.min(day,last)).padStart(2,'0')}`
 }
-export function firstApprovalExpiry(value: string): string {
+export function initialExpiryFromEffectiveDate(value: string): string {
   const [year,month,day] = addNaturalYears(value,5).split('-').map(Number)
   const date = new Date(Date.UTC(year,month-1,day))
   date.setUTCDate(date.getUTCDate()-1)

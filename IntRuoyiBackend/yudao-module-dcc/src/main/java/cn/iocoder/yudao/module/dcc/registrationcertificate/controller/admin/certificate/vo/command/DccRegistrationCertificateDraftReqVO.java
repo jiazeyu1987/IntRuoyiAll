@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.certificate.vo.command;
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateDraftData;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -24,14 +25,12 @@ public class DccRegistrationCertificateDraftReqVO {
     private String productName;
     @Positive
     private Long projectCodeId;
-    @NotNull
     private LocalDate firstObtainedDate;
     @NotBlank
     @Size(max = 128)
     private String certificateNo;
     @NotNull
     private LocalDate approvalDate;
-    @NotNull
     private LocalDate effectiveDate;
     private LocalDate expiryDate;
     @NotBlank
@@ -53,9 +52,11 @@ public class DccRegistrationCertificateDraftReqVO {
 
     public DccRegistrationCertificateDraftData toDraftData() {
         DccRegistrationCertificateClassification.requireStandard("DOMESTIC", classification);
+        boolean filing = DccRegistrationCertificateClassification.isFiling("DOMESTIC", classification);
         return new DccRegistrationCertificateDraftData(
                 ownerCompanyId, productMasterId, productName, projectCodeId, firstObtainedDate,
-                certificateNo, approvalDate, effectiveDate, approvalDate.plusYears(5).minusDays(1), classification,
+                certificateNo, approvalDate, effectiveDate,
+                filing ? null : DccRegistrationCertificateFacts.initialExpiry(effectiveDate), classification,
                 registrantName, modelSpecification, structureComposition, intendedUse,
                 technicalRequirements, residenceAddress, productionAddress,
                 entrustedProduction, selfProduction, entrustedEnterpriseIds, remark);

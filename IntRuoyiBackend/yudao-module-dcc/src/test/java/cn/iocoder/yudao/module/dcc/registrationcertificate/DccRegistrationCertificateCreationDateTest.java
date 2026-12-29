@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate;
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.certificate.vo.command.DccRegistrationCertificateDraftReqVO;
 import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,14 +56,17 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void domesticFirstApprovalUsesFiveCalendarYearsAndCeKeepsItsOwnRule() {
+    void domesticUsesEffectiveDateAndCeKeepsItsOwnRule() {
         var domestic = facts("DOMESTIC");
-        domestic.setApprovalDate(LocalDate.of(2026, 5, 8));
-        domestic.setFirstObtainedDate(LocalDate.of(2026, 5, 8));
+        domestic.setApprovalDate(LocalDate.of(2025, 6, 30));
+        domestic.setEffectiveDate(LocalDate.of(2026, 6, 19));
+        domestic.setFirstObtainedDate(LocalDate.of(2007, 6, 13));
         domestic.validateCreation();
-        assertEquals(LocalDate.of(2031, 5, 7), domestic.getExpiryDate());
-        domestic.setApprovalDate(LocalDate.of(2024, 2, 29));
-        domestic.setFirstObtainedDate(LocalDate.of(2024, 2, 29));
+        assertEquals(LocalDate.of(2031, 6, 18), domestic.getExpiryDate());
+        domestic.setClassification("第三类");
+        domestic.setApprovalDate(LocalDate.of(2024, 2, 28));
+        domestic.setEffectiveDate(LocalDate.of(2024, 2, 29));
+        domestic.setFirstObtainedDate(LocalDate.of(2024, 2, 28));
         domestic.validateCreation();
         assertEquals(LocalDate.of(2029, 2, 27), domestic.getExpiryDate());
         var ce = facts("CE");
@@ -71,6 +75,23 @@ class DccRegistrationCertificateCreationDateTest {
         assertEquals(LocalDate.of(2027, 1, 20), ce.getExpiryDate());
         ce.setApprovalDate(null);
         assertEquals("CE注册证必须填写批准日期", assertThrows(RuntimeException.class, ce::validateCreation).getMessage());
+    }
+
+    @Test
+    void draftDatesHandleYearBoundariesAndFilingHasNoExpiry() {
+        var req = new DccRegistrationCertificateDraftReqVO();
+        req.setApprovalDate(LocalDate.of(2025, 6, 30));
+        req.setExpiryDate(LocalDate.of(2030, 6, 29));
+        req.setClassification("第一类");
+        assertNull(req.toDraftData().expiryDate());
+        req.setClassification("第二类");
+        req.setEffectiveDate(LocalDate.of(2027, 1, 1));
+        assertEquals(LocalDate.of(2031, 12, 31), req.toDraftData().expiryDate());
+        req.setClassification("第三类");
+        req.setEffectiveDate(LocalDate.of(2027, 3, 1));
+        assertEquals(LocalDate.of(2032, 2, 29), req.toDraftData().expiryDate());
+        req.setApprovalDate(LocalDate.of(2026, 1, 1));
+        assertEquals(LocalDate.of(2032, 2, 29), req.toDraftData().expiryDate());
     }
 
     @Test

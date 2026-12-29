@@ -94,7 +94,7 @@ class DccRegistrationCertificateFactsTest {
   var domestic=base("DOMESTIC");domestic.setCertificateStatus(null);domestic.setCertificateNo("CN-1");domestic.setFirstObtainedDate(LocalDate.of(2025,1,1));domestic.setEffectiveDate(LocalDate.of(2025,1,2));domestic.setExpiryDate(LocalDate.of(2030,1,1));
   domestic.setProjectCode("CUSTOMER-CN");domestic.setApprovalDate(LocalDate.of(2025,1,1));assertDoesNotThrow(domestic::validateCreation);
   domestic.setApprovalDate(null);assertEquals("国内首次获批日期必填",assertThrows(ServiceException.class,domestic::validateCreation).getMessage());assertDoesNotThrow(domestic::validate);
-  domestic.setApprovalDate(LocalDate.of(2025,1,1));assertDoesNotThrow(domestic::validateCreation);assertEquals(LocalDate.of(2029,12,31),domestic.getExpiryDate());domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
+  domestic.setApprovalDate(LocalDate.of(2025,1,1));assertDoesNotThrow(domestic::validateCreation);assertEquals(LocalDate.of(2030,1,1),domestic.getExpiryDate());domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
   var fda=base("FDA");fda.setSubmissionType("PMA");fda.setKpNumber("P001");fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setApprovalDate(LocalDate.of(2025,1,1));
   assertDoesNotThrow(fda::validateCreation);fda.setChangeDescription("变更内容");assertThrows(ServiceException.class,fda::validateCreation);assertDoesNotThrow(fda::validate);
  }

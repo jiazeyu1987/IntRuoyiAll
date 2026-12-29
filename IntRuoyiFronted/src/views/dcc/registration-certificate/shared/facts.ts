@@ -46,6 +46,9 @@ export interface CertificateFacts {
   ceCertificates?: Array<{ certificateType?: 'EU_QMS' | 'EU_TD'; revision: string; certificateNo?: string; issueDate?: string }>
   [field: string]: any
 }
+export const isDomesticRegistration = (facts: { certificateType?: string; classification?: unknown }) =>
+  facts.certificateType === 'DOMESTIC' && ['第二类', '第三类'].includes(classificationLabel(facts.certificateType, facts.classification))
+
 export const isFiling = (facts?: { certificateType?: string; classification?: unknown }) =>
   facts?.certificateType === 'DOMESTIC' && classificationLabel(facts.certificateType, facts.classification) === '第一类'
 

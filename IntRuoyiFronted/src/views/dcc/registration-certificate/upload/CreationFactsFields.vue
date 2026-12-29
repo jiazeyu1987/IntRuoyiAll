@@ -95,10 +95,10 @@ id="creation-classification" v-model="model.classification" :disabled="lockedFie
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { getCertificateHolders } from '@/api/dcc/registrationCertificate'
-import { firstApprovalExpiry } from '../shared/validityDates'
+import { initialExpiryFromEffectiveDate } from '../shared/validityDates'
 import { formatBusinessDateTime } from '@/utils/businessTime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { ceCertificateLabel, ceDualTypes, hasCeCertificateRows, createCeClassificationSwitch, initializeCeCertificates, isFiling, classificationOptions, isStandardClassification, factLabels, factOptions, requiredFields, isFdaExempt, isCustomer510k, hasRevokedLetter, certificateFactLabel, clearInactiveFdaFields, type CertificateFacts } from '../shared/facts'
+import { ceCertificateLabel, ceDualTypes, hasCeCertificateRows, createCeClassificationSwitch, initializeCeCertificates, isDomesticRegistration, isFiling, classificationOptions, isStandardClassification, factLabels, factOptions, requiredFields, isFdaExempt, isCustomer510k, hasRevokedLetter, certificateFactLabel, clearInactiveFdaFields, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const holders = ref<Array<{ id: number | string; name: string }>>([])
 let holderSearch = 0
@@ -114,12 +114,13 @@ const onHolderVisibility = (open: boolean) => {
   holders.value = []
 }
 watch(() => model.value.certificateType, () => onHolderVisibility(false))
-watch(() => [model.value, model.value.approvalDate] as const, ([draft, approval], [previous]) => {
-  if (draft !== previous || props.section !== 'certificate' || props.modifying || props.approved ||
-      draft.certificateType !== 'DOMESTIC' || isFiling(draft)) return
-  draft.expiryDate = approval ? firstApprovalExpiry(approval) : undefined
-})
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[]; approved?: boolean; modifying?: boolean; ceTableOnly?: boolean }>()
+watch(() => [model.value, model.value.certificateType, model.value.classification, model.value.effectiveDate] as const,
+  ([draft, , , effective]) => {
+    if (props.section !== 'certificate' || props.modifying || props.approved ||
+        !isDomesticRegistration(draft)) return
+    draft.expiryDate = effective ? initialExpiryFromEffectiveDate(effective) : undefined
+  }, { immediate: true })
 type CeRow = NonNullable<CertificateFacts['ceCertificates']>[number]
 const dualCe = computed(() => model.value.classification === 'Class III')
 const revisionsLocked = computed(() => props.lockedFields?.includes('ceCertificates'))

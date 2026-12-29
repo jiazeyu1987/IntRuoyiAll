@@ -58,6 +58,12 @@ public final class DccRegistrationCertificateClassification {
                  AND JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.submissionType')) = 'EXEMPT'))
             """;
 
+    public static boolean isDomesticRegistration(String type, String value) {
+        if (!"DOMESTIC".equals(type)) return false;
+        String category = label(type, value);
+        return "第二类".equals(category) || "第三类".equals(category);
+    }
+
     public static boolean isFiling(String type, String value) {
         return "DOMESTIC".equals(type) && "第一类".equals(label(type, value));
     }

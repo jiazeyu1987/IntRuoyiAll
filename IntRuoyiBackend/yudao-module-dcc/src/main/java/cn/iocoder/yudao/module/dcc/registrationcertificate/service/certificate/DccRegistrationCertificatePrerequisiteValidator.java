@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateProjectProduct;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
@@ -71,10 +72,20 @@ public class DccRegistrationCertificatePrerequisiteValidator {
 
     public DccRegistrationCertificateResolvedDraft validate(
             Long tenantId, Long actorId, DccRegistrationCertificateDraftData draft) {
+        return validate(tenantId, actorId, draft, false);
+    }
+
+    public DccRegistrationCertificateResolvedDraft validateSubmittedUpload(
+            Long tenantId, Long actorId, DccRegistrationCertificateDraftData draft) {
+        return validate(tenantId, actorId, draft, true);
+    }
+
+    private DccRegistrationCertificateResolvedDraft validate(
+            Long tenantId, Long actorId, DccRegistrationCertificateDraftData draft, boolean submittedUpload) {
         requirePositive(tenantId, REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         requirePositive(actorId, REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         requirePositive(draft.ownerCompanyId(), REGISTRATION_CERTIFICATE_OWNER_COMPANY_REQUIRED);
-        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(draft.factsJson());
+        var facts = DccRegistrationCertificateFacts.parse(draft.factsJson());
         facts.validate();
         if (!Objects.equals(trim(facts.getCertificateNo()), trim(draft.certificateNo()))
                 || !Objects.equals(trim(facts.getClassification()), trim(draft.classification()))
@@ -90,8 +101,8 @@ public class DccRegistrationCertificatePrerequisiteValidator {
                 throw invalidParamException("备案凭证仅填写批准日期");
             if (draft.approvalDate().isAfter(businessClock.businessDate()))
                 throw new ServiceException(REGISTRATION_CERTIFICATE_APPROVAL_DATE_INVALID);
-        } else {
-            validateDates(draft);
+        } else if ("DOMESTIC".equals(facts.getCertificateType())) {
+            validateDates(draft, submittedUpload);
         }
         var projectIds = facts.boundProjectCodeIds();
         if (projectIds.size() > 100 || projectIds.stream().anyMatch(Objects::isNull)
@@ -197,32 +208,33 @@ public class DccRegistrationCertificatePrerequisiteValidator {
         return projectCode;
     }
 
-    private void validateDates(DccRegistrationCertificateDraftData draft) {
-        if (!"DOMESTIC".equals(cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(draft.factsJson()).getCertificateType())) return;
+    private void validateDates(DccRegistrationCertificateDraftData draft, boolean submittedUpload) {
         LocalDate first = draft.firstObtainedDate();
         LocalDate approval = draft.approvalDate();
         LocalDate effective = draft.effectiveDate();
         LocalDate expiry = draft.expiryDate();
-        if (approval == null || !approval.plusYears(5).minusDays(1).equals(expiry)) {
+        // 审批沿用提交时已校验并锁定的有效期，仍核对版本与快照一致性及日期顺序。
+        if (approval == null || effective == null
+                || (!submittedUpload && !DccRegistrationCertificateFacts.initialExpiry(effective).equals(expiry))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(),
-                    "首次获批日期必填，有效期至须为获批日期加五个自然年减一天");
+                    "批准日期和生效日期必填，有效期至须为生效日期加五个自然年减一天");
         }
 
-        if (first == null || effective == null || expiry == null
+        if (first == null || expiry == null
                 || first.isAfter(effective) || !effective.isBefore(expiry)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID);
         }
-        if (approval != null && first.isAfter(approval)) {
+        if (first.isAfter(approval)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), "批准日期不能早于首次获证日期");
         }
-        if (approval != null && approval.isAfter(effective)) {
+        if (approval.isAfter(effective)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), "批准日期不能晚于生效日期");
         }
         LocalDate businessDate = businessClock.businessDate();
         if (first.isAfter(businessDate)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FIRST_OBTAINED_DATE_INVALID);
         }
-        if (approval != null && approval.isAfter(businessDate)) {
+        if (approval.isAfter(businessDate)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_APPROVAL_DATE_INVALID);
         }
     }
