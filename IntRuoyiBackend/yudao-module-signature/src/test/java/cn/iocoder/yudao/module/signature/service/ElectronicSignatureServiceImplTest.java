@@ -186,6 +186,7 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             assertEquals(LocalDateTime.of(year, 12, 23, 18, 20), record.getBusinessOccurredAt());
             assertEquals(result.signedAt(), record.getSignedAt());
             assertEquals(record.getBusinessOccurredAt(), result.businessOccurredAt());
+            assertEquals(record.getBusinessOccurredAt(), result.completedAt());
             assertEquals(result, signatureService.sign(command));
             assertEquals(year == 2025, record.getSignedAt().isAfter(record.getBusinessOccurredAt()));
             assertEquals("CONSISTENT", signatureQueryService.verifyEvidence(record.getId()).digestStatus());
@@ -207,6 +208,7 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
             var first = signatureService.sign(command);
             assertNull(first.businessOccurredAt());
+            assertEquals(first.signedAt(), first.completedAt());
             assertNotNull(first.signedAt());
             assertEquals(first, signatureService.sign(command));
             assertNull(signatureRecordMapper.selectById(first.signatureId()).getBusinessOccurredAt());

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
@@ -120,8 +121,10 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
                     + ", PasswordVerified=" + value(signature.getPasswordVerified())
                     + ", SignedAt=" + formatDateTime(signature.getSignedAt())
                     + ", Comment=" + value(signature.getComment()));
-            if (signature.getBusinessOccurredAt() != null) {
-                lines.add("  BusinessOccurredAt=" + formatDateTime(signature.getBusinessOccurredAt()));
+            var completedAt = SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt());
+            if (completedAt != null) {
+                lines.add("  BusinessOccurredAt=" + formatDateTime(completedAt)
+                        + (signature.getBusinessOccurredAt() == null ? " (SignedAt)" : ""));
             }
             lines.add("  DisplaySignedAt=" + formatSignatureDisplayDateTime(signature));
             lines.add("  SignatureTimeMode=" + value(signature.getSignatureTimeMode()));

@@ -4332,7 +4332,7 @@ const resolveSignatureCellDisplay = (field: NormalizedSnapshotField) => {
   if (signature.businessOccurredAt != null) {
     return actor + ' 完成于 ' + formatSignatureCellTime(signature.businessOccurredAt) + '，签署于 ' + signedAt
   }
-  return `${actor} ${signedAt}`
+  return `${actor} 完成并签署于 ${signedAt}`
 }
 
 const resolveSignatureCellActionDisabledReason = (field: NormalizedSnapshotField) => {

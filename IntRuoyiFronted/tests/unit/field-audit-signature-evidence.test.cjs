@@ -63,12 +63,12 @@ test('PIN 和跨日完成时间与变更时间、服务器签署时间分别展�
   assert.match(text, /PIN 码已验证/)
   assert.doesNotMatch(text, /密码验证|密码已验证/)
 })
-test('没有完成时间时不显示完成时间，也不以签署时间补写变更时间', async () => {
+test('未选完成时间时按电子签名时间展示，变更时间保持原值', async () => {
   const text = await view({ ...formal, signatureMode: 'PASSWORD' })
   assert.match(text, /密码已验证/)
   assert.match(text, /变更时间\s*--/)
   assert.match(text, /签署时间\s*2026-12-24 10:30:15/)
-  assert.doesNotMatch(text, /实际完成时间/)
+  assert.match(text, /实际完成时间\s*2026-12-24 10:30:15\s*（按电子签名时间）/)
 })
 test('草稿显示会话保存，不能显示为正式签名或凭据失败', async () => {
   const text = await view({ ...formal, signatureMode: 'DRAFT_SESSION', passwordVerified: false }, formal.signedAt)

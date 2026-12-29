@@ -22,6 +22,15 @@ class ElectronicSignatureBusinessTimeTest {
                 "reason", "key", value, zone);
     }
 
+    @Test
+    void completionUsesOnlySelectedTimeOrTheSameSignatureTime() {
+        var signedAt = SIGNED.withNano(123456000);
+        var selected = SIGNED.minusDays(1);
+        assertEquals(selected, SignatureBusinessTime.completedAt(selected, signedAt));
+        assertEquals(signedAt, SignatureBusinessTime.completedAt(null, signedAt));
+        assertNull(SignatureBusinessTime.completedAt(null, null));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "2026-02-29T13:01:00", "2026-12-23", "2026-12-23T24:00:00"})
     void invalidTimeFails(String time) {

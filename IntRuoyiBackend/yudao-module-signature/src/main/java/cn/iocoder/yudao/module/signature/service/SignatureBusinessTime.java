@@ -22,6 +22,14 @@ public final class SignatureBusinessTime {
 
     private SignatureBusinessTime() {}
 
+    /**
+     * 用于业务统计和展示。仅在未手选完成时间时使用同一笔电子签名的服务器时间。
+     * 原始声明仍可为空，验签、重试和存档摘要必须继续读取原值。
+     */
+    public static LocalDateTime completedAt(LocalDateTime businessOccurredAt, LocalDateTime signedAt) {
+        return businessOccurredAt != null ? businessOccurredAt : signedAt;
+    }
+
     private static String requestedTime() {
         var request = ServletUtils.getRequest();
         if (request == null) return null;

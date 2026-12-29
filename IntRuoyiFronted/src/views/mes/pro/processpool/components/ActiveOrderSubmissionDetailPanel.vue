@@ -2211,9 +2211,12 @@
               <div><dt>原签时姓名</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.actorDisplayName || '未记录' }}</dd></div>
               <div><dt>签名含义</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.meaningLabel || '未记录' }}</dd></div>
               <div><dt>签署账号编号</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.actorId }}</dd></div>
-              <div v-if="signatureEvidenceViewer.state.selected.evidence.businessOccurredAt != null">
+              <div>
                 <dt>实际完成时间（北京时间）</dt>
-                <dd>{{ signatureRecordSignedAt(signatureEvidenceViewer.state.selected.evidence.businessOccurredAt, false) }}</dd>
+                <dd>
+                  {{ signatureRecordSignedAt(signatureEvidenceViewer.state.selected.evidence.businessOccurredAt ?? signatureEvidenceViewer.state.selected.evidence.signedAt, false) }}
+                  <span v-if="signatureEvidenceViewer.state.selected.evidence.businessOccurredAt == null && signatureEvidenceViewer.state.selected.evidence.signedAt != null">（按电子签名时间）</span>
+                </dd>
               </div>
               <div><dt>业务时区</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.timeZone || '未记录' }}</dd></div>
               <div><dt>认证方式</dt><dd>{{ signatureAuthenticationLabel(signatureEvidenceViewer.state.selected.evidence.authenticationMethod) }}</dd></div>

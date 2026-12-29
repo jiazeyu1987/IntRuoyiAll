@@ -181,8 +181,11 @@
             v-bind="sortColumnAttrs('signedAt')"
           >
             <template #default="{ row }">
-              <div v-if="row.businessOccurredAt != null">完成 {{ formatRecordSignedAt(row.businessOccurredAt) }}</div>
-              <div>{{ row.businessOccurredAt != null ? '签署 ' : '' }}{{ formatRecordSignedAt(row.signedAt) }}</div>
+              <template v-if="row.businessOccurredAt != null">
+                <div>完成 {{ formatRecordSignedAt(row.businessOccurredAt) }}</div>
+                <div>签署 {{ formatRecordSignedAt(row.signedAt) }}</div>
+              </template>
+              <div v-else>完成及签署 {{ formatRecordSignedAt(row.signedAt) }}</div>
             </template>
           </el-table-column>
           <el-table-column

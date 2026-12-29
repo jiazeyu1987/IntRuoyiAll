@@ -271,7 +271,7 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
         if (declareTime) {
             assertTrue(body.contains("实际完成时间: 2026-05-25 13:00:07"));
         } else {
-            assertFalse(body.contains("实际完成时间"));
+            assertTrue(body.contains("实际完成时间: 2026-05-26 13:00:00（按电子签名时间）"));
         }
         assertTrue(body.contains("签名挑战哈希: 8888888888888888888888888888888888888888888888888888888888888888"));
         assertTrue(body.contains("校验状态: VALID"));

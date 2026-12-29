@@ -1605,7 +1605,7 @@
       data-production-submit-confirmation-dialog :append-to-body="!isProductionFullscreen"
       v-model:credential="productionSignaturePassword" :signature="productionFields"
       :confirm-action="confirmProductionFormalSubmitConfirmation" :loading="payloadLoading"
-      :input-attrs="{ id: 'frontlineProductionSignaturePassword', defaultCompletionTimeNow: true, autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
+      :input-attrs="{ id: 'frontlineProductionSignaturePassword', collapseCompletionTime: true, autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
       auto-confirm-pin @update:model-value="cancelProductionFormalSubmitConfirmation()"
     >
         <p class="frontline-production-submit-confirmation-employee">{{ selectedEmployeeLabel }}</p>

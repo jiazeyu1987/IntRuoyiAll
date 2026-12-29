@@ -77,7 +77,7 @@ function component(name) {
   return context.exports.default
 }
 function mount(name, input) {
-  const node = type => ({ type, children: [], props: {} })
+  const node = type => ({ type, children: [], props: {}, style: {} })
   const renderer = vue.createRenderer({ createElement: node, createText: text => ({ type: 'text', text }), createComment: text => ({ type: 'comment', text }),
     insert(child, parent) { if (child.parent) child.parent.children = child.parent.children.filter(n => n !== child); child.parent = parent; parent.children.push(child) },
     remove(child) { if (child.parent) child.parent.children = child.parent.children.filter(n => n !== child); child.parent = null },
@@ -195,7 +195,12 @@ test('signed receipt component invokes exact version once and rejects late old-c
   let finish, calls = 0; const saved = []
   const view = mount('DistributionReceiptConfirm.vue', { controlledFileId: '42', distributionId: '51', recipientId: '71', versionNo: 'B/1',
     contextKey: 'tenant1-user99', canAcknowledge: true, onSaved: value => saved.push(value),
-    save: request => { assert.equal(request.controlledFileId, '42'); calls++; return new Promise(resolve => { finish = resolve }) } })
+    save: request => {
+      assert.equal(request.controlledFileId, '42')
+      assert.equal(Object.hasOwn(request, 'signatureBusinessOccurredAt'), false)
+      calls++
+      return new Promise(resolve => { finish = resolve })
+    } })
   try {
     await openReceipt(view)
     input(view, 'password', 'test-value'); input(view, 'textarea', '收到此版本'); await vue.nextTick()

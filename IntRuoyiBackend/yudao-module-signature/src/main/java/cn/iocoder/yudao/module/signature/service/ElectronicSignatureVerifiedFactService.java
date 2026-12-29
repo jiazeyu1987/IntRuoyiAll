@@ -406,6 +406,7 @@ public class ElectronicSignatureVerifiedFactService {
         public String reason() { return fact.reason(); }
         public LocalDateTime signedAt() { return fact.signedAt(); }
         public LocalDateTime businessOccurredAt() { return fact.businessOccurredAt(); }
+        public LocalDateTime completedAt() { return SignatureBusinessTime.completedAt(businessOccurredAt(), signedAt()); }
         public String timeEvidenceId() { return fact.timeEvidenceId(); }
         public String authenticationMethod() { return fact.authenticationMethod(); }
         public String contentHash() { return fact.contentHash(); }

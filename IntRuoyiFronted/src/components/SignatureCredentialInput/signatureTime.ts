@@ -1,7 +1,5 @@
 export type SignatureFields = { signatureBusinessOccurredAt?: string }
 
-export const beijingNow = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 19)
-
 export const signatureTimeFields = (input: HTMLInputElement): SignatureFields => {
   const value = input.value
   if (input.validity.badInput) throw new Error('请选择完整的日期和时间')

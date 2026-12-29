@@ -520,7 +520,8 @@ public class DccDelayedSignatureRoundtripTest {
             assertEquals(3, parts.length);
             assertTrue(parts[1].contains("原审批文件") && parts[1].contains("signed-source.pdf"));
             assertTrue(parts[1].contains("SOP-01") && !parts[1].contains("SOP-02"));
-            assertTrue(parts[1].contains("实际完成时间") && !parts[2].contains("实际完成时间"));
+            assertTrue(parts[1].contains("实际完成时间") && !parts[1].contains("按电子签名时间"));
+            assertTrue(parts[2].contains("实际完成时间") && parts[2].contains("按电子签名时间"));
             assertTrue(parts[2].contains("第二版文件") && parts[2].contains("second.pdf"));
             assertTrue(parts[2].contains("SOP-02") && !parts[2].contains("SOP-01"));
         }

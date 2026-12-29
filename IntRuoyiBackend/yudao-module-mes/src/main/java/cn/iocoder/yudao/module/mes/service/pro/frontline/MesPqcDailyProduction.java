@@ -105,7 +105,7 @@ public class MesPqcDailyProduction {
                 .get(new Key(version, task.currentQaProcessId().toString()));
         if (binding == null) throw invalidParamException(MISSING_SOURCE);
         var data = reports(task.getActiveOrderId());
-        if (data.undated().contains(binding.source())) throw invalidParamException("该工序有报工缺少实际完成时间，无法按日汇总");
+        if (data.undated().contains(binding.source())) throw invalidParamException("该工序有报工缺少有效的签名时间和实际完成时间，无法按日汇总");
         return data.days(binding);
     }
 
@@ -125,7 +125,7 @@ public class MesPqcDailyProduction {
             var days = binding == null ? Map.<LocalDate, Day>of() : data.days(binding);
             process.setProductionDays(List.copyOf(days.values()));
             if (binding == null) process.setProductionProblem(MISSING_SOURCE);
-            else if (data.undated().contains(binding.source())) process.setProductionProblem("生产报工缺少实际完成时间，无法按日汇总");
+            else if (data.undated().contains(binding.source())) process.setProductionProblem("生产报工缺少有效的签名时间和实际完成时间，无法按日汇总");
             for (var task : process.getPqcTaskOptions()) {
                 if (task.getDailyProductionQuantity() == null) continue;
                 if (task.getProductionEvidence() != null) {

@@ -201,22 +201,22 @@ for (const credentialType of ['PIN', 'PASSWORD']) test(credentialType + ' 签名
   reopened.close()
 })
 
-test('生产报工留空时取提交时的北京时间，允许手选晚于当前的时间', async t => {
+test('生产报工未选择或清空完成时间时不发送设备时间，手选时保留原值', async t => {
   t.mock.method(Date, 'now', () => Date.parse('2026-01-01T15:59:00Z'))
   const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
-    { modelValue: '', credentialType: 'PIN', defaultCompletionTimeNow: true }, modules())
+    { modelValue: '', credentialType: 'PIN', collapseCompletionTime: true }, modules())
   t.after(() => h.close())
   await settle()
   Date.now.mock.mockImplementation(() => Date.parse('2026-01-01T16:01:02Z'))
   const capture = () => h.props.signature.capture().signatureBusinessOccurredAt
   const select = value => h.state.selectTime({ target: { value, validity: { valid: true } } })
-  assert.equal(capture(), '2026-01-02T00:01:02')
+  assert.equal(capture(), undefined)
   select('2026-01-01T23:30')
   assert.equal(capture(), '2026-01-01T23:30:00')
   select('2026-01-02T00:02')
   assert.equal(capture(), '2026-01-02T00:02:00')
   select('')
-  assert.equal(capture(), '2026-01-02T00:01:02')
+  assert.equal(capture(), undefined)
 })
 
 test('无效或不完整时间阻止 PIN 自动提交，清空后正常签名', async () => {

@@ -4,7 +4,7 @@
     <template v-else-if="resolvedType">
       <div v-if="!credentialOnly" class="signature-business-time">
         <button
-          v-if="defaultCompletionTimeNow"
+          v-if="collapseCompletionTime"
           type="button"
           class="signature-time-toggle"
           :aria-expanded="timeExpanded"
@@ -12,9 +12,9 @@
           @click="timeExpanded = !timeExpanded"
         >
           <span aria-hidden="true">{{ timeExpanded ? '▾' : '▸' }}</span>
-          修改签名时间{{ selected.signatureBusinessOccurredAt ? '（已修改）' : '' }}
+          实际完成时间{{ selected.signatureBusinessOccurredAt ? '（已选）' : '（默认用电子签名时间）' }}
         </button>
-        <div v-show="!defaultCompletionTimeNow || timeExpanded" class="signature-time-control">
+        <div v-show="!collapseCompletionTime || timeExpanded" class="signature-time-control">
           <span>{{ timeLabel }}</span>
           <input
             :key="generation"
@@ -29,8 +29,7 @@
           />
         </div>
         <span v-if="timeError" class="signature-credential-error" role="alert">{{ timeError }}</span>
-        <span v-else-if="defaultCompletionTimeNow" v-show="timeExpanded">留空时使用提交时的北京时间。系统会另行记录实际签署时间。</span>
-        <span v-else>补签时请先选完成时间，再输入 PIN 码或密码。系统会另行记录签署时间。</span>
+        <span v-else v-show="!collapseCompletionTime || timeExpanded">不选时，实际完成时间按本次电子签名时间计算。补签时可先选实际完成时间。</span>
       </div>
       <div class="signature-credential-method" :data-signature-method="resolvedType">{{ resolvedType === 'PIN' ? '签名PIN码（6位）' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
       <span v-if="resolvedType === 'PIN' && modelValue && !/^[0-9]{6}$/.test(modelValue)" class="signature-credential-error" role="alert">请输入完整的六位数字 PIN 码</span>
@@ -60,12 +59,12 @@
 </template>
 <script setup lang="ts">
 import { ref, watch, watchPostEffect, onMounted, onBeforeUnmount } from 'vue'
-import { beijingNow, signatureTimeFields, type SignatureFields, type SignatureSession } from './signatureTime'
+import { signatureTimeFields, type SignatureFields, type SignatureSession } from './signatureTime'
 import PinCodeInput from './PinCodeInput.vue'
 import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getEmployeeSignatureQualification, getFrontlineSignatureSettings, type EmployeeSignatureScope, type FrontlineSignatureScope } from '@/api/mes/pro/employeeSignatureCredential'
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean; autofocus?: boolean; credentialOnly?: boolean; defaultCompletionTimeNow?: boolean; signature?: SignatureSession }>()
+const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean; autofocus?: boolean; credentialOnly?: boolean; collapseCompletionTime?: boolean; signature?: SignatureSession }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; 'pin-complete': [] }>()
 const timeLabel = '实际完成时间（北京时间，选填）'
 const timeExpanded = ref(false)
@@ -75,9 +74,6 @@ if (!props.credentialOnly && !props.signature) throw new Error('签名输入框�
 const unbind = props.signature?.bind(() => {
   if (error.value || !resolvedType.value) throw new Error(error.value || '签名方式尚未就绪')
   if (timeError.value) throw new Error(timeError.value)
-  if (props.defaultCompletionTimeNow && !selected.value.signatureBusinessOccurredAt) {
-    return { signatureBusinessOccurredAt: beijingNow() }
-  }
   return selected.value
 })
 const selectTime = (event: Event) => {
