@@ -1,7 +1,6 @@
 <template>
   <ContentWrap class="production-sync-list erp-viewport-list">
     <UnifiedListTemplate
-      ref="codeSyncListTemplate"
       table-key="erp.production.replenishmentList.main"
       single-line-toolbar
       :query-model="queryParams"
@@ -25,9 +24,9 @@
 
     >
       <template #actions>
-        <SyncByCodeButton sync-type="PRODUCTION_REPLENISHMENT_LIST" code-label="生产补料单号" :on-synced="handleCodeSynced" />
-        <el-button v-if="queryParams.syncCode" plain @click="clearCodeSyncFilter">显示全部</el-button>
-        <RecentFullSyncButton sync-type="PRODUCTION_REPLENISHMENT_LIST" />
+        <el-button v-hasPermi="['erp:data-replenishment:operate']" type="primary" plain @click="openCreate">
+          <Icon icon="ep:plus" class="mr-5px" />新建
+        </el-button>
       </template>
 
       <template #table="{ resolveRows }">
@@ -95,7 +94,6 @@
                         :width="getColumnWidthString('unitName', 90)"
                       />
                       <el-table-column
-                        :formatter="erpListIntegerColumnFormatter"
                         v-if="isColumnVisible('requestedQuantity')"
                         column-key="requestedQuantity"
                         label="申请数量"
@@ -104,7 +102,6 @@
                         :width="getColumnWidthString('requestedQuantity', 120)"
                       />
                       <el-table-column
-                        :formatter="erpListIntegerColumnFormatter"
                         v-if="isColumnVisible('actualQuantity')"
                         column-key="actualQuantity"
                         label="实发数量"
@@ -177,7 +174,8 @@
             :width="getReplenishmentListColumnWidthString('documentStatus', 110)"
           >
             <template #default="{ row }">
-              <KingdeeValueLabel :value="row.documentStatus" field="documentStatus" />
+              <span v-if="row.sourceFormId === 'LOCAL_MANUAL'">本地草稿</span>
+              <KingdeeValueLabel v-else :value="row.documentStatus" field="documentStatus" />
             </template>
           </el-table-column>
           <el-table-column
@@ -245,22 +243,42 @@
           >
             <template #default="{ row }">{{ formatDate(row.lastSyncTime) || '-' }}</template>
           </el-table-column>
+          <el-table-column label="操作" fixed="right" width="230" align="center">
+            <template #default="{ row }">
+              <el-button v-hasPermi="['erp:data-replenishment:operate']" type="primary" link @click="openEdit(row.id)">修改</el-button>
+              <DataSyncEditHistory resource="replenish" :record-id="row.id" />
+              <DataSyncDelete
+                permission="erp:data-replenishment:operate"
+                :label="`生产补料单 ${row.sourceBillNo}`"
+                description="将同时删除该单的全部明细。"
+                :remove="() => ErpProductionReplenishmentListApi.delete(row.id)"
+                @success="handleDeleted"
+              />
+            </template>
+          </el-table-column>
         </el-table>
       </template>
     </UnifiedListTemplate>
+    <ProductionMaterialDocumentForm
+      ref="createFormRef"
+      title="新建生产补料单"
+      :create="ErpProductionReplenishmentListApi.create"
+      :get="ErpProductionReplenishmentListApi.get"
+      :update="ErpProductionReplenishmentListApi.update"
+      @success="handleCreated"
+    />
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
+import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
+import ProductionMaterialDocumentForm from '@/views/erp/production/components/ProductionMaterialDocumentForm.vue'
 import KingdeeValueLabel from '@/views/erp/components/KingdeeValueLabel.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
-import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
-import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
 
-import RecentFullSyncButton from '@/views/erp/components/RecentFullSyncButton.vue'
 import '@/views/erp/components/viewport-list.css'
 
-import { erpListIntegerColumnFormatter } from '@/views/erp/utils/integerDisplay'
 import ErpLocalList from '@/views/erp/components/ErpLocalList.vue'
 
 import {
@@ -444,7 +462,6 @@ const list = ref<ErpProductionReplenishmentListVO[]>([])
 const total = ref(0)
 const queryParams = reactive({
   listFilters: undefined as string | undefined,
-  syncCode: undefined as string | undefined,
   pageNo: 1,
   pageSize: 10,
   sourceBillNo: undefined as string | undefined,
@@ -498,10 +515,21 @@ onMounted(() => {
   getList()
 })
 
-const codeSyncListTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
-const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
-  queryParams, replenishmentListQuickFilterState, getList, () => codeSyncListTemplate.value!.resetColumnFilters()
-)
+const createFormRef = ref<InstanceType<typeof ProductionMaterialDocumentForm>>()
+const openCreate = () => {
+  createFormRef.value?.open()
+}
+const openEdit = (id: number) => {
+  createFormRef.value?.open(id)
+}
+const handleDeleted = async () => {
+  if (list.value.length === 1 && queryParams.pageNo > 1) queryParams.pageNo--
+  await getList()
+}
+const handleCreated = async (editing: boolean) => {
+  if (!editing) queryParams.pageNo = 1
+  await getList()
+}
 </script>
 
 <style scoped>

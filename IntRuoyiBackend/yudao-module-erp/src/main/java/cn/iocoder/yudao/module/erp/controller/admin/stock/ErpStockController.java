@@ -10,8 +10,10 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpKingdeeStockSyncRespVO;
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockCreateReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockPageReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockRespVO;
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockUpdateReqVO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.stock.ErpStockDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.stock.ErpWarehouseDO;
 import cn.iocoder.yudao.module.erp.service.product.ErpProductService;
@@ -29,10 +31,14 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -63,6 +69,29 @@ public class ErpStockController {
     private ErpWarehouseService warehouseService;
     @Resource
     private ErpKingdeeStockSyncService kingdeeStockSyncService;
+
+    @PostMapping("/create")
+    @Operation(summary = "初始化产品仓库库存，并记录库存流水")
+    @PreAuthorize("@ss.hasPermission('erp:data-stock:operate')")
+    public CommonResult<Long> createStock(@Valid @RequestBody ErpStockCreateReqVO reqVO) {
+        return success(stockService.createStock(reqVO));
+    }
+
+    @PutMapping("/update")
+    @Operation(summary = "调整库存数量，同时记录差额流水和修改留痕")
+    @PreAuthorize("@ss.hasPermission('erp:data-stock:operate')")
+    public CommonResult<Boolean> updateStock(@Valid @RequestBody ErpStockUpdateReqVO reqVO) {
+        stockService.updateStock(reqVO);
+        return success(true);
+    }
+
+    @DeleteMapping("/delete")
+    @Operation(summary = "软删除零库存，保留库存流水和修改历史")
+    @PreAuthorize("@ss.hasPermission('erp:data-stock:operate')")
+    public CommonResult<Boolean> deleteStock(@RequestParam("id") @Positive Long id) {
+        stockService.deleteStock(id);
+        return success(true);
+    }
 
     @GetMapping("/get")
     @Operation(summary = "获得产品库存")

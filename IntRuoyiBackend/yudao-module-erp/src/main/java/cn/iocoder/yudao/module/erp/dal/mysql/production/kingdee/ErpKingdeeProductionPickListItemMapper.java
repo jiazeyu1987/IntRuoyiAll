@@ -57,6 +57,7 @@ public interface ErpKingdeeProductionPickListItemMapper
             String productionOrderNo) {
         return selectList(new LambdaQueryWrapperX<ErpKingdeeProductionPickListItemDO>()
                 .eq(ErpKingdeeProductionPickListItemDO::getProductionOrderNo, productionOrderNo)
+                .ne(ErpKingdeeProductionPickListItemDO::getSourceFormId, "LOCAL_MANUAL")
                 .orderByAsc(ErpKingdeeProductionPickListItemDO::getProductionPickListId)
                 .orderByAsc(ErpKingdeeProductionPickListItemDO::getId));
     }

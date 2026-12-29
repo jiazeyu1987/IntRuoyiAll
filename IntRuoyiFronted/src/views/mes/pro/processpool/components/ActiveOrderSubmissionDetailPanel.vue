@@ -107,9 +107,6 @@
                 <tr v-if="!summaryPickListMaterialPairs.length">
                   <td colspan="6">尚未关联正式领料明细</td>
                 </tr>
-                <tr data-active-order-summary-material-source-note>
-                  <td colspan="6">{{ detail.reviewPickTrace ? '评审参考批号的来源及缺失原因见表头说明和领料单。' : '本表列出已绑定的正式领料批号。路线输入配置和未匹配项请查看生产表单。' }}</td>
-                </tr>
               </tbody>
             </table>
 

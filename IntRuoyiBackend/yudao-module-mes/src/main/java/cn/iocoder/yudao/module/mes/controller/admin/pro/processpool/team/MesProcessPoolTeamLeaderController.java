@@ -248,6 +248,14 @@ public class MesProcessPoolTeamLeaderController {
                 pageReqVO.getLeaderType(), pageReqVO));
     }
 
+    @GetMapping("/submission/pqc-order-page")
+    @Operation(summary = "分页查询当前PQC组长可审查的订单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:query')")
+    public CommonResult<PageResult<cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO>> getPqcReviewOrderPage(
+            @Valid cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderPageReqVO reqVO) {
+        return success(workbenchService.getPqcReviewOrderPage(SecurityFrameworkUtils.getLoginUserId(), reqVO));
+    }
+
     @GetMapping("/submission/detail")
     @Operation(summary = "查询班组长负责员工的提交详情")
     @Parameter(name = "id", description = "工序池提交事件编号", required = true)

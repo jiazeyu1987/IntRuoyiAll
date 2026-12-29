@@ -12,6 +12,9 @@ import java.util.List;
 @Accessors(chain = true)
 public class MesTeamLeaderActiveOrderDetail {
 
+    public record PqcOrderContext(BigDecimal workOrderQuantity, String batchCode, String productSpecification,
+                                  List<ProcessDetail> processes) {}
+
     private Long activeOrderId;
     private Integer version;
     private Long workOrderId;

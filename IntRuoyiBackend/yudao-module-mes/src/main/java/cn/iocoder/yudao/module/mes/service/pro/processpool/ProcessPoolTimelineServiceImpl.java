@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSubmissionReviewExpectedContext;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.monitor.TracerUtils;
@@ -304,30 +305,12 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
                 .setModificationHistorySummary(event.getModificationHistorySummary());
         if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())
                 || MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
-            var displayedContext = displayedReviewContext(event);
+            var displayedContext = MesSubmissionReviewExpectedContext.fromDisplayedEvent(event);
             respVO.setDisplayedPayloadHash(MesCorrectionBaselineGuard.payloadHash(event.getOriginalPayloadJson()));
             respVO.setExpectedReviews(List.of(displayedContext));
             respVO.setDisplayedReviewEvidence("REJECTED".equals(event.getDisplayedReviewStatus()) ? reviewEvidenceReader.read(event) : List.of());
         }
         fillProductionSubmissionPayload(event, respVO);
-    }
-
-    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSubmissionReviewExpectedContext displayedReviewContext(ProcessPoolTimelineEventReadDO event) {
-        if(event.getOriginalPayloadJson()==null || event.getDisplayedReviewId()==null
-                || event.getDisplayedReviewRound()==null || event.getDisplayedRevisionId()==null)
-            throw new IllegalStateException("PQC展示记录缺少正式审核上下文，请刷新");
-        if (event.getDisplayedReviewStatus() == null)
-            throw new IllegalStateException("提交展示缺少正式复核状态，请刷新");
-        var context = new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSubmissionReviewExpectedContext().setEventId(event.getId())
-                .setPayloadHash(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHasher.sha256(event.getOriginalPayloadJson()))
-                .setRevisionId(event.getDisplayedRevisionId()).setReviewId(event.getDisplayedReviewId()).setReviewRound(event.getDisplayedReviewRound())
-                .setReviewStatus(event.getDisplayedReviewStatus());
-        if (MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
-            if (event.getDisplayedAllocationVersion() == null)
-                throw new IllegalStateException("生产展示缺少正式复核状态或分配版本");
-            context.setAllocationVersion(event.getDisplayedAllocationVersion());
-        }
-        return context;
     }
 
     @jakarta.annotation.Resource
@@ -365,7 +348,7 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
                 throw exception(PRO_PROCESS_POOL_TEAM_TARGET_SCOPE_DENIED, "PQC复核组");
             }
             if (!groupedPayloads.isEmpty()) {
-                row.setExpectedReviews(groupedPayloads.stream().map(this::displayedReviewContext).toList());
+                row.setExpectedReviews(groupedPayloads.stream().map(MesSubmissionReviewExpectedContext::fromDisplayedEvent).toList());
                 row.setDisplayedReviewEvidence(groupedPayloads.stream().flatMap(member -> ("REJECTED".equals(member.getDisplayedReviewStatus()) ? reviewEvidenceReader.read(member) : List.<TimelineReviewEvidenceReader.Evidence>of()).stream()).toList());
             }
             if (groupedPayloads.isEmpty()) {

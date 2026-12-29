@@ -27,7 +27,51 @@ public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesK
     com.fasterxml.jackson.databind.ObjectMapper GROUP_FILTER_JSON = new com.fasterxml.jackson.databind.ObjectMapper()
             .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
+    boolean hasDeleteDependencies(@Param("tenantId") Long tenantId, @Param("sourceBillNo") String sourceBillNo);
+
+    // 整单删除后唯一索引仍保留原业务键。同步时按本租户的删除标记跳过整单，避免重复插入或只恢复部分明细。
+    default java.util.Set<String> deletedSourceBills(Collection<String> billNos) {
+        if (billNos.isEmpty()) return java.util.Set.of();
+        return selectDeletedSourceBills(
+                cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(), billNos);
+    }
+
+    @org.apache.ibatis.annotations.Select("""
+            <script>
+            SELECT DISTINCT source_bill_no FROM mes_kingdee_production_material_list
+            WHERE tenant_id = #{tenantId} AND deleted = 1 AND source_bill_no IN
+            <foreach collection="billNos" item="billNo" open="(" separator="," close=")">#{billNo}</foreach>
+            </script>
+            """)
+    java.util.Set<String> selectDeletedSourceBills(@Param("tenantId") Long tenantId,
+                                                  @Param("billNos") Collection<String> billNos);
+
+    default int softDeleteBill(Long tenantId, String sourceBillNo) {
+        return delete(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<MesKingdeeProductionMaterialListDO>()
+                .eq("tenant_id", tenantId).eq("source_bill_no", sourceBillNo));
+    }
+
     int refreshWorkOrderLinks(@Param("tenantId") Long tenantId);
+
+    default List<MesKingdeeProductionMaterialListDO> selectBillForEdit(Long tenantId, String sourceBillNo,
+                                                                      boolean forUpdate) {
+        var query = new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<MesKingdeeProductionMaterialListDO>()
+                .eq("tenant_id", tenantId).eq("source_bill_no", sourceBillNo).orderByAsc("id");
+        if (forUpdate) query.last("FOR UPDATE");
+        return selectList(query);
+    }
+
+    default int updateEditableFields(Long tenantId, String sourceBillNo,
+            cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesProductionMaterialListUpdateReqVO.Detail detail) {
+        // 显式 set 保证清空日期、图号、分子和分母也实际落库。
+        var update = new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<MesKingdeeProductionMaterialListDO>()
+                .eq("tenant_id", tenantId).eq("source_bill_no", sourceBillNo).eq("id", detail.getId())
+                .set("required_quantity", detail.getRequiredQuantity()).set("numerator", detail.getNumerator())
+                .set("denominator", detail.getDenominator()).set("demand_time", detail.getDemandTime())
+                .set("drawing_number", detail.getDrawingNumber());
+        return update(new MesKingdeeProductionMaterialListDO(), update);
+    }
+
 
     IPage<MesKingdeeProductionMaterialListGroupRespVO> selectGroupPage(
             IPage<MesKingdeeProductionMaterialListGroupRespVO> page,

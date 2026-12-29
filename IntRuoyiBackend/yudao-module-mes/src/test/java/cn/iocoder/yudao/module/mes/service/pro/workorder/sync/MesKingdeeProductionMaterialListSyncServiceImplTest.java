@@ -103,6 +103,19 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
     }
 
     @Test
+    void syncModifiedBetween_skipsDeletedBillWithoutReinsertingIt() {
+        var start = LocalDateTime.of(2026, 6, 12, 8, 0);
+        var end = start.plusHours(1);
+        when(client.fetchProductionMaterialListsModifiedBetween(properties, start, end)).thenReturn(List.of(buildRow()));
+        when(materialListMapper.deletedSourceBills(Set.of("PPBOM0030888"))).thenReturn(Set.of("PPBOM0030888"));
+        var result = syncService.syncModifiedBetween(start, end);
+        assertEquals(1, result.getSkippedCount());
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(0, result.getUpdatedCount());
+        org.mockito.Mockito.verifyNoInteractions(itemExecutor, workOrderMapper);
+    }
+
+    @Test
     void syncModifiedBetween_insertsMappedProductionMaterialListLine() {
         LocalDateTime start = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime end = LocalDateTime.of(2026, 6, 12, 9, 0);

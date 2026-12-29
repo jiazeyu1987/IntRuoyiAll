@@ -32,11 +32,14 @@ const { useTableQuickFilter } = load('src/hooks/web/useTableQuickFilter.ts', {
 })
 const { useLatestListRequest } = load('src/hooks/web/useServerListFilter.ts', { vue })
 const { useErpCodeSyncFilter } = load('src/views/erp/components/useErpCodeSyncFilter.ts')
-const ast = ts.createSourceFile('page.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const script = ast.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(ast)).join('\n')
-const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-const setupPage = dependencies => new Function(...Object.keys(dependencies), js +
-  '\nreturn { queryParams, getList, quickFilter, list, total, loading }')(...Object.values(dependencies))
+function compilePage(component) {
+  const ast = ts.createSourceFile('page.ts', component.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const script = ast.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(ast)).join('\n')
+  const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  return dependencies => new Function(...Object.keys(dependencies), js +
+    '\nreturn { queryParams, getList, quickFilter, list, total, loading }')(...Object.values(dependencies))
+}
+const setupMaterialPage = compilePage(descriptor)
 const flush = async () => { await vue.nextTick(); await new Promise(resolve => setImmediate(resolve)) }
 const deferred = () => {
   let resolve
@@ -46,7 +49,7 @@ const deferred = () => {
 }
 
 // Vue 本身负责 mounted/activated 的顺序与缓存，测试不访问浏览器或服务。
-function mountPage({ keepAlive = true, query = {}, response = async () => ({ list: [], total: 0 }) } = {}) {
+function mountPage({ setupPage = setupMaterialPage, keepAlive = true, query = {}, response = async () => ({ list: [], total: 0 }) } = {}) {
   const route = vue.reactive({ query })
   const requests = []
   let page
@@ -68,6 +71,10 @@ function mountPage({ keepAlive = true, query = {}, response = async () => ({ lis
     nextSibling: child => child.parent?.children[child.parent.children.indexOf(child) + 1] || null
   })
   const visible = vue.ref(true)
+  const fetchPage = params => {
+    requests.push(structuredClone(params))
+    return response(params)
+  }
   const Page = { name: 'ErpProductionMaterialList', setup() {
     page = setupPage({
       ...vue,
@@ -79,10 +86,8 @@ function mountPage({ keepAlive = true, query = {}, response = async () => ({ lis
       useTableQuickFilter,
       useErpCodeSyncFilter,
       useUserTableColumns: () => ({}),
-      ErpProductionMaterialListApi: { getGroupPage: params => {
-        requests.push(structuredClone(params))
-        return response(params)
-      } }
+      ErpProductionMaterialListApi: { getGroupPage: fetchPage },
+      ErpBomListApi: { getPage: fetchPage }
     })
     return () => vue.h('section')
   } }
@@ -93,6 +98,22 @@ function mountPage({ keepAlive = true, query = {}, response = async () => ({ lis
   app.mount(node('root'))
   return { get page() { return page }, route, requests, visible, unmount: () => app.unmount() }
 }
+
+test('物料清单首次显示只查一次，切回时保留筛选并刷新一次', async () => {
+  const bom = fs.readFileSync(path.resolve(__dirname, '../../src/views/erp/production/bom-list/index.vue'), 'utf8')
+  const mounted = mountPage({ setupPage: compilePage(parse(bom).descriptor) })
+  try {
+    await flush()
+    assert.equal(mounted.requests.length, 1)
+    mounted.page.queryParams.bomNumber = 'BOM-1'
+    mounted.visible.value = false
+    await flush()
+    mounted.visible.value = true
+    await flush()
+    assert.equal(mounted.requests.length, 2)
+    assert.equal(mounted.requests[1].bomNumber, 'BOM-1')
+  } finally { mounted.unmount() }
+})
 
 for (const keepAlive of [false, true]) test(`首次进入只查一次，KeepAlive=${keepAlive}`, async () => {
   const pending = deferred()

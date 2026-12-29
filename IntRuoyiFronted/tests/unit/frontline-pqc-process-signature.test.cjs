@@ -162,6 +162,32 @@ test('historical rows show only the latest time per inspector even out of order'
   assert.equal(signers.get(1).at.getTime(), 150)
 })
 
+test('the inspector cell displays only the selected Beijing time of the latest submission', async () => {
+  const { api, rows } = setup()
+  Object.assign(rows[4].taskOption, {
+    submittedAt: '2026-12-29T11:00:00', businessOccurredAt: '2026-12-28T23:59:58'
+  })
+  Object.assign(rows[5].taskOption, {
+    taskStatus: 'CONFIRMED', submittedAt: '2026-12-29T10:00:00', businessOccurredAt: '2026-12-29T09:00:00'
+  })
+  const ts = require('typescript')
+  const source = require('node:fs').readFileSync('src/views/signature-governance/components/signatureRecordEvidence.ts', 'utf8')
+  const helpers = {}
+  new Function('exports', ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText)(helpers)
+  const template = panel.match(/<div v-for="\[id, signer\] in pqcSignatureGroups[^]*?<\/div>/)[0]
+  const render = () => require('vue/server-renderer').renderToString(require('vue').createSSRApp({
+    template, setup: () => ({ row: rows[4], pqcSignatureGroups: api.pqcSignatureGroups,
+      signatureRecordSignedAt: helpers.signatureRecordSignedAt })
+  }))
+  const html = await render()
+  assert.match(html, /data-pqc-row-signed[^>]*>A<\/span>/)
+  assert.deepEqual(html.match(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g), ['2026-12-28 23:59:58'])
+  rows[4].taskOption.businessOccurredAt = null
+  assert.doesNotMatch(await render(), /<small|2026-/)
+})
+
 test('a missing result on the last task blocks the whole process and targets that cell', async () => {
   const { ctx, api, rows, errors } = setup()
   ctx.findPqcMissingInspectionCell = task => task.pqcTaskId === 13

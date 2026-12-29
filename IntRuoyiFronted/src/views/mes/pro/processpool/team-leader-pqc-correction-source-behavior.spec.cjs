@@ -14,6 +14,7 @@ function harness(detail, failure) {
   const opened = [], errors = [], reads = []
   const dependencies = {
     requireWritableHandoff: () => true,
+    correctionCredentialType: { value: undefined },
     correctionSubmitting: { value: false }, correctionVisible: { value: false },
     correctionGuard: { invalidate() {}, capture: () => () => true },
     requirePositiveNumber: value => value,

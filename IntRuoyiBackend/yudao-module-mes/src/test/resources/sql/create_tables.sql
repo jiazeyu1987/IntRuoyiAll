@@ -466,7 +466,7 @@ CREATE TABLE IF NOT EXISTS "mes_kingdee_production_material_list" (
     "child_material_id" bigint DEFAULT NULL,
     "source_modify_time" timestamp DEFAULT NULL,
     "source_create_time" timestamp DEFAULT NULL,
-    "last_sync_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "last_sync_time" timestamp DEFAULT NULL,
     "raw_payload" clob DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',
     "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,

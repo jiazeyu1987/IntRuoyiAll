@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.workorder;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderEditReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseUpstreamClosureCommand;
@@ -36,6 +37,8 @@ public interface MesProWorkOrderService {
      * @param updateReqVO 更新信息
      */
     void updateWorkOrder(@Valid MesProWorkOrderSaveReqVO updateReqVO);
+
+    void editWorkOrder(@Valid MesProWorkOrderEditReqVO request);
 
     /**
      * 删除生产工单

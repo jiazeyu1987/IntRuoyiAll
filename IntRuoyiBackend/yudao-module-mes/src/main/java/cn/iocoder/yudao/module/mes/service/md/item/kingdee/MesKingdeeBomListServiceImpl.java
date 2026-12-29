@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeBomClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeBomLine;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.kingdee.MesKingdeeBomListPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.kingdee.MesKingdeeBomListParentRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.kingdee.MesKingdeeBomListRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesKingdeeBomListDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesKingdeeBomListMapper;
@@ -42,8 +43,13 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
     private ErpKingdeeSyncItemExecutor syncItemExecutor;
 
     @Override
-    public PageResult<MesKingdeeBomListRespVO> getPage(MesKingdeeBomListPageReqVO pageReqVO) {
-        return BeanUtils.toBean(bomListMapper.selectPage(pageReqVO), MesKingdeeBomListRespVO.class);
+    public PageResult<MesKingdeeBomListParentRespVO> getPage(MesKingdeeBomListPageReqVO pageReqVO) {
+        return bomListMapper.selectPage(pageReqVO);
+    }
+
+    @Override
+    public List<MesKingdeeBomListRespVO> getDetails(String parentCode, MesKingdeeBomListPageReqVO filters) {
+        return BeanUtils.toBean(bomListMapper.selectDetails(parentCode, filters), MesKingdeeBomListRespVO.class);
     }
 
     @Override

@@ -1,7 +1,6 @@
 <template>
   <ContentWrap class="production-sync-list erp-viewport-list">
     <UnifiedListTemplate
-      ref="codeSyncListTemplate"
       table-key="erp.production.pickList.main"
       single-line-toolbar
       :query-model="queryParams"
@@ -22,12 +21,16 @@
       @pagination="getList"
       server-filter
       :server-filter-query="getList"
-
     >
       <template #actions>
-        <SyncByCodeButton sync-type="PRODUCTION_PICK_LIST" code-label="生产领料单号" :on-synced="handleCodeSynced" />
-        <el-button v-if="queryParams.syncCode" plain @click="clearCodeSyncFilter">显示全部</el-button>
-        <RecentFullSyncButton sync-type="PRODUCTION_PICK_LIST" />
+        <el-button
+          v-hasPermi="['erp:data-pick:operate']"
+          type="primary"
+          plain
+          @click="createFormRef?.open()"
+        >
+          <Icon icon="ep:plus" class="mr-5px" />新建
+        </el-button>
       </template>
 
       <template #table="{ resolveRows }">
@@ -42,7 +45,8 @@
           data-user-table-column-explicit
           data-user-table-key="erp.production.pickList.main"
           @header-dragend="handlePickListHeaderDragend"
-         height="100%">
+          height="100%"
+        >
           <el-table-column type="expand" width="48" fixed="left">
             <template #default="{ row }">
               <div class="pick-list-items">
@@ -95,7 +99,6 @@
                         :width="getColumnWidthString('unitName', 90)"
                       />
                       <el-table-column
-                        :formatter="erpListIntegerColumnFormatter"
                         v-if="isColumnVisible('requestedQuantity')"
                         column-key="requestedQuantity"
                         label="申请数量"
@@ -104,7 +107,6 @@
                         :width="getColumnWidthString('requestedQuantity', 120)"
                       />
                       <el-table-column
-                        :formatter="erpListIntegerColumnFormatter"
                         v-if="isColumnVisible('actualQuantity')"
                         column-key="actualQuantity"
                         label="实发数量"
@@ -147,7 +149,9 @@
                         prop="productionOrderNo"
                         :width="getColumnWidthString('productionOrderNo', 170)"
                       >
-                        <template #default="{ row }"><WorkOrderCodeLink :code="row.productionOrderNo" /></template>
+                        <template #default="{ row }"
+                          ><WorkOrderCodeLink :code="row.productionOrderNo"
+                        /></template>
                       </el-table-column>
                       <el-table-column
                         v-if="isColumnVisible('workshopName')"
@@ -177,7 +181,8 @@
             :width="getPickListColumnWidthString('documentStatus', 110)"
           >
             <template #default="{ row }">
-              <KingdeeValueLabel :value="row.documentStatus" field="documentStatus" />
+              <span v-if="row.sourceFormId === 'LOCAL_MANUAL'">本地草稿</span>
+              <KingdeeValueLabel v-else :value="row.documentStatus" field="documentStatus" />
             </template>
           </el-table-column>
           <el-table-column
@@ -245,22 +250,48 @@
           >
             <template #default="{ row }">{{ formatDate(row.lastSyncTime) || '-' }}</template>
           </el-table-column>
+          <el-table-column label="操作" fixed="right" width="230" align="center">
+            <template #default="{ row }">
+              <el-button
+                v-hasPermi="['erp:data-pick:operate']"
+                type="primary"
+                link
+                @click="createFormRef?.open(row.id)"
+                >修改</el-button
+              >
+              <DataSyncEditHistory resource="pick" :record-id="row.id" />
+              <DataSyncDelete
+                permission="erp:data-pick:operate"
+                :label="`生产领料单 ${row.sourceBillNo}`"
+                description="将同时删除该单的全部明细。"
+                :remove="() => ErpProductionPickListApi.delete(row.id)"
+                @success="handleDeleted"
+              />
+            </template>
+          </el-table-column>
         </el-table>
       </template>
     </UnifiedListTemplate>
+    <ProductionMaterialDocumentForm
+      ref="createFormRef"
+      title="新建生产领料单"
+      :create="ErpProductionPickListApi.create"
+      :get="ErpProductionPickListApi.get"
+      :update="ErpProductionPickListApi.update"
+      @success="handleCreated"
+    />
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
+import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
+import ProductionMaterialDocumentForm from '../components/ProductionMaterialDocumentForm.vue'
 import KingdeeValueLabel from '@/views/erp/components/KingdeeValueLabel.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
-import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
-import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
 
-import RecentFullSyncButton from '@/views/erp/components/RecentFullSyncButton.vue'
 import '@/views/erp/components/viewport-list.css'
 
-import { erpListIntegerColumnFormatter } from '@/views/erp/utils/integerDisplay'
 import ErpLocalList from '@/views/erp/components/ErpLocalList.vue'
 
 import {
@@ -444,7 +475,6 @@ const list = ref<ErpProductionPickListVO[]>([])
 const total = ref(0)
 const queryParams = reactive({
   listFilters: undefined as string | undefined,
-  syncCode: undefined as string | undefined,
   pageNo: 1,
   pageSize: 10,
   sourceBillNo: undefined as string | undefined,
@@ -466,13 +496,14 @@ const {
   saveConfig: savePickListColumnConfig
 } = useUserTableColumns(PICK_LIST_TABLE_KEY, pickListDefaultColumns)
 
-const getList = () => listRequest.run(
-  () => ErpProductionPickListApi.getPage({ ...queryParams }),
-  (data) => {
-    list.value = data.list
-    total.value = data.total
-  }
-)
+const getList = () =>
+  listRequest.run(
+    () => ErpProductionPickListApi.getPage({ ...queryParams }),
+    (data) => {
+      list.value = data.list
+      total.value = data.total
+    }
+  )
 
 const {
   state: pickListQuickFilterState,
@@ -493,15 +524,22 @@ onMounted(() => {
   getList()
 })
 
-const codeSyncListTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
-const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
-  queryParams, pickListQuickFilterState, getList, () => codeSyncListTemplate.value!.resetColumnFilters()
-)
+const createFormRef = ref<InstanceType<typeof ProductionMaterialDocumentForm>>()
+const handleDeleted = () => {
+  if (list.value.length === 1 && queryParams.pageNo > 1) queryParams.pageNo--
+  return getList()
+}
+const handleCreated = (editing: boolean) => {
+  if (!editing) queryParams.pageNo = 1
+  return getList()
+}
 </script>
 
 <style scoped>
 .production-sync-list {
-  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - var(--app-content-padding));
+  height: calc(
+    100dvh - var(--top-tool-height) - var(--tags-view-height) - var(--app-content-padding)
+  );
   min-height: 320px;
   margin-bottom: 0;
 }
@@ -514,7 +552,8 @@ const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
   flex-direction: column;
 }
 
-.production-sync-list :deep(.el-card__body > .unified-list-template > .unified-list-template__table-shell) {
+.production-sync-list
+  :deep(.el-card__body > .unified-list-template > .unified-list-template__table-shell) {
   flex: 1;
   min-height: 0;
 }

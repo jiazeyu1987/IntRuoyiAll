@@ -13,6 +13,11 @@ import java.util.Set;
 @Mapper
 public interface MesProProcessPoolTimelineReadMapper {
 
+    Long selectPqcReviewOrderCount(@Param("reqVO") ProcessPoolTimelinePageReqVO reqVO, @Param("ew") Wrapper<?> filters);
+
+    List<cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO> selectPqcReviewOrderPage(
+            @Param("reqVO") ProcessPoolTimelinePageReqVO reqVO, @Param("ew") Wrapper<?> filters);
+
     Long selectTimelineCount(@Param("reqVO") ProcessPoolTimelinePageReqVO reqVO, @Param("ew") Wrapper<?> filters);
 
     List<ProcessPoolTimelineEventReadDO> selectTimelinePage(@Param("reqVO") ProcessPoolTimelinePageReqVO reqVO, @Param("ew") Wrapper<?> filters);

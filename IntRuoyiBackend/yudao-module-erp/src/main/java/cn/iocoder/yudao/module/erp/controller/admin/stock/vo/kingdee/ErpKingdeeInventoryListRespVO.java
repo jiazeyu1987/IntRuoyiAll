@@ -9,6 +9,9 @@ import java.time.LocalDateTime;
 public class ErpKingdeeInventoryListRespVO {
 
     private Long id;
+    private String editVersion;
+    private String quantityText;
+    private String sourceFormId;
     private String materialNumber;
     private String materialName;
     private String materialSpecification;

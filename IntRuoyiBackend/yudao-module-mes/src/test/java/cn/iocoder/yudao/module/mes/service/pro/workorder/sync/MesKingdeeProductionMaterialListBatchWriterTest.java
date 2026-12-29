@@ -232,6 +232,22 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
     }
 
     @Test
+    void refreshCountsDeletedBillsAsSkippedAndStillImportsOtherBills() {
+        assertEquals(1, writer.writePage(91L, List.of(row(1))).getCreatedCount());
+        assertEquals(1, materials.softDeleteBill(165L, "B1"));
+        var anotherLine = row(1);
+        anotherLine.setChildMaterialCode("OTHER");
+        var result = writer.writeRefreshPage(91L, List.of(row(1), anotherLine, row(2)));
+        assertEquals(2, result.getSkippedCount());
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(2, progress("skipped_count"));
+        assertTrue(materials.selectBillForEdit(165L, "B1", false).isEmpty());
+        assertEquals(1, materials.selectBillForEdit(165L, "B2", false).size());
+        assertEquals(1, writer.writePage(91L, List.of(row(1))).getSkippedCount());
+        TenantUtils.execute(166L, () -> assertTrue(materials.deletedSourceBills(List.of("B1")).isEmpty()));
+    }
+
+    @Test
     void refreshUpdatesExistingQuantitiesAndOnlyQueriesRequestingTenant() {
         var source = row(1);
         assertEquals(1, writer.writePage(91L, List.of(source)).getCreatedCount());

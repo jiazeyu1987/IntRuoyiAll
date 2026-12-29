@@ -6,10 +6,41 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.kingdee.ErpKingdeeInventoryListPageReqVO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.stock.kingdee.ErpKingdeeInventoryListDO;
 import org.apache.ibatis.annotations.Mapper;
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.kingdee.ErpKingdeeInventoryListUpdateReqVO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.*;
 
 @Mapper
 public interface ErpKingdeeInventoryListMapper extends BaseMapperX<ErpKingdeeInventoryListDO> {
+
+    default ErpKingdeeInventoryListDO selectForEdit(Long id, Long tenantId, boolean lock) {
+        var query = new LambdaQueryWrapperX<ErpKingdeeInventoryListDO>()
+                .eq(ErpKingdeeInventoryListDO::getId, id)
+                .apply("tenant_id = {0}", tenantId);
+        if (lock) query.last("FOR UPDATE");
+        return selectOne(query);
+    }
+
+    default int deleteSelected(Long id, Long tenantId) {
+        // 同一次写入标记逻辑删除并释放四维唯一技术键，业务字段和按 id 关联的历史保持原样。
+        return update(null, new LambdaUpdateWrapper<ErpKingdeeInventoryListDO>()
+                .eq(ErpKingdeeInventoryListDO::getId, id)
+                .apply("tenant_id = {0}", tenantId)
+                .set(ErpKingdeeInventoryListDO::getSourceLineKey, "DELETED:" + id)
+                .set(ErpKingdeeInventoryListDO::getDeleted, true));
+    }
+
+    default int updateBusinessFields(ErpKingdeeInventoryListUpdateReqVO req, Long tenantId) {
+        return update(null, new LambdaUpdateWrapper<ErpKingdeeInventoryListDO>()
+                .eq(ErpKingdeeInventoryListDO::getId, req.getId())
+                .apply("tenant_id = {0}", tenantId)
+                .set(ErpKingdeeInventoryListDO::getMaterialName, req.getMaterialName().trim())
+                .set(ErpKingdeeInventoryListDO::getMaterialSpecification, req.getMaterialSpecification())
+                .set(ErpKingdeeInventoryListDO::getWarehouseName, req.getWarehouseName().trim())
+                .set(ErpKingdeeInventoryListDO::getUnitName, req.getUnitName())
+                .set(ErpKingdeeInventoryListDO::getStockOrgName, req.getStockOrgName().trim())
+                .set(ErpKingdeeInventoryListDO::getQuantity, req.getQuantity()));
+    }
 
     default PageResult<ErpKingdeeInventoryListDO> selectPage(ErpKingdeeInventoryListPageReqVO reqVO) {
         return selectPage(reqVO, apply(reqVO, new LambdaQueryWrapperX<ErpKingdeeInventoryListDO>()
@@ -18,8 +49,7 @@ public interface ErpKingdeeInventoryListMapper extends BaseMapperX<ErpKingdeeInv
                 .likeIfPresent(ErpKingdeeInventoryListDO::getMaterialName, reqVO.getMaterialName())
                 .likeIfPresent(ErpKingdeeInventoryListDO::getWarehouseName, reqVO.getWarehouseName())
                 .likeIfPresent(ErpKingdeeInventoryListDO::getLotNumber, reqVO.getLotNumber())
-                .orderByDesc(ErpKingdeeInventoryListDO::getSourceModifyTime)
-                .orderByDesc(ErpKingdeeInventoryListDO::getId), listFilterFields()));
+                .last("ORDER BY CASE WHEN source_form_id = 'LOCAL_MANUAL' THEN create_time ELSE source_modify_time END DESC, id DESC"), listFilterFields()));
     }
 
     default ErpKingdeeInventoryListDO selectBySourceLine(String sourceLineKey) {

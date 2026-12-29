@@ -12,16 +12,19 @@
     @close="reset"
   >
     <el-tabs v-model="tab" @tab-change="load">
-      <el-tab-pane label="当前版本" name="current" />
-      <el-tab-pane label="历史版本" name="history" />
+      <el-tab-pane label="当前版本" name="current">
+        <template #label>
+          当前版本
+          <Tooltip message="仅显示当前生效的 SOP。请在工艺流程的候选版本中上传或删除。" />
+        </template>
+      </el-tab-pane>
+      <el-tab-pane label="历史版本" name="history">
+        <template #label>
+          历史版本
+          <Tooltip message="按已发布的工艺版本查看 SOP，包括当前版本已删除的 SOP。" />
+        </template>
+      </el-tab-pane>
     </el-tabs>
-    <p class="mb-12px text-13px text-[var(--el-text-color-secondary)]">
-      {{
-        tab === 'history'
-          ? '按历次已发布的工艺版本查看。当前版本已删除的 SOP 仍保留在这里。'
-          : '仅显示当前生效版本的 SOP。请在工艺流程的候选版本中上传或删除。'
-      }}
-    </p>
     <el-alert v-if="error" type="error" :closable="false" show-icon :title="error">
       <el-button link type="primary" @click="load">重试</el-button>
     </el-alert>
@@ -59,6 +62,7 @@
 </template>
 
 <script setup lang="ts">
+import { Tooltip } from '@/components/Tooltip'
 import request from '@/config/axios'
 import { checkPermi } from '@/utils/permission'
 import { authContextRevision } from '@/utils/auth'

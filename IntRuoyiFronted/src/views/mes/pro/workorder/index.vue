@@ -4,7 +4,7 @@
 
   <ContentWrap class="erp-viewport-list">
     <UnifiedListTemplate
-      ref="codeSyncListTemplate"
+      ref="listTemplateRef"
       :reset-filters="resetQuery"
       table-key="mes.pro.workorder.main"
       single-line-toolbar
@@ -39,9 +39,12 @@
           v-hasPermi="['mes:pro-work-order:create']"
           @click="openLocalTestData"
         >准备本轮虚拟数据</el-button>
-        <SyncByCodeButton sync-type="PRODUCTION_ORDER" code-label="工单编号" :on-synced="handleCodeSynced" />
-        <el-button v-if="queryParams.syncCode" plain @click="clearCodeSyncFilter">显示全部</el-button>
-        <RecentFullSyncButton sync-type="PRODUCTION_ORDER" />
+        <el-button
+          type="primary"
+          plain
+          v-hasPermi="['mes:pro-work-order:create']"
+          @click="openForm('create')"
+        ><Icon icon="ep:plus" class="mr-5px" /> 新建</el-button>
         <el-button
           v-show="false"
           v-if="isAdminUser"
@@ -356,12 +359,24 @@
               </el-button>
             </template>
           </el-table-column>
+          <el-table-column label="操作" fixed="right" width="230" align="center">
+            <template #default="{ row }">
+              <el-button link type="primary" v-hasPermi="['mes:pro-work-order:update']" @click="openForm('update', row.id)">修改</el-button>
+              <DataSyncEditHistory resource="workorder" :record-id="row.id" />
+              <DataSyncDelete
+                permission="mes:pro-work-order:delete"
+                :label="`生产订单 ${row.code}`"
+                :remove="() => ProWorkOrderApi.deleteWorkOrder(row.id)"
+                @success="handleDeleted"
+              />
+            </template>
+          </el-table-column>
         </el-table>
       </template>
     </UnifiedListTemplate>
   </ContentWrap>
 
-  <WorkOrderForm ref="formRef" @success="getList" />
+  <WorkOrderForm ref="formRef" @success="handleFormSuccess" />
 
   <el-dialog v-if="testModeEnabled" v-model="localTestDialog.visible" title="准备本轮虚拟数据" width="900px" :close-on-click-modal="false">
     <el-alert title="本地虚拟来源，不计入 ERP 同步。只准备本轮输入，不自动提交、审批或办理生产业务。相同 RUN 与槽位复用原 ID、保留原状态；新 RUN 独立。" type="warning" :closable="false" class="mb-16px" />
@@ -482,13 +497,12 @@ import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
-import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
-import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
+import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
+import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { getDictOptions as listColumnDictOptions } from '@/utils/dict'
 
-import RecentFullSyncButton from '@/views/erp/components/RecentFullSyncButton.vue'
 import '@/views/erp/components/viewport-list.css'
 
 import { erpListIntegerColumnFormatter, formatErpListInteger } from '@/views/erp/utils/integerDisplay'
@@ -696,7 +710,6 @@ const list = ref<WorkOrderTreeRow[]>([]) // 列表的数据
 const total = ref(0) // 列表的总页数
 const queryParams = reactive({
   listFilters: undefined as string | undefined,
-  syncCode: undefined as string | undefined,
   pageNo: 1,
   pageSize: 10,
   code: undefined as string | undefined,
@@ -821,6 +834,14 @@ const resetQuery = () => {
 const openForm = (type: string, id?: number | string, parentRow?: any) => {
   formRef.value?.open(type, id, parentRow)
 }
+const handleFormSuccess = async (result?: { created: boolean }) => {
+  if (result?.created) queryParams.pageNo = 1
+  await getList()
+}
+const handleDeleted = async () => {
+  if (queryParams.pageNo > 1 && list.value.length === 1) queryParams.pageNo -= 1
+  await getList()
+}
 const handleExport = async () => {
   try {
     await message.exportConfirm()
@@ -840,9 +861,8 @@ const loadListFromRoute = async () => {
     Object.assign(workOrderQuickFilter.state, {
       conditions: [], appliedConditions: [], value: undefined, operator: undefined, activeConditionId: undefined
     })
-    codeSyncListTemplate.value?.resetColumnFilters()
+    listTemplateRef.value?.resetColumnFilters()
     queryParams.listFilters = undefined
-    queryParams.syncCode = undefined
     queryParams.productNameKeyword = undefined
     queryParams.productCodeKeyword = undefined
     queryParams.requestDate = undefined
@@ -936,10 +956,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   }
 ])
 
-const codeSyncListTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
-const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
-  queryParams, workOrderQuickFilter.state, getList, () => codeSyncListTemplate.value!.resetColumnFilters()
-)
+const listTemplateRef = ref<InstanceType<typeof UnifiedListTemplate>>()
 </script>
 
 <style scoped>

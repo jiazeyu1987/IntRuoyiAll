@@ -41,6 +41,8 @@ public interface ErpKingdeeProductionReplenishmentListItemMapper
             String productionOrderNo) {
         return selectList(new LambdaQueryWrapperX<ErpKingdeeProductionReplenishmentListItemDO>()
                 .eq(ErpKingdeeProductionReplenishmentListItemDO::getProductionOrderNo, productionOrderNo)
+                // 本地新建单据尚未经过 ERP 审核，不参与正式补料绑定和完工证据。
+                .ne(ErpKingdeeProductionReplenishmentListItemDO::getSourceFormId, "LOCAL_MANUAL")
                 .orderByAsc(ErpKingdeeProductionReplenishmentListItemDO::getProductionReplenishmentListId)
                 .orderByAsc(ErpKingdeeProductionReplenishmentListItemDO::getId));
     }

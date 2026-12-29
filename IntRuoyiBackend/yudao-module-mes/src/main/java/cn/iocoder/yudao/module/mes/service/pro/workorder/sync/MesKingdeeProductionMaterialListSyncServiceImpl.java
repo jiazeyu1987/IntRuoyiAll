@@ -195,12 +195,18 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
     private MesKingdeeProductionMaterialListSyncResult syncRows(
             List<ErpKingdeeProductionMaterialList> rows, boolean skipExisting) {
         MesKingdeeProductionMaterialListSyncResult result = new MesKingdeeProductionMaterialListSyncResult();
+        var deletedBills = materialListMapper.deletedSourceBills(rows.stream()
+                .map(ErpKingdeeProductionMaterialList::getBillNo).collect(java.util.stream.Collectors.toSet()));
         java.util.Map<String, List<ErpKingdeeProductionMaterialList>> keys = new java.util.LinkedHashMap<>();
         for (ErpKingdeeProductionMaterialList row : rows) {
             String key = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
                     java.util.Arrays.asList(row.getBillNo(), row.getProductionOrderNo(),
                             row.getProductionOrderLineNo(), row.getChildMaterialCode()));
-            keys.computeIfAbsent(key, ignored -> new java.util.ArrayList<>()).add(row);
+            if (deletedBills.contains(row.getBillNo())) {
+                result.addSkipped(key);
+            } else {
+                keys.computeIfAbsent(key, ignored -> new java.util.ArrayList<>()).add(row);
+            }
         }
         for (var entry : keys.entrySet()) {
             var saved = itemExecutor.execute(null, entry.getKey(), "生产用料清单写入", () -> {

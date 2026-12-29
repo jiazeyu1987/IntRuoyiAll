@@ -57,6 +57,8 @@ public class MesKingdeeProductionMaterialListBatchWriter {
             throw new IllegalArgumentException("生产用料清单批次不能为空");
         }
         Long requestingTenant = TenantContextHolder.getRequiredTenantId();
+        Set<String> deletedBills = materialListMapper.deletedSourceBills(rows.stream()
+                .map(ErpKingdeeProductionMaterialList::getBillNo).collect(Collectors.toSet()));
         Set<String> orderNos = rows.stream().map(ErpKingdeeProductionMaterialList::getProductionOrderNo)
                 .collect(Collectors.toSet());
         // Explicit tenant refresh must never fan out into other tenants' work orders.
@@ -67,7 +69,12 @@ public class MesKingdeeProductionMaterialListBatchWriter {
         Map<String, List<MesProWorkOrderDO>> orders = matchingOrders.stream()
                 .collect(Collectors.groupingBy(MesProWorkOrderDO::getCode));
         List<Target> targets = new ArrayList<>();
+        int deletedRows = 0;
         for (ErpKingdeeProductionMaterialList row : rows) {
+            if (deletedBills.contains(row.getBillNo())) {
+                deletedRows++;
+                continue;
+            }
             List<MesProWorkOrderDO> matches = orders.get(row.getProductionOrderNo());
             if (matches == null) {
                 targets.add(new Target(row, null));
@@ -77,7 +84,7 @@ public class MesKingdeeProductionMaterialListBatchWriter {
                 }
             }
         }
-        ErpKingdeeSyncRunResult result = writeTenant(targets, skipAllExisting, updateExisting);
+        ErpKingdeeSyncRunResult result = writeTenant(targets, skipAllExisting, updateExisting, deletedRows);
         // Counters share the current tenant's data transaction.
         runtimeTransactionService.recordProductionMaterialListProgress(runId, result);
         // Both automatic and full page paths must have opened a checkpoint.
@@ -87,7 +94,8 @@ public class MesKingdeeProductionMaterialListBatchWriter {
         return result;
     }
 
-    private ErpKingdeeSyncRunResult writeTenant(List<Target> targets, boolean skipAllExisting, boolean updateExisting) {
+    private ErpKingdeeSyncRunResult writeTenant(List<Target> targets, boolean skipAllExisting, boolean updateExisting,
+                                                int skipped) {
         Set<Long> orderIds = targets.stream().map(Target::workOrderId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(TreeSet::new));
         Map<Long, MesProWorkOrderDO> orders = new HashMap<>();
@@ -132,7 +140,6 @@ public class MesKingdeeProductionMaterialListBatchWriter {
         }
         Map<SourceKey, MesKingdeeProductionMaterialListDO> inserts = new LinkedHashMap<>();
         Map<SourceKey, MesKingdeeProductionMaterialListDO> updates = new LinkedHashMap<>();
-        int skipped = 0;
         for (Target target : targets) {
             ErpKingdeeProductionMaterialList row = target.row();
             SourceKey key = SourceKey.of(row);

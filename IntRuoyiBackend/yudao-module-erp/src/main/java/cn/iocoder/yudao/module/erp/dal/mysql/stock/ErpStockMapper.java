@@ -5,11 +5,14 @@ import cn.hutool.core.map.MapUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockPageReqVO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.stock.ErpStockDO;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Param;
 import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.*;
 
 import java.math.BigDecimal;
@@ -23,6 +26,33 @@ import java.util.Map;
  */
 @Mapper
 public interface ErpStockMapper extends BaseMapperX<ErpStockDO> {
+
+    // 锁住已有产品，使同一产品的初始化请求依次执行。租户条件由租户拦截器添加。
+    @Select("SELECT id FROM erp_product WHERE id = #{productId} AND deleted = 0 FOR UPDATE")
+    Long lockProductForStockCreate(@Param("productId") Long productId);
+
+    default ErpStockDO selectByIdForUpdate(Long id) {
+        return selectOne(new LambdaQueryWrapperX<ErpStockDO>()
+                .eq(ErpStockDO::getId, id)
+                .apply("tenant_id = {0}", TenantContextHolder.getRequiredTenantId())
+                .last("FOR UPDATE"));
+    }
+
+    default int deleteZeroStock(Long id) {
+        // MyBatis-Plus 逻辑删除，保留租户及未删除条件，并再次约束数量为零。
+        return delete(new LambdaQueryWrapperX<ErpStockDO>()
+                .eq(ErpStockDO::getId, id)
+                .apply("tenant_id = {0}", TenantContextHolder.getRequiredTenantId())
+                .eq(ErpStockDO::getCount, BigDecimal.ZERO));
+    }
+
+    default ErpStockDO selectForCreate(Long productId, Long warehouseId) {
+        return selectOne(new LambdaQueryWrapperX<ErpStockDO>()
+                .eq(ErpStockDO::getProductId, productId)
+                .eq(ErpStockDO::getWarehouseId, warehouseId)
+                .last("FOR UPDATE"));
+    }
+
 
     default PageResult<ErpStockDO> selectPage(ErpStockPageReqVO reqVO) {
         return selectPage(reqVO, apply(reqVO, new LambdaQueryWrapperX<ErpStockDO>()

@@ -577,7 +577,37 @@
         <div class="team-leader-workbench__section-title">报工确认工作台</div>
       </div>
     </div>
+    <div v-if="requiresPqcOrderSelection" class="mb-12px" data-pqc-review-order-selection>
+      <el-button type="primary" @click="openPqcReviewOrderSelection">选择待审查订单</el-button>
+      <el-descriptions v-if="selectedPqcReviewOrder" class="mt-12px" :column="3" border>
+        <el-descriptions-item label="生产订单">{{ selectedPqcReviewOrder.workOrderCode }}</el-descriptions-item>
+        <el-descriptions-item label="生产批号">{{ selectedPqcReviewOrder.batchCode }}</el-descriptions-item>
+        <el-descriptions-item label="产品">{{ selectedPqcReviewOrder.productName }}</el-descriptions-item>
+      </el-descriptions>
+      <el-alert v-else class="mt-12px" title="请先选择待审查订单，再查看该订单的检验记录" type="info" :closable="false" />
+    </div>
+    <el-dialog v-model="pqcReviewOrderDialogVisible" title="选择待审查订单" width="900px" data-pqc-review-order-dialog>
+      <el-form inline @submit.prevent="searchPqcReviewOrders">
+        <el-form-item label="生产订单号">
+          <el-input v-model="pqcReviewOrderQuery.workOrderCode" clearable placeholder="输入订单号" @keyup.enter="searchPqcReviewOrders" />
+        </el-form-item>
+        <el-form-item><el-button type="primary" :loading="pqcReviewOrdersLoading" @click="searchPqcReviewOrders">查询</el-button></el-form-item>
+      </el-form>
+      <el-alert v-if="pqcReviewOrdersError" :title="pqcReviewOrdersError" type="error" :closable="false" class="mb-12px" />
+      <el-table v-else v-loading="pqcReviewOrdersLoading" :data="pqcReviewOrders" row-key="activeOrderId" border empty-text="当前查询范围没有待审查订单">
+        <el-table-column label="生产订单" prop="workOrderCode" min-width="180" />
+        <el-table-column label="生产批号" prop="batchCode" min-width="130" />
+        <el-table-column label="产品" prop="productName" min-width="160" />
+        <el-table-column label="待审查提交" prop="pendingReviewCount" width="110" />
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }"><el-button link type="primary" :disabled="pqcReviewOrdersLoading" @click="selectPqcReviewOrder(row)">选择订单</el-button></template>
+        </el-table-column>
+      </el-table>
+      <el-pagination class="mt-12px" v-model:current-page="pqcReviewOrderQuery.pageNo" :page-size="pqcReviewOrderQuery.pageSize"
+        :total="pqcReviewOrdersTotal" layout="total, prev, pager, next" @current-change="loadPqcReviewOrders" />
+    </el-dialog>
     <UnifiedListTemplate
+      v-if="!requiresPqcOrderSelection || selectedPqcReviewOrder"
       :key="isPqcFormHistoryTab ? 'pqc-history' : 'submissions'"
       table-key="mes.processPool.teamLeader.submissions"
       :query-model="queryParams"
@@ -1480,6 +1510,14 @@
     <div v-loading="detailLoading" class="team-leader-workbench__detail-tab-body">
       <el-empty v-if="!detail && !detailLoading" description="请先在 PQC管理 列表点击工序详情" />
       <template v-else-if="detail">
+        <template v-if="detail.pqcOrderContext">
+          <PqcReviewOrderContext :order="detail.pqcOrderContext" />
+          <el-collapse :key="String(detail.id)" data-pqc-review-production>
+            <el-collapse-item name="production" :title="`生产全况 · ${detail.pqcOrderContext.processes.length} 道工序及生产参数`">
+              <PqcReviewProductionOverview :detail="detail.pqcOrderContext" />
+            </el-collapse-item>
+          </el-collapse>
+        </template>
         <el-descriptions
           :column="1"
           border
@@ -1526,96 +1564,13 @@
         </el-descriptions>
 
         <div v-if="isPqcSubmissionRow(detail)" class="team-leader-workbench__detail-standard-list">
-          <div class="team-leader-workbench__submission-log-title">PQC项目明细</div>
-          <el-alert
-            v-if="missingPqcSubmissions.length"
-            type="error"
-            :closable="false"
-            :title="`检验记录 ${missingPqcSubmissions.join('、')} 缺少正式项目明细，无法完整复核`"
-          />
-          <UnifiedListTemplate
-            single-line-toolbar
-            table-key="mes.processPool.teamLeader.pqcSubmissionDetailItems"
-            :query-model="pqcDetailQuery"
-            :filter-definitions="pqcDetailFilterDefinitions"
-            :quick-filter-state="pqcDetailQuickFilterState"
-            :operator-options="pqcDetailOperatorOptions"
-            :columns="pqcDetailColumns"
-            :show-query-form="true"
-            :show-column-settings="false"
-            :total="pqcDetailTotal"
-            :page="1"
-            :limit="Math.max(1, pqcDetailTotal)"
-            page-size-managed-by-parent
-            pagination-layout="total"
-            :filter-rows="pqcDetailRows"
-          >
-            <template #table="{ resolveRows }">
-              <el-table stripe
-                :data="resolveRows(pqcDetailRows)"
-                border
-                size="small"
-                data-pqc-leader-item-snapshot-table
-                empty-text="PQC提交内容缺少正式项目明细"
-              >
-                <el-table-column label="检验项目" min-width="140" fixed="left">
-                  <template #default="{ row }">{{ row.displayItemName }}</template>
-                </el-table-column>
-                <el-table-column label="检验类型/轮次" min-width="120">
-                  <template #default="{ row }">
-                    {{ resolvePqcInspectionTypeText(row.inspectionType) }} / 第 {{ row.roundNo || '--' }} 轮
-                  </template>
-                </el-table-column>
-                <el-table-column v-if="multiplePqcSubmissions" label="检验员 / 提交时间" min-width="156">
-                  <template #default="{ row }">
-                    <div>{{ row.actualEmployeeUserName || '--' }}</div>
-                    <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(row.submittedAt) }}</div>
-                    <small v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTime(row.initialSubmittedAt) }}</small>
-                  </template>
-                </el-table-column>
-                <el-table-column v-if="multiplePqcSubmissions" label="复核状态" min-width="88">
-                  <template #default="{ row }">
-                    {{ row.submissionReviewStatus === 'APPROVED' ? '已复核' : '待复核' }}
-                  </template>
-                </el-table-column>
-                <el-table-column v-if="multiplePqcSubmissions" label="生产数量" min-width="100">
-                  <template #default="{ row }">{{ formatSubmissionQuantity(row.inspectionTotal) }}</template>
-                </el-table-column>
-                <el-table-column label="检验数量" min-width="100">
-                  <template #default="{ row }">{{ formatPqcItemQuantity(row) }}</template>
-                </el-table-column>
-                <el-table-column label="检验设备" min-width="140">
-                  <template #default="{ row }">
-                    {{ row.selectedEquipmentName || row.selectedEquipmentCode || '--' }}
-                  </template>
-                </el-table-column>
-                <el-table-column label="设备编号" prop="selectedEquipmentNumber" min-width="130" />
-                <el-table-column label="损耗数量" min-width="100">
-                  <template #default="{ row }">
-                    <span data-pqc-leader-detail-item-loss-quantity>
-                      {{ formatPqcItemLossQuantity(row) }}
-                    </span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="接收标准" min-width="180">
-                  <template #default="{ row }">{{ formatPqcSnapshotStandard(row) }}</template>
-                </el-table-column>
-                <el-table-column label="检验方法" prop="inspectionMethod" min-width="180" />
-                <el-table-column label="样本值" min-width="180">
-                  <template #default="{ row }">
-                    <span data-pqc-leader-detail-sample-values>
-                      {{ formatPqcSnapshotSampleValues(row) }}
-                    </span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="判定" width="84" fixed="right">
-                  <template #default="{ row }">{{
-                    formatPqcJudgement(row.judgement || row.itemResult)
-                  }}</template>
-                </el-table-column>
-              </el-table>
-            </template>
-          </UnifiedListTemplate>
+          <PqcInspectionReviewTable :detail="detail" :readonly="isPqcFormHistoryTab || handoffReadOnly"
+            :disabled="reviewSubmitting" @reviewed="pqcDetailFullyReviewed = $event" />
+          <el-button v-if="!isPqcFormHistoryTab && !handoffReadOnly && canReviewSubmission(detail)"
+            v-hasPermi="['mes:pro-process-pool-team-leader:review']" type="primary"
+            :disabled="!pqcDetailFullyReviewed || reviewSubmitting" data-pqc-detail-open-signature @click="openReview(detail)">
+            全项复核完成，电子签名
+          </el-button>
         </div>
       </template>
     </div>
@@ -2220,9 +2175,7 @@
           >
             从 ERP 同步
           </el-button>
-          <div class="text-gray-500 text-12px mt-2">
-            仅同步到本地生产订单列表。请确认工艺路线正确后，再从上方下拉框选择并加入活跃订单。
-          </div>
+          <Tooltip message="同步后，请在本地生产订单列表核对工艺路线，再从上方下拉框选择订单并加入活跃订单。" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -2667,9 +2620,7 @@
       <div>
         <div class="team-leader-workbench__section-title">
           班组配置中心
-        </div>
-        <div class="team-leader-workbench__hint">
-          维护班组执行设备；与设备台账关联时请使用相同设备编号，启用后可在工艺流程中选择。
+          <Tooltip message="关联设备台账时，请使用相同的设备编号。启用设备后，可在工艺流程中选择。" />
         </div>
       </div>
     </div>
@@ -3639,6 +3590,7 @@
         title="仅撤回这条报工的批准。系统将扣回这条报工计入的生产进度，保留原批准记录。一线生产修改并签名重提后，需要你重新审批。"
       />
     </template>
+    <p v-if="activeLeaderTab === 'PQC' && reviewEvent">已逐项核对本次签名组全部检验项目。本次电子签名处理 {{ reviewEvent.expectedReviews?.length }} 条检验提交。</p>
     <el-form :model="reviewForm" label-width="92px" :disabled="reviewSubmitting || reviewForm.problem?.blocked">
       <el-form-item v-if="reviewDialogMode === 'REVIEW'" label="判定结果">
         <el-select v-model="reviewForm.reviewStatus" data-team-leader-review-status>
@@ -4142,6 +4094,7 @@
 </template>
 
 <script setup lang="ts">
+import { Tooltip } from '@/components/Tooltip'
 import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { displayDecimal } from '@/utils/decimalDisplay'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
@@ -4171,6 +4124,10 @@ import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
+import PqcReviewOrderContext from './components/PqcReviewOrderContext.vue'
+import PqcReviewProductionOverview from './components/PqcReviewProductionOverview.vue'
+import PqcInspectionReviewTable from './components/PqcInspectionReviewTable.vue'
+import { pqcReviewContextKey, formatPqcReviewStandard, formatPqcReviewJudgement } from './components/pqcInspectionReview'
 import { submissionListProblem, submissionReviewProblem, type ReviewProblem } from './components/submissionReviewProblem'
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
@@ -4228,6 +4185,8 @@ import {
   getTeamLeaderSubmissionDetail,
   getTeamLeaderPqcProcessDetail,
   getTeamLeaderSubmissionPage,
+  getPqcReviewOrderPage,
+  type PqcReviewOrderVO,
   linkPqcFormalEmployee,
   linkFormalTeamEmployee,
   markAndReportWorkOrderAbnormal,
@@ -5413,7 +5372,13 @@ const reviewForm = reactive({
   clearanceConfirmed: true,
   reviewSignaturePassword: ''
 })
+const pqcDetailFullyReviewed = ref(false)
+watch(detail, () => { pqcDetailFullyReviewed.value = false }, { flush: 'sync' })
+watch(() => route.fullPath, () => { pqcDetailFullyReviewed.value = false }, { flush: 'sync' })
 const reviewBlocked = computed(() => !!reviewForm.problem?.blocked ||
+  (activeLeaderTab.value === 'PQC' && (!pqcDetailFullyReviewed.value || !detail.value ||
+    String(detail.value.id) !== String(reviewEvent.value?.id) ||
+    pqcReviewContextKey(detail.value.expectedReviews) !== pqcReviewContextKey(reviewEvent.value?.expectedReviews))) ||
   (reviewDialogMode.value === 'APPROVAL' && !reviewForm.clearanceConfirmed))
 
 const correctionForm = reactive({
@@ -8794,17 +8759,7 @@ const resolveSubmissionParameterSummaryItems = (
 const formatPqcSnapshotSampleValues = (detail: PqcItemSnapshotDetail) =>
   detail.sampleValues?.length ? detail.sampleValues.map(displayDecimal).join('、') : '未填写'
 
-const formatPqcSnapshotStandard = (detail: PqcItemSnapshotDetail) => {
-  const lower = detail.standardLowerLimit
-  const upper = detail.standardUpperLimit
-  const unit = detail.standardUnit || ''
-  const hasLower = lower !== undefined && lower !== null && String(lower).trim() !== ''
-  const hasUpper = upper !== undefined && upper !== null && String(upper).trim() !== ''
-  const range = hasLower && hasUpper
-    ? `${lower} ~ ${upper}${unit}`
-    : hasLower ? `≥ ${lower}${unit}` : hasUpper ? `≤ ${upper}${unit}` : ''
-  return [detail.standardText, range].filter(Boolean).join('；') || '无'
-}
+const formatPqcSnapshotStandard = formatPqcReviewStandard
 
 const resolvePqcInspectionTypeText = (value: unknown) => {
   if (value === 'FIRST') return '首检'
@@ -8825,6 +8780,73 @@ const resolveSubmissionReviewTagType = (status?: string) => {
   return 'info'
 }
 
+const selectedPqcReviewOrder = ref<PqcReviewOrderVO>()
+const pqcReviewOrderDialogVisible = ref(false)
+const pqcReviewOrders = ref<PqcReviewOrderVO[]>([])
+const pqcReviewOrdersTotal = ref(0)
+const pqcReviewOrdersLoading = ref(false)
+const pqcReviewOrdersError = ref('')
+const pqcReviewOrderQuery = reactive({ pageNo: 1, pageSize: 10, workOrderCode: '' })
+const requiresPqcOrderSelection = computed(() => activeLeaderTab.value === 'PQC' &&
+  !isPqcFormHistoryTab.value && route.query.handoffTaskId === undefined && !handoffReadOnly.value)
+let pqcReviewOrderGeneration = 0
+const loadPqcReviewOrders = async () => {
+  const generation = ++pqcReviewOrderGeneration
+  pqcReviewOrdersLoading.value = true
+  pqcReviewOrdersError.value = ''
+  pqcReviewOrders.value = []
+  pqcReviewOrdersTotal.value = 0
+  try {
+    const result = await getPqcReviewOrderPage({ ...pqcReviewOrderQuery, workOrderCode: pqcReviewOrderQuery.workOrderCode.trim() || undefined })
+    if (generation !== pqcReviewOrderGeneration) return
+    pqcReviewOrders.value = result.list
+    pqcReviewOrdersTotal.value = result.total
+  } catch (error) {
+    if (generation === pqcReviewOrderGeneration) pqcReviewOrdersError.value = resolveErrorMessage(error, '待审查订单加载失败')
+  } finally {
+    if (generation === pqcReviewOrderGeneration) pqcReviewOrdersLoading.value = false
+  }
+}
+const searchPqcReviewOrders = async () => {
+  pqcReviewOrderQuery.pageNo = 1
+  await loadPqcReviewOrders()
+}
+const openPqcReviewOrderSelection = async () => {
+  pqcReviewOrderDialogVisible.value = true
+  await searchPqcReviewOrders()
+}
+const selectPqcReviewOrder = async (order: PqcReviewOrderVO) => {
+  requirePositiveNumber(order.activeOrderId, '待审查订单缺少活跃订单编号')
+  requirePositiveNumber(order.workOrderId, '待审查订单缺少生产订单编号')
+  ++submissionReadGeneration
+  submissionList.value = []
+  submissionTotal.value = 0
+  clearApprovalSelection()
+  resetBatchApproval()
+  pqcDetailFullyReviewed.value = false
+  reviewEvent.value = undefined
+  selectedPqcReviewOrder.value = { ...order }
+  pqcReviewOrderDialogVisible.value = false
+  ++submissionDetailReadGeneration
+  detail.value = undefined
+  detailLoading.value = false
+  reviewVisible.value = false
+  queryParams.pageNo = 1
+  queryParams.submitDate = undefined
+  queryParams.listFilters = undefined
+  clearSubmissionFilterParams()
+  clearSubmissionVisibleFilterState()
+  await refreshSubmissionList()
+}
+watch(() => approvalInvalidation.syncSession().key, () => {
+  selectedPqcReviewOrder.value = undefined
+  pqcReviewOrderDialogVisible.value = false
+  pqcReviewOrders.value = []
+  pqcReviewOrdersTotal.value = 0
+  ++pqcReviewOrderGeneration
+  pqcReviewOrdersLoading.value = false
+}, { flush: 'sync' })
+
 const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
   return {
     listFilters: queryParams.listFilters,
@@ -8839,7 +8861,8 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
     processId: normalizePositiveNumber(queryParams.processId),
     deviceId: normalizePositiveNumber(queryParams.deviceId),
     templateType: queryParams.templateType || undefined,
-    workOrderId: normalizePositiveNumber(queryParams.workOrderId),
+    activeOrderId: requiresPqcOrderSelection.value ? selectedPqcReviewOrder.value?.activeOrderId : undefined,
+    workOrderId: requiresPqcOrderSelection.value ? selectedPqcReviewOrder.value?.workOrderId : normalizePositiveNumber(queryParams.workOrderId),
     workOrderCode: queryParams.workOrderCode?.trim() || undefined,
     productId: normalizePositiveNumber(queryParams.productId),
     productKeyword: queryParams.productKeyword?.trim() || undefined,
@@ -8897,6 +8920,14 @@ function refreshSubmissionList() {
 }
 
 async function getSubmissionList() {
+  if (requiresPqcOrderSelection.value && !selectedPqcReviewOrder.value) {
+    ++submissionReadGeneration
+    submissionList.value = []
+    submissionTotal.value = 0
+    loading.value = false
+    clearApprovalSelection()
+    return false
+  }
   clearApprovalSelection()
   const generation = ++submissionReadGeneration
   // 切换到报工/检验列表时，分页组件挂载后才会回填每页条数。用最终分页参数发起查询。
@@ -9055,10 +9086,12 @@ watch(() => route.query.workbenchTab, (tab) => {
 
 let submissionDetailReadGeneration = 0
 watch(activePqcModuleTab, async (tab, previousTab) => {
-  if (previousTab === 'detail' && detailLoading.value) {
+  if (previousTab === 'detail') {
     // 快速返回后再打开下一条，上一条迟到的响应不能覆盖新详情。
     submissionDetailReadGeneration++
     detailLoading.value = false
+    detail.value = undefined
+    pqcDetailFullyReviewed.value = false
   }
   // 详情页隐藏来源表格，返回同一列表时保留筛选条件、页码和表格内容。
   const resumeSource = tab === pqcDetailSourceTab.value
@@ -9137,7 +9170,14 @@ const loadSubmissionDetail = async (eventId: number, pqcHistory?: boolean) => {
     const result = pqcHistory === undefined
       ? await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
       : await getTeamLeaderPqcProcessDetail(eventId, pqcHistory)
-    if (generation === submissionDetailReadGeneration) detail.value = result
+    if (generation === submissionDetailReadGeneration) {
+      if (pqcHistory === false && requiresPqcOrderSelection.value && selectedPqcReviewOrder.value &&
+        (String(result.activeOrderId) !== String(selectedPqcReviewOrder.value.activeOrderId) ||
+         String(result.workOrderId) !== String(selectedPqcReviewOrder.value.workOrderId))) {
+        throw new Error('检验记录与当前选择的订单不一致，请重新选择订单')
+      }
+      detail.value = result
+    }
   } catch (error) {
     const message = resolveErrorMessage(error, '员工提交详情加载失败')
     if (generation !== submissionDetailReadGeneration) {
@@ -9185,6 +9225,12 @@ watch(() => approvalInvalidation.syncSession().key, () => { resetLeaderReviewCon
 const openReview = async (event: ProcessPoolTimelineEventVO) => {
   resetLeaderReviewContext()
   requirePositiveNumber(event.id, '工序池提交事件编号不能为空')
+  if (!isProductionLeader.value && (!detail.value || String(detail.value.id) !== String(event.id) ||
+      !pqcDetailFullyReviewed.value || pqcReviewContextKey(detail.value.expectedReviews) !== pqcReviewContextKey(event.expectedReviews))) {
+    await openDetail(event)
+    ElMessage.info('请逐项核对检验记录，完成全部复核后再电子签名')
+    return
+  }
   if (route.query.handoffReadOnly === '1' || !canReviewSubmission(event)) {
     ElMessage.error('已完成复核的提交不能重复复核')
     return
@@ -9290,6 +9336,10 @@ const requireProductionDisplayedReview = () => {
 const submitReview = async () => {
   if (!requireWritableHandoff()) return
   if (reviewSubmitting.value || reviewForm.problem?.blocked) return
+  if (activeLeaderTab.value === 'PQC' && reviewBlocked.value) {
+    ElMessage.error('请先完成本次签名组的全部项目复核')
+    return
+  }
   reviewForm.problem = undefined
   let isCurrent = leaderReviewGuard.capture()
   const mode = reviewDialogMode.value
@@ -9381,7 +9431,7 @@ const submitReview = async () => {
       WITHDRAWAL: '已撤回批准，报工已退回一线生产修改',
       CLOSE_WRONG_EMPLOYEE: '误报整改已结束，原报工仍为驳回状态',
       REJECTION: '生产报工已驳回，请线下联系实际员工核对',
-      REVIEW: leaderType === 'PQC' && status === 'APPROVED' ? '已批准 1 条检验记录' : '复核已提交'
+      REVIEW: leaderType === 'PQC' && status === 'APPROVED' ? '检验记录已批准' : '复核已提交'
     }
     ElMessage.success(successMessage[mode])
     reviewVisible.value = false
@@ -9392,6 +9442,12 @@ const submitReview = async () => {
     ) {
       await Promise.all([getSubmissionList(), loadActiveOrders()])
     } else {
+      if (leaderType === 'PQC') {
+        ++submissionDetailReadGeneration
+        detail.value = undefined
+        reviewEvent.value = undefined
+        if (activePqcModuleTab.value === 'detail') backToPqcManagement()
+      }
       await getSubmissionList()
     }
   } catch (error) {
@@ -11053,15 +11109,7 @@ const formatDateTime = (value?: string | number | Date) => formatDateTimeValue(v
 
 
 
-const formatPqcJudgement = (value?: string) => {
-  if (!value) return '尚无判定'
-  const labels: Record<string, string> = {
-    SUCCESS: '合格', PASS: '合格', DETECTION_SUCCESS: '合格',
-    FAILURE: '不合格', FAIL: '不合格', DETECTION_FAILURE: '不合格',
-    PENDING: '待判定'
-  }
-  return labels[value] || (/^[A-Z_]+$/.test(value) ? '判定未识别，请核对记录' : value)
-}
+const formatPqcJudgement = formatPqcReviewJudgement
 
 const resolvePqcTagType = (pqcResult?: string) => {
   const judgement = formatPqcJudgement(pqcResult)
@@ -11234,7 +11282,9 @@ const navigateToLeaderHandoff = async () => {
       String(context.task.sourceId) !== target.query.eventId ||
       String(context.task.roundId) !== target.query.roundId) throw new Error('交接任务与原提交事件、原轮次不一致')
     const eventId = parseProductionEventQuery(target.query.eventId)!
-    const selected = await getTeamLeaderSubmissionDetail(eventId, leader)
+    const selected = leader === 'PQC'
+      ? await getTeamLeaderPqcProcessDetail(eventId, !context.processable)
+      : await getTeamLeaderSubmissionDetail(eventId, leader)
     if (epoch !== handoffNavigationEpoch || route.path !== leaderHandoffRoutePath) return
     if (String(selected.id) !== target.query.eventId) throw new Error('正式提交详情与原事件不一致')
     if (signedReview && context.processable && selected.submissionReviewStatus !== 'PENDING') {
@@ -11248,7 +11298,7 @@ const navigateToLeaderHandoff = async () => {
     detail.value = selected; pqcDetailQuery.pageNo = 1
     if (leader === 'PQC') {
       activePqcModuleTab.value = 'detail'
-      if (context.processable) await openReview(selected)
+      if (context.processable) ElMessage.info('请逐项核对本次签名组的检验记录，完成复核后电子签名')
     }
     else {
       const correctingProfile = context.profileLeaderCorrection && context.processable && route.query.handoffReadOnly !== '1'

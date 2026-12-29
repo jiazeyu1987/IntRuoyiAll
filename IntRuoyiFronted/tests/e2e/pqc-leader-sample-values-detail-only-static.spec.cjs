@@ -9,7 +9,8 @@ const page = fs.readFileSync(pagePath, 'utf8').replace(/\r\n/g, '\n')
 const reportMarker = 'data-team-leader-report-workbench'
 const reportStart = page.indexOf(reportMarker)
 assert.ok(reportStart >= 0, 'PQC management list must keep a stable report workbench marker.')
-const tableStart = page.indexOf('<el-table', reportStart)
+const managementList = page.indexOf('table-key="mes.processPool.teamLeader.submissions"', reportStart)
+const tableStart = page.indexOf('<el-table', managementList)
 const tableEnd = page.indexOf('</el-table>', tableStart)
 assert.ok(tableStart > reportStart && tableEnd > tableStart, 'PQC management table block must be locatable.')
 const tableBlock = page.slice(tableStart, tableEnd)
@@ -69,7 +70,7 @@ assert.doesNotMatch(
 
 assert.match(
   page,
-  /const activePqcModuleTab = ref<'personnel' \| 'management' \| 'equipment' \| 'detail' \| 'history'>\(\s*'management'\s*\)/,
+  /const activePqcModuleTab = ref<'personnel' \| 'management' \| 'equipment' \| 'detail' \| 'history'>\([\s\S]*?: 'management'\s*\)/,
   'PQC module tabs must include an in-page detail tab state.'
 )
 assert.match(
@@ -85,16 +86,9 @@ const detailTabEnd = page.indexOf('</ContentWrap>', detailTabMarkerStart)
 assert.ok(detailTabStart >= 0 && detailTabEnd > detailTabStart, 'PQC detail tab content block must be locatable.')
 const detailTabBlock = page.slice(detailTabStart, detailTabEnd)
 
-assert.match(
-  detailTabBlock,
-  /<UnifiedListTemplate[\s\S]*table-key="mes\.processPool\.teamLeader\.pqcSubmissionDetailItems"[\s\S]*data-pqc-leader-item-snapshot-table/,
-  'PQC detail item table must be wrapped by the standard list template.'
-)
-assert.match(
-  detailTabBlock,
-  /label="样本值"[\s\S]*data-pqc-leader-detail-sample-values[\s\S]*formatPqcSnapshotSampleValues\(row\)/,
-  'PQC detail tab must still show sample values in the item snapshot table.'
-)
+assert.match(detailTabBlock, /<PqcInspectionReviewTable[\s\S]*:detail="detail"/, 'Detail uses shared full inspection review')
+const reviewTable = fs.readFileSync(path.join(repoRoot, 'src/views/mes/pro/processpool/components/PqcInspectionReviewTable.vue'), 'utf8')
+assert.match(reviewTable, /<FrontlinePqcSampleResults[\s\S]*:values="row.sampleValues"/, 'All formal samples remain visible in the detail component')
 assert.doesNotMatch(
   detailTabBlock,
   /label="结构化报工内容"|resolveStructuredPayloadItems\(detail\.originalPayloadJson\)/,

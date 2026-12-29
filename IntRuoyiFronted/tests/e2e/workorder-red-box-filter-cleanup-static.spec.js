@@ -62,7 +62,7 @@ for (const key of ['code', 'productName', 'productCode', 'requestDate']) {
   )
 }
 
-const keptBusinessControls = ['handleExport', 'SyncByCodeButton', 'RecentFullSyncButton', ':columns="workOrderColumns"']
+const keptBusinessControls = ['handleExport', "openForm('create')", ':columns="workOrderColumns"']
 for (const control of keptBusinessControls) {
   assert(
     formSource.includes(control),

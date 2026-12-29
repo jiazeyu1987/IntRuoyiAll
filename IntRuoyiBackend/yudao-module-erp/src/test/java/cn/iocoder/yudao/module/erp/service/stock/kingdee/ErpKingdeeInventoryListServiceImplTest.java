@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.stock.kingdee.ErpKingdeeInvent
 import cn.iocoder.yudao.module.erp.dal.mysql.stock.kingdee.ErpKingdeeInventoryListMapper;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.*;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -163,7 +164,7 @@ class ErpKingdeeInventoryListServiceImplTest {
         ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
         var properties = mock(ErpKingdeeProperties.class);
         when(config.getEffectiveProperties()).thenReturn(properties);
-        when(mapper.selectCount()).thenReturn(1L);
+        when(mapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L);
         when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
         assertEquals(1, service.syncLotSnapshot(List.of(row("A", "2"), row("A", "7"))));
         verifyNoInteractions(client);
@@ -173,7 +174,7 @@ class ErpKingdeeInventoryListServiceImplTest {
         assertEquals(new BigDecimal("9"), saved.getValue().getQuantity());
     }
 
-    @Test void emptyInventoryStillInitializesAllLotsEvenWithoutChangedGroups() {
+    @Test void noSyncedInventoryStillInitializesAllLotsEvenWhenManualRowsExist() {
         var service = new ErpKingdeeInventoryListServiceImpl();
         configureExecutor(service);
         var mapper = mock(ErpKingdeeInventoryListMapper.class);
@@ -184,10 +185,11 @@ class ErpKingdeeInventoryListServiceImplTest {
         ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
         var properties = mock(ErpKingdeeProperties.class);
         when(config.getEffectiveProperties()).thenReturn(properties);
-        when(mapper.selectCount()).thenReturn(0L);
+        when(mapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
         when(client.fetchInventoryRows(properties)).thenReturn(List.of(row("A", "2"), row("B", "7")));
         when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
         assertEquals(2, service.syncLotSnapshot(List.of()));
+        verify(mapper).selectCount(any(LambdaQueryWrapper.class));
         verify(client).fetchInventoryRows(properties);
     }
 

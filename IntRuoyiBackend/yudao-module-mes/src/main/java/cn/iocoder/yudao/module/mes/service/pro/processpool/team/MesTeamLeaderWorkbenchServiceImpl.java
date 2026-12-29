@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.Set;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
@@ -25,6 +27,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 @Service
 @Validated
 public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbenchService {
+
+    @Resource
+    private MesTeamLeaderActiveOrderDetailService orderDetailService;
 
     private final MesTeamLeaderScopeService scopeService;
     private final MesRouteStartProductionLeaderAuthorizationService routeStartAuthorizationService;
@@ -115,6 +120,27 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
         return page;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public PageResult<MesPqcReviewOrderRespVO> getPqcReviewOrderPage(Long leaderUserId, MesPqcReviewOrderPageReqVO reqVO) {
+        validateLeaderContext(leaderUserId, MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC);
+        if (reqVO == null) throw invalidParamException("缺少待审查订单分页参数");
+        String code = reqVO.getWorkOrderCode() == null ? null : reqVO.getWorkOrderCode().trim();
+        var allowed = handoffService.listOwnPqcReviewEventIds(leaderUserId, null, null, code, false);
+        if (allowed.isEmpty()) return PageResult.empty();
+        var query = new MesTeamLeaderSubmissionPageReqVO();
+        query.setPageNo(reqVO.getPageNo());
+        query.setPageSize(reqVO.getPageSize());
+        query.setEventIds(allowed);
+        query.setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION);
+        query.setPqcFormView("CURRENT");
+        query.setSubmissionReviewStatus("PENDING");
+        query.setWorkOrderCode(code);
+        Long total = timelineReadMapper.selectPqcReviewOrderCount(query, null);
+        if (total == 0) return PageResult.empty();
+        return new PageResult<>(timelineReadMapper.selectPqcReviewOrderPage(query, null), total);
+    }
+
     private Set<Long> listAuthorizedProcessIds(Long leaderUserId) {
         return routeStartAuthorizationService.listAuthorizedRouteProcesses(leaderUserId)
                     .stream()
@@ -157,7 +183,24 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
         if (submissions.stream().noneMatch(row -> eventId.equals(row.getId()))) {
             throw invalidParamException("检验工序或复核状态已变化，请刷新列表后重试");
         }
-        return detail.setPqcProcessSubmissions(submissions);
+        if (!history && !isBlank(detail.getPqcSubmissionGroupId())) {
+            // One signature may cover several inspection processes. Match every signed snapshot
+            // against the rows the reviewer can actually read in this order and cycle.
+            var members = timelineReadMapper.selectPqcSubmissionGroupPayloadsByGroupIds(
+                    java.util.List.of(detail.getPqcSubmissionGroupId().trim()), true);
+            var visible = submissions.stream().collect(java.util.stream.Collectors.toMap(
+                    ProcessPoolTimelineDetailRespVO.PqcProcessSubmission::getId, row -> row));
+            if (members.stream().noneMatch(member -> eventId.equals(member.getId()))
+                    || members.stream().anyMatch(member -> !visible.containsKey(member.getId())
+                        || !java.util.Objects.equals(member.getOriginalPayloadJson(),
+                                visible.get(member.getId()).getOriginalPayloadJson()))) {
+                throw invalidParamException("签名组内存在未展示或已变更的检验记录，请刷新后复核");
+            }
+            detail.setExpectedReviews(members.stream().map(MesSubmissionReviewExpectedContext::fromDisplayedEvent).toList());
+            detail.setGroupedEventIds(members.stream().map(member -> member.getId()).toList());
+        }
+        return detail.setPqcProcessSubmissions(submissions)
+                .setPqcOrderContext(orderDetailService.getPqcOrderContext(detail.getActiveOrderId(), detail.getWorkOrderId()));
     }
 
     private static void validateLeaderContext(Long leaderUserId, String leaderType) {

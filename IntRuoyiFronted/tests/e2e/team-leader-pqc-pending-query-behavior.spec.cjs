@@ -8,6 +8,9 @@ const source = readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'), 'utf8').replace(/\r\n/g, '\n')
 const queryBuilder = source.match(/const buildSubmissionParams = [\s\S]*?\n}\n/)[0]
 const context = {
+  showProductionReportModule: { value: false },
+  requiresPqcOrderSelection: { value: false },
+  selectedPqcReviewOrder: { value: undefined },
   queryParams: { pageNo: 2, pageSize: 20, submissionReviewStatus: 'APPROVED' },
   activeLeaderTab: { value: 'PQC' },
   isPqcFormHistoryTab: { value: false },
@@ -41,3 +44,9 @@ assert.equal(context.build().allocationView, 'WORKBENCH')
 context.isProductionReportHistoryTab.value = true
 assert.equal(context.build().allocationView, 'HISTORY')
 console.log('PASS PQC pending query scope, saved filters, pagination and tab switching')
+
+context.requiresPqcOrderSelection.value = true
+context.selectedPqcReviewOrder.value = { activeOrderId: '9007199254740993', workOrderId: 42 }
+assert.equal(context.build().activeOrderId, '9007199254740993')
+assert.equal(context.build().workOrderId, 42)
+assert.equal(context.build().submitDate, undefined, 'Old pending orders have no default date restriction')

@@ -11,11 +11,15 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEv
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.ProcessPoolTimelinePqcGroupSqlTest;
+import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.sql.DriverManager;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -103,16 +107,72 @@ class MesPqcProductionTimeReaderTest {
         reader.apply(1L, List.of(process));
         verify(events).selectCompletionTimes(java.util.Set.of(4L, 6L));
         assertTrue(first.isProductionTimeWarning());
+        assertEquals(DAY.minusDays(1).atTime(20, 0), first.getBusinessOccurredAt());
+        assertNull(second.getBusinessOccurredAt());
         assertEquals(DAY.atTime(15, 0), first.getSubmittedAt());
         assertNull(first.getRouteProcessId());
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(production,
                 new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(10, 0))));
         reader.apply(1L, List.of(process));
         assertFalse(first.isProductionTimeWarning());
+        assertEquals(DAY.atTime(10, 0), first.getBusinessOccurredAt());
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(
+                new MesProProcessPoolEventMapper.CompletionTime(6L, null),
                 new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.minusDays(1).atTime(10, 0))));
         reader.apply(1L, List.of(process));
         assertTrue(first.isProductionTimeWarning());
+        assertNull(first.getBusinessOccurredAt());
+        assertEquals(DAY.atTime(15, 0), first.getSubmittedAt());
+    }
+
+    @Test void completionQueryUsesTheInspectorsCurrentSignatureIncludingAnEmptyResignTime() throws Exception {
+        var configuration = new Configuration();
+        configuration.addMapper(MesProProcessPoolEventMapper.class);
+        var sql = configuration.getMappedStatement(MesProProcessPoolEventMapper.class.getName() + ".selectCompletionTimes")
+                .getBoundSql(Map.of("ids", List.of(1L, 2L, 3L, 4L)));
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:;MODE=MySQL"); var s = db.createStatement()) {
+            var json = ProcessPoolTimelinePqcGroupSqlTest.class.getName();
+            s.execute("CREATE ALIAS JSON_VALID FOR '" + json + ".jsonValid'");
+            s.execute("CREATE ALIAS JSON_EXTRACT FOR '" + json + ".jsonExtract'");
+            s.execute("CREATE ALIAS JSON_UNQUOTE FOR '" + json + ".jsonUnquote'");
+            s.execute("CREATE ALIAS JSON_TYPE FOR '" + json + ".jsonType'");
+            s.execute("""
+                    CREATE TABLE mes_pro_process_pool_event(id BIGINT, tenant_id BIGINT, deleted INT, simulated INT,
+                        event_type VARCHAR, actual_employee_id BIGINT, signature_id BIGINT, raw_payload VARCHAR);
+                    CREATE TABLE mes_batch_signature_fact(id BIGINT, tenant_id BIGINT, actor_id BIGINT,
+                        action_type VARCHAR, business_occurred_at TIMESTAMP);
+                    CREATE TABLE mes_pro_process_pool_event_revision(tenant_id BIGINT, event_id BIGINT, deleted INT,
+                        revision_signature_id BIGINT, revision_signature_user_id BIGINT, modified_by_user_id BIGINT,
+                        server_revision_time TIMESTAMP, revision_status VARCHAR, before_payload VARCHAR, after_payload VARCHAR);
+                    CREATE TABLE mes_pro_process_pool_submission_review(id BIGINT, tenant_id BIGINT, event_id BIGINT,
+                        deleted INT, leader_type VARCHAR, review_status VARCHAR, reviewed_at TIMESTAMP);
+                    CREATE TABLE system_electronic_signature(id BIGINT, tenant_id BIGINT, actor_id BIGINT, deleted INT,
+                        module_code VARCHAR, action_code VARCHAR, verification_status VARCHAR, business_occurred_at TIMESTAMP);
+                    INSERT INTO mes_batch_signature_fact VALUES (10,1,8,'PQC_SUBMIT','2026-12-28 14:30:00'),
+                        (11,1,8,'PRODUCTION_SUBMIT','2026-12-27 09:00:00');
+                    INSERT INTO mes_pro_process_pool_event VALUES (1,1,0,0,'PQC_INSPECTION',8,10,'{}'),
+                        (2,1,0,0,'PQC_INSPECTION',8,10,'{"pqcResubmissionRejectedReviewId":21}'),
+                        (3,1,0,0,'PRODUCTION_SUBMIT',8,11,'{}'), (4,1,0,0,'PQC_INSPECTION',9,10,'{}');
+                    INSERT INTO mes_pro_process_pool_submission_review VALUES (21,1,2,0,'PQC','REJECTED','2026-12-29 09:00:00');
+                    INSERT INTO mes_pro_process_pool_event_revision VALUES (1,2,0,30,8,8,'2026-12-29 11:00:00','EFFECTIVE',
+                        '{}','{"pqcResubmissionRejectedReviewId":21,"supersededReviewId":21}');
+                    INSERT INTO system_electronic_signature VALUES (30,1,8,0,'MES','FIELD_CHANGE','VALID','2026-12-28 19:30:00');
+                    """);
+            try (var query = db.prepareStatement(sql.getSql())) {
+                for (int i = 1; i <= 4; i++) query.setLong(i, i);
+                for (int pass = 0; pass < 2; pass++) {
+                    var times = new java.util.HashMap<Long, java.time.LocalDateTime>();
+                    try (var rows = query.executeQuery()) {
+                        while (rows.next()) times.put(rows.getLong("event_id"), rows.getObject("completed_at", java.time.LocalDateTime.class));
+                    }
+                    assertEquals(java.util.Set.of(1L, 2L, 3L), times.keySet());
+                    assertEquals(java.time.LocalDateTime.parse("2026-12-28T14:30:00"), times.get(1L));
+                    assertEquals(pass == 0 ? java.time.LocalDateTime.parse("2026-12-28T19:30:00") : null, times.get(2L));
+                    assertEquals(java.time.LocalDateTime.parse("2026-12-27T09:00:00"), times.get(3L));
+                    s.execute("UPDATE system_electronic_signature SET business_occurred_at = NULL WHERE id = 30");
+                }
+            }
+        }
     }
 
     @Test void approvalKeepsEarlyUndatedSignaturesRedEvenWhenSignedAfterProduction() {

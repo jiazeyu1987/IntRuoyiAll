@@ -67,6 +67,9 @@ public class ProcessPoolTimelinePageReqVO extends PageParam {
     @Schema(description = "生产工单编号", example = "30001")
     private Long workOrderId;
 
+    @Schema(description = "PQC检验所属活跃订单编号")
+    private Long activeOrderId;
+
     @Schema(description = "生产工单编码", example = "WO-20260730001")
     private String workOrderCode;
 

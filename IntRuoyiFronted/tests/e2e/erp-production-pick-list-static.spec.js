@@ -21,6 +21,7 @@ for (const token of [
   'ErpProductionPickListVO',
   'ErpProductionPickListItemVO',
   '/erp/production-pick-list/page',
+  '/erp/production-pick-list/create',
   'getPage'
 ]) {
   assert(api.includes(token), 'production pick list API must expose ' + token)
@@ -28,7 +29,9 @@ for (const token of [
 
 for (const token of [
   'ErpProductionPickListApi.getPage',
-  "ErpKingdeeSyncApi.runIncrementalSync('PRODUCTION_PICK_LIST')",
+  'ErpProductionPickListApi.create',
+  'erp:data-pick:operate',
+  '新建生产领料单',
   '生产领料单号',
   '生产订单编号',
   '单据日期',
@@ -52,8 +55,8 @@ assert(!page.includes('ErpProductionMaterialListApi'), 'production pick list mus
 assert(!page.includes('kingdeeProductionMaterialListSyncJob'), 'production pick list must not trigger material list job')
 assert(!page.includes('PRD_PPBOM'), 'production pick list page must not present material list form id')
 
-for (const forbidden of ['新增', '审核', '下推', '作废', '库存扣减', 'submitProductionPickList']) {
-  assert(!page.includes(forbidden), 'production pick list page must remain readonly and not expose ' + forbidden)
+for (const forbidden of ['runIncrementalSync', '审核', '下推', '作废', '库存扣减', 'submitProductionPickList']) {
+  assert(!page.includes(forbidden), 'production pick list page must not expose ' + forbidden)
 }
 
 for (const token of [

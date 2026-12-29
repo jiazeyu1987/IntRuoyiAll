@@ -2,6 +2,24 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper">
 
+    <!-- Exact source references only. Work-order association itself is not consumption. -->
+    <select id="hasDeleteDependencies" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM erp_kingdee_production_pick_list_item
+            WHERE tenant_id=#{tenantId} AND deleted=0 AND production_material_list_no=#{sourceBillNo})
+        OR EXISTS(SELECT 1 FROM erp_kingdee_production_replenishment_list_item
+            WHERE tenant_id=#{tenantId} AND deleted=0 AND production_material_list_no=#{sourceBillNo})
+        OR EXISTS(SELECT 1 FROM mes_pro_process_pool_active_order a
+            JOIN mes_kingdee_production_material_list m ON m.tenant_id=a.tenant_id
+                AND m.source_bill_no=#{sourceBillNo} AND m.deleted=0
+            WHERE a.tenant_id=#{tenantId} AND a.deleted=0
+                AND JSON_CONTAINS(JSON_EXTRACT(a.pick_selection_json, '$.rows[*].materialListId'), CAST(m.id AS CHAR)))
+        OR EXISTS(SELECT 1 FROM mes_pro_active_order_pick_revision r
+            JOIN mes_kingdee_production_material_list m ON m.tenant_id=r.tenant_id
+                AND m.source_bill_no=#{sourceBillNo} AND m.deleted=0
+            WHERE r.tenant_id=#{tenantId}
+                AND JSON_CONTAINS(JSON_EXTRACT(r.selection_json, '$.rows[*].materialListId'), CAST(m.id AS CHAR)))
+    </select>
+
     <!-- Rebind existing source rows after production orders arrive; preserve every ERP source field. -->
     <update id="refreshWorkOrderLinks">
         UPDATE mes_kingdee_production_material_list m
@@ -145,6 +163,7 @@
                 base.tenant_id,
                 COUNT(*) AS line_count,
                 MAX(base.source_modify_time) AS source_modify_time,
+                MAX(CASE WHEN base.source_form_id = 'LOCAL_MANUAL' THEN base.create_time ELSE base.source_modify_time END) AS sort_time,
                 MAX(base.last_sync_time) AS last_sync_time,
                 <choose>
                     <when test="needsSummary">COUNT(DISTINCT NULLIF(base.production_order_no, ''))</when>
@@ -169,7 +188,7 @@
 
     <select id="selectGroupPage" resultType="cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper$GroupPageRow">
         <include refid="GroupPageQuery"><property name="includeSummary" value="false"/></include>
-        ORDER BY summary.source_modify_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC
+        ORDER BY summary.sort_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC
     </select>
 
     <select id="selectGroupCount" resultType="java.lang.Long">
@@ -190,7 +209,7 @@
 
     <select id="selectGroupList" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListGroupRespVO">
         <include refid="GroupPageQuery"><property name="includeSummary" value="true"/></include>
-        ORDER BY summary.source_modify_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC
+        ORDER BY summary.sort_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC
     </select>
 
     <select id="selectGroupProductionOrders" resultType="cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO">

@@ -87,6 +87,8 @@ class MesTeamLeaderWorkbenchServiceImplTest {
     @Test
     void processDetailRequiresTheSelectedEventInBothResponsibilityAndVisibleRows() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "timelineReadMapper", timelineReadMapper);
+        var orders = org.mockito.Mockito.mock(MesTeamLeaderActiveOrderDetailService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "orderDetailService", orders);
         var detail = new ProcessPoolTimelineDetailRespVO();
         detail.setWorkOrderId(81L).setActiveOrderId(11L);
         when(handoffService.listOwnPqcReviewEventIds(7L, 101L, null)).thenReturn(Set.of(101L));
@@ -101,8 +103,84 @@ class MesTeamLeaderWorkbenchServiceImplTest {
         when(timelineReadMapper.selectPqcProcessSubmissions(101L, 11L, allowed, false))
                 .thenReturn(java.util.List.of(other)).thenReturn(java.util.List.of(selected, other));
         assertThrows(ServiceException.class, () -> service.getPqcProcessDetail(7L, 101L, false));
-        assertEquals(java.util.List.of(selected, other),
-                service.getPqcProcessDetail(7L, 101L, false).getPqcProcessSubmissions());
+        org.mockito.Mockito.verifyNoInteractions(orders);
+        var context = new MesTeamLeaderActiveOrderDetail.PqcOrderContext(java.math.BigDecimal.TEN,
+                "B-11", "S", java.util.List.of());
+        when(orders.getPqcOrderContext(11L, 81L)).thenReturn(context);
+        var result = service.getPqcProcessDetail(7L, 101L, false);
+        assertEquals(java.util.List.of(selected, other), result.getPqcProcessSubmissions());
+        assertEquals(context, result.getPqcOrderContext());
+
+        detail.setPqcSubmissionGroupId("group-A");
+        selected.setOriginalPayloadJson("a");
+        other.setOriginalPayloadJson("b");
+        var a = new cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO()
+                .setId(101L).setOriginalPayloadJson("a").setDisplayedReviewId(0L).setDisplayedRevisionId(0L)
+                .setDisplayedReviewRound(0).setDisplayedReviewStatus("PENDING");
+        var b = new cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO()
+                .setId(102L).setOriginalPayloadJson("b").setDisplayedReviewId(0L).setDisplayedRevisionId(0L)
+                .setDisplayedReviewRound(0).setDisplayedReviewStatus("PENDING");
+        when(timelineReadMapper.selectPqcSubmissionGroupPayloadsByGroupIds(java.util.List.of("group-A"), true))
+                .thenReturn(java.util.List.of(a, b));
+        assertEquals(java.util.List.of(101L, 102L), service.getPqcProcessDetail(7L, 101L, false)
+                .getExpectedReviews().stream().map(MesSubmissionReviewExpectedContext::getEventId).toList());
+        other.setOriginalPayloadJson("changed");
+        assertThrows(ServiceException.class, () -> service.getPqcProcessDetail(7L, 101L, false));
+        b.setId(103L);
+        assertThrows(ServiceException.class, () -> service.getPqcProcessDetail(7L, 101L, false));
+    }
+
+    @Test
+    void reviewOrderPageUsesCurrentResponsibilityAndAllSubmissionDates() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "timelineReadMapper", timelineReadMapper);
+        var req = new cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderPageReqVO();
+        req.setPageNo(2);
+        req.setPageSize(10);
+        req.setWorkOrderCode(" WO-81 ");
+        when(handoffService.listOwnPqcReviewEventIds(7L, null, null, "WO-81", false)).thenReturn(Set.of(101L, 102L));
+        when(timelineReadMapper.selectPqcReviewOrderCount(any(), eq(null))).thenReturn(12L);
+        var order = new cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO();
+        order.setActiveOrderId(11L);
+        when(timelineReadMapper.selectPqcReviewOrderPage(any(), eq(null))).thenReturn(java.util.List.of(order));
+
+        var result = service.getPqcReviewOrderPage(7L, req);
+
+        assertEquals(12L, result.getTotal());
+        assertSame(order, result.getList().get(0));
+        var captor = ArgumentCaptor.forClass(cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelinePageReqVO.class);
+        verify(timelineReadMapper).selectPqcReviewOrderPage(captor.capture(), eq(null));
+        var query = captor.getValue();
+        assertEquals(Set.of(101L, 102L), query.getEventIds());
+        assertEquals("CURRENT", query.getPqcFormView());
+        assertEquals("PENDING", query.getSubmissionReviewStatus());
+        assertEquals("WO-81", query.getWorkOrderCode());
+        assertEquals(2, query.getPageNo());
+        assertEquals(10, query.getPageSize());
+        assertNull(query.getSubmitDate());
+        assertNull(query.getSubmittedAtStart());
+        assertNull(query.getSubmittedAtEnd());
+        org.mockito.Mockito.verifyNoInteractions(timelineService);
+    }
+
+    @Test
+    void reviewOrderPageDoesNotQueryOutsideCurrentResponsibility() {
+        var req = new cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderPageReqVO();
+        when(handoffService.listOwnPqcReviewEventIds(7L, null, null, null, false)).thenReturn(Set.of());
+        assertEquals(0L, service.getPqcReviewOrderPage(7L, req).getTotal());
+        org.mockito.Mockito.verifyNoInteractions(timelineReadMapper);
+    }
+
+    @Test
+    void selectedActiveOrderRemainsAnExactFilterWithinAuthorizedEvents() {
+        var req = new MesTeamLeaderSubmissionPageReqVO();
+        req.setWorkOrderId(81L);
+        req.setActiveOrderId(11L);
+        when(handoffService.listOwnPqcReviewEventIds(7L, null, 81L, null, false)).thenReturn(Set.of(101L));
+        when(timelineService.getTimelinePage(req)).thenReturn(PageResult.empty());
+        service.getSubmissionPage(7L, "PQC", req);
+        assertEquals(11L, req.getActiveOrderId());
+        assertEquals(Set.of(101L), req.getEventIds());
+        verify(timelineService).getTimelinePage(req);
     }
 
     @Test

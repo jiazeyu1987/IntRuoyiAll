@@ -4,9 +4,6 @@
       <div class="csv-evidence-entrypoints__header">
         <div>
           <div class="csv-evidence-entrypoints__title">审批证据导出入口</div>
-          <div class="csv-evidence-entrypoints__hint">
-            在此导出审批证据，或前往对应页面查看明细。
-          </div>
         </div>
       </div>
       <div class="csv-evidence-entrypoints__grid">
@@ -946,12 +943,6 @@ onMounted(() => {
   font-size: 15px;
   font-weight: 600;
   color: var(--el-text-color-primary);
-}
-
-.csv-evidence-entrypoints__hint {
-  margin-top: 4px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
 }
 
 .csv-evidence-entrypoints__grid {
