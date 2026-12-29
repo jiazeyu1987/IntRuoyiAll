@@ -168,7 +168,7 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
         when(userService.getUserByUsername(eq(username))).thenReturn(user);
 
         assertServiceException(() -> authService.authenticate(username, password),
-                AUTH_LOGIN_USER_LOCKED);
+                AUTH_LOGIN_USER_LOCKED, 20L);
         verify(userService, never()).isPasswordMatch(anyString(), anyString());
         verify(loginLogService).createLoginLog(
                 argThat(o -> o.getLogType().equals(LoginLogTypeEnum.LOGIN_USERNAME.getType())

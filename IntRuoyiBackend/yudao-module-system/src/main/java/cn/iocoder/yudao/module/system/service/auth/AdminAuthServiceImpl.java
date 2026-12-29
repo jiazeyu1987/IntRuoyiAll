@@ -105,9 +105,11 @@ public class AdminAuthServiceImpl implements AdminAuthService {
             createLoginLog(user.getId(), username, logTypeEnum, LoginResultEnum.USER_DISABLED);
             throw exception(preLoginPasswordChange ? AUTH_LOGIN_BAD_CREDENTIALS : AUTH_LOGIN_USER_DISABLED);
         }
-        if (AdminUserServiceImpl.isLoginLockActive(user, LocalDateTime.now())) {
+        long remainingMinutes = AdminUserServiceImpl.remainingLoginLockMinutes(user, LocalDateTime.now());
+        if (remainingMinutes > 0) {
             createLoginLog(user.getId(), username, logTypeEnum, LoginResultEnum.USER_LOCKED);
-            throw exception(preLoginPasswordChange ? AUTH_LOGIN_BAD_CREDENTIALS : AUTH_LOGIN_USER_LOCKED);
+            throw preLoginPasswordChange ? exception(AUTH_LOGIN_BAD_CREDENTIALS)
+                    : exception(AUTH_LOGIN_USER_LOCKED, remainingMinutes);
         }
         if (!userService.isPasswordMatch(password, user.getPassword())) {
             userService.recordUserLoginFailure(user.getId());

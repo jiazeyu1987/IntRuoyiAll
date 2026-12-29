@@ -24,24 +24,26 @@ MIGRATION_ID = '20261223_dcc_registration_certificate_project_identity'
 MIGRATION = (SQL / (MIGRATION_ID + '.sql')).read_text('utf-8')
 PREFLIGHT = (SQL / 'target-preflight' / (MIGRATION_ID + '.preflight.sql')).read_text('utf-8')
 OLD_MIGRATION = (SQL / '20261127_dcc_registration_certificate_retained_delete.sql').read_text('utf-8')
+DIRECT = (SQL / '20261224_dcc_registration_certificate_direct_correction.sql').read_text('utf-8')
+OPTIONAL_PROJECT = (SQL / '20261228_dcc_registration_correction_optional_project.sql').read_text('utf-8')
 MASTER = 'trg_dcc_reg_cert_master_immutable_bu'
 old_trigger = re.search(r'CREATE TRIGGER ' + MASTER + r'\b.*?END\$\$', OLD_MIGRATION, re.S).group()
 checks = []
 
 
-def query(statement, rejected=False):
+def query(statement, rejected=False, error_code=1644):
     result = subprocess.run(['docker', 'exec', '-i', NAME, 'mysql', '-uroot',
                              '--batch', '--raw', '--skip-column-names'],
                             input=statement.encode(), capture_output=True, timeout=60)
     if rejected:
-        assert result.returncode != 0 and b'ERROR 1644' in result.stderr, result.stderr.decode()
+        assert result.returncode != 0 and f'ERROR {error_code} '.encode() in result.stderr, result.stderr.decode()
     else:
         assert result.returncode == 0, result.stderr.decode()
     return result.stdout.decode().strip()
 
 
-def fixture(statement, rejected=False):
-    return query('USE fixture;\n' + statement, rejected)
+def fixture(statement, rejected=False, error_code=1644):
+    return query('USE fixture;\n' + statement, rejected, error_code)
 
 
 def contract_status():
@@ -69,15 +71,19 @@ CREATE TABLE dcc_registration_certificate (
  first_obtained_date DATE,deleted TINYINT DEFAULT 0,status VARCHAR(32),row_version BIGINT,
  current_version_id BIGINT,pending_version_id BIGINT,current_snapshot_id BIGINT,
  creator VARCHAR(64),create_time DATETIME,updater VARCHAR(64));
-CREATE TABLE dcc_registration_certificate_version (id BIGINT,tenant_id BIGINT,status VARCHAR(32),deleted TINYINT);
-CREATE TABLE dcc_registration_certificate_snapshot (id BIGINT,tenant_id BIGINT,version_id BIGINT,deleted TINYINT,facts_json JSON);
+CREATE TABLE dcc_registration_certificate_version (
+ id BIGINT,tenant_id BIGINT,status VARCHAR(32),deleted TINYINT,certificate_id BIGINT,
+ version_no INT,version_type VARCHAR(32),certificate_no VARCHAR(100),approval_date DATE,effective_date DATE,
+ expiry_date DATE,classification VARCHAR(32),category_changed TINYINT,base_snapshot_id BIGINT,
+ formalized_at DATETIME,formalized_by BIGINT,updater VARCHAR(64),remark VARCHAR(255));
+CREATE TABLE dcc_registration_certificate_snapshot (id BIGINT,tenant_id BIGINT,version_id BIGINT,deleted TINYINT,facts_json JSON,revision_no INT);
 CREATE TABLE dcc_registration_certificate_access_request (id BIGINT,tenant_id BIGINT,certificate_id BIGINT,deleted TINYINT,status VARCHAR(32),request_type VARCHAR(64),detail_json JSON);
 CREATE TABLE dcc_registration_certificate_bpm_binding (tenant_id BIGINT,request_id BIGINT,status VARCHAR(32));
 CREATE TABLE dcc_project_code (id BIGINT,tenant_id BIGINT,product_master_id BIGINT,deleted TINYINT,library_scope VARCHAR(24),status VARCHAR(24));
 CREATE TABLE dcc_registration_certificate_audit (
  tenant_id BIGINT,owner_company_id BIGINT,certificate_id BIGINT,version_id BIGINT,snapshot_id BIGINT,
  event_key VARCHAR(64),event_type VARCHAR(64),actor_id BIGINT,result VARCHAR(32),result_code VARCHAR(32),detail_json JSON,
- UNIQUE KEY uk_dcc_reg_cert_audit_event(tenant_id,event_key));
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, UNIQUE KEY uk_dcc_reg_cert_audit_event(tenant_id,event_key));
 ''')
     # Install the unchanged evidence-protection triggers as fixture dependencies.
     for name, encoded in re.findall(r"TRIGGER_NAME='([^']+)'.*?=X'([0-9a-fA-F]+)'", CONTRACT):
@@ -125,7 +131,7 @@ CREATE TABLE dcc_registration_certificate_audit (
 START TRANSACTION;
 INSERT INTO dcc_registration_certificate VALUES(2,7,8,{master},50,'2025-12-01',0,'ACTIVE',5,3000,NULL,300,'55',NOW(),'55');
 INSERT INTO dcc_project_code VALUES(51,{project_tenant},{project_master},0,'{scope}','{project_status}');
-INSERT INTO dcc_registration_certificate_snapshot VALUES
+INSERT INTO dcc_registration_certificate_snapshot (id,tenant_id,version_id,deleted,facts_json) VALUES
  (300,7,3000,0,'{json.dumps(base)}'),(301,7,3000,0,'{json.dumps(after)}');
 INSERT INTO dcc_registration_certificate_access_request
  VALUES(2,{tenant},2,0,'{request_status}','UPLOAD_CERTIFICATE','{json.dumps(request)}');
@@ -148,12 +154,41 @@ ROLLBACK;
     assert fixture(PREFLIGHT) == 'TARGET_PREFLIGHT_PASS:' + MIGRATION_ID
     fixture(MIGRATION)
     assert fixture(PREFLIGHT).endswith(':UNSUPPORTED_MASTER_TRIGGER')
-    assert contract_status() == 'DATABASE_CONTRACT_PASS:dcc-certificate-retained-delete'
-    checks.append('actual migration produces the exact current contract')
-    fixture(MIGRATION.replace("b.status='APPROVED'", "b.status='PENDING'"))
     assert contract_status() == 'DATABASE_CONTRACT_FAIL:dcc-certificate-retained-delete'
-    fixture(MIGRATION)
+    fixture(DIRECT)
+    assert contract_status() == 'DATABASE_CONTRACT_FAIL:dcc-certificate-retained-delete'
+    fixture(OPTIONAL_PROJECT)
+    assert contract_status() == 'DATABASE_CONTRACT_PASS:dcc-certificate-retained-delete'
+    checks.append('only the final optional-project migration satisfies the current contract')
+    fixture(OPTIONAL_PROJECT.replace("b.status='APPROVED'", "b.status='PENDING'"))
+    assert contract_status() == 'DATABASE_CONTRACT_FAIL:dcc-certificate-retained-delete'
+    fixture(OPTIONAL_PROJECT)
     checks.append('changing the required approval state is rejected')
+    def clear_project(audited_ids, allowed):
+        facts = {'ownProduct': True, 'projectCodeIds': [], 'firstObtainedDate': '2025-12-01'}
+        audit = {'mode': 'DIRECT', 'input': {'reason': 'project removed', 'expectedRowVersion': 5},
+                 'snapshotId': 300, 'versionStatus': 'CURRENT',
+                 'after': {'ownerCompanyId': 8, 'ownProduct': True, 'projectCodeIds': audited_ids}}
+        result = fixture(f"""
+START TRANSACTION;
+INSERT INTO dcc_registration_certificate VALUES(2,7,8,20,50,'2025-12-01',0,'ACTIVE',5,3000,NULL,300,'55',NOW(),'55');
+INSERT INTO dcc_registration_certificate_version (id,tenant_id,status,deleted,certificate_id) VALUES(3000,7,'CURRENT',0,2);
+INSERT INTO dcc_registration_certificate_snapshot VALUES(301,7,3000,0,'{json.dumps(facts)}',2);
+INSERT INTO dcc_registration_certificate_audit
+ (tenant_id,owner_company_id,certificate_id,version_id,snapshot_id,event_key,event_type,actor_id,result,result_code,detail_json)
+ VALUES(7,8,2,3000,301,'DIRECT_CORRECTION:2','MODIFY_CERTIFICATE_ATTRIBUTES',55,'SUCCESS','0','{json.dumps(audit)}');
+UPDATE dcc_registration_certificate SET project_code_id=NULL,current_snapshot_id=301,row_version=6 WHERE id=2;
+SELECT project_code_id IS NULL FROM dcc_registration_certificate WHERE id=2;
+ROLLBACK;
+""", rejected=not allowed, error_code=1292 if audited_ids is None else 1644)
+        if allowed:
+            assert result == '1'
+
+    clear_project([50], False)
+    # A JSON null is rejected by MySQL strict conversion before the custom guard.
+    clear_project(None, False)
+    clear_project([], True)
+    checks.append('only a matching, explicitly empty audited project selection can clear the project')
     reassign('NULL', True)
     reassign('NULL', True, project_master='NULL')
     reassign('NULL', True, old={'projectProducts': None, 'projectProduct': {'id': 52}})
@@ -177,9 +212,9 @@ ROLLBACK;
     reassign('NULL', False, project_master='NULL', updated={'catalogDetailIds': []})
     checks.append('unauthorized, stale, inactive, cross-tenant and changed relationship attempts are rejected')
     fixture('''INSERT INTO dcc_registration_certificate VALUES(1,1,10,20,30,'2000-01-01',0,'ACTIVE',1,100,NULL,1000,'55',NOW(),'55');
-INSERT INTO dcc_registration_certificate_version VALUES(100,1,'ACTIVE',0);
+INSERT INTO dcc_registration_certificate_version (id,tenant_id,status,deleted) VALUES(100,1,'ACTIVE',0);
 INSERT INTO dcc_project_code VALUES(30,1,20,0,'PROJECT','ENABLE'),(31,1,21,0,'PROJECT','ENABLE');
-INSERT INTO dcc_registration_certificate_snapshot VALUES(1000,1,100,0,'{}'),(1001,1,100,0,'{"ownProduct":true,"projectCodeIds":[31],"projectProducts":[{"id":21}]}');
+INSERT INTO dcc_registration_certificate_snapshot (id,tenant_id,version_id,deleted,facts_json) VALUES(1000,1,100,0,'{}'),(1001,1,100,0,'{"ownProduct":true,"projectCodeIds":[31],"projectProducts":[{"id":21}]}');
 ''')
     correction = 'UPDATE dcc_registration_certificate SET owner_company_id=11,product_master_id=21,project_code_id=31,current_snapshot_id=1001,row_version=2 WHERE id=1;'
     fixture(correction, True)
@@ -189,7 +224,7 @@ INSERT INTO dcc_registration_certificate_bpm_binding VALUES(1,1,'APPROVED');''')
     assert fixture('SELECT owner_company_id,product_master_id,project_code_id,row_version FROM dcc_registration_certificate WHERE id=1;') == '11\t21\t31\t2'
     checks.append('unapproved identity change is rejected; matching approved correction succeeds')
     fixture('UPDATE dcc_registration_certificate SET deleted=1,row_version=3 WHERE id=1;', True)
-    fixture('''INSERT INTO dcc_registration_certificate_audit VALUES(1,11,1,100,1001,'delete-1','CERTIFICATE_DELETE_SUCCEEDED',55,'SUCCESS','OK','{"commandKind":"CERTIFICATE_DELETE","expectedRowVersion":2}');''')
+    fixture('''INSERT INTO dcc_registration_certificate_audit (tenant_id,owner_company_id,certificate_id,version_id,snapshot_id,event_key,event_type,actor_id,result,result_code,detail_json) VALUES(1,11,1,100,1001,'delete-1','CERTIFICATE_DELETE_SUCCEEDED',55,'SUCCESS','OK','{"commandKind":"CERTIFICATE_DELETE","expectedRowVersion":2}');''')
     fixture('UPDATE dcc_registration_certificate SET deleted=1,row_version=4 WHERE id=1;', True)
     fixture('UPDATE dcc_registration_certificate SET deleted=1,row_version=3,pending_version_id=101 WHERE id=1;', True)
     fixture('UPDATE dcc_registration_certificate SET deleted=1,row_version=3 WHERE id=1;')
