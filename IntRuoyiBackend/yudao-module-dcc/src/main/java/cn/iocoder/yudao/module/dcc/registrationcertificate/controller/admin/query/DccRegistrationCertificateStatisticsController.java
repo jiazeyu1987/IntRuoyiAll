@@ -7,7 +7,10 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistratio
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateBusinessClock;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.access.prepost.PreAuthorize;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.CeCertificate;
 import java.util.*;
+import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
 @RestController
@@ -25,6 +28,21 @@ public class DccRegistrationCertificateStatisticsController {
     }
     private static final Set<String> K_TYPES = Set.of("TRADITIONAL_510K", "SPECIAL_510K", "ABBREVIATED_510K");
 
+    private record CeKey(String productName, String tradeName, Set<String> certificateNumbers) {}
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.strip().replaceAll("(?U)\\s+", " ").toUpperCase(Locale.ROOT);
+    }
+
+    private static CeKey ceKey(String name, Map<String, Object> row) {
+        String json = (String) row.get("ceCertificates");
+        Set<String> numbers = json == null ? Set.of() : JsonUtils.parseArray(json, CeCertificate.class).stream()
+                .map(item -> normalize(item.getCertificateNo()))
+                .filter(number -> !number.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
+        return new CeKey(normalize(name), normalize((String) row.get("tradeName")), numbers);
+    }
+
     public static Map<String, Counts> count(List<Map<String, Object>> rows) {
         Map<Object, Boolean> second = new HashMap<>(), third = new HashMap<>();
         Map<Object, Boolean> ceSecond = new HashMap<>(), ceThird = new HashMap<>();
@@ -41,7 +59,7 @@ public class DccRegistrationCertificateStatisticsController {
                 domestic.merge(id, valid, Boolean::logicalOr);
             } else if ("CE".equals(kind)) {
                 if (category == null || !(row.get("productName") instanceof String name) || name.isBlank()) continue;
-                String product = name.strip().replaceAll("(?U)\\s+", " ").toUpperCase(Locale.ROOT);
+                CeKey product = ceKey(name, row);
                 switch (category) {
                     case "Class IIa", "Class IIb" -> ceSecond.merge(product, valid, Boolean::logicalOr);
                     case "Class III" -> ceThird.merge(product, valid, Boolean::logicalOr);
