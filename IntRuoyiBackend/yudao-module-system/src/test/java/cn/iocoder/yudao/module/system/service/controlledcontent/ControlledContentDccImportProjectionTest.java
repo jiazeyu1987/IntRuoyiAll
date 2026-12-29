@@ -45,6 +45,21 @@ class ControlledContentDccImportProjectionTest {
         jdbc.update("INSERT INTO dcc_controlled_file VALUES(101,100,1,0,'B/2',?,88,?,?,?,?, 'CONTROLLED_IMPORT','CONTROLLED_IMPORT',10,20,30,500,500,NULL,NULL)",
                 active?"ACTIVE":"CONTROLLED_PENDING_EFFECTIVE",now,now.minusYears(1),active?now.minusDays(1):now.plusDays(1),active?now:null);
     }
+    @Test void offlineImportRequiresAnExplicitRetiredPredecessorInBothStores() {
+        source(true);
+        jdbc.execute("ALTER TABLE dcc_controlled_file ADD (predecessor_controlled_file_id BIGINT,revision_source_controlled_file_id BIGINT,change_type VARCHAR(32),revision_change_type VARCHAR(32),superseded_by_file_id BIGINT)");
+        jdbc.update("UPDATE dcc_controlled_file SET predecessor_controlled_file_id=99, revision_source_controlled_file_id=99,change_type='REVISION',revision_change_type='OFFLINE'");
+        jdbc.update("INSERT INTO dcc_controlled_file(id,master_id,tenant_id,deleted,status,superseded_by_file_id) VALUES(99,100,1,0,'OBSOLETE',101)");
+        var previous=ControlledContentVersionRefDO.builder().nativeMasterId(100L).nativeVersionId(99L).canonicalStatus("ACTIVE").build();
+        when(refs.selectChainForUpdate(1L,"DCC_CONTROLLED_FILE","100")).thenReturn(List.of(previous));
+        assertThrows(IllegalStateException.class,()->service.projectDccControlledImport(key,100L,101L,88L,now));
+        previous.setCanonicalStatus("OBSOLETE");
+        var next=service.projectDccControlledImport(key,100L,101L,88L,now);
+        assertEquals("ACTIVE",next.getCanonicalStatus());
+        assertEquals(101L,next.getNativeVersionId());
+        assertNull(next.getApprovalProcessInstanceId());
+    }
+
     @Test void pendingImportEstablishesFormalProjectionWithoutApprovalAndAuditsRealUploader() {
         source(false);var ref=service.projectDccControlledImport(key,100L,101L,88L,now);
         assertEquals("CONTROLLED_PENDING_EFFECTIVE",ref.getCanonicalStatus());assertNull(ref.getApprovalProcessInstanceId());

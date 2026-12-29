@@ -266,8 +266,9 @@ public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLo
         String changeType = StrUtil.blankToDefault(file.getChangeType(), "NEW");
         if (StrUtil.equals(changeType, "REVISION")) {
             addFileLifecycleCandidate(reqVO, candidates, TYPE_FILE_REVISION, file, file.getSubmittedTime(),
-                    "升版", label(FILE_STATUS_LABELS, file.getStatus()), file.getSubmitterId(), userMap,
-                    "版本 " + nullToDash(file.getVersionNo()), null);
+                    "OFFLINE".equals(file.getRevisionChangeType()) ? "线下升版提交" : "升版",
+                    label(FILE_STATUS_LABELS, file.getStatus()), file.getSubmitterId(), userMap,
+                    "版本 " + nullToDash(file.getVersionNo()), file.getChangeDescription());
             return;
         }
         if (StrUtil.equals(changeType, "OBSOLETE")) {

@@ -105,7 +105,7 @@ public interface DccControlledFileLogPageMapper {
             sources.add(lifecycle("FILE_SUBMISSION", "f.submitted_time", "提交", "'已提交'", "f.submitter_id",
                     "COALESCE(NULLIF(TRIM(f.change_type),''),'NEW') NOT IN ('REVISION','OBSOLETE')", "NULL"));
             sources.add(lifecycle("FILE_REVISION", "f.submitted_time", "升版", fileStatus("f.status"), "f.submitter_id",
-                    "f.change_type='REVISION'", "NULL"));
+                    "f.change_type='REVISION'", "f.change_description"));
             sources.add(lifecycle("FILE_OBSOLETE", "COALESCE(f.obsoleted_time,f.submitted_time)", "作废", fileStatus("f.status"),
                     "COALESCE(f.obsoleted_by,f.submitter_id)", "f.change_type='OBSOLETE'", "f.obsolete_reason"));
             sources.add(lifecycle("FILE_APPROVAL", "f.approved_time", "审批", "'通过'", "NULL", "1=1", "NULL"));
@@ -155,6 +155,8 @@ public interface DccControlledFileLogPageMapper {
         private static String scoped(String alias) { return alias + ".deleted=0 AND " + alias + ".tenant_id=#{tenantId}"; }
         private static String lifecycle(String type, String time, String action, String result, String operator, String condition, String reason) {
             Map<String, String> row = row(type, "f.id", time, quote(action), result); file(row); user(row, operator);
+            if ("FILE_REVISION".equals(type))
+                row.put("action_label", "CASE WHEN f.revision_change_type='OFFLINE' THEN '线下升版提交' ELSE '升版' END");
             row.put("controlled_file_id", "f.id"); row.put("result", "f.status"); row.put("reason", reason);
             row.put("related_object", type.equals("FILE_APPROVAL") ? "CONCAT('流程 ',COALESCE(NULLIF(TRIM(f.process_instance_id),''),'-'))"
                     : "CONCAT('版本 ',COALESCE(NULLIF(TRIM(f.version_no),''),'-'))");

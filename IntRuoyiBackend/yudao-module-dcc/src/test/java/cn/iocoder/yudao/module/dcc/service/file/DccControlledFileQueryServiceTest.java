@@ -1910,7 +1910,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(projectAccessService.hasProjectEditorOrOwner(99L, 300L)).thenReturn(true);
         var options = queryService.getRevisionOptions(99L, 900L);
         assertEquals(900L, options.controlledBaselineId());
-        assertEquals("B/1", options.partialTarget().versionNo()); assertEquals("B/1", options.replacementTarget().versionNo());
+        assertEquals("B/0", options.partialTarget().versionNo()); assertEquals("B/0", options.replacementTarget().versionNo());
         assertEquals(List.of(902L, 901L), options.iterations().stream().map(DccControlledFileRevisionOptions.Iteration::id).toList());
         assertTrue(options.iterations().get(0).canPartial()); assertTrue(options.iterations().get(0).canReplacement());
         assertTrue(options.iterations().get(1).canPartial()); assertTrue(options.iterations().get(1).canReplacement());
@@ -1948,7 +1948,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         verifyNoRevisionPreparationWrites();
     }
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"Z/8,Z/9,AA/1", "Z/9,AA/1,AA/1", "AA/8,AA/9,AB/1", "AZ/9,BA/1,BA/1", "ZZ/9,AAA/1,AAA/1"})
+    @org.junit.jupiter.params.provider.CsvSource({"Z/8,Z/9,AA/0", "Z/9,AA/0,AA/0", "AA/8,AA/9,AB/0", "AZ/9,BA/0,BA/0", "ZZ/9,AAA/0,AAA/0"})
     void revisionOptionsExposeConfirmedReplacementAfterZ(String from,String partial,String replacement) {
         var baseline = prepareRevisionOptions(from);
         var selected = lifecycleFile(901L, from+"-2", "WORKING");

@@ -1643,6 +1643,22 @@ operations:
   - cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStore#initializeControlledImportRelations
   ownerRole: dcc-integration
   snapshotProfile: CONTROLLED_FILE
+- operationId: dcc.file.offline-revision
+  sourceType: SERVICE_METHOD
+  domain: DCC
+  subjectType: DCC_CONTROLLED_FILE
+  actionType: UPDATE
+  reasonPolicy: USER_REQUIRED
+  signaturePolicy: REQUIRED
+  statePolicy: PRESENT_TO_PRESENT
+  retentionClass: GXP_CONTROLLED_DOCUMENT
+  testIds:
+  - DccControlledFileHistoricalImportTransactionTest
+  applicability: GXP
+  sourceLocators:
+  - cn.iocoder.yudao.module.dcc.service.file.DccOfflineRevisionService#retire
+  ownerRole: dcc-integration
+  snapshotProfile: CONTROLLED_FILE
 - operationId: dcc.relation.notification.retry
   sourceType: SERVICE_METHOD
   domain: DCC

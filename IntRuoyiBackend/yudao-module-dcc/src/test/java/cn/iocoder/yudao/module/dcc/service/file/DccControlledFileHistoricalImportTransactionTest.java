@@ -17,6 +17,8 @@ import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.service.controlledcontent.ControlledContentLifecycleCoreService;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
+import cn.iocoder.yudao.module.signature.api.dto.*;
 import org.junit.jupiter.api.*;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.mock.web.MockMultipartFile;
@@ -44,6 +46,12 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
     @Resource DccControlledFileMapper files;
     @Resource DccControlledFileMasterMapper masters;
     @Resource FileMapper fileMapper;
+    @Resource DccControlledFileNameClaimMapper claims;
+    @Resource DccControlledFileObsoleteAuditMapper obsoleteAudit;
+    @Resource cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFilePlacementMapper placements;
+    @Resource DccControlledFileAttachmentMapper attachments;
+    private final DccOfflineRevisionService revisions = new DccOfflineRevisionService();
+    private final cn.iocoder.yudao.module.system.api.user.AdminUserApi users = mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
     @Resource DccControlledFileTemporaryFileMapper temporaryFiles;
     private DccControlledFileHistoricalImportService service;
     private DccOnlyOfficeConversionClient conversionClient;
@@ -114,6 +122,7 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
                 "clock",clock,"versions",DccControlledFileVersionPolicy.defaultPolicy(),
                 "sizePolicy",mock(DccUploadSizePolicyService.class),
                 "fileService",storage,"fileMapper",fileMapper,"converter",converter,"uploadTickets",tickets,"transactionManager",transactions);
+        wire(target,"revisions",revisions,"users",users,"attachments",attachments);
         var proxy=new ProxyFactory(target);
         proxy.addAdvice(new TransactionInterceptor(transactions,new AnnotationTransactionAttributeSource()));
         service=(DccControlledFileHistoricalImportService)proxy.getProxy();
@@ -133,6 +142,130 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         request.setVersionNo(version);
         request.setFile(new MockMultipartFile("file", filename, "application/pdf", "%PDF-1.7\ncontrolled".getBytes(StandardCharsets.UTF_8)));
         return service.create(88L, request).id();
+    }
+
+    private final ElectronicSignatureService signatures = mock(ElectronicSignatureService.class);
+    private final DccOfflineRevisionSignature signer = new DccOfflineRevisionSignature();
+
+    private Long prepareRevision() throws Exception {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS dcc_controlled_file_attachment(id BIGINT AUTO_INCREMENT PRIMARY KEY,tenant_id BIGINT,controlled_file_id BIGINT,storage_file_id BIGINT,original_file_name VARCHAR(512),content_type VARCHAR(255),file_size BIGINT,file_sha256 VARCHAR(64),sort_no INT,attachment_purpose VARCHAR(32),application_process_instance_id VARCHAR(128),uploaded_by BIGINT,uploaded_username_snapshot VARCHAR(128),uploaded_nickname_snapshot VARCHAR(128),uploaded_at TIMESTAMP,creator VARCHAR(64),create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,updater VARCHAR(64),update_time TIMESTAMP,deleted BIT DEFAULT 0)");
+        Long old = uploadPdf("QP-001", "A/0", "source.pdf");
+        place(old);
+        var project = mock(cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO.class);
+        when(project.getId()).thenReturn(10L);
+        var permissions = mock(DccControlledFileImportPermissionSupport.class);
+        when(permissions.requireEditableProject(88L,10L)).thenReturn(project);
+        var categories = mock(DccControlledFileCategoryPermissionSupport.class);
+        when(categories.hasFilePermission(any(),eq(88L),any())).thenReturn(true);
+        var scope = mock(DccControlledFileAssignmentScopeService.class);
+        when(scope.isWithinAssignedFileScope(eq(88L),anyLong())).thenReturn(true);
+        var retention = new DccObsoleteRetentionService();
+        wire(retention,"identities",names);
+        var resolver = mock(DccProjectFolderStorageService.class);
+        when(resolver.resolveControlledImport(eq(88L),eq(project),any(),eq(20L),eq(30L)))
+                .thenReturn(new DccDerivedUploadStorage(1L,88L,10L,12L,20L,2L,2L,4L,false));
+        when(signatures.sign(any())).thenAnswer(invocation -> {
+            ElectronicSignatureCommand command = invocation.getArgument(0);
+            assertEquals("test-signing-credential", command.credential());
+            var subject = new SignatureSubjectCommand(88L,command.moduleCode(),command.actionCode(),
+                    command.subjectType(),command.subjectId(),command.expectedSubjectVersion(),command.reason());
+            var snapshot = signer.loadAndAuthorize(subject);
+            assertTrue(snapshot.canonicalContentJson().contains("新版名称"));
+            assertFalse(snapshot.canonicalContentJson().contains(command.credential()));
+            return new ElectronicSignatureResult(123L,"VALID",java.time.LocalDateTime.now(),null,null,
+                    command.expectedSubjectVersion(),"content-hash","evidence-hash","test","test");
+        });
+        wire(revisions,"signer",signer,"signatures",signatures,"audit",relationAudit,"files",files,"masters",masters,"permissions",permissions,"categories",categories,
+                "scope",scope,"placements",placements,"storage",resolver,"claims",claims,"retention",retention,
+                "folders",mock(cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderTemplateService.class),
+                "adapter",mock(DccControlledContentAdapter.class),"obsoleteAudit",obsoleteAudit,
+                "relations",new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStore(jdbc,relationAudit));
+        request.setSignaturePassword("test-signing-credential");
+        request.setPredecessorId(old);
+        request.setOriginalFolderId(11L);
+        request.setObsoleteFolderId(12L);
+        request.setFileName("新版名称");
+        request.setChangeFormIncluded(true);
+        return old;
+    }
+
+    private void place(Long id) {
+        jdbc.update("INSERT INTO dcc_project_file_placement(tenant_id,project_code_id,project_folder_id,controlled_file_id,storage_directory_id) VALUES(1,10,11,?,3)",id);
+    }
+
+    @Test void offlineRevisionPreservesOldBodyAndCanRepeatWithChangedIdentity() throws Exception {
+        Long old = prepareRevision();
+        var before = files.selectById(old);
+        assertEquals(old,revisions.sources(88L,10L,11L).get(0).id());
+        Long next = uploadPdf("QP-001", "A/1", "source.pdf");
+        assertEquals(next,service.create(88L,request).id());
+        verify(signatures,times(1)).sign(any());
+        verify(relationAudit).append(argThat(command -> "123".equals(command.getSignatureRecordId())
+                && "content-hash".equals(command.getSignatureContentHash())));
+        assertEquals("OBSOLETE",files.selectById(old).getStatus());
+        assertEquals(before.getSourceFileId(),files.selectById(old).getSourceFileId());
+        assertEquals(next,files.selectById(old).getSupersededByFileId());
+        assertEquals(12L,placements.findFile(old).getProjectFolderId());
+        assertTrue(revisions.sources(88L,10L,12L).isEmpty());
+        assertEquals(4L,files.selectById(old).getDirectoryId());
+        assertEquals("新版名称",files.selectById(next).getFileName());
+        assertEquals(old,files.selectById(next).getPredecessorControlledFileId());
+        assertTrue(DccApplicationExecutionContractService.isControlledImport(files.selectById(next)));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> uploadPdf("NEW-002","B/0","new.pdf"));
+        place(next);
+        request.setPredecessorId(next);
+        request.setChangeFormIncluded(false);
+        request.setChangeForm(new MockMultipartFile("changeForm","form.pdf","application/pdf",original));
+        var account = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+        account.setId(88L); account.setTenantId(1L); account.setStatus(0);
+        account.setNickname("文控"); account.setUsername("dcc");
+        when(users.getUser(88L)).thenReturn(account);
+        Long last = uploadPdf("NEW-002","B/0","new.pdf");
+        assertEquals("CHANGE_FORM",attachments.selectListByControlledFileId(last).get(0).getAttachmentPurpose());
+        assertEquals(last,masters.selectById(before.getMasterId()).getCurrentActiveControlledFileId());
+        assertEquals(last,jdbc.queryForObject("SELECT controlled_file_id FROM dcc_current_file_relation_set WHERE tenant_id=1",Long.class));
+        assertEquals("OBSOLETE",files.selectById(next).getStatus());
+    }
+
+    @Test void failedOfflineProjectionRollsBackArchiveAndNewVersion() throws Exception {
+        Long old = prepareRevision();
+        doThrow(new IllegalStateException("projection")).when(platform).projectDccControlledImport(any(),any(),any(),any(),any());
+        assertEquals("projection",assertThrows(IllegalStateException.class,
+                () -> uploadPdf("QP-001","A/1","source.pdf")).getMessage());
+        assertEquals("ACTIVE",files.selectById(old).getStatus());
+        assertEquals(11L,placements.findFile(old).getProjectFolderId());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM dcc_controlled_file WHERE deleted=0",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM dcc_controlled_file_name_claim WHERE archived_version_id<>0",Integer.class));
+    }
+
+    @Test void missingOrRejectedSignatureCannotRetireTheOriginal() throws Exception {
+        Long old = prepareRevision();
+        request.setSignaturePassword(null);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> uploadPdf("QP-001", "A/1", "new.pdf"));
+        verifyNoInteractions(signatures);
+        request.setSignaturePassword("wrong-credential");
+        doThrow(new IllegalArgumentException("signature denied")).when(signatures).sign(any());
+        assertThrows(IllegalArgumentException.class, () -> uploadPdf("QP-001", "A/1", "new.pdf"));
+        assertEquals("ACTIVE",files.selectById(old).getStatus());
+        assertEquals(11L,placements.findFile(old).getProjectFolderId());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM dcc_controlled_file WHERE deleted=0",Integer.class));
+    }
+
+    @Test void evidenceIsMandatoryForOfflineRevision() {
+        request.setSignaturePassword("test-signing-credential");
+        request.setPredecessorId(1L);
+        request.setFileName("新版");
+        request.setOriginalFolderId(2L);
+        request.setObsoleteFolderId(3L);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> DccOfflineRevisionService.validate(request));
+        request.setChangeFormIncluded(false);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> DccOfflineRevisionService.validate(request));
+        request.setChangeForm(new MockMultipartFile("changeForm", new byte[]{1}));
+        assertTrue(DccOfflineRevisionService.validate(request));
+        request.setChangeFormIncluded(true);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> DccOfflineRevisionService.validate(request));
     }
 
     @Test void onlyAnExactTripleConflictsAndDeletionReleasesJustThatUpload() throws Exception {

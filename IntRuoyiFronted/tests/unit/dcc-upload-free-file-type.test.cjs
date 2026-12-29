@@ -84,10 +84,10 @@ test('actual type change refuses a forged view-only selection and restores the p
 })
 test('actual controlled upload also rejects a forged view-only type before file storage or import calls',async()=>{
  const source=fs.readFileSync('src/views/dcc/controlled-file/controlled-upload/index.vue','utf8')
- const from=source.indexOf('const submit = async () =>'),to=source.indexOf('const reset =',from)
+ const from=source.indexOf('const submit = () => send(false)'),to=source.indexOf('const reset =',from)
  assert.ok(from>0&&to>from)
  let imports=0
- const s={submitting:ref(false),error:ref(''),optionsReady:ref(true),projectId:ref('10'),folderId:ref('11'),categoryId:ref('20'),projects:ref([{id:'10'}]),options:ref({folders:[{id:'11'}],fileTypes:[{categoryId:'20',uploadBlocker:'仅有浏览权限，不能上传'}]}),importControlledFile:async()=>{imports++}}
+ const s={offline:ref(false),submitting:ref(false),error:ref(''),optionsReady:ref(true),projectId:ref('10'),folderId:ref('11'),categoryId:ref('20'),projects:ref([{id:'10'}]),options:ref({folders:[{id:'11'}],fileTypes:[{categoryId:'20',uploadBlocker:'仅有浏览权限，不能上传'}]}),importControlledFile:async()=>{imports++}}
  await execute(source.slice(from,to),s,'submit').handler()
  assert.equal(s.error.value,'仅有浏览权限，不能上传');assert.equal(imports,0)
 })

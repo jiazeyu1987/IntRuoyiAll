@@ -28,6 +28,7 @@ function mount(api = {}) {
   let uuid = 0
   new Function('exports', 'require', ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(exports, id => {
     if (id === 'vue') return vue
+    if (id === '@/components/SignatureCredentialInput/signatureTime') return load('src/components/SignatureCredentialInput/signatureTime.ts')
     if (id === './qms-folder-options') return qmsFolderOptions
     if (id === 'vue-router') return { useRouter: () => ({ push: value => navigation.push(value) }) }
     if (id === '@/api/dcc/controlledFile/bodyReadContext') return body
@@ -242,4 +243,97 @@ test('controlled upload only normalizes manually entered fields and keeps the ex
       assert.equal(c.calls[0].get('file').name, filename)
     } finally { c.app.unmount() }
   }
+})
+
+test('offline revisions bind the chosen source, require evidence and explicit confirmation', async () => {
+  const c = mount()
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.switchMode()
+    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
+    assert.equal(s.folderId, '21')
+    s.archiveFolder = '22'
+    const select = name => s.selectFile({ raw: new File(['body'], name) })
+    select('INT∕QP（E∕0）质量方针.pdf')
+    assert.deepEqual([s.fileNumber, s.versionNo, s.fileName], ['INT/QP', 'E/0', '质量方针'])
+    s.included = false
+    s.changeForms = [{ raw: new File(['form'], 'old.pdf') }]
+    select('QP-001 文件控制程序 A1.pdf')
+    assert.deepEqual([s.fileNumber, s.versionNo, s.fileName], ['QP-001', 'A/1', '文件控制程序'])
+    assert.equal(s.included, undefined)
+    assert.equal(s.changeForms.length, 0)
+    await s.submit()
+    assert.match(s.error, /请确认/)
+    s.included = false
+    await s.submit()
+    assert.match(s.error, /单独上传/)
+    s.changeForms = [{ raw: new File(['form'], 'form.pdf') }]
+    s.fileName = '修正名称'
+    await s.submit()
+    assert.equal(s.confirming, true)
+    assert.equal(c.calls.length, 0)
+    await s.confirmRevision()
+    assert.equal(c.calls.length, 0)
+    assert.match(s.error, /电子签名/)
+    s.signature.bind(() => ({ signatureBusinessOccurredAt: '2026-01-01T12:00:00' }))
+    s.credential = 'test-credential'
+    await s.confirmRevision()
+    assert.equal(s.credential, '')
+    assert.equal(s.confirming, false)
+    const data = c.calls[0]
+    assert.equal(data.get('signaturePassword'), 'test-credential')
+    for (const [k, v] of Object.entries({ predecessorId: '44', originalFolderId: '21', obsoleteFolderId: '22',
+      fileName: '修正名称', fileNumber: 'QP-001', versionNo: 'A/1', changeFormIncluded: 'false' })) assert.equal(data.get(k), v)
+    assert.equal(data.get('changeForm').name, 'form.pdf')
+    assert.equal(data.has('attachments'), false)
+  } finally { c.app.unmount() }
+})
+test('embedded evidence needs no separate file, unknown names leave number and version empty', async () => {
+  const c = mount()
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.chooseSource({ id: '44', categoryId: '31' }, '21')
+    s.archiveFolder = '22'
+    s.selectFile({ raw: new File(['body'], '新版规程.pdf') })
+    assert.deepEqual([s.fileName, s.fileNumber, s.versionNo], ['新版规程', '', ''])
+    s.fileNumber = 'DOC-2'
+    s.versionNo = 'B/0'
+    s.included = true
+    await s.submit()
+    s.signature.bind(() => ({}))
+    s.credential = 'test-credential'
+    await s.confirmRevision()
+    assert.equal(c.calls[0].get('changeFormIncluded'), 'true')
+    assert.equal(c.calls[0].has('changeForm'), false)
+  } finally { c.app.unmount() }
+})
+
+test('failed signature clears the credential and keeps the document for a new attempt', async () => {
+  const c = mount({ importControlledFile: async (data, fields) => {
+    assert.equal(fields.signatureBusinessOccurredAt, '2026-01-01T12:00:00')
+    assert.equal(data.get('signaturePassword'), 'test-credential')
+    throw new Error('签名未通过')
+  } })
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.chooseSource({ id: '44', categoryId: '31' }, '21')
+    s.archiveFolder = '22'
+    s.selectFile({ raw: new File(['body'], 'QP-001 文件控制程序 A1.pdf') })
+    s.included = true
+    await s.submit()
+    s.signature.bind(() => ({ signatureBusinessOccurredAt: '2026-01-01T12:00:00' }))
+    s.credential = 'test-credential'
+    await s.confirmRevision()
+    assert.equal(s.error, '签名未通过')
+    assert.equal(s.credential, '')
+    assert.equal(s.confirming, true)
+    assert.equal(s.file.name, 'QP-001 文件控制程序 A1.pdf')
+    assert.equal(s.result, undefined)
+  } finally { c.app.unmount() }
 })

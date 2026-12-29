@@ -87,7 +87,21 @@ public class ControlledContentLifecycleCoreService {
                 || target!=ACTIVE && (row[6]!=null || row[7]!=null))
             throw new IllegalStateException("DCC import execution pointer does not match its saved state");
         var chain=versionRefMapper.selectChainForUpdate(key.getTenantId(),key.getContentType().name(),key.getContentKey());
-        if(chain.isEmpty()) {
+        boolean offline = !chain.isEmpty() && chain.stream().noneMatch(r -> versionId.equals(r.getNativeVersionId()));
+        if (offline) {
+            Long predecessor = jdbcTemplate.queryForObject("""
+                    SELECT prev.id FROM dcc_controlled_file f JOIN dcc_controlled_file prev
+                      ON prev.id=f.predecessor_controlled_file_id AND prev.master_id=f.master_id AND prev.tenant_id=f.tenant_id
+                    WHERE f.tenant_id=? AND f.master_id=? AND f.id=? AND f.change_type='REVISION'
+                      AND f.revision_change_type='OFFLINE' AND f.revision_source_controlled_file_id=prev.id
+                      AND prev.status='OBSOLETE' AND prev.superseded_by_file_id=f.id AND prev.deleted=0
+                    """, Long.class, key.getTenantId(), masterId, versionId);
+            if (target != ACTIVE || chain.stream().anyMatch(r -> ACTIVE.name().equals(r.getCanonicalStatus()))
+                    || chain.stream().noneMatch(r -> Objects.equals(predecessor,r.getNativeVersionId())
+                    && "OBSOLETE".equals(r.getCanonicalStatus())))
+                throw new IllegalStateException("线下升版缺少已作废的原受控版本");
+        }
+        if(chain.isEmpty() || offline) {
             if(!Objects.equals(actorId,row[2])) throw new IllegalArgumentException("DCC import actor differs from its uploader");
             var action=ControlledContentTransitionAction.REGISTER_CONTROLLED_IMPORT;
             validateSupportedAction(key,action);stateMachine.validateTransition(null,target,action);
@@ -96,7 +110,7 @@ public class ControlledContentLifecycleCoreService {
                     .canonicalStatus(domain).domainStatus(domain).activeUniqueFlag(target==ACTIVE?1:null)
                     .lastTransitionTime(businessTime).build();
             versionRefMapper.insert(ref);
-            insertAudit(key,ref.getId(),null,target,null,domain,action,actorId,"已受控文件导入；保留原受控及生效时间",null,businessTime);
+            insertAudit(key,ref.getId(),null,target,null,domain,action,actorId,offline?"线下升版提交":"已受控文件导入；保留原受控及生效时间",null,businessTime);
             return ref;
         }
         var ref=chain.stream().filter(r->Objects.equals(versionId,r.getNativeVersionId())).findFirst()

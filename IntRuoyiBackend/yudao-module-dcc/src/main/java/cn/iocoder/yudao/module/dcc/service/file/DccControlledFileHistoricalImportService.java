@@ -67,6 +67,8 @@ public class DccControlledFileHistoricalImportService {
     @Resource private ControlledContentLifecycleCoreService platform;
     @Resource private cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStore relationStore;
 
+    @Resource private DccOfflineRevisionService revisions;
+
     public record Project(Long id,String projectCode,String projectName) {}
     public record Folder(Long id,Long parentId,String name) {}
     public record FileType(Long categoryId,Long fileTypeTaxonomyId,String label,String uploadBlocker) {}
@@ -125,7 +127,10 @@ public class DccControlledFileHistoricalImportService {
         var now=clock.now().withNano(0);
         var version=versions.parse(DccControlledImportIdentity.normalize(req.getVersionNo()));
         if(version==null || version.isWorkingIteration()) throw new ServiceException(BAD_REQUEST.getCode(),"必须填写合法正式受控版本，不能导入工作小版本");
-        var materials=req.getAttachments()==null?List.<org.springframework.web.multipart.MultipartFile>of():req.getAttachments();
+        boolean offline = DccOfflineRevisionService.validate(req);
+        var materials = new ArrayList<org.springframework.web.multipart.MultipartFile>();
+        if (req.getAttachments()!=null) materials.addAll(req.getAttachments());
+        if (req.getChangeForm()!=null) materials.add(req.getChangeForm());
         for(var material:materials) {
             String materialName=material==null?null:material.getOriginalFilename();
             if(material==null || material.isEmpty() || materialName==null || materialName.isBlank() || materialName.length()>512
@@ -143,6 +148,7 @@ public class DccControlledFileHistoricalImportService {
         byte[] content=upload.getBytes();
         if(DccControlledFileUploadTypePolicy.isPdfName(name) && !DccControlledFileUploadTypePolicy.isRealPdfFile(name,content))
             throw new ServiceException(BAD_REQUEST.getCode(),"上传文件不是有效PDF正文");
+        String sourceHash = DigestUtil.sha256Hex(content);
         String number = DccControlledImportIdentity.normalize(req.getFileNumber());
         if (number == null || number.isBlank() || number.length() > 128)
             throw new ServiceException(BAD_REQUEST.getCode(), "请填写有效文件编号");
@@ -150,7 +156,10 @@ public class DccControlledFileHistoricalImportService {
         String key = "IMPORT:" + req.getIdempotencyKey().trim();
         String hash=DigestUtil.sha256Hex(JsonUtils.toJsonString(Arrays.asList(req.getDccProjectCodeId(),req.getProjectFolderId(),
                 req.getCategoryId(),path.id(),number,version.display(),
-                name,DigestUtil.sha256Hex(content),materials.stream().map(m->Arrays.asList(m.getOriginalFilename(),m.getContentType(),m.getSize())).toList(),materialHashes)));
+                name,sourceHash,materials.stream().map(m->Arrays.asList(m.getOriginalFilename(),m.getContentType(),m.getSize())).toList(),materialHashes)));
+        if (offline) hash = DigestUtil.sha256Hex(JsonUtils.toJsonString(Arrays.asList(hash, req.getPredecessorId(),
+                req.getOriginalFolderId(), req.getObsoleteFolderId(), req.getFileName(), req.getChangeFormIncluded())));
+        final String payloadHash = hash;
         var placementReq=new DccControlledFileSubmitReqVO();
         placementReq.setDccProjectCodeId(req.getDccProjectCodeId());placementReq.setProjectFolderId(req.getProjectFolderId());
         placementReq.setCategoryId(req.getCategoryId());placementReq.setFileTypeTaxonomyId(path.id());
@@ -158,7 +167,7 @@ public class DccControlledFileHistoricalImportService {
         Long id=placement.createControlledImport(actor,placementReq,storage->{
             var prior=files.selectByCreationIdempotencyForUpdate(TenantContextHolder.getRequiredTenantId(),actor,key);
             if(prior!=null) {
-                if(!SOURCE.equals(prior.getImportSource()) || !hash.equals(prior.getCreationPayloadHash()))
+                if(!SOURCE.equals(prior.getImportSource()) || !payloadHash.equals(prior.getCreationPayloadHash()))
                     throw new ServiceException(BAD_REQUEST.getCode(),"同一导入请求键对应的内容已改变");
                 return prior.getId();
             }
@@ -166,7 +175,11 @@ public class DccControlledFileHistoricalImportService {
             if (files.lockUploadCandidates(storage.tenantId, storage.projectId, path.id(), name).stream()
                     .anyMatch(row -> DccControlledImportIdentity.matches(row, number, version.display(), name)))
                 throw exception(CONTROLLED_IMPORT_DUPLICATE);
-            names.requireNumberAvailableForNewFile(number);
+            var locked = offline ? revisions.lock(actor, req, version.display()) : null;
+            var signature = offline ? revisions.sign(locked, actor, req, number, version.display(),
+                    payloadHash, sourceHash, materialHashes) : null;
+            if (offline) revisions.prepareIdentity(locked, now);
+            else names.requireNumberAvailableForNewFile(number);
             Long deleted = masters.lockDeletedImport(storage.tenantId, storage.projectId, path.id(), number, variant);
             if (deleted != null && !names.releaseDeletedIdentity(storage.tenantId, deleted))
                 throw exception(CONTROLLED_IMPORT_DUPLICATE);
@@ -175,7 +188,10 @@ public class DccControlledFileHistoricalImportService {
                     .importVariant(variant).dccProjectCodeId(storage.projectId).fileTypeTaxonomyLeafId(path.id())
                     .status("ACTIVE_CHAIN").build();
             try {
-                if (masters.insert(master) != 1 || master.getId() == null)
+                if (offline) {
+                    master.setId(locked.master().getId());
+                    if (masters.updateById(master) != 1) throw new IllegalStateException("升版主记录更新失败");
+                } else if (masters.insert(master) != 1 || master.getId() == null)
                     throw new IllegalStateException("受控文件主记录创建失败");
             } catch (org.springframework.dao.DuplicateKeyException conflict) {
                 if (conflict.getMostSpecificCause().getMessage().toLowerCase(Locale.ROOT).contains("uk_dcc_new_logical_file_identity"))
@@ -201,13 +217,30 @@ public class DccControlledFileHistoricalImportService {
                     .fileName(name).title(name).sourceOriginalFileName(name).fileNumber(number).versionNo(version.display())
                     .revisionCode(version.majorIdentity()).iterationNo(version.iterationNo()).revisionChangeType("INITIAL")
                     .sourceFileId(source).originalFileId(source).editableFileId(source).readOnlyFileId(pdf).publishedFileId(pdf)
-                    .sourceSha256(DigestUtil.sha256Hex(content)).processType("CONTROLLED_FILE").changeType("NEW")
+                    .sourceSha256(sourceHash).processType("CONTROLLED_FILE").changeType("NEW")
                     .status(active?"ACTIVE":"CONTROLLED_PENDING_EFFECTIVE").requesterId(actor).submitterId(actor)
                     .controlledTime(now).effectiveTime(now).effectiveDate(now.toLocalDate())
                     .effectiveMode(SOURCE).activatedTime(active?now:null).publishedTime(now).needTraining(false)
                     .distributionDepartmentIdsJson("[]").importSource(SOURCE).importedBy(actor).importedTime(now)
-                    .creationIdempotencyKey(key).creationPayloadHash(hash).build();
-            files.insert(file);
+                    .creationIdempotencyKey(key).creationPayloadHash(payloadHash).build();
+            if (offline) {
+                var old = locked.old();
+                file.setFileName(req.getFileName().trim());
+                file.setTitle(file.getFileName());
+                file.setChangeFormIncluded(req.getChangeFormIncluded());
+                file.setSubmittedTime(now);
+                file.setRevisionChangeType("OFFLINE");
+                file.setChangeType("REVISION");
+                file.setPredecessorControlledFileId(old.getId());
+                file.setRevisionSourceControlledFileId(old.getId());
+                file.setRevisionSourceVersionNo(old.getVersionNo());
+                file.setPreviousSourceSha256(old.getSourceSha256());
+                file.setChangeDescription("线下升版提交，原文件 " + old.getFileName() + "（" + old.getFileNumber()
+                        + "，" + old.getVersionNo() + "），原目录 #" + req.getOriginalFolderId()
+                        + "，作废目录 #" + req.getObsoleteFolderId() + "，新版目录 #" + req.getProjectFolderId()
+                        + (req.getChangeFormIncluded() ? "，正文包含文件变更单" : "，文件变更单单独上传"));
+            }
+            if (files.insert(file)!=1 || file.getId()==null) throw new IllegalStateException("受控文件保存失败");
             if(!materials.isEmpty()) {
                 var account=users.getUser(actor);
                 if(account==null || !Objects.equals(account.getId(),actor) || !Objects.equals(account.getTenantId(),storage.tenantId)
@@ -221,7 +254,7 @@ public class DccControlledFileHistoricalImportService {
                     var row=DccControlledFileAttachmentDO.builder().controlledFileId(file.getId())
                             .storageFileId(store(bytes,material.getOriginalFilename(),material.getContentType()))
                             .originalFileName(material.getOriginalFilename()).contentType(material.getContentType()).fileSize(material.getSize())
-                            .fileSha256(materialHashes.get(i)).sortNo(i).attachmentPurpose("ATTACHMENT").uploadedBy(actor)
+                            .fileSha256(materialHashes.get(i)).sortNo(i).attachmentPurpose(material==req.getChangeForm()?"CHANGE_FORM":"ATTACHMENT").uploadedBy(actor)
                             .uploadedUsernameSnapshot(account.getUsername()).uploadedNicknameSnapshot(account.getNickname()).uploadedAt(now).build();
                     row.setTenantId(storage.tenantId);
                     if(attachments.insert(row)!=1 || row.getId()==null) throw new IllegalStateException("受控上传附件保存失败");
@@ -230,10 +263,12 @@ public class DccControlledFileHistoricalImportService {
             ownership.claimSubmissionSource(file.getId(),new DccControlledFilePreparedSource(source,source,file.getSourceSha256(),false),actor,SOURCE);
             if(ticket!=null) uploadTickets.markBound(new DccUploadTicketMarkBoundCommand(ticket.uploadTicket(),actor,
                     storage.categoryId,ticket.sessionId(),ticket.purpose(),file.getId()));
-            masters.updateById(DccControlledFileMasterDO.builder().id(master.getId()).latestControlledFileId(file.getId())
-                    .currentActiveControlledFileId(active?file.getId():null).build());
+            if (offline) revisions.retire(locked, file, storage.folderId, actor, now, signature);
+            if (masters.updateById(DccControlledFileMasterDO.builder().id(master.getId()).latestControlledFileId(file.getId())
+                    .fileName(file.getFileName()).currentActiveControlledFileId(active?file.getId():null).build()) != 1)
+                throw new IllegalStateException("受控文件生效定位更新失败");
             platform.projectDccControlledImport(key(file),master.getId(),file.getId(),actor,now);
-            relationStore.initializeControlledImportRelations(file,actor);
+            if (!offline) relationStore.initializeControlledImportRelations(file,actor);
             return file.getId();
         });
         return result(Objects.requireNonNull(files.selectById(id),"导入结果"));

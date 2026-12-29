@@ -128,6 +128,7 @@ public class DccControlledFileDO extends BaseDO {
     private LocalDateTime controlledTime;
     /** Original controlled import provenance, independent of historical control/effect dates. */
     private String importSource;
+    private Boolean changeFormIncluded;
     private Long importedBy;
     private LocalDateTime importedTime;
     private LocalDateTime activatedTime;
