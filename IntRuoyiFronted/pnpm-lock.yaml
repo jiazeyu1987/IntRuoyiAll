@@ -77,6 +77,9 @@ importers:
       diagram-js:
         specifier: ^12.8.0
         version: 12.8.1
+      '@quirekit/lit-doc':
+        specifier: 0.4.0
+        version: 0.4.0
       docx-preview:
         specifier: 0.4.1
         version: 0.4.1
@@ -389,6 +392,31 @@ importers:
         version: 0.18.5
 
 packages:
+
+  '@noble/ciphers@1.3.0':
+    resolution: {integrity: sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw==}
+    engines: {node: ^14.21.3 || >=16}
+
+  '@noble/hashes@1.8.0':
+    resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
+    engines: {node: ^14.21.3 || >=16}
+
+  '@quirekit/lit-doc@0.4.0':
+    resolution: {integrity: sha512-frH3+1ormk+83Zfw8Cf3pNlBmnamCpV6Xn9kojW1QZMpYt250YD//TEdzRy75uuoTK/UAo/CtA+yg0ar0bDRVQ==}
+
+  '@quirekit/lit-docx-contract@0.4.0':
+    resolution: {integrity: sha512-y7l8GXRu/8VIwYOLSNPgEl2cd2dO8UKEW9iZqtKOSkLkTx3hT/6AjlcVTTd1ccWUNfCpwvrL2SwY+mXGwV6xNQ==}
+    engines: {node: '>=18'}
+
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
+  saxes@5.0.1:
+    resolution: {integrity: sha512-5LBh1Tls8c9xgGjw3QrMwETmTMVk0oFgvrFSvWx62llR2hcEInrKNZ2GZCCuuy2lvWrdl5jhbpeqc5hRYKFOcw==}
+    engines: {node: '>=10'}
+
+  xmlchars@2.2.0:
+    resolution: {integrity: sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==}
 
   '@ampproject/remapping@2.3.0':
     resolution: {integrity: sha512-30iZtAPgz+LTIYoeivqYo853f02jBYSd5uGnGpkFV0M3xOt9aN73erkgYAmZU43x4VfqcnLxW9Kpg3R5LC4YYw==}
@@ -5364,6 +5392,31 @@ packages:
       integrity: sha512-n/ShnvDi6FHbbVfviro+WojiFzv+s8MPMHBczVePfUpDJLwoLT0ht1l4YwBCbi8pJAveEEdnkHyPyTP/mzRfwg==
 
 snapshots:
+
+  '@noble/ciphers@1.3.0': {}
+
+  '@noble/hashes@1.8.0': {}
+
+  '@quirekit/lit-doc@0.4.0':
+    dependencies:
+      '@noble/ciphers': 1.3.0
+      '@noble/hashes': 1.8.0
+      '@quirekit/lit-docx-contract': 0.4.0
+      cfb: 1.2.2
+      fflate: 0.8.3
+      saxes: 5.0.1
+
+  '@quirekit/lit-docx-contract@0.4.0':
+    dependencies:
+      '@noble/hashes': 1.8.0
+
+  fflate@0.8.3: {}
+
+  saxes@5.0.1:
+    dependencies:
+      xmlchars: 2.2.0
+
+  xmlchars@2.2.0: {}
 
   '@ampproject/remapping@2.3.0':
     dependencies:
