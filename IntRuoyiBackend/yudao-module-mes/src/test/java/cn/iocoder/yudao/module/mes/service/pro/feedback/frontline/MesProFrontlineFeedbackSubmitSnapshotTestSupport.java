@@ -105,7 +105,9 @@ final class MesProFrontlineFeedbackSubmitSnapshotTestSupport {
                             "pressure", "压力", "MPa", new java.math.BigDecimal("20"),
                             new java.math.BigDecimal("40"), new java.math.BigDecimal("30"),
                             "DECIMAL", "20-40MPa", List.of(), null, 0)))),
-                    List.of(new MesFrontlineDefectReasonOption(8301L, "LOSS", "LOSS-001", "正常损耗")),
+                    List.of(new MesFrontlineDefectReasonOption(8301L, "LOSS", "LOSS-001", "正常损耗"),
+                            new MesFrontlineDefectReasonOption(8302L, "LOSS", "LOSS-002", "划伤"),
+                            MesFrontlineDefectReasonOption.OTHER_LOSS),
                     materials,
                     null);
             MesFrontlineSessionSnapshot snapshot = new MesFrontlineSessionSnapshot(
@@ -121,7 +123,7 @@ final class MesProFrontlineFeedbackSubmitSnapshotTestSupport {
         List<MesFrontlineProcessMaterial> materials = new java.util.ArrayList<>();
         materials.add(new MesFrontlineProcessMaterial(503L, "A003", "输入原料", null,
                 MesFrontlineProcessMaterial.ROLE_INPUT, null, List.of(),
-                null, null, null, List.of(), List.of(), List.of(), null));
+                null, null, null, List.of(), List.of(), List.of(), null, null, null, "A", "支"));
         materials.add(outputMaterial(501L, "A001", "弹簧"));
         materials.add(outputMaterial(502L, "A002", "杠杆"));
         stubAuthorization(authorizationService, List.copyOf(materials));

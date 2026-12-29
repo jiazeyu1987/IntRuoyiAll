@@ -65,10 +65,10 @@ const comparePqcTaskOptions = (left: FrontlinePqcTaskOptionVO, right: FrontlineP
 
 export const commonPqcDisplayName = (name: string) => {
   const normalized = name.trim()
-  if (normalized === '初包装' || normalized === '初包装过程检验规程') {
+  if (['小包装', '初包装', '初包装过程检验规程', '美联初包装', '美联初包装过程检验规程'].includes(normalized)) {
     return '小包装'
   }
-  if (normalized === '大中包装' || normalized === '大中包装过程检验规程') {
+  if (['中大包装', '大中包装', '大中包装过程检验规程'].includes(normalized)) {
     return '中大包装'
   }
   return name
@@ -84,7 +84,7 @@ const resolveCommonPackagingProcessSort = (process: FrontlinePqcProcessVO) => {
   if (process.qaProcessName === '中大包装') {
     return 2
   }
-  return process.qaProcessSort
+  return 3
 }
 
 const comparePqcProcesses = (left: FrontlinePqcProcessVO, right: FrontlinePqcProcessVO) => {
@@ -93,10 +93,11 @@ const comparePqcProcesses = (left: FrontlinePqcProcessVO, right: FrontlinePqcPro
     return sourceSort
   }
   if (left.regulationSourceType === 'COMMON_PACKAGING') {
-    return (
-      resolveCommonPackagingProcessSort(left) - resolveCommonPackagingProcessSort(right) ||
+    const leftRank = resolveCommonPackagingProcessSort(left)
+    const rightRank = resolveCommonPackagingProcessSort(right)
+    return leftRank - rightRank ||
+      (leftRank === 3 ? left.qaProcessSort - right.qaProcessSort : 0) ||
       left.qaProcessId - right.qaProcessId
-    )
   }
   return left.qaProcessSort - right.qaProcessSort || left.qaProcessId - right.qaProcessId
 }

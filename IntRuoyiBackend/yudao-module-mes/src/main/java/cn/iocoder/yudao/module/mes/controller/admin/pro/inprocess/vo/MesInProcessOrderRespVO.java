@@ -17,6 +17,7 @@ public class MesInProcessOrderRespVO {
     private java.util.List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow.PendingNonconformanceReview> pendingNonconformanceReviews = java.util.List.of();
     private String routeName;
     private BigDecimal quantity;
+    private String quantityUnit;
     private BigDecimal productionProgressPercent;
     private BigDecimal inspectionProgressPercent;
     private LocalDateTime joinedAt;

@@ -177,7 +177,7 @@ public class DccWorkflowFileStateAudit {
         var persistedSignatures=jdbcTemplate.query("""
                 SELECT controlled_file_id,revision_id,version_no,process_instance_id,task_id,actor_id,
                   action_type,meaning_code,password_verified,signed_at,evidence_status,evidence_hash,evidence_payload_version
-                FROM dcc_controlled_file_signature WHERE id=? AND controlled_file_id=? AND deleted=0 FOR UPDATE
+                FROM dcc_file_signature_fact WHERE id=? AND controlled_file_id=? AND deleted=0 FOR UPDATE
                 """,(rs,n)->Objects.equals(rs.getObject("controlled_file_id",Long.class),signature.getControlledFileId())
                     && Objects.equals(rs.getObject("revision_id",Long.class),signature.getRevisionId())
                     && Objects.equals(rs.getString("version_no"),signature.getVersionNo())
@@ -234,7 +234,7 @@ public class DccWorkflowFileStateAudit {
         var saved=jdbcTemplate.queryForObject("""
             SELECT f.delayed_effective_time,f.delayed_effective_confirmed_at,f.delayed_effective_signature_id,f.delayed_effective_process_instance_id,
               s.selected_effective_time,s.attribute_round,s.signed_at,s.evidence_hash,s.actor_id,s.comment
-            FROM dcc_controlled_file f JOIN dcc_controlled_file_signature s ON s.id=f.delayed_effective_signature_id AND s.controlled_file_id=f.id
+            FROM dcc_controlled_file f JOIN dcc_file_signature_fact s ON s.id=f.delayed_effective_signature_id AND s.controlled_file_id=f.id
             WHERE f.id=? AND f.tenant_id=? AND f.deleted=0 AND s.deleted=0 FOR UPDATE
             """,(rs,n)-> {
                 if(!Objects.equals(rs.getObject("delayed_effective_signature_id",Long.class),signature.getId())

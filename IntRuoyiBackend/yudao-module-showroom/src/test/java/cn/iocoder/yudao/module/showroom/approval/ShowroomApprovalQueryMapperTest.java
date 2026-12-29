@@ -16,6 +16,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class ShowroomApprovalQueryMapperTest extends BaseDbUnitTest {
     @Resource private ShowroomApprovalQueryMapper query;
     @Resource private ShowroomChangeRequestMapper requests;
+    @Resource private ShowroomChangeRequestSignatureMapper signatures;
+    @Resource private javax.sql.DataSource dataSource;
+
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
 
     @Test void displayedNodeResultAndCapabilityFilterAuthorizedSourceBeforeCountAndWindow() {
@@ -35,6 +38,32 @@ class ShowroomApprovalQueryMapperTest extends BaseDbUnitTest {
         context.setListFilters("[{\"key\":\"node\",\"operator\":\"eq\",\"value\":\"已驳回 未配置中文状态\"}]");
         assertEquals(0L,query.count(query.query(context)));
     }
+    @Test void readsOnlyValidSignaturesForTheExactRequestAndTenant() {
+        TenantContextHolder.setTenantId(122L);
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        for (long tenant : List.of(122L, 123L)) {
+            for (String status : List.of("VALID", "INVALID")) {
+                jdbc.update("""
+                    INSERT INTO system_electronic_signature
+                    (tenant_id,module_code,subject_type,subject_id,node_code,action_code,actor_id,reason,
+                     authentication_method,verification_status,signed_at,business_occurred_at)
+                    VALUES (?,'SHOWROOM','SHOWROOM_CHANGE_REQUEST','12345','SUPERVISOR','REJECT',100,'核对文案',
+                            'SESSION_PLUS_PIN',?,'2026-12-24 01:02:03','2026-12-23 22:10:09')
+                    """, tenant, status);
+            }
+        }
+        assertTrue(signatures.selectListByChangeRequestId(1234L).isEmpty());
+        var rows = signatures.selectListByChangeRequestId(12345L);
+        assertEquals(1, rows.size());
+        var row = rows.get(0);
+        assertEquals(12345L, row.getChangeRequestId());
+        assertEquals("REJECT", row.getActionType());
+        assertEquals("核对文案", row.getComment());
+        assertEquals("PIN", row.getSignatureMode());
+        assertEquals(LocalDateTime.of(2026,12,23,22,10,9), row.getBusinessOccurredAt());
+        assertEquals(LocalDateTime.of(2026,12,24,1,2,3), row.getSignedAt());
+    }
+
     private Long insert(Long tenant,Long supervisor,String status) {
         var row=ShowroomChangeRequestDO.builder().targetType("PRODUCT").targetId(1L).targetRevisionId(1L)
                 .moduleCode("SHOWROOM").requestType("CONTENT_UPDATE").submissionSource("MANUAL")

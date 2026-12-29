@@ -92,7 +92,8 @@ public class DccRegistrationCertificateCorrectionService {
                 current.boundProjectCodeIds(), current.getProjectCode(), current.getProjectProducts(),
                 attributes.projectCodes(tenant, current.boundProjectCodeIds()));
         var merged = mergeProjects(input, before);
-        var after = attributes.resolve(tenant, actor, certificateId, merged, before);
+        var after = attributes.resolve(tenant, actor, certificateId, merged, before, true);
+        Long projectId = after.projectCodeIds().isEmpty() ? null : after.projectCodeIds().get(0);
         var changes = correctionFields(current, input, version);
         var snapshotChanges = new LinkedHashMap<>(normalizeSnapshotChanges(input.snapshotChanges(), current));
         var existing = snapshotValues(original);
@@ -127,7 +128,7 @@ public class DccRegistrationCertificateCorrectionService {
         if (target.isExpired(clock.businessDate())) impact += "，该证已过有效期";
         if (target.getExpiryDate() != null) impact += "，有效期至 " + target.getExpiryDate();
         if (!sameAssignment(before, merged)) impact += "，归属公司 " + after.ownerCompanyName()
-                + "，系统项目 " + String.join("、", after.projectCodes());
+                + "，系统项目 " + (after.projectCodes().isEmpty() ? "未绑定" : String.join("、", after.projectCodes()));
         if (pending && target.getEffectiveDate() != null) impact += "，生效日期 " + target.getEffectiveDate();
         if (pending && target.getApprovalDate() != null && "DOMESTIC".equals(target.getCertificateType())
                 && "RENEWAL_CERTIFICATE".equals(version.getVersionType()))
@@ -176,13 +177,13 @@ public class DccRegistrationCertificateCorrectionService {
                            row_version=row_version+1,updater=?,update_time=CURRENT_TIMESTAMP
                      WHERE tenant_id=? AND id=? AND status='ACTIVE' AND current_version_id=? AND current_snapshot_id=?
                        AND row_version=? AND deleted=0
-                    """, after.ownerCompanyId(), after.projectCodeIds().get(0),
+                    """, after.ownerCompanyId(), projectId,
                     target.getFirstObtainedDate(), next.getId(), actor.toString(),
                     tenant, certificateId, versionId, snapshotId, input.expectedRowVersion()));
             catalog.syncByRegistrationCertificateId(certificateId);
         }
-        if (!replacements.isEmpty() || !sameAssignment(before, merged))
-            associations.bindCorrectedVersionMaterials(tenant, versionId, after.projectCodeIds().get(0));
+        if (projectId != null && (!replacements.isEmpty() || !sameAssignment(before, merged)))
+            associations.bindCorrectedVersionMaterials(tenant, versionId, projectId);
         return result;
     }
 
@@ -277,8 +278,7 @@ public class DccRegistrationCertificateCorrectionService {
             target.hiddenFdaFields().forEach(facts::remove);
             if (!target.is510k()) facts.remove("fdaFileReferences");
         } else if (!target.isFiling()) {
-            if (target.getCertificateStatus() == null || Set.of("VALID", "EXPIRED").contains(target.getCertificateStatus()))
-                facts.put("certificateStatus", target.isExpired(clock.businessDate()) ? "EXPIRED" : "VALID");
+            facts.put("certificateStatus", target.statusOn(clock.businessDate()));
             if ("CE".equals(target.getCertificateType()) && target.getCeCertificates() != null && !target.getCeCertificates().isEmpty()) {
                 target.setCertificateNo(target.getCeCertificates().get(target.getCeCertificates().size() - 1).getCertificateNo());
                 facts.put("certificateNo", target.getCertificateNo());

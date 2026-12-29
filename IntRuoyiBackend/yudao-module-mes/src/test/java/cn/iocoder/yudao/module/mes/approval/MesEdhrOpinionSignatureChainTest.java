@@ -56,7 +56,7 @@ class MesEdhrOpinionSignatureChainTest {
     private final AdminUserApi auth = mock(AdminUserApi.class);
     private final GxpAuditService audit = mock(GxpAuditService.class);
     private final MesBatchRecordSignatureSubjectAdapter adapter = new MesBatchRecordSignatureSubjectAdapter();
-    private final ElectronicSignatureServiceImpl kernel = new ElectronicSignatureServiceImpl();
+    private final ElectronicSignatureServiceImpl kernel = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
     private final ElectronicSignatureQueryServiceImpl queries = new ElectronicSignatureQueryServiceImpl();
     private final MesProBatchRecordExecutionSignatureService writer = new MesProBatchRecordExecutionSignatureService();
     private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedFacts;
@@ -90,7 +90,8 @@ class MesEdhrOpinionSignatureChainTest {
         ReflectionTestUtils.setField(kernel, "adminUserApi", auth);
         ReflectionTestUtils.setField(kernel, "signatureRecordMapper", signatureRows);
         configureActualCreationAudit();
-        ReflectionTestUtils.setField(kernel, "subjectAdapters", List.of(adapter));
+        ReflectionTestUtils.setField(kernel, "subjectAdapters", List.of(adapter,
+                new cn.iocoder.yudao.module.bpm.approval.service.signature.BpmApprovalSignatureSubjectAdapter()));
         ReflectionTestUtils.setField(queries, "signatureRecordMapper", signatureRows);
         when(signatureRows.insert(any(ElectronicSignatureRecordDO.class))).thenAnswer(call -> {
             stored = call.getArgument(0); stored.setId(88L); return 1;
@@ -154,7 +155,7 @@ class MesEdhrOpinionSignatureChainTest {
         outcomes = new MesEdhrApprovalOutcomeReader(tasks, transactions, mock(MesProEdhrReleaseDecisionMapper.class),
                 applications, actors, queries, new MesProductionReleaseSignoffService(queries), mock(MesEdhrExecutionFinalOutcomeReader.class));
     }
-    private void replaceWithLegacyPqcSignature() {
+    private void replaceWithOrdinaryPqcSignature() {
         String subject = stored.getSubjectId(); String reason = stored.getReason();
         stored = null; createdAudit = null;
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -177,8 +178,21 @@ class MesEdhrOpinionSignatureChainTest {
         when(authentication.lockAndRevalidate(any(),any())).thenAnswer(call -> call.getArgument(0));
         var tx = mock(org.springframework.transaction.PlatformTransactionManager.class);
         when(tx.getTransaction(any())).thenAnswer(call -> new org.springframework.transaction.support.SimpleTransactionStatus());
-        var executor = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor(
-                signatureRows,actualCreationAudit,List.of(authentication),Clock.fixed(AT.toInstant(ZoneOffset.UTC),ZoneOffset.UTC));
+        var executor = new ElectronicSignatureServiceImpl(Clock.fixed(AT.toInstant(ZoneOffset.UTC),ZoneOffset.UTC));
+        var images = mock(cn.iocoder.yudao.module.signature.api.SignatureImageProvider.class);
+        var image = JsonUtils.parseTree("""
+                {"state":"CAPTURED","snapshot":{"imageId":"71","versionNo":"3","fileId":"91","fileUrl":"signed.png",
+                "contentType":"image/png","fileSize":"50","imageStatus":"ACTIVE","verifiedStatus":"VALID","sha256":"%s"}}
+                """.formatted("a".repeat(64)));
+        when(images.capture(188L)).thenReturn(image);
+        when(images.captureLocked(188L)).thenReturn(image);
+        ReflectionTestUtils.setField(kernel, "signatureImages", images);
+        ReflectionTestUtils.setField(executor, "signatureImages", images);
+        ReflectionTestUtils.setField(executor, "subjectAdapters", List.of(adapter,
+                new cn.iocoder.yudao.module.bpm.approval.service.signature.BpmApprovalSignatureSubjectAdapter()));
+        ReflectionTestUtils.setField(executor, "signatureRecordMapper", signatureRows);
+        ReflectionTestUtils.setField(executor, "gxpAuditService", actualCreationAudit);
+        ReflectionTestUtils.setField(executor, "authenticationProviders", List.of(authentication));
         when(auth.getUser(188L)).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO()
                 .setId(188L).setNickname("真实意见操作者"));
         var authenticatedWriter = new MesPqcReleaseAuthenticatedSignatureService(executor,verifiedFacts,auth,authorization);
@@ -336,6 +350,7 @@ class MesEdhrOpinionSignatureChainTest {
         verify(assignment).assign("bpm-301", 177L);
         assertEquals("VALID", queries.verifyEvidence(88L).verificationStatus());
         assertSameOpinion(reader.readAuthorizedTask(task), opinion);
+        if (opinion == null) assertNull(reader.readAuthorizedTask(task).sourceRemark());
         assertEquals(opinion == null ? "SYSTEM" : "USER", JsonUtils.parseTree(stored.getCanonicalContentJson()).path("opinionSource").asText());
         var receiptVerifier = new MesEdhrFinalApprovalReceiptVerifier(queries, tasks);
         String originalTask = task.getBpmTaskId();
@@ -413,8 +428,8 @@ class MesEdhrOpinionSignatureChainTest {
                 + "\"reason\":" + JsonUtils.toJsonString(historicalReason) + ",\"reviewSourceId\":\"95\",\"reviewSourceName\":\"PQC生产放行\","
                 + "\"reviewSourceType\":\"PQC_RELEASE_APPLICATION\",\"signatureCellKey\":\"\",\"signatureChallengeHash\":\"\","
                 + "\"signatureColumnIndex\":\"\",\"signatureRowIndex\":\"\"}";
-        assertEquals(frozenV1Content, content);
-        assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(frozenV1Content), hash);
+        assertEquals(JsonUtils.parseTree(frozenV1Content), queries.getById(88L).businessContent());
+        assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(content), hash);
         assertEquals(17, new String(java.util.Base64.getUrlDecoder().decode(subject), java.nio.charset.StandardCharsets.UTF_8).split("\n", -1).length);
         assertEquals("VALID", queries.verifyEvidence(88L).verificationStatus());
         assertSameOpinion(outcomes.readAuthorizedTask(task), null);
@@ -471,7 +486,7 @@ class MesEdhrOpinionSignatureChainTest {
         assertEquals(stored.getCanonicalContentJson(), result.evidence().canonicalContentJson());
         var originalAudit = createdAudit;
         createdAudit = null;
-        assertEquals("MISMATCH", consumer.getTeam(188L, 180L, 88L).verification().verificationStatus());
+        assertEquals("INCOMPLETE", consumer.getTeam(188L, 180L, 88L).verification().verificationStatus());
         assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(summary, "attachPqcProductionRelease", detail, application, formalPqcPurpose()));
         createdAudit = originalAudit;
         String originalTime = stored.getTimeEvidenceId();
@@ -485,8 +500,8 @@ class MesEdhrOpinionSignatureChainTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"RENAMED", "DELETED", "DISABLED", "UNAVAILABLE"})
-    void actualSystemUserV1KernelAuditQueryAndPqcConsumersKeepFrozenIdentity(String directoryState) {
-        // Establish the actual PQC application/task/receipt first, then read a legal historical V1 kernel signature.
+    void actualSystemUserV2KernelAuditQueryAndPqcConsumersKeepFrozenIdentity(String directoryState) {
+        // Establish the actual PQC application/task/receipt first, then bind the 17-part business subject to V2 evidence.
         signPqc("历史原文");
         String subject = MesBatchRecordSignatureSubjectAdapter.subjectWithoutOpinionSource(stored.getSubjectId());
         stored = null; createdAudit = null;
@@ -582,7 +597,7 @@ class MesEdhrOpinionSignatureChainTest {
     @ValueSource(strings = {"VALID", "ORDINARY", "AUDIT_MISSING", "TIME_MISSING", "SIGNED_AT_MISSING", "HASH_MISSING", "HASH_MISMATCH", "AUDIT_MISMATCH"})
     void realInitialDetailsAndBothEvidenceEntriesExposeVerificationWithoutAuthorizingFormalConsumption(String state) {
         signPqc("历史意见");
-        if (state.equals("ORDINARY")) replaceWithLegacyPqcSignature();
+        if (state.equals("ORDINARY")) replaceWithOrdinaryPqcSignature();
         if (!state.equals("ORDINARY")) {
             String subject = MesBatchRecordSignatureSubjectAdapter.subjectWithoutOpinionSource(stored.getSubjectId());
             stored = null; createdAudit = null;
@@ -610,9 +625,9 @@ class MesEdhrOpinionSignatureChainTest {
             assertEquals(88L, projection.getSignatureId());
             assertEquals(verified.verificationStatus(), projection.getVerification().verificationStatus());
             assertEquals(stored.getSignedAt(), projection.getSignedAt());
-            String nameState = state.equals("ORDINARY") ? "NOT_RECORDED" : state.equals("VALID") ? "VERIFIED_SNAPSHOT" : "UNVERIFIED_SNAPSHOT";
+            String nameState = verified.verificationStatus().equals("VALID") ? "VERIFIED_SNAPSHOT" : "UNVERIFIED_SNAPSHOT";
             assertEquals(nameState, projection.getSignerNameStatus());
-            assertEquals(state.equals("ORDINARY") ? "未记录" : state.equals("VALID") ? "签时原名" : "签时姓名未核验", projection.getSignerName());
+            assertEquals(state.equals("ORDINARY") ? "真实意见操作者" : state.equals("VALID") ? "签时原名" : "签时姓名未核验", projection.getSignerName());
             var projected = cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.MesProcessPoolTeamLeaderController
                     .toActiveOrderDetailRespVO(detail).getPqcProductionRelease().getSignature();
             assertEquals(projection.getVerification(), projected.getVerification());
@@ -763,7 +778,7 @@ class MesEdhrOpinionSignatureChainTest {
         createdAudit = null;
         var missing = queries.verifyEvidence(88L);
         assertEquals("CONSISTENT", missing.digestStatus());
-        assertEquals("MISMATCH", missing.verificationStatus());
+        assertEquals("INCOMPLETE", missing.verificationStatus());
         assertEquals("MISSING", missing.auditBindingStatus());
         assertThrows(RuntimeException.class, () -> outcomes.readAuthorizedTask(task));
         createdAudit = original;
@@ -801,24 +816,30 @@ class MesEdhrOpinionSignatureChainTest {
         createdAudit = null;
         var evidence = queries.getById(88L);
         var diagnostic = queries.verifyEvidence(88L);
-        assertEquals("MISMATCH", MesActiveOrderSignatureEvidenceService
+        assertEquals("INCOMPLETE", MesActiveOrderSignatureEvidenceService
                 .pqcReadProjection(evidence, diagnostic).getVerification().verificationStatus());
         assertThrows(RuntimeException.class, () -> verifiedFacts.requireVerifiedFact(88L));
     }
     @Test void actualBpmSignatureReadsThroughReleasedOwnerGraphWithoutMesProtocolConversion() {
         // Real signature kernel, creation audit and typed verifier; owner storage ports are bounded doubles.
-        var bpmAdapter = new cn.iocoder.yudao.module.bpm.approval.service.signature.BpmApprovalSignatureSubjectAdapter();
-        ReflectionTestUtils.setField(kernel, "subjectAdapters", List.of(bpmAdapter));
-        String subject = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-                String.join("\n", "EDHR", "EDHR_WORK_TASK", "177", "177", "", "a".repeat(64))
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String subject = "EDHR_RELEASE:91";
         String version = cn.hutool.crypto.digest.DigestUtil.sha256Hex(subject);
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
             security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(signedIn);
-            kernel.sign(new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand(
-                    "BPM", "APPROVE", "BPM_APPROVAL_TASK", subject, version, "test-credential",
-                    "上市意见", "market-chain", null, null));
+            actualCreationAudit.acquireLedgerLock();
+            var command = new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand(
+                    "BPM", "APPROVE", "BPM_APPROVAL_TASK", subject, version, null,
+                    "上市意见", "AC:market-chain:CENTER", null, null);
+            var snapshot = new cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectSnapshot(
+                    "BPM_APPROVAL_TASK", subject, version, "{\"releaseId\":\"91\"}", null, null, null, null, "177", "RELEASE_APPROVE", 1);
+            var definition = new cn.iocoder.yudao.module.signature.api.dto.SignatureActionDefinition(
+                    "BPM", "APPROVE", "BPM_APPROVAL_TASK", "APPROVE", "审批确认", "approval-content-v1");
+            var signer = new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(
+                    1L,"SYSTEM_USER",188L,188L,"00000000-0000-0000-0000-000000000001",1L,"request");
+            kernel.executeAuthenticated(new cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest(
+                    command, snapshot, definition, JsonUtils.parseTree("{}"), "上市签署人",
+                    JsonUtils.parseTree("{\"state\":\"NOT_REQUIRED\",\"snapshot\":null}")), signer);
         }
         assertEquals("VALID", verifiedFacts.requireVerifiedFact(88L).verification().verificationStatus());
         when(signatureRows.selectList(any())).thenAnswer(call -> List.of(stored));
@@ -841,6 +862,24 @@ class MesEdhrOpinionSignatureChainTest {
         var reader = new MesActiveOrderSignatureEvidenceService(null, null, batchDetail, queries,
                 null, null, null, null, null, applications, transactions, tasks, batches, new MesProductionReleaseSignoffService(queries));
         ReflectionTestUtils.setField(reader, "verifiedSignatureFacts", verifiedFacts);
+        var receipts = mock(cn.iocoder.yudao.module.bpm.approval.content.ApprovalCenterReceiptService.class);
+        var receipt = new cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO();
+        receipt.setTenantId(1L);
+        receipt.setActorId(188L);
+        receipt.setCenterSignatureId(88L);
+        receipt.setCenterEvidenceHash(stored.getEvidenceHash());
+        receipt.setSubjectVersion(version);
+        receipt.setActionCode("APPROVE");
+        receipt.setResultCode("APPROVE");
+        receipt.setResultingStatus("RELEASED");
+        receipt.setReason("上市意见");
+        receipt.setIdentityJson("""
+                {"ownerCode":"EDHR","sourceTaskType":"EDHR_WORK_TASK","sourceTaskId":"177",
+                "domainSubjectType":"EDHR_RELEASE","domainSubjectId":"91"}
+                """);
+        receipt.setDomainLinksJson("{\"releaseId\":\"91\"}");
+        when(receipts.findVerified(188L, "market-chain")).thenReturn(receipt);
+        ReflectionTestUtils.setField(reader, "centerReceipts", receipts);
         assertEquals("BPM", reader.getBatch(92L, null, 88L).evidence().moduleCode());
         assertEquals("VALID", reader.getBatch(92L, null, 88L).verification().verificationStatus());
         transaction.setApprovedBy(189L);

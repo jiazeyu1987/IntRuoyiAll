@@ -4,13 +4,12 @@ import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolic
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.BpmApprovalSignatureSubjectAdapter;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCodes;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import com.alibaba.fastjson.JSON;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import java.util.Objects;
@@ -60,11 +59,10 @@ public class MesProductionReleaseSignoffService {
                     || !Objects.equals(DigestUtil.sha256Hex(subjectId), signature.subjectVersion())) {
                 continue;
             }
-            String[] subject = new String(Base64.getUrlDecoder().decode(subjectId), StandardCharsets.UTF_8).split("\n", -1);
-            if (subject.length != 6 || !"EDHR".equals(subject[0]) || !"EDHR_WORK_TASK".equals(subject[1])
-                    || !String.valueOf(taskId).equals(subject[2]) || !String.valueOf(taskId).equals(subject[3])
-                    || !subject[4].isEmpty() || !subject[5].matches("[0-9a-f]{64}")
-                    || !Objects.equals(subject[5], content.getString("signatureImagePayloadHash"))) continue;
+            if (!BpmApprovalSignatureSubjectAdapter.matchesStandaloneTask(subjectId, "EDHR", "EDHR_WORK_TASK",
+                    taskId.toString(), taskId.toString(), content.getString("signatureImagePayloadHash"))) {
+                continue;
+            }
             String expectedOpinion = StrUtil.trim(opinion);
             if (StrUtil.isNotBlank(expectedOpinion)
                     && !Objects.equals(StrUtil.trim(signature.reason()), expectedOpinion)) {

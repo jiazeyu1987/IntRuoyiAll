@@ -6,7 +6,7 @@ import {
 import type { UserTableColumnState } from '@/hooks/web/useUserTableColumns'
 import { mergedKey, listScope, defaultKeys, fieldLabel, selectedTypes } from './listModel'
 const widths: Record<string, number> = {
-  certificateType: 115, status: 132, productName: 246, displayNumber: 215, catalogProductCode: 140,
+  certificateType: 115, certificateStatus: 132, productName: 246, displayNumber: 215, catalogProductCode: 140,
   projectCode: 145, classification: 132, effectiveDate: 128, expiryDate: 128, actions: 88
 }
 export const useCurrentListColumns = (applied: any, withDirectory = true) => {
@@ -32,7 +32,7 @@ export const useCurrentListColumns = (applied: any, withDirectory = true) => {
       label: key === 'actions' ? '操作' : fieldLabel(key, types.value, scope.value),
       visible: base.includes(key) || key === 'actions',
       minWidth: widths[key] ?? 156,
-      sortable: key === 'actions' ? false : 'custom',
+      sortable: key === 'actions' || key === 'certificateStatus' ? false : 'custom',
       ...(key === 'actions' ? { width: widths.actions, hideable: false, movable: false, business: false } : {})
     })) as UserTableColumnState[]
   }

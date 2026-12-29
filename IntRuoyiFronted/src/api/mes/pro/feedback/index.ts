@@ -1,5 +1,6 @@
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import type { OwnReturnDetail } from '../processpool/frontlineReturnCorrection'
 import { restoreReturnedPqcProcesses } from './pqcReturnedSubmission'
 import type { DeviceParameterValueType } from '@/api/mes/pro/processpool/teamLeader'
@@ -15,7 +16,6 @@ import type {
   EdhrBatchRequiredPolicy,
   EdhrRecordCategory,
   EdhrRouteId,
-  EdhrSignatureTimeReqVO,
   EdhrValidationProfile
 } from '../edhr/batchExecution'
 
@@ -305,6 +305,8 @@ export interface FrontlinePqcTaskSummaryVO {
 }
 
 export interface FrontlinePqcProcessVO {
+  productionDays?: { date: string; quantity: number; evidence: string }[]
+  productionProblem?: string
   batchRangeName?: string
   routeId: number
   routeCode?: string
@@ -338,6 +340,7 @@ export interface FrontlinePqcReviewHistoryVO {
   reviewerName?: string
   reviewSignatureName: string
   reviewSignedAt: string | number
+  reviewBusinessOccurredAt?: string | number | null
   reviewRound: number
   revisionId?: number
 }
@@ -357,6 +360,7 @@ export interface PqcDailyInspectionRequest {
 export interface FrontlinePqcTaskOptionVO {
   dailyProductionQuantity?: number | null
   productionTimeWarning?: boolean
+  productionNotice?: string
   inspectionGroupNo: number
   pqcTaskId: number
   routeProcessId?: number | null
@@ -374,6 +378,8 @@ export interface FrontlinePqcTaskOptionVO {
   currentReviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED'
   returnedSubmission?: OwnReturnDetail
   inspectionTotal?: number
+  reportedDailyQuantity?: number
+  productionEvidence?: string
   quantitySourceEventId?: number
   submittedDate?: string
   submittedByName?: string
@@ -545,6 +551,8 @@ export interface FrontlinePqcItemResultSubmitReqVO {
 
 export interface FrontlinePqcInspectionSubmitReqVO {
   inspectionTotal?: number
+  reportedDailyQuantity?: number
+  productionEvidence?: string
   quantitySourceEventId?: number
   activeOrderId: number
   pqcTaskId: number
@@ -637,6 +645,8 @@ export interface FrontlineRuntimeDefectReasonVO {
 }
 
 export interface FrontlineRuntimeMaterialVO {
+  unitName?: string
+  balanceClass?: string
   materialId: number
   materialCode: string
   materialName: string
@@ -1217,21 +1227,19 @@ export interface ProFeedbackEdhrSaveDraftReqVO {
   remark?: string
 }
 
-export interface ProFeedbackEdhrSubmitReqVO {
+export interface ProFeedbackEdhrSubmitReqVO extends SignatureFields {
   id: number
   workTaskId: EdhrRouteId
   password: string
   comment?: string
-  signatureTime?: EdhrSignatureTimeReqVO
   reviewAssigneeSelections?: ProFeedbackEdhrReviewAssigneeSelectionVO[]
 }
 
-export interface ProFeedbackEdhrFormReviewSignReqVO {
+export interface ProFeedbackEdhrFormReviewSignReqVO extends SignatureFields {
   executionId: number
   workTaskId: EdhrRouteId
   password: string
   comment?: string
-  signatureTime?: EdhrSignatureTimeReqVO
 }
 
 export interface ProFeedbackEdhrFormReviewSignRespVO {
@@ -1251,17 +1259,17 @@ export const PRO_FEEDBACK_IMPORT_DIRECT_WORK_REPORT_XLSX_URL =
 export const PRO_FEEDBACK_SIMULATE_THIRD_PARTY_XLSX_URL =
   '/mes/pro/feedback/simulate-import-third-party-xlsx'
 
-// MES 鐢熶骇鎶ュ伐 API
+// MES 生产报工 API
 export const ProFeedbackApi = {
-  // 鏌ヨ鐢熶骇鎶ュ伐鍒嗛〉
+  // 分页查询生产报工
   getFeedbackPage: async (params: any) => {
     return await request.get({ url: `/mes/pro/feedback/page`, params })
   },
-  // 鏌ヨ鐢熶骇鎶ュ伐璇︽儏
+  // 查询生产报工详情
   getFeedback: async (id: number) => {
     return await request.get({ url: `/mes/pro/feedback/get?id=` + id })
   },
-  // 鏂板鐢熶骇鎶ュ伐
+  // 新增生产报工
   createFeedback: async (data: ProFeedbackVO) => {
     return await request.post({ url: `/mes/pro/feedback/create`, data })
   },
@@ -1272,7 +1280,7 @@ export const ProFeedbackApi = {
     request.post<ProFrontlineFeedbackSubmitRespVO | null>({
       url: '/mes/pro/feedback/frontline/submit-receipt', data, ignoreErrorMessage: true, isRequestContextCurrent
     }),
-  frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+  frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { signatureFields?: SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<ProFrontlineFeedbackSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/submit`,
       // Allow the formal transaction and its acknowledgement to finish; never auto-retry.
@@ -1284,27 +1292,27 @@ export const ProFeedbackApi = {
       isSuccessReceiptContextCurrent: options?.isSuccessReceiptContextCurrent
     })
   },
-  // 淇敼鐢熶骇鎶ュ伐
+  // 修改生产报工
   updateFeedback: async (data: ProFeedbackVO) => {
     return await request.put({ url: `/mes/pro/feedback/update`, data })
   },
-  // 鍒犻櫎鐢熶骇鎶ュ伐
+  // 删除生产报工
   deleteFeedback: async (id: number) => {
     return await request.delete({ url: `/mes/pro/feedback/delete?id=` + id })
   },
-  // 瀵煎嚭鐢熶骇鎶ュ伐 Excel
+  // 导出生产报工 Excel
   exportFeedback: async (params: any) => {
     return await request.download({ url: `/mes/pro/feedback/export-excel`, params })
   },
-  // 鎻愪氦鎶ュ伐
+  // 提交报工
   submitFeedback: async (id: number) => {
     return await request.put({ url: `/mes/pro/feedback/submit?id=` + id })
   },
-  // 椹冲洖鎶ュ伐
+  // 驳回报工
   rejectFeedback: async (id: number) => {
     return await request.put({ url: `/mes/pro/feedback/reject?id=` + id })
   },
-  // 瀹℃壒鎶ュ伐锛堣繑鍥炲鎵瑰悗鐨勭姸鎬侊級
+  // 审批报工并返回审批后的状态
   approveFeedback: async (id: number) => {
     return await request.put({ url: `/mes/pro/feedback/approve?id=` + id })
   },
@@ -1348,6 +1356,7 @@ export const ProFeedbackApi = {
     return await request.put({
       url: `/mes/pro/batch-record-execution/submit`,
       data,
+      ignoreErrorMessage: true, // 执行页统一展示本次提交结果。
       headers: { 'Content-Type': 'application/json' }
     })
   },
@@ -1431,8 +1440,12 @@ export const ProFeedbackApi = {
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/restore', data, ignoreErrorMessage: true }),
   correctFrontlinePqcPatrolRound: async (data: {
     sourceTaskId: number; targetTaskId: number; expectedSubmittedEventId: number;
-    expectedContentHash: string
-  }) => request.post<number>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/correct', data, ignoreErrorMessage: true }),
+    expectedContentHash: string; signaturePassword: string
+  }, signatureFields: SignatureFields) =>
+    request.post<number>({
+      url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/correct',
+      data, signatureFields, ignoreErrorMessage: true
+    }),
   // 获取 PQC 活跃订单对应 QA 规程工序
   getPqcProcesses: async (activeOrderId: number, actualEmployeeId?: number) => {
     const processes = await request.get<FrontlinePqcProcessResponseVO[]>({
@@ -1497,7 +1510,7 @@ export const ProFeedbackApi = {
     })
   },
   // PQC 检验提交到工序池
-  submitFrontlinePqcInspection: async (data: FrontlinePqcInspectionSubmitReqVO, options?: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+  submitFrontlinePqcInspection: async (data: FrontlinePqcInspectionSubmitReqVO, options?: { signatureFields?: SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<FrontlinePqcInspectionSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/device-account/pqc/submit`,
       signatureFields: options?.signatureFields,
@@ -1510,7 +1523,7 @@ export const ProFeedbackApi = {
   },
   submitFrontlinePqcProcess: async (
     data: FrontlinePqcInspectionSubmitReqVO[],
-    options: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
+    options: { signatureFields?: SignatureFields; isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
   ) => request.post<FrontlinePqcInspectionSubmitRespVO[]>({
     url: '/mes/pro/feedback/frontline/device-account/pqc/submit-process',
     timeout: 180000,
@@ -1528,7 +1541,7 @@ export const ProFeedbackApi = {
       isSuccessReceiptContextCurrent: options?.isSuccessReceiptContextCurrent
     })
   },
-  // 瀵煎叆绗笁鏂圭敓浜ф姤宸?Excel
+  // 导入第三方生产报工 Excel
   importThirdPartyXlsx: async (data: FormData) => {
     const result = await request.upload<{ data: ThirdPartyFeedbackImportResultVO }>({
       url: PRO_FEEDBACK_IMPORT_THIRD_PARTY_XLSX_URL,

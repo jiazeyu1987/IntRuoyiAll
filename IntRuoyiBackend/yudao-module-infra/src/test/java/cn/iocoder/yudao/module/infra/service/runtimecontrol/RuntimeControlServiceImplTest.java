@@ -17,6 +17,8 @@ import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.SpugTestReleaseStore;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.ReleaseWorkflowLease;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,10 +87,35 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void pollingOperationsMustNotPreventAtomicTerminalStatusWrites() throws Exception {
+        var store = new RuntimeControlOperationStore(properties);
+        var row = new RuntimeControlOperationRespVO();
+        row.setOperationId("op-poll-0123456789");
+        row.setRequestedAt(LocalDateTime.now());
+        row.setStatus("running");
+        store.save(row);
+        var done = new AtomicBoolean();
+        var reader = java.util.concurrent.CompletableFuture.runAsync(() -> {
+            while (!done.get()) {
+                assertEquals(1, store.listLatest(1).size());
+                assertNotNull(store.findById(row.getOperationId()));
+            }
+        });
+        try {
+            for (int i = 0; i < 50; i++) store.updateStatus(row.getOperationId(), "running", "step" + i);
+            store.updateStatus(row.getOperationId(), "succeeded", "done");
+        } finally {
+            done.set(true);
+            reader.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertEquals("succeeded", store.findById(row.getOperationId()).getStatus());
+    }
+
+    @Test
     void defaultRuntimeControlPropertiesShouldSeparateReleaseAndBackupNasRoots() {
         RuntimeControlProperties defaults = new RuntimeControlProperties();
-        assertEquals("E:/Int/CacheData/IntRuoyi/runtime-control", defaults.getStateDir());
-        assertEquals("E:/Int/CacheData/IntRuoyi/runtime", defaults.getStorageGuard().getLogDir());
+        assertEquals(".runtime/runtime-control", defaults.getStateDir());
+        assertEquals(".runtime/runtime/logs", defaults.getStorageGuard().getLogDir());
         assertEquals("172.30.30.58", defaults.getEnvironments().get("test").getHost());
         assertEquals("172.30.30.57", defaults.getEnvironments().get("prod").getHost());
         assertEquals("172.30.30.59", defaults.getEnvironments().get("backup").getHost());
@@ -665,6 +692,39 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         assertFalse(result.getArguments().contains("-ProdServerHost"));
         verify(commandExecutor, never()).executeOperation(any(), any());
         verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
+    }
+
+    @Test
+    void directPublishActionIsBlockedWhileSpugIntentIsActive() {
+        new SpugTestReleaseStore(properties).create("operator", "one click release", "approved-source",
+                "b".repeat(40), "SpugRuntimeControl/v1");
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+
+        ReleaseWorkflowLease lease = new ReleaseWorkflowLease(properties);
+        try (ReleaseWorkflowLease.Handle dispatch = lease.tryAcquire("release-dispatch", "spug", java.time.Duration.ofMinutes(30))
+                .orElseThrow();
+             ReleaseWorkflowLease.Handle build = lease.tryAcquire("build", "spug", java.time.Duration.ofMinutes(30))
+                     .orElseThrow();
+             ReleaseWorkflowLease.Handle test = lease.tryAcquire("test", "spug", java.time.Duration.ofMinutes(30))
+                     .orElseThrow()) {
+            assertThrows(IllegalStateException.class, () -> runtimeControlService.executeAction(reqVO, "1001"));
+        }
+        verify(commandExecutor, never()).executeOperation(any(), any());
+        assertTrue(runtimeControlService.getOperations().isEmpty());
+    }
+
+    @Test
+    void directPublishActionCannotRaceLegacyTestWorkflowLease() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        ReleaseWorkflowLease lease = new ReleaseWorkflowLease(properties);
+        try (ReleaseWorkflowLease.Handle legacy = lease.tryAcquire("test", "legacy-workflow",
+                java.time.Duration.ofMinutes(30)).orElseThrow()) {
+            assertThrows(IllegalStateException.class, () -> runtimeControlService.executeAction(reqVO, "1001"));
+        }
+        verify(commandExecutor, never()).executeOperation(any(), any());
+        assertTrue(runtimeControlService.getOperations().isEmpty());
     }
 
     @Test

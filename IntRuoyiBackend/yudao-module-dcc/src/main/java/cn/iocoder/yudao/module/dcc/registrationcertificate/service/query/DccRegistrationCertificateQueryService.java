@@ -7,7 +7,7 @@ public interface DccRegistrationCertificateQueryService {
 
     // The registration directory requires an actual role, even for administrators with wildcard permissions.
     String DIRECTORY_READ = "@ss.hasPermission('dcc:registration-certificate:query-current')"
-            + " and @ss.hasAnyRoles('dcc_registration_certificate_approver', 'dcc_project_code_admin')";
+            + " and @ss.hasAnyRoles('dcc_registration_certificate_approver', 'dcc_project_code_admin', 'tenant_admin', 'super_admin')";
 
     class ExportLimitExceeded extends RuntimeException {
         public ExportLimitExceeded() { super("超出同步导出上限，请缩小导出范围"); }

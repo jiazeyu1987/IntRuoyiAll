@@ -24,7 +24,7 @@ import cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
 import cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
-import cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi;
 import cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner;
@@ -72,7 +72,7 @@ class MesMarketReleaseRehearsalTest {
     @Mock AdminUserApi users;
     @Mock DccElectronicSignatureAuthorizationService authorization;
     @Mock ElectronicSignatureRecordMapper signatures;
-    @Mock ElectronicSignatureTransactionExecutor writer;
+    @Mock ElectronicSignatureService writer;
     @Mock ElectronicSignatureVerifiedFactService verifier;
     @Mock PlatformTransactionManager transactions;
     @InjectMocks MesReleaseRehearsalService service;
@@ -355,6 +355,6 @@ class MesMarketReleaseRehearsalTest {
     }
 
     private ElectronicSignatureResult receipt(Long id) {
-        return new ElectronicSignatureResult(id, "VALID", null, null, "1", null, null, null, null);
+        return new ElectronicSignatureResult(id, "VALID", null, null, null, "1", null, null, null, null);
     }
 }

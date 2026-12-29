@@ -39,6 +39,14 @@ public interface ErpKingdeeSyncRunMapper extends BaseMapperX<ErpKingdeeSyncRunDO
                 .setSql("failed_count = failed_count + {0}", failed));
     }
 
+    default ErpKingdeeSyncRunDO selectLatestAuto(String syncType) {
+        return selectOne(new LambdaQueryWrapperX<ErpKingdeeSyncRunDO>()
+                .eq(ErpKingdeeSyncRunDO::getSyncType, syncType)
+                .eq(ErpKingdeeSyncRunDO::getTriggerType, "AUTO")
+                .isNull(ErpKingdeeSyncRunDO::getTargetCode)
+                .orderByDesc(ErpKingdeeSyncRunDO::getId).last("LIMIT 1"));
+    }
+
     default ErpKingdeeSyncRunDO selectRunningBySyncType(String syncType) {
         return selectOne(new LambdaQueryWrapperX<ErpKingdeeSyncRunDO>()
                 .eq(ErpKingdeeSyncRunDO::getSyncType, syncType)

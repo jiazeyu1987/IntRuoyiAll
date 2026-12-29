@@ -56,9 +56,10 @@ public final class DccSignatureListFilterFields {
         String action="CASE action_type WHEN 'ASSIGN' THEN 'ASSIGNED' WHEN 'APPROVE' THEN 'APPROVED' WHEN 'REJECT' THEN 'REJECTED' WHEN 'RETURN' THEN 'RETURNED' WHEN 'TRANSFER' THEN 'TRANSFERRED' WHEN 'ADD_SIGN' THEN 'SIGN_ADDED' ELSE action_type END";
         String actionLabel=label(action,ACTIONS,"CONCAT('未识别签名动作（',"+action+",'）')");
         String summary="CONCAT("+label("meaning_code",MEANINGS,"meaning_code")+",' ',"+actionLabel+",' ',"
-            +snapshot("COALESCE(NULLIF(signature_purpose,''),meaning_code)")+",' ',COALESCE(DATE_FORMAT(signed_at,'%Y-%m-%d %H:%i:%s'),'-'))";
+            +snapshot("signature_purpose")+",' 签名时间（北京时间） ',COALESCE(DATE_FORMAT(signed_at,'%Y-%m-%d %H:%i:%s'),'未记录'),"
+            +"COALESCE(DATE_FORMAT(business_occurred_at,' 实际完成时间（北京时间） %Y-%m-%d %H:%i:%s'),''))";
         return Map.ofEntries(
-            Map.entry("fileName",text(file("file_name"))), Map.entry("fileNumber",text(file("file_number"))),
+            Map.entry("fileName",text(file("file_name"))), Map.entry("fileNumber",text("file_number_snapshot")),
             Map.entry("revisionId",text("revision_id")),Map.entry("versionNo",text("version_no")),
             Map.entry("controlledFileStatus",text(fileStatus)),Map.entry("signerUserId",number("actor_id")),
             Map.entry("actorDeptPost",text("CONCAT("+snapshot("actor_dept_name_snapshot")+",' ',"+snapshot("actor_post_names_snapshot")+")")),
@@ -68,7 +69,7 @@ public final class DccSignatureListFilterFields {
             Map.entry("taskActionResult",text(action)),Map.entry("meaningCode",text("meaning_code")));
     }
     private static String file(String column) {
-        return "(SELECT f."+column+" FROM dcc_controlled_file f WHERE f.id=dcc_controlled_file_signature.controlled_file_id AND f.deleted=0)";
+        return "(SELECT f."+column+" FROM dcc_controlled_file f WHERE f.id=dcc_file_signature_fact.controlled_file_id AND f.deleted=0)";
     }
     private static String snapshot(String expression) {
         return "COALESCE(NULLIF(TRIM("+expression+"),''),'旧版证据未记录')";

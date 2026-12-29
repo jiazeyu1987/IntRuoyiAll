@@ -20,5 +20,14 @@ context.open({ role: 'PRODUCTION_SUBMIT' })
 assert.deepEqual(opened, [])
 context.open({ signatureId: 17 })
 assert.deepEqual(opened, [17])
-assert.match(source, /:disabled="!signature\.signatureId"/)
-console.log('PASS: 7 display/navigation/disabled contracts; real formatter and navigation functions executed')
+const buttons = source.match(/<button\b[^>]*>/g)
+for (const position of ['original-submitter', 'original-reviewer', 'inspection-record-inspector', 'inspection-record-reviewer']) {
+  const attribute = 'data-active-order-pqc-' + position + '-signature'
+  const matches = buttons.filter(button => button.includes(attribute))
+  assert.ok(matches.length > 0, attribute)
+  for (const button of matches) {
+    assert.match(button, /:disabled="!signature\.signatureId"/, attribute)
+    assert.match(button, /@click="openActiveOrderSignatureRecord\(signature\)"/, attribute)
+  }
+}
+console.log('PASS: simulated display and navigation, formal evidence links, all PQC submission and review buttons')

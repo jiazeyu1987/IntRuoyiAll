@@ -54,20 +54,25 @@ class DccWorkflowRelationStageIntegrationTest extends DccRelationStageSnapshotSe
         var users=mock(AdminUserApi.class);when(users.getUser(8L)).thenReturn(new AdminUserRespDTO().setId(8L).setTenantId(1L)
                 .setStatus(0).setDeptId(5L).setNickname("本部门实际会签人").setPostIds(Set.of(10L)));
         var signatures=mock(DccSignatureVerificationService.class);
-        when(signatures.verifyPasswordAndCreateWorkflowSignature(eq(7L),eq(100L),eq("t1"),eq("round-1"),eq("MATRIX_REVIEW"),eq("ASSIGN"),anyString(),anyString()))
+        when(signatures.signAssignment(eq(7L),eq(100L),eq("t1"),eq("round-1"),anyString(),anyString(),any()))
                 .thenAnswer(call->{
-                    String reason=call.getArgument(7);
-                    assertTrue(reason.contains("dccRelationPayloadHash="));
-                    jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(99,100,'t1','round-1',7,?,'VALID','evidence-99','ASSIGN',?,0)",signedAt,reason);
+                    DccSignoffAssignmentFacts facts=call.getArgument(6);
+                    assertEquals(64, facts.relationPayloadHash().length());
+                    jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(99,100,'t1','round-1',7,?,'VALID','evidence-99','ASSIGN',?,0)",signedAt,facts.relationPayloadHash());
                     return DccUnifiedSignatureResult.builder().signatureId(99L).signedAt(signedAt).evidenceHash("evidence-99").evidenceStatus("VALID").build();
                 });
         var signatureMapper=mock(DccControlledFileSignatureMapper.class);
-        when(signatureMapper.selectActionSignature(100L,"t1",7L,"ASSIGN")).thenReturn(DccControlledFileSignatureDO.builder()
+        when(signatureMapper.selectActionSignature(100L,"t1",7L,"ASSIGN")).thenAnswer(ignore -> DccControlledFileSignatureDO.builder()
+                .assignmentPayloadHash(row.getAssignmentPayloadHash())
                 .id(99L).processInstanceId("round-1").signedAt(signedAt).evidenceHash("evidence-99").evidenceStatus("VALID").build());
         var tasks=mock(TaskService.class);doAnswer(call->{jdbc.update("INSERT INTO w05_bpm_fact VALUES(1)");
             if(lateFailure)throw new IllegalStateException("actual BPM port rejected after signed stage freeze");return null;
         }).when(tasks).setAssignee("t1","8");
         var result=new DccWorkflowSignoffAssignmentService();
+        var departments = mock(cn.iocoder.yudao.module.system.api.dept.DeptApi.class);
+        when(departments.getChildDeptList(5L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO()
+                .setId(6L).setParentId(5L).setLeaderUserId(8L).setStatus(0)));
+        ReflectionTestUtils.setField(result, "deptApi", departments);
         var fields=Map.<String,Object>ofEntries(Map.entry("fileMapper",fileMapper),Map.entry("masterMapper",masters),Map.entry("snapshotMapper",snapshots),
                 Map.entry("bpmTaskService",bpm),Map.entry("definitions",definitions),Map.entry("taskService",tasks),Map.entry("adminUserApi",users),
                 Map.entry("readinessService",mock(DccControlledFileRouteReadinessService.class)),Map.entry("signatureService",signatures),

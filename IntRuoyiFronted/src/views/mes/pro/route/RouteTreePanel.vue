@@ -325,7 +325,11 @@ const changeRouteStatus = async (): Promise<boolean> => {
   // 由保存成功后的真实状态驱动开关，阻止组件自行提前切换。
   return false
 }
-const productsChanged = async () => { await load(); emit('changed') }
+const productsChanged = async () => {
+  // 切到列表会卸载工艺树，先通知父页，避免树加载结束时变更事件已经无法送达。
+  emit('changed')
+  await load()
+}
 const findPublishableDraft = async (node: RouteTreeNode) => {
   if (node.id == null || node.pendingStatus !== 'DRAFT' ||
     !hasPermission(['mes:pro-route:version-submit']) || !hasPermission(['mes:pro-route:version-query'])) return

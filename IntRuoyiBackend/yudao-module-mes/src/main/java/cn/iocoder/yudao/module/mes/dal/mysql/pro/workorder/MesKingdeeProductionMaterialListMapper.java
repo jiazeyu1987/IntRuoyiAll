@@ -21,33 +21,53 @@ import java.util.List;
 @Mapper
 public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesKingdeeProductionMaterialListDO> {
 
-    // Keep the display and column-filter expressions identical. Evaluate the
-    // summary outside the grouped derived table so pagination can defer it.
-    String PRODUCTION_ORDER_SUMMARY_SQL = """
-            (SELECT JSON_UNQUOTE(CONCAT(CHAR(34), REPLACE(
-                SUBSTRING(CAST(mja.parts AS CHAR), 3, CHAR_LENGTH(CAST(mja.parts AS CHAR))-4),
-                CONCAT(CHAR(34), ', ', CHAR(34)), '、'), CHAR(34)))
-             FROM (SELECT (SELECT JSON_ARRAYAGG(i.production_order_no)
-                OVER (ORDER BY i.production_order_no ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
-                FROM mes_kingdee_production_material_list i
-                WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id
-                  AND i.deleted=0 AND i.production_order_no IS NOT NULL AND i.production_order_no != ''
-                  AND NOT EXISTS (SELECT 1 FROM mes_kingdee_production_material_list earlier
-                    WHERE earlier.source_bill_no=i.source_bill_no AND earlier.tenant_id=i.tenant_id
-                      AND earlier.deleted=0 AND earlier.id < i.id AND earlier.production_order_no=i.production_order_no)
-                LIMIT 1) parts) mja)
-            """;
+    // Display and filtering read the same once-per-bill summary. Do not inline
+    // a correlated aggregation here: contains/eq would repeat it for every bill.
+    String PRODUCTION_ORDER_SUMMARY_SQL = "order_summaries.production_order_summary";
+    com.fasterxml.jackson.databind.ObjectMapper GROUP_FILTER_JSON = new com.fasterxml.jackson.databind.ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     int refreshWorkOrderLinks(@Param("tenantId") Long tenantId);
 
     IPage<MesKingdeeProductionMaterialListGroupRespVO> selectGroupPage(
             IPage<MesKingdeeProductionMaterialListGroupRespVO> page,
             @Param("reqVO") MesKingdeeProductionMaterialListPageReqVO reqVO,
-            @Param("ew") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> filters);
+            @Param("ew") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> filters,
+            @Param("billFilters") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> billFilters);
+
+    Long selectGroupCount(@Param("reqVO") MesKingdeeProductionMaterialListPageReqVO reqVO,
+            @Param("ew") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> filters,
+            @Param("billFilters") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> billFilters);
+
+    class GroupPageRow extends MesKingdeeProductionMaterialListGroupRespVO {
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private long matchedBillCount;
+
+        public long getMatchedBillCount() { return matchedBillCount; }
+        public void setMatchedBillCount(long matchedBillCount) { this.matchedBillCount = matchedBillCount; }
+    }
+
+    class OrderBillFilters extends com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> {
+        private final List<String> orderFragments = new java.util.ArrayList<>();
+
+        public List<String> getOrderFragments() {
+            return orderFragments;
+        }
+    }
 
     List<MesKingdeeProductionMaterialListGroupRespVO> selectGroupList(
             @Param("reqVO") MesKingdeeProductionMaterialListPageReqVO reqVO,
-            @Param("ew") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> filters);
+            @Param("ew") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> filters,
+            @Param("billFilters") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> billFilters);
+
+    List<MesKingdeeProductionMaterialListDO> selectGroupProductionOrders(
+            @Param("sourceBillNos") Collection<String> sourceBillNos);
+
+    static boolean filtersProductionOrderSummary(
+            com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> filters) {
+        // Inspect only the server-owned SQL expression. User values are bound parameters.
+        return filters.getSqlSegment().contains(PRODUCTION_ORDER_SUMMARY_SQL);
+    }
 
     default PageResult<MesKingdeeProductionMaterialListDO> selectPage(
             MesKingdeeProductionMaterialListPageReqVO reqVO) {
@@ -139,7 +159,14 @@ public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesK
 
     static com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> groupFilters(
             MesKingdeeProductionMaterialListPageReqVO reqVO) {
-        return cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(reqVO, java.util.Map.ofEntries(
+        return groupQueryFilters(reqVO).outerFilters();
+    }
+
+    record GroupQueryFilters(com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> outerFilters,
+                             com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> billFilters) { }
+
+    static GroupQueryFilters groupQueryFilters(MesKingdeeProductionMaterialListPageReqVO reqVO) {
+        var fields = java.util.Map.ofEntries(
                 java.util.Map.entry("productCode", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.textCollection("COALESCE(JSON_UNQUOTE(CONCAT(CHAR(34), REPLACE(SUBSTRING(CAST((SELECT JSON_ARRAYAGG(COALESCE(i.product_code, '')) OVER (ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0 LIMIT 1) AS CHAR), 3, CHAR_LENGTH(CAST((SELECT JSON_ARRAYAGG(COALESCE(i.product_code, '')) OVER (ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0 LIMIT 1) AS CHAR))-4), CONCAT(CHAR(34), ', ', CHAR(34)), ' '), CHAR(34))), '')", "SELECT 1 FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0", "i.product_code")),
                 java.util.Map.entry("productionOrderNo", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.textCollection("COALESCE(JSON_UNQUOTE(CONCAT(CHAR(34), REPLACE(SUBSTRING(CAST((SELECT JSON_ARRAYAGG(COALESCE(i.production_order_no, '')) OVER (ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0 LIMIT 1) AS CHAR), 3, CHAR_LENGTH(CAST((SELECT JSON_ARRAYAGG(COALESCE(i.production_order_no, '')) OVER (ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0 LIMIT 1) AS CHAR))-4), CONCAT(CHAR(34), ', ', CHAR(34)), ' '), CHAR(34))), '')", "SELECT 1 FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0", "i.production_order_no")),
                 java.util.Map.entry("childMaterialCode", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.textCollection("COALESCE(JSON_UNQUOTE(CONCAT(CHAR(34), REPLACE(SUBSTRING(CAST((SELECT JSON_ARRAYAGG(COALESCE(i.child_material_code, '')) OVER (ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0 LIMIT 1) AS CHAR), 3, CHAR_LENGTH(CAST((SELECT JSON_ARRAYAGG(COALESCE(i.child_material_code, '')) OVER (ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0 LIMIT 1) AS CHAR))-4), CONCAT(CHAR(34), ', ', CHAR(34)), ' '), CHAR(34))), '')", "SELECT 1 FROM mes_kingdee_production_material_list i WHERE i.source_bill_no=summary.source_bill_no AND i.tenant_id=summary.tenant_id AND i.deleted=0", "i.child_material_code")),
@@ -149,6 +176,61 @@ public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesK
                 java.util.Map.entry("sourceModifyTime", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.dateTime("summary.source_modify_time")),
                 java.util.Map.entry("lastSyncTime", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.dateTime("summary.last_sync_time")),
                 java.util.Map.entry("productionOrderSummary", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.text("CONCAT(COALESCE(" + PRODUCTION_ORDER_SUMMARY_SQL + ", ''), ' ', COALESCE(" + PRODUCTION_ORDER_SUMMARY_SQL + ", '无'), ' ', summary.production_order_count)"))
-        ));
+        );
+        var remaining = GROUP_FILTER_JSON.createArrayNode();
+        var billFilters = new OrderBillFilters();
+        billFilters.setParamAlias("billFilters");
+        for (var filter : listFilterNodes(reqVO)) {
+            if (isOrderFragmentFilter(filter)) {
+                String fragment = filter.get("value").asText().trim().toLowerCase(java.util.Locale.ROOT);
+                billFilters.getOrderFragments().add("%" + fragment + "%");
+                // Match active rows after selecting candidate bills through the narrow source-key index.
+                billFilters.apply("MAX(CASE WHEN LOWER(base.production_order_no) LIKE {0} THEN 1 ELSE 0 END)=1",
+                        "%" + fragment + "%");
+            }
+            else remaining.add(filter);
+        }
+        var outerRequest = new MesKingdeeProductionMaterialListPageReqVO();
+        outerRequest.setListFilters(remaining.toString());
+        return new GroupQueryFilters(cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(outerRequest, fields),
+                billFilters);
+    }
+
+    static com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> groupBillFilters(
+            MesKingdeeProductionMaterialListPageReqVO reqVO) {
+        return groupQueryFilters(reqVO).billFilters();
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode listFilterNodes(
+            MesKingdeeProductionMaterialListPageReqVO request) {
+        var json = GROUP_FILTER_JSON;
+        if (request.getListFilters() == null || request.getListFilters().isBlank()) return json.createArrayNode();
+        try {
+            var filters = json.readTree(request.getListFilters());
+            if (filters == null || !filters.isArray()) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                        "列表筛选条件必须是 JSON 数组");
+            }
+            for (var filter : filters) {
+                if (!filter.isObject() || !filter.path("key").isTextual()
+                        || !filter.path("operator").isTextual() || !filter.has("value")) {
+                    throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                            "列表筛选条件缺少 key、operator 或 value");
+                }
+            }
+            return filters;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "列表筛选条件必须是有效 JSON 数组");
+        }
+    }
+
+    private static boolean isOrderFragmentFilter(com.fasterxml.jackson.databind.JsonNode filter) {
+        if (!"productionOrderSummary".equals(filter.path("key").asText())
+                || !"contains".equals(filter.path("operator").asText()) || !filter.path("value").isTextual()) return false;
+        String value = filter.get("value").asText().trim();
+        // Such a fragment cannot span the display's '、' / space separators or
+        // match the numeric count / '无'. Each condition may match a different order.
+        return value.matches("[A-Za-z0-9-]+") && value.matches(".*[A-Za-z].*");
     }
 }

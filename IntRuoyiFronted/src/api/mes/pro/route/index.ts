@@ -1,6 +1,7 @@
 import request from '@/config/axios'
 
 export type MesRouteId = number | string
+type RouteRequestOptions = { ignoreErrorMessage?: boolean }
 
 export interface RouteProjectOption {
   id: number
@@ -427,8 +428,8 @@ export const ProRouteApi = {
   },
 
   // 查询工艺路线详情
-  getRoute: async (id: MesRouteId) => {
-    return await request.get({ url: `/mes/pro/route/get?id=` + id })
+  getRoute: async (id: MesRouteId, options?: RouteRequestOptions) => {
+    return await request.get({ ...options, url: `/mes/pro/route/get?id=` + id })
   },
 
   // 新增工艺路线
@@ -597,8 +598,9 @@ export const ProRouteApi = {
   },
 
   // 查询工艺路线版本列表
-  getRouteVersionList: async (routeId: MesRouteId) => {
+  getRouteVersionList: async (routeId: MesRouteId, options?: RouteRequestOptions) => {
     return await request.get<ProRouteVersionVO[]>({
+      ...options,
       url: `${PRO_ROUTE_VERSION_BASE_URL}/list-by-route`,
       params: { routeId }
     })
@@ -642,8 +644,9 @@ export const ProRouteApi = {
   },
 
   // 创建工艺路线候选版本
-  createRouteCandidateVersion: async (data: ProRouteVersionCreateReqVO) => {
+  createRouteCandidateVersion: async (data: ProRouteVersionCreateReqVO, options?: RouteRequestOptions) => {
     return await request.post<ProRouteVersionVO>({
+      ...options,
       url: `${PRO_ROUTE_VERSION_BASE_URL}/create-candidate`,
       data
     })

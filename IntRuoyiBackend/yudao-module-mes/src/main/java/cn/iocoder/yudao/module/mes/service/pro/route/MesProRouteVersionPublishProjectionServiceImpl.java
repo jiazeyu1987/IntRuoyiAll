@@ -164,6 +164,8 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
     private MesProEdhrPermissionScopeService permissionScopeService;
     @Resource
     private MesProRouteWorkstationService routeWorkstationService;
+    @Resource
+    private MesPqcProductionMappingService pqcProductionMappings;
 
     @Transactional(rollbackFor = Exception.class)
     public ProjectionResult projectCandidate(MesProRouteVersionDO candidate) {
@@ -195,6 +197,9 @@ public class MesProRouteVersionPublishProjectionServiceImpl {
         projectUseConfigs(candidate.getId(), routeId, SCHEDULE_USE_TYPE,
                 configSnapshots.getJSONArray(SCHEDULE_USE_CONFIGS_KEY), routeProcesses);
         inheritTeamLeaderProcessPoolConfigs(routeProcesses);
+        if (candidate.getSourceRouteVersionId() != null) {
+            pqcProductionMappings.inheritOnPublish(candidate, routeProcesses.byFrozenOfficialRouteProcessId());
+        }
         rewriteRouteProcessKeyedConfigMap(configSnapshots.get(SCHEDULE_CONFIGS_KEY),
                 routeProcesses.byRouteProcessReferenceId());
         rewriteProjectedRouteProcessIds(snapshot, routeProcesses.byRouteProcessReferenceId());

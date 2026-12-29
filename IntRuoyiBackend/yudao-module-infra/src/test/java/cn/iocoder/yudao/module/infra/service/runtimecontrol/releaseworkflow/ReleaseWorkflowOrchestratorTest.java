@@ -195,10 +195,53 @@ class ReleaseWorkflowOrchestratorTest {
     }
 
     @Test
+    void activeOneClickSpugReleaseBlocksLegacyTestPublishAdmission() throws Exception {
+        RuntimeControlOperationRespVO build = operation("running");
+        stubWorkflowOperations(build);
+        ReleaseWorkflowRecord workflow = orchestrator.startBuild("operator", "routine release", "approved-source");
+        writeSuccessfulBuildStages(build.getOperationId());
+        build.setStatus("succeeded");
+        operationStore.save(build);
+        when(runtimeControlService.getReleasePackage(workflow.releaseTag()))
+                .thenReturn(Optional.of(packageFor(workflow.releaseTag())));
+        workflow = orchestrator.reconcile(workflow.workflowId());
+        new SpugTestReleaseStore(properties).create("operator", "one click release", "approved-source",
+                "b".repeat(40), "SpugRuntimeControl/v1");
+
+        ReleaseWorkflowRecord ready = workflow;
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> orchestrator.startTestPublish(ready.workflowId(), "operator", "legacy publish"));
+
+        verify(runtimeControlService, times(1)).executeAction(any(), eq("operator"));
+    }
+
+    @Test
     void unapprovedSourceSelectionBlocksBeforeOperationDispatch() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> orchestrator.startBuild("operator", "routine release", "manual-path"));
         verify(runtimeControlService, times(0)).executeAction(any(), any());
+    }
+
+    @Test
+    void buildLeaseConflictClosesUndispatchedWorkflowWithoutOperation() {
+        ReleaseWorkflowLease sharedLease = new ReleaseWorkflowLease(properties);
+        try (ReleaseWorkflowLease.Handle occupied = sharedLease.tryAcquire("build", "another-build",
+                properties.getReleaseWorkflow().getLeaseTtl()).orElseThrow()) {
+            assertTrue(occupied != null);
+            org.junit.jupiter.api.Assertions.assertThrows(ReleaseWorkflowOrchestrator.WorkflowLeaseConflictException.class,
+                    () -> orchestrator.startBuild("operator", "lease conflict", "approved-source"));
+        }
+
+        ReleaseWorkflowRecord failed = workflowService.list().stream()
+                .filter(record -> "lease conflict".equals(record.reason()))
+                .findFirst().orElseThrow();
+        assertEquals(ReleaseWorkflowRecord.State.FAILED, failed.state());
+        assertEquals("BUILD_LEASE_CONFLICT", failed.failedStage());
+        assertEquals("RELEASE_WORKFLOW_BUILD_LEASE_CONFLICT_FAILED", failed.errorCode());
+        assertNull(failed.operationId());
+        assertTrue(failed.zeroWriteEvidence());
+        assertTrue(failed.evidenceRefs().contains("workflow/build-lease-conflict-no-dispatch.json"));
+        verify(runtimeControlService, never()).executeAction(any(), any());
     }
 
     @Test

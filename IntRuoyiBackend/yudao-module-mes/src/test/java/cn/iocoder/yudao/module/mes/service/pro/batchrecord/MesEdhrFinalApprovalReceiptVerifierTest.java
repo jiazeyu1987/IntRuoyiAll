@@ -96,7 +96,7 @@ class MesEdhrFinalApprovalReceiptVerifierTest {
                 MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject), 88L, "APPROVE", "批记录审批通过", reason,
                 signedAt, "SERVER_CLOCK:" + signedAt, "SESSION_PLUS_PASSWORD", "content", "evidence", "SHA-256",
                 "system-local-v1", "mes-batch-record-signature-v1", "VALID", "process-final", "task-final", "approveNode", 2,
-                canonical, null, null, null, "审批人", "Asia/Shanghai");
+                canonical, null, null, null, "审批人", "Asia/Shanghai", null, "V1");
     }
 
     private void bind(ElectronicSignatureEvidenceDTO evidence) {
@@ -124,7 +124,7 @@ class MesEdhrFinalApprovalReceiptVerifierTest {
                 MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject), 88L, "REJECT", "批记录审批驳回", reason,
                 signedAt, "SERVER_CLOCK:" + signedAt, "SESSION_PLUS_PASSWORD", "content", "evidence", "SHA-256",
                 "system-local-v1", "mes-batch-record-signature-v1", "VALID", "process-final", "task-final",
-                "approveNode", 2, canonical, null, null, null, "审批人", "Asia/Shanghai");
+                "approveNode", 2, canonical, null, null, null, "审批人", "Asia/Shanghai", null, "V1");
         task.setTaskType("APPROVE");
         when(signatures.getById(2301L)).thenReturn(reject);
         var error = assertThrows(IllegalStateException.class,
@@ -203,7 +203,7 @@ class MesEdhrFinalApprovalReceiptVerifierTest {
                 value.algorithm(), value.keyVersion(), value.policyVersion(), value.verificationStatus(),
                 value.processInstanceId(), value.taskId(), value.nodeCode(), value.nodeOrder(),
                 canonical == null ? value.canonicalContentJson() : canonical, value.beforeContentJson(),
-                value.afterContentJson(), value.fieldDiffJson(), value.actorDisplayName(), value.timeZone());
+                value.afterContentJson(), value.fieldDiffJson(), value.actorDisplayName(), value.timeZone(), value.businessOccurredAt(), value.evidenceFormatVersion());
     }
 
     private ElectronicSignatureEvidenceDTO copySignedAt(ElectronicSignatureEvidenceDTO value) {
@@ -213,7 +213,7 @@ class MesEdhrFinalApprovalReceiptVerifierTest {
                 value.evidenceHash(), value.algorithm(), value.keyVersion(), value.policyVersion(),
                 value.verificationStatus(), value.processInstanceId(), value.taskId(), value.nodeCode(),
                 value.nodeOrder(), value.canonicalContentJson(), value.beforeContentJson(), value.afterContentJson(),
-                value.fieldDiffJson(), value.actorDisplayName(), value.timeZone());
+                value.fieldDiffJson(), value.actorDisplayName(), value.timeZone(), value.businessOccurredAt(), value.evidenceFormatVersion());
     }
 
     private ElectronicSignatureEvidenceDTO copy(ElectronicSignatureEvidenceDTO value, Long id, Long actor,
@@ -229,7 +229,7 @@ class MesEdhrFinalApprovalReceiptVerifierTest {
                 policy == null ? value.policyVersion() : policy, status == null ? value.verificationStatus() : status,
                 process == null ? value.processInstanceId() : process, taskId == null ? value.taskId() : taskId,
                 value.nodeCode(), value.nodeOrder(), value.canonicalContentJson(), value.beforeContentJson(),
-                value.afterContentJson(), value.fieldDiffJson(), value.actorDisplayName(), value.timeZone());
+                value.afterContentJson(), value.fieldDiffJson(), value.actorDisplayName(), value.timeZone(), value.businessOccurredAt(), value.evidenceFormatVersion());
     }
 
     private ElectronicSignatureEvidenceDTO rejectEvidence(String subject, String reason, String canonical) {
@@ -237,7 +237,7 @@ class MesEdhrFinalApprovalReceiptVerifierTest {
                 MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject), 88L, "REJECT", "批记录审批驳回", reason,
                 signedAt, "SERVER_CLOCK:" + signedAt, "SESSION_PLUS_PASSWORD", "content", "evidence", "SHA-256",
                 "system-local-v1", "mes-batch-record-signature-v1", "VALID", "process-final", "task-final",
-                "approveNode", 2, canonical, null, null, null, "审批人", "Asia/Shanghai");
+                "approveNode", 2, canonical, null, null, null, "审批人", "Asia/Shanghai", null, "V1");
     }
 
     private enum RejectReceiptMutation {

@@ -55,13 +55,13 @@ for (const snapshotField of [
 
 assert.match(
   signaturePage,
-  /row\.actorUsernameSnapshot\s*\|\|\s*'旧版证据未记录'/,
-  'eDHR 签名列表账号行只能展示签名当时账号快照或旧版证据提示'
+  /prop=\"actorUsernameSnapshot\"[^>]*>[\s\S]*?formatSnapshotValue\(row\.actorUsernameSnapshot\)/,
+  'eDHR 签名列表账号行只能展示签名当时账号快照或未记录提示'
 )
 assert.match(
   signaturePage,
-  /return text \|\| '旧版证据未记录'/,
-  'eDHR 空快照字段必须显示旧版证据未记录'
+  /return text \|\| '未记录'/,
+  'eDHR 空快照字段必须显示未记录'
 )
 assert.doesNotMatch(
   signaturePage,

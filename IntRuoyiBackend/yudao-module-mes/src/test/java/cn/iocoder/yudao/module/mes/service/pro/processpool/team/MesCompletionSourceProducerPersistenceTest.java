@@ -337,6 +337,9 @@ class MesCompletionSourceProducerPersistenceTest {
         byte[] random = new byte[32]; new SecureRandom().nextBytes(random);
         password = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
         tx(() -> {
+            checkedSql("INSERT INTO infra_file_config(id,name,storage,master,config) VALUES (76104900,'AC02 real H2 signature storage',1,TRUE,?)",
+                    JsonUtils.toJsonString(new cn.iocoder.yudao.module.infra.framework.file.core.client.db.DBFileClientConfig().setDomain("http://localhost")));
+            checkedSql("INSERT INTO system_approval_authority_revision(tenant_id,revision,updated_at) VALUES (?,1,CURRENT_TIMESTAMP)", TENANT);
             checkedSql("INSERT INTO gxp_audit_ledger_sequence (tenant_id,next_ledger_sequence) VALUES (?,1)", TENANT);
             checkedSql("INSERT INTO gxp_audit_policy_activation (tenant_id,policy_version,policy_hash,request_id,actor_id,approval_reference,activated_at_utc,effective_after_sequence,canonical_activation_json,activation_hash) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     TENANT, "AC02_COMPLETION_PROTOCOL_TEST_ONLY_V1", DigestUtil.sha256Hex("AC02_TEST_ONLY"), "AC02_TEST_ONLY_ACTIVATION",
@@ -344,7 +347,7 @@ class MesCompletionSourceProducerPersistenceTest {
             policy("signature.record.create", "SIGNATURE", "SIGNATURE_RECORD", "CREATE",
                     "cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl#sign");
             policy("mes.production.submit", "MES", "PROCESS_POOL_EVENT", "SUBMIT",
-                    "cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackSubmitServiceImpl#submit");
+                    "cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackSubmitServiceImpl#submitAuthenticated");
             policy("mes.pqc.submit", "MES", "MES_PQC_INSPECTION_TASK", "SUBMIT",
                     "cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlinePqcContextServiceImpl#submitPqcInspection");
             policy("mes.pqc.review.approve", "MES", "PQC_REVIEW", "APPROVE",
@@ -358,6 +361,14 @@ class MesCompletionSourceProducerPersistenceTest {
                         id, TENANT, "ac02_joint_" + id, "ac02_joint_" + id, "AC02_SYNTHETIC_" + id,
                         encoder.encode(password), LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS), "ACTIVE", java.util.UUID.randomUUID().toString());
                 checkedSql("INSERT INTO dcc_electronic_signature_authorization (user_id,tenant_id,electronic_signature_enabled,authorization_state) VALUES (?,?,1,'ENABLED')", id, TENANT);
+                byte[] image = context.getBean(cn.iocoder.yudao.module.dcc.service.file.DefaultSignatureImageRenderer.class)
+                        .render("AC02_SYNTHETIC_" + id);
+                var storage = context.getBean(cn.iocoder.yudao.module.infra.service.file.FileService.class);
+                Long fileId = storage.createFileAndReturnId(image, "signature-" + id + ".png", "ac02-signature-fixture", "image/png");
+                var file = storage.getFile(fileId);
+                checkedSql("INSERT INTO dcc_electronic_signature_image(user_id,version_no,file_id,file_url,storage_path,file_name,content_type,file_size,sha256,image_status,active,uploaded_by,uploaded_at,tenant_id) VALUES (?,1,?,?,?,?,?,?,?,'ACTIVE',1,?,CURRENT_TIMESTAMP,?)",
+                        id, fileId, file.getUrl(), file.getPath(), file.getName(), file.getType(), file.getSize(),
+                        DigestUtil.sha256Hex(image), id, TENANT);
             }
             checkedSql("INSERT INTO system_menu(id,name,permission,type) VALUES (76104301,'AC02 synthetic review','mes:pro-process-pool-team-leader:review',3)");
             checkedSql("INSERT INTO system_entitlement_grant(id,tenant_id,subject_type,subject_id,resolved_user_id,permission_code,menu_id,policy_code,active_claim_count,status) VALUES (76104302,?,'USER',?,?,'mes:pro-process-pool-team-leader:review',76104301,'AC02_TEST_ONLY',1,'ACTIVE')", TENANT,LEADER,LEADER);
@@ -792,6 +803,15 @@ class MesCompletionSourceProducerPersistenceTest {
                 "lossQuantity", BigDecimal.ZERO, "lossDetails", List.of(),
                 "hasActualLoss", false, "zeroLossConfirmed", true, "lossDecision", "NO_LOSS",
                 "materialDetails", materials));
+        var originalCommand = new cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitReqVO()
+                .setActualEmployeeId(OPERATOR).setSignatureEmployeeId(OPERATOR).setSignatureIdentityDomain("SYSTEM_USER")
+                .setProcessPoolSubmissionIdempotencyKey(productionContext.submissionIdempotencyKey())
+                .setRawPayload(JsonUtils.parseObject(rawProduction, Map.class));
+        var rawWithProof = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(rawProduction);
+        rawWithProof.putObject(cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProductionSubmitRequestIdentity.RAW_KEY)
+                .put("version", cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProductionSubmitRequestIdentity.VERSION)
+                .put("hash", cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProductionSubmitRequestIdentity.hash(originalCommand));
+        rawProduction = JsonUtils.toJsonString(rawWithProof);
         Long productionSignature = signatures.recordProductionSubmitSignature(OPERATOR,password,SYNTHETIC,productionContext);
         var production = initialRow5(); production.setDeviceAccountId(OPERATOR);
         production.setFeedbackSourceId(feedback.getId()); production.setSignatureId(productionSignature);
@@ -926,6 +946,8 @@ class MesCompletionSourceProducerPersistenceTest {
         after.put("processId",event.getProcessId());after.put("actualEmployeeId",OPERATOR);after.put("signatureEmployeeId",OPERATOR);
         after.put("signatureId",event.getSignatureId());after.put("formalSourceSnapshot",Map.of("snapshotId",snapshotId,"snapshotHash",hash,"content",JsonUtils.parseTree(snapshot)));
         after.put("formalSourceSnapshotHash",hash);
+        after.put(cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProductionSubmitRequestIdentity.RAW_KEY,
+                JsonUtils.parseTree(event.getRawPayload()).get(cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProductionSubmitRequestIdentity.RAW_KEY));
         var result=audit.append(GxpAuditCommand.builder().eventSchemaVersion(2).operationId("mes.production.submit")
                 .subjectId("MES_PROCESS_POOL_EVENT:"+event.getId()).subjectVersion(event.getId().toString())
                 .reason(SYNTHETIC).reasonCode("MES_PRODUCTION_SUBMIT").reasonSource("SYSTEM")
@@ -934,7 +956,7 @@ class MesCompletionSourceProducerPersistenceTest {
                 .afterState(GxpAuditStateEnvelope.builder().state("PRESENT").objectVersion(event.getId().toString()).canonicalJson(JsonUtils.toJsonString(after)).build())
                 .idempotencyKey("PRODUCTION_SUBMIT_EVENT:"+event.getId()).requestId("MES-PRODUCTION-SUBMIT:"+event.getId())
                 .resultStatus("SUCCESS").sourceType("SERVICE_METHOD")
-                .sourceLocator("cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackSubmitServiceImpl#submit")
+                .sourceLocator("cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackSubmitServiceImpl#submitAuthenticated")
                 .signatureRecordId(event.getSignatureId().toString())
                 .links(List.of(new GxpAuditRelation("SUBJECT","ACTIVE_ORDER",Long.toString(ORDER),null,null),
                         new GxpAuditRelation("SOURCE","FEEDBACK",event.getFeedbackSourceId().toString(),null,null),
@@ -965,8 +987,8 @@ class MesCompletionSourceProducerPersistenceTest {
         ReflectionTestUtils.setField(writer,"pqcTaskMapper",context.getBean(MesPqcInspectionTaskMapper.class));
         ReflectionTestUtils.setField(writer,"affectedStateCollector",context.getBean(MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(writer,"gxpAuditService",audit);
-        org.springframework.test.util.ReflectionTestUtils.setField(writer, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
-        long prior=ledger();ReflectionTestUtils.invokeMethod(writer,"appendPqcReviewGxpAudit",event,review,before);
+        var task=context.getBean(MesPqcInspectionTaskMapper.class).selectInitialByIdForUpdate(event.getFeedbackSourceId());
+        long prior=ledger();ReflectionTestUtils.invokeMethod(writer,"appendPqcReviewGxpAudit",event,review,before,task);
         assertEquals(prior+1,ledger());
     }
     private String jdbcJson(Object value) {
@@ -1064,7 +1086,7 @@ class MesCompletionSourceProducerPersistenceTest {
     private long count(String table) { assertTrue(cleanupTables().contains(table));return jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Long.class); }
     private long ledger() {return jdbc.queryForObject("SELECT next_ledger_sequence FROM gxp_audit_ledger_sequence WHERE tenant_id=?",Long.class,TENANT);}
     private String watermark() {
-        var rows=new LinkedHashMap<String,Object>();for(String table:cleanupTables()) rows.put(table,jdbc.queryForList("SELECT * FROM "+table+" ORDER BY "+(table.equals("gxp_audit_ledger_sequence")?"tenant_id":"id")));
+        var rows=new LinkedHashMap<String,Object>();for(String table:cleanupTables()) rows.put(table,jdbc.queryForList("SELECT * FROM "+table+" ORDER BY "+(List.of("gxp_audit_ledger_sequence", "system_approval_authority_revision").contains(table)?"tenant_id":"id")));
         return DigestUtil.sha256Hex(JsonUtils.toJsonString(rows));
     }
     private List<String> cleanupStatements() {
@@ -1074,7 +1096,7 @@ class MesCompletionSourceProducerPersistenceTest {
     }
     private List<String> cleanupTables() {
         var tables = new ArrayList<>(cleanupStatements().stream().map(line->line.split(" ")[2]).toList());
-        tables.addAll(List.of("system_signature_authentication_event", "infra_tenant_config", "mes_local_test_run_manifest", "mes_qa_inspection_regulation_item", "mes_qa_inspection_regulation_process", "mes_qa_inspection_regulation_version"));
+        tables.addAll(List.of("system_approval_authority_revision", "mes_batch_record_activity", "dcc_electronic_signature_image", "infra_file_content", "infra_file", "infra_file_config", "system_signature_authentication_event", "infra_tenant_config", "mes_local_test_run_manifest", "mes_qa_inspection_regulation_item", "mes_qa_inspection_regulation_process", "mes_qa_inspection_regulation_version"));
         return tables;
     }
     private void seedFrozenQaCoverage() {
@@ -1102,16 +1124,16 @@ class MesCompletionSourceProducerPersistenceTest {
         try {
             // The isolated datasource starts empty; every persisted row was created by this fixture/real writer.
             for(String table:cleanupTables()) {
-                String key=table.equals("gxp_audit_ledger_sequence")?"tenant_id":"id";
+                String key=List.of("gxp_audit_ledger_sequence", "system_approval_authority_revision").contains(table)?"tenant_id":"id";
                 List<Long> ids=jdbc.queryForList("SELECT "+key+" FROM "+table+" ORDER BY "+key,Long.class);
                 for(var row:jdbc.queryForList("SELECT * FROM "+table)) if(row.containsKey("tenant_id"))
                     assertEquals(TENANT,((Number)row.get("tenant_id")).longValue(),"Cleanup refuses foreign tenant ownership");
-                if(table.equals("gxp_audit_ledger_sequence")) assertEquals(List.of(TENANT),ids);
+                if(List.of("gxp_audit_ledger_sequence", "system_approval_authority_revision").contains(table)) assertEquals(List.of(TENANT),ids);
                 assertEquals(ids.size(),new HashSet<>(ids).size());owned.put(table,List.copyOf(ids));
             }
             tx(()-> {for(String table:cleanupTables()) {
                 List<Long> ids=owned.get(table);if(ids.isEmpty())continue;
-                String key=table.equals("gxp_audit_ledger_sequence")?"tenant_id":"id";
+                String key=List.of("gxp_audit_ledger_sequence", "system_approval_authority_revision").contains(table)?"tenant_id":"id";
                 String placeholders=String.join(",",Collections.nCopies(ids.size(),"?"));
                 assertEquals(ids.size(),jdbc.queryForList("SELECT "+key+" FROM "+table+" WHERE "+key+" IN ("+placeholders+")",Long.class,ids.toArray()).size());
                 assertEquals(ids.size(),jdbc.update("DELETE FROM "+table+" WHERE "+key+" IN ("+placeholders+")",ids.toArray()));
@@ -1514,6 +1536,14 @@ class MesCompletionSourceProducerPersistenceTest {
             cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class,
             MesTeamLeaderActiveOrderCompletionServiceImpl.class,
             MesProBatchRecordExecutionSignatureService.class,
+            cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureActorSnapshot.class,
+            cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSystemSignatureAuthenticator.class,
+            cn.iocoder.yudao.module.signature.service.ElectronicSignatureAuthenticationFacade.class,
+            cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageServiceImpl.class,
+            cn.iocoder.yudao.module.dcc.service.file.DccSignatureImageProvider.class,
+            cn.iocoder.yudao.module.dcc.service.file.DefaultSignatureImageRenderer.class,
+            cn.iocoder.yudao.module.infra.service.file.FileServiceImpl.class,
+            cn.iocoder.yudao.module.infra.service.file.FileConfigServiceImpl.class,
             MesTeamLeaderActiveOrderCompletionProgressPortImpl.class,
             MesTeamLeaderOrderProcessTargetService.class,
             MesTeamLeaderOrderProcessCompletionService.class,
@@ -1556,6 +1586,7 @@ class MesCompletionSourceProducerPersistenceTest {
             DccElectronicSignatureAuthorizationAuditServiceImpl.class,
             MesProductionSignatureEvidenceService.class,
             MesFrontlineProcessMaterialServiceImpl.class,
+            cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionSnapshotResolver.class,
             MesTeamLeaderScopeServiceImpl.class,
             PermissionApiImpl.class,
             MesSubmissionSignatureIdentityReader.class,
@@ -1585,6 +1616,53 @@ class MesCompletionSourceProducerPersistenceTest {
             MesBatchRecordSignatureSubjectAdapter.class,
             MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl.class})
     static class Configuration {
+        @Bean @DependsOn("jsonUtils")
+        cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteSnapshotCanonicalizer routeSnapshotCanonicalizer() {
+            return new cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteSnapshotCanonicalizer();
+        }
+        @Bean cn.iocoder.yudao.module.infra.framework.file.core.client.FileClientFactory fileClientFactory() {
+            return new cn.iocoder.yudao.module.infra.framework.file.core.client.FileClientFactoryImpl();
+        }
+        @Bean jakarta.validation.Validator validator() {
+            return new org.springframework.validation.beanvalidation.LocalValidatorFactoryBean();
+        }
+        @Bean cn.iocoder.yudao.module.infra.service.file.access.BusinessFileAccessService businessFileAccessService() {
+            // Signature image capture reads stored bytes through the internal file service.
+            // Public file access is outside this fixture and must never be silently accepted.
+            return org.mockito.Mockito.mock(cn.iocoder.yudao.module.infra.service.file.access.BusinessFileAccessService.class,
+                    invocation -> { throw new AssertionError("Unexpected public file access: " + invocation.getMethod().getName()); });
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesBatchRecordActivityMapper> mesBatchRecordActivityMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesBatchRecordActivityMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.dcc.dal.mysql.file.DccElectronicSignatureImageMapper> dccElectronicSignatureImageMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccElectronicSignatureImageMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper> fileMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.infra.dal.mysql.file.FileContentMapper> fileContentMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.infra.dal.mysql.file.FileContentMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.infra.dal.mysql.file.FileConfigMapper> fileConfigMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.infra.dal.mysql.file.FileConfigMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+
         @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
         MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper> mesProBatchRecordExecutionMapper(SqlSessionFactory factory) {
             var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper.class);

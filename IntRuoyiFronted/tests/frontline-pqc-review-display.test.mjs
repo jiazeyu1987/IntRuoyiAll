@@ -66,11 +66,12 @@ function loadPanel(names, deps = {}, extra = '') {
 test('successful resubmission receipt changes current review to pending while preserving historical rejection', () => {
   const { updatePqcSubmittedTasksInProcess: update } = loadPanel(['withPqcTaskOptions', 'updatePqcSubmittedTasksInProcess'])
   const history = [{ reviewId: 51, reviewStatus: 'REJECTED' }]
-  const task = { pqcTaskId: 31, taskStatus: 'PENDING', currentReviewStatus: 'REJECTED',
+  const task = { pqcTaskId: 31, taskStatus: 'PENDING', currentReviewStatus: 'REJECTED', dailyProductionQuantity: 250,
     reviewHistory: history, returnedSubmission: { row: { rejectedReviewId: 51 } } }
   const result = update({ pqcTaskOptions: [task], taskSummary: {} }, new Set([31]))
   assert.equal(getPqcReviewLabel(result.pqcTaskOptions[0]), '待复核')
   assert.equal(result.pqcTaskOptions[0].returnedSubmission, undefined)
+  assert.equal(result.pqcTaskOptions[0].dailyProductionQuantity, 250)
   assert.equal(result.pqcTaskOptions[0].reviewHistory, history)
   assert.equal(task.currentReviewStatus, 'REJECTED')
 })
@@ -123,7 +124,7 @@ function cachedPage() {
   const reviewed = (id, status) => ({ ...submitted(id), currentReviewStatus: status,
     taskStatus: status === 'APPROVED' ? 'CONFIRMED' : 'PENDING',
     reviewHistory: [{ eventId: id + 100, reviewStatus: status, reviewSignatureName: `组长${id}`, reviewSignedAt: 1000 + id }],
-    ...(status === 'REJECTED' ? { returnedSubmission: { row: { rejectedReviewId: 23 } } } : {}) })
+    ...(status === 'REJECTED' ? { returnedSubmission: { row: { rejectedReviewId: 23 } }, dailyProductionQuantity: 250 } : {}) })
   const latest = [process(2, submitted(3), reviewed(2, 'REJECTED')), process(1, reviewed(1, 'APPROVED'))]
   const reads = [], errors = [], hydrated = []
   let enter
@@ -134,6 +135,8 @@ function cachedPage() {
     route, frontlinePagePath: route.path, initialHandoffPageMounted: true, deactivatedPqcRouteFullPath: route.fullPath,
     hasInitialHandoffQuery: { value: false }, productionReads: [],
     loadLeaderReturns: reason => deps.productionReads.push(reason),
+    loadFrontlinePqcActiveOrders: async device => [device.selectedActiveOrder],
+    clearInactivePqcOrder: () => false,
     watch: (_, callback) => { enter = callback }, deviceState: state, allSwitchablePqcProcessOptions: { value: state.processOptions },
     isFrontlinePqcProcess: p => !!p?.pqcTaskOptions, isPqcMode: { value: true }, hasReturnNotification: { value: false },
     pqcActionInProgress: { value: false }, payloadLoading: { value: false }, pqcPostSubmitSyncError: { value: '' },
@@ -141,7 +144,7 @@ function cachedPage() {
     approvalInvalidation: { syncSession: () => ({ key: 'user' }), isCurrent: key => key === 'user' },
     ProFeedbackApi: { getPqcProcesses: async (...args) => { reads.push(args); return latest } }
   }
-  loadPanel(['withPqcTaskOptions', 'refreshPqcReviewsOnReturn', 'pqcPostSubmitSyncVersion'], deps, routeWatch.getText(ast))
+  loadPanel(['withPqcTaskOptions', 'applyPqcTaskLocks', 'refreshPqcReviewsOnReturn', 'pqcPostSubmitSyncVersion'], deps, routeWatch.getText(ast))
   return { enter, state, draft, latest, reads, errors, deps, route, hydrated }
 }
 
@@ -158,6 +161,7 @@ test('returning from batch review updates the selected process and all rows by e
   assert.equal(h.state.selectedProcess.pqcTaskOptions[1], h.draft)
   assert.equal(getPqcRowApproval(second.pqcTaskOptions[0]).label, '驳回')
   assert.equal(second.pqcTaskOptions[0].returnedSubmission.row.rejectedReviewId, 23)
+  assert.equal(second.pqcTaskOptions[0].dailyProductionQuantity, 250)
   assert.deepEqual(h.hydrated, [2])
   assert.equal(getPqcRowApproval(second.pqcTaskOptions[1]).label, '待复核')
 })
@@ -166,15 +170,19 @@ test('a changed submission event blocks the entire cached review update and show
   const h = cachedPage()
   h.latest[0].pqcTaskOptions[1].submittedEventId = 999
   await h.enter()
-  assert.match(h.errors[0], /检验任务 2 的提交记录已变化/)
+  assert.equal(h.errors[0], '当前检验任务的提交记录已变化，请刷新订单。')
   assert.equal(getPqcRowApproval(h.state.processOptions[0].pqcTaskOptions[0]).label, '待复核')
 })
 
 test('switching orders while review results are in flight discards the outdated response', async () => {
   const h = cachedPage()
-  const pending = h.enter()
-  h.state.selectedActiveOrder = { activeOrderId: 43 }
-  await pending
+  const read = h.deps.ProFeedbackApi.getPqcProcesses
+  h.deps.ProFeedbackApi.getPqcProcesses = (...args) => {
+    const response = read(...args)
+    h.state.selectedActiveOrder = { activeOrderId: 43 }
+    return response
+  }
+  await h.enter()
   assert.equal(h.reads.length, 1)
   assert.equal(getPqcRowApproval(h.state.selectedProcess.pqcTaskOptions[0]).label, '待复核')
   assert.deepEqual(h.errors, [])

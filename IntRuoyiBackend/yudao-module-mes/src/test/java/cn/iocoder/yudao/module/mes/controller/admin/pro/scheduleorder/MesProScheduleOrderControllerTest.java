@@ -697,14 +697,14 @@ class MesProScheduleOrderControllerTest {
     void exportScheduleOrderExcel_usesSelectedColumnsAllRowsAndExportPermission() throws Exception {
         MesProScheduleOrderPageReqVO reqVO = new MesProScheduleOrderPageReqVO();
         reqVO.setCode("SCH-EXPORT");
-        reqVO.setExportColumns(List.of("erpWorkOrderCode", "productCode", "quantityProgress"));
+        reqVO.setExportColumns(List.of("erpWorkOrderCode", "productCode", "quantity", "totalQuantity", "completedQuantity", "uncompletedQuantity", "progressPercent"));
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(10L)
                 .code("SCH-EXPORT-001")
                 .workOrderId(20L)
                 .erpWorkOrderCode("WO-EXPORT-001")
                 .productId(30L)
-                .quantity(new BigDecimal("10.000000"))
+                .quantity(new BigDecimal("113.000000"))
                 .promiseDate(LocalDate.of(2026, 7, 8))
                 .build();
         when(scheduleOrderService.getScheduleOrderPage(reqVO))
@@ -716,11 +716,11 @@ class MesProScheduleOrderControllerTest {
         when(productionMaterialListMapper.selectListByWorkOrderIds(Set.of(20L))).thenReturn(List.of());
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L))).thenReturn(List.of());
         when(scheduleIssueMapper.selectListByWorkOrderIds(Set.of(20L))).thenReturn(List.of());
-        when(scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("10.000000"), List.of()))
+        when(scheduleOrderService.calculateProcessAggregateProgressSummary(new BigDecimal("113.000000"), List.of()))
                 .thenReturn(new MesProScheduleOrderService.ProgressSummary(
-                        new BigDecimal("10.000000"),
+                        new BigDecimal("1582.000000"),
                         BigDecimal.ZERO.setScale(6),
-                        new BigDecimal("10.000000"),
+                        new BigDecimal("1582.000000"),
                         BigDecimal.ZERO.setScale(6)));
         when(processService.getProcessMap(Set.of())).thenReturn(Map.of());
 
@@ -737,6 +737,16 @@ class MesProScheduleOrderControllerTest {
             assertNotNull(sheet);
             assertEquals(1, sheet.getLastRowNum());
             assertEquals("WO-EXPORT-001", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("产品数量（产品单位）", sheet.getRow(0).getCell(2).getStringCellValue());
+            assertEquals("工序累计量（工序单位累计）", sheet.getRow(0).getCell(3).getStringCellValue());
+            assertEquals("实际已完成（工序单位累计）", sheet.getRow(0).getCell(4).getStringCellValue());
+            assertEquals("未完成（工序单位累计）", sheet.getRow(0).getCell(5).getStringCellValue());
+            assertEquals("进度（%，按工序累计量）", sheet.getRow(0).getCell(6).getStringCellValue());
+            assertEquals(113d, sheet.getRow(1).getCell(2).getNumericCellValue());
+            assertEquals(1582d, sheet.getRow(1).getCell(3).getNumericCellValue());
+            assertEquals(0d, sheet.getRow(1).getCell(4).getNumericCellValue());
+            assertEquals(1582d, sheet.getRow(1).getCell(5).getNumericCellValue());
+            assertEquals(0d, sheet.getRow(1).getCell(6).getNumericCellValue());
         }
         verify(scheduleOrderService).getScheduleOrderPage(reqVO);
         PreAuthorize preAuthorize = MesProScheduleOrderController.class
@@ -754,9 +764,11 @@ class MesProScheduleOrderControllerTest {
                 .map(java.lang.reflect.Field::getName).toList();
         assertEquals(MesProScheduleOrderController.DEFAULT_EXPORT_COLUMNS, fields);
         assertEquals(Set.of(0, 1, 5), MesProScheduleOrderController.resolveExportColumnIndexes(
-                List.of("code", "erpWorkOrderCode", "quantityProgress")));
+                List.of("code", "erpWorkOrderCode", "quantity")));
         assertEquals(Set.of(1, 2, 5), MesProScheduleOrderController.resolveExportColumnIndexes(
-                List.of("erpWorkOrderCode", "productCode", "quantityProgress")));
+                List.of("erpWorkOrderCode", "productCode", "quantity")));
+        assertEquals(Set.of(5, 6, 7, 8, 9), MesProScheduleOrderController.resolveExportColumnIndexes(
+                List.of("quantity", "totalQuantity", "completedQuantity", "uncompletedQuantity", "progressPercent")));
         MesProScheduleOrderRespVO row = new MesProScheduleOrderRespVO();
         row.setCode("SCH-EXPORT-001");
         assertEquals("SCH-EXPORT-001",

@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>电子签名 · 逐项验证</title>
+<style>
+:root{--ink:#182d3b;--muted:#546979;--line:#d7e0e5;--navy:#123345;--teal:#00685a;--bg:#f3f6f7}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+main,header>div{max-width:1580px;margin:auto;padding:24px 3.2vw}
+header{background:var(--navy);color:white;border-bottom:4px solid #22a992}
+h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:.04em}h2{font-size:20px}h3{font-size:15px}
+header p{color:#c8dce5;margin-top:4px}header strong{border:1px solid #9fbcc9;border-radius:5px;color:#fff;padding:3px 10px}
+.line,.filters,.legend,summary,.metric{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.line,summary,.metric{justify-content:space-between}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.metric,details,.tablebox,dialog{background:white;border:1px solid var(--line);border-radius:8px}
+.metric{padding:13px 18px;color:var(--muted)}.metric b{color:var(--ink);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+details{padding:10px 16px;margin-bottom:16px}summary{cursor:pointer;font-weight:600;justify-content:flex-start;display:list-item}
+details[open] summary{margin-bottom:12px}.muted,small{color:var(--muted);font-size:13px}small{display:block;font-weight:400}
+#issues{padding:0 0 12px;color:#8a4014}
+label{font-size:13px;color:var(--muted)}input,select,button{font:inherit;color:var(--ink)}
+input,select,button:not(.rowName){background:white;border:1px solid #bacbd4;border-radius:5px;padding:7px 10px}
+input,select{display:block;width:100%;margin-top:4px;height:38px;font-size:14px}
+button{cursor:pointer}button:hover{color:var(--teal);text-decoration:underline}
+:focus-visible{outline:3px solid #008675;outline-offset:2px}
+.filters{align-items:flex-end;margin-bottom:12px}.filters label:first-child{flex:1;min-width:220px}
+.filters button{height:38px}.legend{font-size:13px;color:var(--muted);margin:10px 0}
+.legend span,.tag,td span{padding:3px 6px;border-radius:4px;display:inline-block;white-space:nowrap;font-size:12px}
+[data-status="页面"],[data-status="签署操作"]{background:#d5f1e7;color:#005c49}
+[data-status="仅回读"]{background:#e1edfc;color:#204d88}
+[data-status="关联"]{background:#e1edfc;color:#204d88}
+[data-status="结构"]{background:#eee9fa;color:#5c4384}
+[data-status="证据项齐全"]{background:#d7f3e8;color:#165643}
+[data-status="待补"]{background:#f0f3f5;color:#647583}
+[data-status="未完成"],[data-status="入口待确认"]{background:#fff0ce;color:#854600}
+[data-status="失败"]{background:#fbe1dc;color:#9d2319}
+.tablebox{max-height:67vh;overflow:auto}
+table{width:100%;border-spacing:0;text-align:left;font-size:13px}thead th{position:sticky;top:0;z-index:2;background:#edf3f6;color:#274756;min-width:60px}
+th,td{border-bottom:1px solid #e4ebee;text-align:center;padding:8px 4px}
+th:first-child{text-align:left;position:sticky;left:0;width:30%;min-width:245px;padding:9px 14px;border-right:1px solid var(--line)}
+thead th:first-child{z-index:3}tbody th{background:white;z-index:1}tbody tr:hover,tbody tr:hover th{background:#f3faf8}
+td span{min-width:45px}td{cursor:pointer}.rowName{padding:0;border:0;background:none;text-align:left;font-weight:600;color:#17455d}
+#count{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);margin-left:auto}
+.rule{padding:13px 0;border-top:1px solid var(--line)}.rule:first-child{border:0}
+.rule p{padding:3px 0}.rule h3,.rule b{margin-right:8px}.rule a{color:var(--teal);margin-right:8px}
+dialog{width:min(760px,96vw);max-height:89vh;padding:0;color:var(--ink);overflow:auto}
+dialog::backdrop{background:#132d3fb0}.dialoghead{position:sticky;top:0;background:#f6fafb;padding:16px 20px;border-bottom:1px solid var(--line)}
+#body{padding:16px 20px;overflow-wrap:anywhere}#body>p{padding-bottom:10px}
+dl{display:grid;grid-template-columns:86px 1fr;margin:8px 0 16px;padding:14px;background:#f5f8f9}
+dt,dd{padding:4px;margin:0}dt{color:var(--muted)}dd,code{overflow-wrap:anywhere;white-space:pre-wrap}
+code{font:12px/1.6 ui-monospace,Consolas,monospace}.rule{scroll-margin-top:120px}
+#empty{text-align:center;padding:40px;font-size:15px}
+@media(max-width:820px){#metrics{grid-template-columns:repeat(2,1fr);gap:8px}.metric{padding:8px 12px}.metric b{font-size:20px}h1{font-size:22px}th:first-child{min-width:158px;max-width:38vw}.filters label{max-width:100%}.legend{gap:5px}#count{width:100%}.line{gap:6px}#body{padding:12px}dl{grid-template-columns:68px 1fr}}
+</style>
+</head>
+<body>
+<header><div>
+  <div class="line"><h1>电子签名逐项验证</h1><strong id="status"></strong></div>
+  <p id="subtitle"></p>
+</div></header>
+<main>
+  <section id="metrics" aria-label="验证概况"></section>
+  <div id="issues"></div>
+  <details><summary id="summary"></summary>
+    <p class="muted">公共测试说明共享代码已检查的内容。统计按业务动作与规则计数，同一个测试可能关联多个动作。公共测试不计入下表各项。</p>
+    <div id="common"></div>
+  </details>
+  <div class="filters">
+    <label>搜索动作或代码<input id="q" type="search" placeholder="输入业务名、角色、方法或编号"></label>
+    <label>业务组<select id="group"><option value="">全部业务组</option></select></label>
+    <label>规则<select id="rule"><option value="">全部规则</option></select></label>
+    <label>证据状态<select id="state"><option value="">全部状态</option></select></label>
+    <button type="button" id="reset">重置</button>
+  </div>
+  <div class="legend" id="legend"><span id="count" role="status"></span></div>
+  <p class="muted">点击动作查看详情。“证据项齐全”要求 12 项都有页面记录或通过的专项测试，且已完成 6 项必需页面验证。实际覆盖范围和证据轮次见详情。</p>
+  <div class="tablebox" tabindex="0" aria-label="业务动作和规则矩阵">
+    <table><thead><tr id="head"><th scope="col">业务动作</th></tr></thead><tbody id="rows"></tbody></table>
+    <p id="empty" hidden>没有符合当前条件的动作。</p>
+  </div>
+</main>
+<dialog id="detail" aria-labelledby="title">
+  <div class="line dialoghead"><h2 id="title"></h2><button type="button" id="close">关闭</button></div>
+  <div id="body"></div>
+</dialog>
+<script>
+'use strict'
+const data = /*DATA*/
+const $ = id => document.getElementById(id)
+const groups = {batch:'批记录',bpm:'流程审批',dcc:'文控',deviation:'偏差',frontline:'一线生产与 PQC',operations:'其他业务',release:'放行与不合格评审',showroom:'展厅',team:'组长复核与更正'}
+const labels = ['弹框','凭据','完成时间','签署时间','服务','存储','事务','重试','轮次','查询核验','PDF','失败处理']
+const statuses = ['页面','关联','结构','待补','未完成','失败']
+const keys = Object.keys(data.rules).sort()
+function append(parent, tag, value, cls) {
+  const el = document.createElement(tag)
+  if (value != null) el.textContent = value
+  if (cls) el.className = cls
+  parent.append(el)
+  return el
+}
+function tag(parent, status) { append(parent, 'span', status, 'tag').dataset.status = status }
+function opt(id, text, value) { $(id).add(new Option(text, value)) }
+function stat(name) { return data.stats[name] || 0 }
+function outcome(name) {
+  const totals = data.totals[name]
+  const count = Object.values(totals).reduce((a,b) => a+b, 0)
+  return count ? (totals.passed || 0) + '/' + count + ' 通过' : '未执行'
+}
+function tests(parent, pairs) {
+  for (const [ref, result] of pairs) {
+    const p = append(parent, 'p')
+    append(p, 'b', result)
+    append(p, 'code', ref)
+  }
+}
+$('status').textContent = data.issues.length ? '逐项验收未完成' : '已满足登记的验收条件'
+$('subtitle').textContent = data.rows.length + ' 个业务动作与分支 · ' + keys.length + ' 条规则 · ' + (data.rows.length * keys.length) + ' 个核对项 · ' + stat('已关联测试的动作') + ' 个动作已关联测试'
+for (const [title, value] of [['签署操作 / 仅回读',stat('动作签署操作')+' / '+stat('动作仅回读')],['证据项齐全',stat('证据项齐全')+' / '+data.rows.length],['入口待确认的动作',stat('入口待确认')],['待补的核对项',stat('待补')]]) {
+  const card = append($('metrics'),'div',title,'metric')
+  append(card,'b',value)
+}
+for (const issue of data.issues) append($('issues'),'p',issue)
+$('summary').textContent = '公共规则与测试明细　后端 ' + outcome('Java') + '　前端单测与静态检查 ' + outcome('Node')
+for (const group of new Set(data.rows.map(r=>r.group))) opt('group',groups[group] || group, group)
+for (const state of [...statuses,'证据项齐全','签署操作','仅回读','入口待确认','页面必验项不全','无关联测试']) opt('state',state,state)
+for (const state of statuses) {
+  const badge = append($('legend'),'span',state+' '+stat(state))
+  badge.dataset.status=state
+}
+$('legend').append($('count'))
+keys.forEach((key,i)=>{
+  const name = data.rules[key].name
+  opt('rule',key+' '+name,key)
+  const header = append($('head'),'th',key)
+  header.scope='col'
+  header.title=name
+  append(header,'small',labels[i])
+  const line = append($('common'),'div',null,'rule')
+  append(line,'h3',key+' '+name)
+  append(line,'p',statuses.map(s=>s+' '+(data.byRule[key][s]||0)).join('　'),'muted')
+  if (!data.common[key].length) append(line,'p','需按具体业务轮次核对，无公共测试。','muted')
+  tests(line,data.common[key])
+})
+function show(row, focus) {
+  $('title').textContent=row.name
+  const body=$('body')
+  body.replaceChildren()
+  append(body,'p',row.id+' · '+row.module+' / '+row.action,'muted')
+  if (row.pageScope) {
+    tag(body,row.pageScope)
+    append(body,'p',row.pageScope==='仅回读'?'已核对已有记录，缺少该业务的页面签署证据。':'已登记真实页面签署，具体轮次和结果见下方证据。')
+  }
+  if (row.gap) { tag(body,'入口待确认'); append(body,'p',row.gap) }
+  append(body,'h3','角色与前提')
+  append(body,'p',row.role)
+  const dl=append(body,'dl')
+  for(const [key,value] of [['页面入口',row.ui.join('\n')],['接口',row.api],['业务服务',row.service],['签名调用',row.writer]]) {
+    append(dl,'dt',key)
+    append(append(dl,'dd'),'code',value || '未确认')
+  }
+  append(body,'h3','预期业务结果')
+  append(body,'p',row.result)
+  if (row.testScope) {
+    append(body,'h3','专项测试范围')
+    append(body,'p',row.testScope)
+  }
+  if (row.checkedDialogs?.length) {
+    append(body,'h3','弹框结构检查')
+    append(body,'p','已解析以下组件的模板与提交方法，核对凭据双向绑定和本弹框的时间读取。尚需确认具体业务分支在运行时会执行该路径。','muted')
+    append(body,'code',row.checkedDialogs.join('\n'))
+  }
+  if (row.missingPages.length) append(body,'p','仍需现场验证的页面规则包括 '+row.missingPages.join('、')+'。','muted')
+  for (const key of keys) {
+    const [state, checks, events]=row.cells[key]
+    const section=append(body,'section',null,'rule')
+    section.id='section-'+key
+    const h=append(section,'h3',key+' '+data.rules[key].name+' ')
+    tag(h,state)
+    tests(section,checks)
+    for (const e of events) {
+      const p=append(section,'p')
+      const a=append(p,'a',e.status==='failed'?'失败记录':e.kind==='signing'?'签署操作':'回读记录')
+      a.href=e.link
+      a.target='_blank'
+      a.rel='noopener'
+      p.append(e.note)
+    }
+    if (state==='结构') append(section,'p','已检查上列弹框结构，仍需本动作运行证据。','muted')
+    else if (!checks.length && !events.length) append(section,'p','缺少本动作的专项证据。','muted')
+  }
+  $('detail').showModal()
+  $('detail').scrollTop=0
+  if(focus) $('section-'+focus).scrollIntoView({block:'start'})
+}
+function render() {
+  const query=$('q').value.trim().toLowerCase()
+  const group=$('group').value, rule=$('rule').value, state=$('state').value
+  const rows=$('rows')
+  rows.replaceChildren()
+  for (const row of data.rows) {
+    if(group && group!==row.group) continue
+    if(query && ![row.name,row.id,row.role,row.module,row.action,row.service,row.api,row.writer,row.result,row.gap,...row.ui].join(' ').toLowerCase().includes(query)) continue
+    if(state==='证据项齐全' && !row.evidenceComplete) continue
+    if(state==='入口待确认' && !row.gap) continue
+    if((state==='签署操作' || state==='仅回读') && row.pageScope!==state) continue
+    if(state==='页面必验项不全' && !(rule?row.missingPages.includes(rule):row.missingPages.length)) continue
+    if(state==='无关联测试' && (rule?row.tests[rule]:Object.keys(row.tests).length)) continue
+    if(statuses.includes(state) && !(rule?[rule]:keys).some(k=>row.cells[k][0]===state)) continue
+    const tr=append(rows,'tr')
+    const th=append(tr,'th')
+    th.scope='row'
+    append(th,'button',row.name,'rowName').onclick=()=>show(row,rule)
+    append(th,'small',(groups[row.group]||row.group)+' · '+row.action)
+    if(row.evidenceComplete) tag(th,'证据项齐全')
+    if(row.gap) tag(th,'入口待确认')
+    if(row.pageScope) tag(th,row.pageScope)
+    for(const key of keys) {
+      if(rule && key!==rule)continue
+      const td=append(tr,'td')
+      td.title=row.name+' · '+data.rules[key].name
+      tag(td,row.cells[key][0])
+      td.onclick=()=>show(row,key)
+    }
+  }
+  keys.forEach((k,i)=>{ $('head').children[i+1].hidden=!!rule && rule!==k })
+  $('count').textContent=rows.childElementCount+' / '+data.rows.length+' 个动作'
+  $('empty').hidden=!!rows.childElementCount
+}
+$('close').onclick=()=>$('detail').close()
+for (const id of ['group','rule','state','q']) $(id).oninput=render
+$('reset').onclick=()=>{for(const id of ['group','rule','state','q']) $(id).value='';render()}
+render()
+</script>
+</body>
+</html>

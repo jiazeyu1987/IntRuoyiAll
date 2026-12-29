@@ -565,4 +565,21 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         return properties;
     }
 
+
+    @Test void interruptedWindowStopsBeforeLogin() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        var client = new ErpKingdeeProductionMaterialListClientImpl(template);
+        var end = LocalDateTime.of(2026, 12, 27, 15, 0);
+        Thread.currentThread().interrupt();
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> client.forEachProductionMaterialListPage(buildProperties(), end.minusDays(2),
+                            end, null, rows -> org.junit.jupiter.api.Assertions.fail("unexpected page")));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        server.verify();
+    }
 }

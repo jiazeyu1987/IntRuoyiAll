@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const workspaceRoot = path.resolve(__dirname, '../../..')
-const backendRoot = path.join(workspaceRoot, 'ruoyi-vue-pro')
+const backendRoot = path.join(workspaceRoot, 'IntRuoyiBackend')
 const migrationPath = path.join(
   backendRoot,
   'sql/mysql/20260611_mes_smart_scheduling_extra_tabs.sql'
@@ -60,12 +60,20 @@ assert.match(
 assert.match(
   migrationSql,
   /JOIN `system_menu` m ON m\.`id` IN \(900120, 5540, 5541, 900104\)/,
-  '租户管理员角色必须补齐智能排产父菜单、生产排产、生产排产查询和璞慧排产绑定。'
+  '历史追加页签迁移必须包含当时的璞慧排产授权。'
 )
 assert.match(
   migrationSql,
   /`id` IN \(5540, 900104\)[\s\S]*`permission` = ''/,
   '迁移必须拒绝追加页签缺少权限标识的旧数据。'
 )
+
+const retirementSql = fs.readFileSync(
+  path.join(backendRoot, 'sql/mysql/20261212_mes_puhui_schedule_retire.sql'),
+  'utf8'
+)
+assert.match(retirementSql, /`id` = 900104[\s\S]*`status` = 1/)
+assert.match(retirementSql, /JSON_TABLE\([\s\S]*`menu_id` BIGINT PATH '\$'/)
+assert.match(retirementSql, /`existing_menu`\.`menu_id` <> 900104/)
 
 console.log('PASS: MES smart scheduling extra tabs static contract')

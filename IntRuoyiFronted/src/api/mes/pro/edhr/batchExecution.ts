@@ -1,4 +1,5 @@
 import request from '@/config/axios'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-list'
 import { downloadByData } from '@/utils/filt'
 import type { TableQuickFilterValue } from '@/hooks/web/useTableQuickFilter'
@@ -55,12 +56,6 @@ export type EdhrBatchArchiveVisibility =
   | 'INTERNAL_REVIEW'
   | 'AUDIT_ONLY'
   | 'ATTACHMENT_REFERENCE'
-
-export interface EdhrSignatureTimeReqVO {
-  selectedSignedAt?: string
-  selectedTimeZone?: string
-  selectedTimeReason?: string
-}
 
 export interface EdhrBatchExecutionPageReqVO extends PageParam {
   listFilters?: string
@@ -316,11 +311,10 @@ export interface EdhrBatchExecutionCurrentProcessFillerRespVO {
   displayName?: string
 }
 
-export interface EdhrBatchExecutionQualityRejectReqVO {
+export interface EdhrBatchExecutionQualityRejectReqVO extends SignatureFields {
   id: EdhrRouteId
   reason: string
   password: string
-  signatureTime?: EdhrSignatureTimeReqVO
 }
 
 export interface EdhrBatchExecutionReexecuteReqVO {
@@ -329,11 +323,10 @@ export interface EdhrBatchExecutionReexecuteReqVO {
   remark?: string
 }
 
-export interface EdhrBatchExecutionArchiveGenerateReqVO {
+export interface EdhrBatchExecutionArchiveGenerateReqVO extends SignatureFields {
   batchExecutionId: EdhrRouteId
   artifactType: string
   workTaskId: number
-  signatureTime?: EdhrSignatureTimeReqVO
 }
 
 export interface EdhrBatchExecutionArchiveRespVO {
@@ -646,6 +639,11 @@ export interface EdhrBatchExecutionDossierItemRespVO {
 }
 
 export interface EdhrBatchExecutionReviewSignatureRecord {
+  signatureCellKey?: string
+  signatureRowIndex?: number
+  signatureColumnIndex?: number
+  fieldAuditRevision?: number
+  fieldAuditHeadHash?: string
   id?: number
   executionId?: number
   executionCode?: string
@@ -668,6 +666,7 @@ export interface EdhrBatchExecutionReviewSignatureRecord {
 }
 
 export interface EdhrSignatureCellMarker {
+  signatureCellKey?: string
   rowIndex: number
   columnIndex: number
   enabled?: boolean
@@ -681,6 +680,8 @@ export interface EdhrSignatureCellMarker {
 }
 
 export interface EdhrBatchExecutionReviewFormViewModel {
+  fieldAuditRevision?: number
+  fieldAuditHeadHash?: string
   sheetLayoutJson?: string
   metaJson?: string
   executionSnapshotJson?: string

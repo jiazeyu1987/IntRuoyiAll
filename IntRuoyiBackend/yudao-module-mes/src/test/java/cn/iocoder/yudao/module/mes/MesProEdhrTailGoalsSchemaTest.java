@@ -138,7 +138,7 @@ class MesProEdhrTailGoalsSchemaTest {
                 "signature_purpose", "authorization_basis", "authentication_method",
                 "record_version_snapshot", "record_hash_snapshot", "client_ip_snapshot",
                 "user_agent_snapshot", "snapshot_status");
-        assertSchemaContainsColumns(testSchema, "mes_pro_batch_record_execution_signature",
+        assertSchemaContainsColumns(testSchema, "mes_batch_signature_fact", "business_occurred_at",
                 "selected_signed_at", "signature_display_at", "signature_time_mode", "selected_time_zone",
                 "selected_time_reason", "selected_time_policy_version", "selected_time_audit_hash",
                 "actor_username_snapshot", "actor_nickname_snapshot", "actor_dept_id_snapshot",

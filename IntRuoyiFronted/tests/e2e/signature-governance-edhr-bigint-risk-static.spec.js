@@ -30,6 +30,14 @@ const signatureCandidatePanes = [
 
 for (const relativePath of signatureCandidatePanes) {
   const source = readSource(relativePath)
+  assert.match(source, /<DccSignatureSamplePicker :samples="samples"/, relativePath)
+  assert.match(source, /const samples = useDccSignatureSamples\(resolveErrorMessage\)/, relativePath)
+  assert.doesNotMatch(source, /getDccElectronicSignaturePage|dccSignatureCandidates.*\[0\]/, relativePath)
+}
+
+{
+  const relativePath = 'src/views/signature-governance/components/useDccSignatureSamples.ts'
+  const source = readSource(relativePath)
   assert.match(
     source,
     /useUserStore/,

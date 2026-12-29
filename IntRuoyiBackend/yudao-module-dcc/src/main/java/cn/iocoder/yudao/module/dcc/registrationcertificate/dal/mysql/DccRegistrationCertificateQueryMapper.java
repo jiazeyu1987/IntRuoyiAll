@@ -117,7 +117,7 @@ public interface DccRegistrationCertificateQueryMapper {
                     SELECT c.id AS certificate_id, v.id AS version_id, product.id AS product_catalog_id,
                            product.directory_node_id, product.product_code AS catalog_product_code
                     """ + from() + """
-                     LEFT JOIN dcc_product_catalog product ON product.tenant_id=c.tenant_id AND product.deleted=0 AND
+                     LEFT JOIN dcc_registration_folder_code product ON product.tenant_id=c.tenant_id AND
                     """ + CATALOG_MATCH;
             String codes = """
                     <if test="query.combinedFilters != null and query.combinedFilters.catalogProductCode != null">
@@ -489,7 +489,7 @@ public interface DccRegistrationCertificateQueryMapper {
                     "WITH RECURSIVE enterprises(idx) AS (SELECT 0 WHERE JSON_LENGTH(s.entrusted_enterprises_json) > 0 UNION ALL SELECT idx + 1 FROM enterprises WHERE idx + 1 < JSON_LENGTH(s.entrusted_enterprises_json)) SELECT 1 FROM enterprises WHERE 1=1",
                     "JSON_UNQUOTE(JSON_EXTRACT(s.entrusted_enterprises_json, CONCAT('$[', enterprises.idx, '].enterpriseName')))"));
             fields.put("versionNo", ListFilterQueryUtils.text("v.version_no"));
-            String status = "CASE v.status WHEN 'DRAFT' THEN '草稿' WHEN 'PENDING_EFFECTIVE' THEN '待生效' WHEN 'CURRENT' THEN CASE WHEN (" + REMINDER_STATE_EXPRESSION + ") = 'EXPIRED' THEN '已过期' ELSE '当前版本' END WHEN 'OLD' THEN '旧证' WHEN 'VOIDED' THEN '已作废' ELSE '未识别状态' END";
+            String status = "CASE v.status WHEN 'DRAFT' THEN '草稿' WHEN 'PENDING_EFFECTIVE' THEN '待生效' WHEN 'CURRENT' THEN CASE WHEN " + fact("certificateStatus") + " = 'SUSPENDED' THEN '暂停' WHEN " + fact("certificateStatus") + " = 'REVOKED' THEN '撤销' WHEN (" + REMINDER_STATE_EXPRESSION + ") = 'EXPIRED' THEN '已过期' ELSE '当前版本' END WHEN 'OLD' THEN '旧证' WHEN 'VOIDED' THEN '已作废' ELSE '未识别状态' END";
             if (oldIndex) status = "CASE WHEN " + FILING + " THEN '已被替换' ELSE CONCAT('已被替换，原有效期至 ', COALESCE(" + fact("expiryDate") + ", '—')) END";
             fields.put("status", ListFilterQueryUtils.text(status));
             fields.put("certificateNo", ListFilterQueryUtils.text("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"));
@@ -529,7 +529,12 @@ public interface DccRegistrationCertificateQueryMapper {
         }
 
         private static String fact(String key) {
-            return "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + key + "')), 'null')";
+            String value = "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + key + "')), 'null')";
+            if (!"certificateStatus".equals(key)) return value;
+            return "CASE WHEN " + FILING + " OR " + fact("certificateType") + " = 'FDA' OR " + value
+                    + " IN ('REVOKED','SUSPENDED') THEN " + value
+                    + " WHEN #{query.businessDate} > " + dateFact("expiryDate", false)
+                    + " THEN 'EXPIRED' ELSE 'VALID' END";
         }
 
         private static String select() {
@@ -699,6 +704,8 @@ public interface DccRegistrationCertificateQueryMapper {
                             <when test="field == 'selfProduction'">AND CASE WHEN s.self_production THEN 'true' ELSE 'false' END = #{value}</when>
                             <when test="field == 'projectCode'">AND (CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(COALESCE(NULLIF(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), 'null'), JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId')), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(COALESCE(NULLIF(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), 'null'), JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId')), CAST(pcx.id AS CHAR))=1)) END) LIKE CONCAT('%',#{value},'%')</when>
                             <when test="field == 'entrustedEnterpriseName'">AND JSON_UNQUOTE(JSON_EXTRACT(s.entrusted_enterprises_json, '$[*].enterpriseName')) LIKE CONCAT('%', #{value}, '%')</when>
+                            <when test="field == 'certificateStatus'">AND (""" + fact("certificateStatus") + """
+                                ) = #{value}</when>
                             <otherwise>AND JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CONCAT('$.', #{field}))) LIKE CONCAT('%', #{value}, '%')</otherwise>
                           </choose>
                         </foreach>

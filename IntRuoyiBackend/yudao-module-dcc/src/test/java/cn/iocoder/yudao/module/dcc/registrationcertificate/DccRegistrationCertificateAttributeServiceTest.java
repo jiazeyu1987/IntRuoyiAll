@@ -62,6 +62,7 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
     private DccRegistrationCertificateAccessRequestDO saved;
     private final DccRegistrationCertificateProjectProduct product=new DccRegistrationCertificateProjectProduct(200L,20L,"P20","新关联产品",List.of());
     @BeforeEach void setup() {
+        lenient().when(clock.businessDate()).thenReturn(java.time.LocalDate.of(2026,12,28));
         certificate=DccRegistrationCertificateDO.builder().id(1L).ownerCompanyId(5L).projectCodeId(100L).currentVersionId(11L).currentSnapshotId(111L).status("ACTIVE").rowVersion(3).build();certificate.setTenantId(1L);
         original=DccRegistrationCertificateSnapshotDO.builder().id(111L).versionId(11L).revisionNo(2).productName("原产品中文名称").factsJson("{\"certificateType\":\"DOMESTIC\",\"certificateNo\":\"CN-001\",\"ownProduct\":true,\"firstObtainedDate\":\"2020-01-01\",\"effectiveDate\":\"2020-02-01\",\"expiryDate\":\"2030-02-01\",\"projectCodeIds\":[100],\"classification\":\"II\",\"historicalValues\":{\"原项目\":\"OLD\"}}").build();original.setTenantId(1L);
         lenient().when(jdbc.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(0L);
@@ -132,6 +133,18 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
         var failure = assertThrows(ServiceException.class, () -> service.submit(1L,99L,1L,"fda-exempt",input));
         assertTrue(failure.getMessage().contains("注册提交类型"));
         verify(requests,never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+    }
+
+    @Test void approvedExpiryEditRecomputesStatusWithoutEditingThePreviousSnapshot() {
+        var input = new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(100L),null,
+                "修改有效期",null,Map.of("expiryDate","2026-12-27"));
+        service.submit(1L,99L,1L,"expiry-edit",input);
+        approved(); writes(); service.approve(1L,88L,9L);
+        var capture = ArgumentCaptor.forClass(DccRegistrationCertificateSnapshotDO.class);
+        verify(snapshots).insert(capture.capture());
+        var next = DccRegistrationCertificateFacts.parse(capture.getValue().getFactsJson());
+        assertEquals("EXPIRED",next.getCertificateStatus());
+        assertEquals("2030-02-01",DccRegistrationCertificateFacts.parse(original.getFactsJson()).getExpiryDate().toString());
     }
 
     @Test void ceRevisionAppendIsReviewedAndKeepsPreviousSnapshotAndDates() {

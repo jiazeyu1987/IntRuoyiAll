@@ -17,7 +17,7 @@ public record SignatureGovernancePolicyEvaluationCommand(SignatureGovernanceModu
         }
         actionCode = actionCode.trim();
         taskId = trimToNull(taskId);
-        password = trimToNull(password);
+        password = isBlank(password) ? null : password;
         comment = trimToNull(comment);
     }
 

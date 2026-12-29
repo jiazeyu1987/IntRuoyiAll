@@ -12,6 +12,7 @@ public class EdhrRecordChangeRespVO {
     private Long id;
     private Long previousChangeEventId;
     private String decisionReason;
+    private String approvalComment;
     private String changeCode;
     private String changeType;
     private String targetScope;

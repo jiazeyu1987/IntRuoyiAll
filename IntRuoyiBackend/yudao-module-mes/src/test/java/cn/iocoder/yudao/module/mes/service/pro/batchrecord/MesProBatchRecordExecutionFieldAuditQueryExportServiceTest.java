@@ -137,6 +137,12 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
     @MockitoSpyBean
     private MesProEdhrWorkTaskMapper workTaskMapper;
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesBatchRecordActivityMapper activityMapper;
+    @MockitoBean
+    private MesMarketReleaseAccess marketReleaseAccess;
+    @MockitoBean
+    private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService gxpAuditService;
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
     @MockitoBean
@@ -175,9 +181,12 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
         TenantContextHolder.clear();
     }
 
-    @Test
-    void pageDetailVerifyAndExport_returnFieldPathOldNewReasonActorSignatureAndValidHash() throws Exception {
-        SeedData seed = insertValidAuditChain();
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"PASSWORD,false", "PIN,true"})
+    void pageDetailVerifyAndExport_returnFieldPathOldNewReasonActorSignatureAndValidHash(
+            String mode, boolean declareTime) throws Exception {
+        LocalDateTime completed = declareTime ? CHANGED_AT.minusDays(1).plusSeconds(7) : null;
+        SeedData seed = insertValidAuditChain(mode, completed);
 
         MesProBatchRecordExecutionFieldAuditPageReqVO pageReqVO = new MesProBatchRecordExecutionFieldAuditPageReqVO()
                 .setExecutionId(seed.executionId())
@@ -206,6 +215,9 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
         assertEquals(FIELD_PATH, detail.getItems().get(0).getFieldPath());
         assertEquals(501L, detail.getSignature().getSignatureId());
         assertEquals("FIELD_CHANGE", detail.getSignature().getActionType());
+        assertEquals(mode, detail.getSignature().getSignatureMode());
+        assertEquals(CHANGED_AT, detail.getSignature().getSignedAt());
+        assertEquals(completed, detail.getSignature().getBusinessOccurredAt());
         assertEquals("VALID", detail.getHashVerification().getStatus());
         assertEquals(seed.itemId(), detail.getItems().get(0).getId());
         assertEquals("36.6", detail.getItems().get(0).getOldValueJson());
@@ -254,6 +266,13 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
         assertTrue(body.contains("本系统认证并可校验"));
         assertTrue(body.contains(FIELD_PATH));
         assertTrue(body.contains("签名 ID: 501"));
+        assertTrue(body.contains("签名时间: 2026-05-26 13:00:00"));
+        assertTrue(body.contains("认证方式: " + mode));
+        if (declareTime) {
+            assertTrue(body.contains("实际完成时间: 2026-05-25 13:00:07"));
+        } else {
+            assertFalse(body.contains("实际完成时间"));
+        }
         assertTrue(body.contains("签名挑战哈希: 8888888888888888888888888888888888888888888888888888888888888888"));
         assertTrue(body.contains("校验状态: VALID"));
     }
@@ -817,12 +836,56 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
         return result;
     }
 
+    @Test
+    void draftExportIdentifiesActivityWithoutClaimingFormalSignature() throws Exception {
+        var seed = insertValidAuditChain("DRAFT_SESSION", null);
+        assertTrue(signatureMapper.selectListByExecutionId(seed.executionId()).isEmpty());
+        var request = new MesProBatchRecordExecutionFieldAuditExportReqVO().setFormat("PDF");
+        request.setExecutionId(seed.executionId());
+        var export = fieldAuditService.export(request);
+        assertEquals("VALID", export.getHashVerification().getStatus());
+        try (PDDocument document = PDDocument.load(new ByteArrayInputStream(export.getContent()))) {
+            var body = new PDFTextStripper().getText(document);
+            assertTrue(body.contains("草稿会话保存"));
+            assertTrue(body.contains("活动 ID: 501"));
+            assertTrue(body.contains("保存时间: 2026-05-26 13:00:00"));
+            assertFalse(body.contains("签名 ID: 501"));
+            assertFalse(body.contains("签名时间:"));
+            assertFalse(body.contains("实际完成时间"));
+        }
+    }
+
     private SeedData insertValidAuditChain() {
+        return insertValidAuditChain("PASSWORD", null);
+    }
+
+    private SeedData insertValidAuditChain(String mode, LocalDateTime completed) {
         Long executionId = 8001L;
         String beforeJson = "[{\"rowIndex\":1,\"columnIndex\":2,\"value\":\"36.6\"}]";
         String afterJson = "[{\"rowIndex\":1,\"columnIndex\":2,\"value\":\"37.5\"}]";
         String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
         String afterHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(afterJson);
+        var signature = MesProBatchRecordExecutionSignatureDO.builder()
+                .id(501L)
+                .executionId(executionId)
+                .actorId(99L)
+                .actorName("QA")
+                .actionType("FIELD_CHANGE")
+                .signatureMode(mode)
+                .businessOccurredAt(completed)
+                .passwordVerified(!"DRAFT_SESSION".equals(mode))
+                .signatureDisplayAt(CHANGED_AT).signatureTimeMode("SERVER_TIME")
+                .selectedTimeZone("").selectedTimeReason("").selectedTimePolicyVersion("").selectedTimeAuditHash("")
+                .signedAt(CHANGED_AT)
+                .reasonCategory("CORRECTION")
+                .reason("operator correction")
+                .auditBatchId(7001L)
+                .signatureChallengeHash("8888888888888888888888888888888888888888888888888888888888888888")
+                .fieldAuditRevision(1L)
+                .cellValuesHash(afterHash)
+                .build();
+        String projection = MesProBatchRecordExecutionFieldAuditHasher.hashSignatureProjection(
+                MesProBatchRecordExecutionFieldAuditSignatureProjection.fromEvidence(signature));
         MesProBatchRecordExecutionFieldAuditItemHashInput hashInput =
                 MesProBatchRecordExecutionFieldAuditItemHashInput.builder()
                         .fieldPath(FIELD_PATH)
@@ -840,7 +903,7 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
                         .reasonText("operator correction")
                         .actorId(99L)
                         .actorName("QA")
-                        .signatureProjectionHash("9999999999999999999999999999999999999999999999999999999999999999")
+                        .signatureProjectionHash(projection)
                         .previousHash(GENESIS)
                         .changedAt(CHANGED_AT)
                         .build();
@@ -862,23 +925,14 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
                 .fieldAuditLastBatchId(7001L)
                 .build();
         executionMapper.insert(execution);
-        signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
-                .id(501L)
-                .executionId(executionId)
-                .actorId(99L)
-                .actorName("QA")
-                .actionType("FIELD_CHANGE")
-                .signatureMode("PASSWORD")
-                .passwordVerified(Boolean.TRUE)
-                .signedAt(CHANGED_AT)
-                .reasonCategory("CORRECTION")
-                .reason("operator correction")
-                .auditBatchId(7001L)
-                .signatureChallengeHash("8888888888888888888888888888888888888888888888888888888888888888")
-                .fieldAuditRevision(1L)
-                .fieldAuditHeadHash(auditHash)
-                .cellValuesHash(afterHash)
-                .build());
+        signature.setFieldAuditHeadHash(auditHash);
+        if ("DRAFT_SESSION".equals(mode)) {
+            var activity = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesBatchRecordActivityDO();
+            org.springframework.beans.BeanUtils.copyProperties(signature, activity);
+            activityMapper.insert(activity);
+        } else {
+            signatureMapper.insert(signature);
+        }
         batchMapper.insert(MesProBatchRecordExecutionFieldAuditBatchDO.builder()
                 .id(7001L)
                 .executionId(executionId)
@@ -892,7 +946,7 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
                 .actorName("QA")
                 .signatureId(501L)
                 .signatureChallengeHash("8888888888888888888888888888888888888888888888888888888888888888")
-                .signatureProjectionHash("9999999999999999999999999999999999999999999999999999999999999999")
+                .signatureProjectionHash(projection)
                 .baseCellValuesHash(beforeHash)
                 .beforeCellValuesHash(beforeHash)
                 .afterCellValuesHash(afterHash)
@@ -930,7 +984,7 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
                 .actorId(99L)
                 .actorName("QA")
                 .signatureId(501L)
-                .signatureProjectionHash("9999999999999999999999999999999999999999999999999999999999999999")
+                .signatureProjectionHash(projection)
                 .previousHash(GENESIS)
                 .auditHash(auditHash)
                 .beforeCellValuesHash(beforeHash)

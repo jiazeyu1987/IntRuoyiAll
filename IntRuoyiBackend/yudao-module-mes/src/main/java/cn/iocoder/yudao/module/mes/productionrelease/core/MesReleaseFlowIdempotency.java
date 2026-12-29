@@ -15,6 +15,17 @@ public final class MesReleaseFlowIdempotency {
     private MesReleaseFlowIdempotency() {
     }
 
+    /** Only signed decisions bind the optional declaration. Keep the browser receipt in the same order. */
+    public static String signedPayloadHash(String... parts) {
+        var declaration = new java.util.LinkedHashMap<String, Object>();
+        cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.bindRequest(declaration);
+        if (declaration.isEmpty()) return payloadHash(parts);
+        String[] signed = java.util.Arrays.copyOf(parts, parts.length + 2);
+        signed[parts.length] = (String) declaration.get("businessOccurredAt");
+        signed[parts.length + 1] = (String) declaration.get("businessTimeZone");
+        return payloadHash(signed);
+    }
+
     public static String requireKey(String key) {
         if (key == null || key.isEmpty() || key.length() > MAX_KEY_LENGTH
                 || key.chars().anyMatch(character -> character < 0x21 || character > 0x7e)) {

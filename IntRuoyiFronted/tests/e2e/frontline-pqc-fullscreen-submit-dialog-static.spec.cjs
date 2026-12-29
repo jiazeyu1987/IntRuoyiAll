@@ -15,10 +15,9 @@ const rootOpenEnd = source.indexOf('>', rootStart)
 const rootOpenTag =
   rootStart >= 0 && rootOpenEnd > rootStart ? source.slice(rootStart, rootOpenEnd) : ''
 const scriptStart = source.indexOf('\n<script')
-const signatureModalIndex = source.indexOf('class="frontline-pqc-signature-modal"')
+const signatureModalBlock = source.match(/<ElectronicSignatureDialog\s+v-if="pqcSignatureDialogVisible"[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
+const signatureModalIndex = source.indexOf(signatureModalBlock)
 const signatureDialogDataIndex = source.indexOf('data-pqc-signature-dialog')
-const { element, assertStyle } = require('./frontline-production-panel.cjs')
-const signatureModalBlock = element('frontline-pqc-signature-modal')
 assert.ok(rootStart >= 0, 'PQC panel template must have a root section.')
 assert.match(
   rootOpenTag,
@@ -38,17 +37,10 @@ assert.ok(
   signatureDialogDataIndex > signatureModalIndex && signatureDialogDataIndex < scriptStart,
   'PQC submit signature modal must keep a stable data-pqc-signature-dialog selector.'
 )
-assert.doesNotMatch(
-  signatureModalBlock,
-  /<teleport\b|to=["']body["']|append-to-body(?!="false")|:append-to-body(?!="false")/,
-  'PQC signature dialog must not teleport or append to body because body overlays are hidden behind browser fullscreen.'
-)
-assertStyle('.frontline-pqc-signature-modal', { position: 'absolute', inset: '0', 'z-index': '70' })
-assert.match(
-  signatureModalBlock,
-  /<SignatureCredentialInput[\s\S]*:credential-type="pqcSignatureCredentialType"[\s\S]*@keyup.enter="handleConfirmPqcSubmit"/
-)
-assert.match(
-  signatureModalBlock,
-  /data-pqc-submit-confirm-accept\s+@click="handleConfirmPqcSubmit"/
-)
+assert.doesNotMatch(signatureModalBlock, /<teleport\b|to=["']body["']/)
+assert.match(signatureModalBlock, /:append-to-body="!isPqcFullscreen"/)
+assert.match(signatureModalBlock, /:confirm-action="handleConfirmPqcSubmit"[\s\S]*auto-confirm-pin/)
+assert.doesNotMatch(signatureModalBlock, /credentialType|credential-type|data-pqc-signature-method/)
+assert.match(signatureModalBlock, /data-pqc-submit-confirm-accept\s+@click="confirm"/)
+const shared = fs.readFileSync('src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue','utf8')
+assert.match(shared, /<el-dialog[\s\S]*v-bind="\$attrs"[\s\S]*<SignatureCredentialInput[\s\S]*@keyup.enter.stop="confirm"/)

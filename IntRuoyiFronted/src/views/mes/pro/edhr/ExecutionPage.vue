@@ -13,34 +13,6 @@
             <Icon icon="ep:arrow-left" class="mr-5px" />
             返回
           </el-button>
-          <el-button
-            v-if="!isTrackingReadonlyMode && !isReadonly"
-            v-hasPermi="['mes:pro-batch-record-execution:field-audit-update', 'mes:pro-batch-record-execution:update', 'mes:pro-batch-record-execution:golden-finger']"
-            :loading="fieldAuditSaveLoading"
-            :disabled="!canSaveFieldAuditChanges"
-            @click="handleSaveFieldAuditChanges"
-          >
-            保存变更
-          </el-button>
-          <el-button
-            v-if="!isTrackingReadonlyMode && showFormReviewSignAction"
-            v-hasPermi="['mes:pro-batch-record-execution:update']"
-            :loading="formReviewSignLoading"
-            :disabled="!canOpenFormReviewSignDialog"
-            @click="openFormReviewSignDialog"
-          >
-            复核签名
-          </el-button>
-          <el-button
-            v-if="!isTrackingReadonlyMode && !isReadonly"
-            v-hasPermi="['mes:pro-batch-record-execution:update', 'mes:pro-batch-record-execution:golden-finger']"
-            type="success"
-            :loading="submitLoading"
-            :disabled="hasSlotContextBlockers || hasPendingFieldChanges"
-            @click="openSubmitDialog"
-          >
-            提交执行
-          </el-button>
           <el-button type="primary" :loading="loading" @click="loadExecution">刷新</el-button>
         </div>
       </div>
@@ -287,6 +259,13 @@
                     show-icon
                   />
                   <el-alert
+                    v-if="!isReadonly && hasSlotContextBlockers"
+                    :title="`暂时无法提交。${slotContextBlockers.join('；')}，请联系管理员核对表单配置。`"
+                    type="warning"
+                    :closable="false"
+                    show-icon
+                  />
+                  <el-alert
                     v-if="fieldAuditSaveError"
                     :title="fieldAuditSaveError"
                     type="error"
@@ -302,9 +281,16 @@
                     type="primary"
                     :loading="fieldAuditSaveLoading"
                     :disabled="!canSaveFieldAuditChanges"
-                    @click="openFieldAuditSignatureDialog"
+                    @click="handleSaveFieldAuditChanges"
                   >
                     保存草稿
+                  </el-button>
+                  <el-button
+                    v-if="!isReadonly && hasFieldAuditUpdatePermission && hasPendingFieldAuditChanges"
+                    :disabled="!canSaveFieldAuditChanges"
+                    @click="openChangeSignDialog"
+                  >
+                    签署变更
                   </el-button>
                   <el-button
                     v-if="!isReadonly"
@@ -312,7 +298,7 @@
                     class="edhr-fill-workspace__submit-action"
                     type="success"
                     :loading="submitLoading"
-                    :disabled="hasSlotContextBlockers || hasPendingFieldChanges"
+                    :disabled="hasSlotContextBlockers || hasPendingFieldAuditChanges"
                     @click="openSubmitDialog"
                   >
                     提交执行
@@ -962,7 +948,7 @@
                 </template>
               </main>
 
-              <el-dialog
+              <ElectronicSignatureDialog
                 class="edhr-fill-workspace__submit-sign-dialog"
                 v-model="submitDialogVisible"
                 width="520px"
@@ -971,12 +957,16 @@
                 :close-on-click-modal="false"
                 :close-on-press-escape="false"
                 align-center
-                destroy-on-close
+                v-model:credential="submitForm.password"
+                :signature="submitFields"
+                :confirm-action="handleSubmitExecution"
+                :loading="submitLoading"
               >
                 <button
                   type="button"
                   class="edhr-fill-workspace__submit-sign-close"
                   aria-label="关闭电子签名弹窗"
+                  :disabled="submitLoading"
                   @click="closeSubmitDialog"
                 >
                   <Icon icon="ep:close" />
@@ -986,25 +976,39 @@
                     <div class="edhr-fill-workspace__submit-sign-label">姓名</div>
                     <div class="edhr-fill-workspace__submit-sign-name">{{ submitSignatureUserName }}</div>
                   </div>
-                  <div class="edhr-fill-workspace__submit-sign-row">
-                    <div class="edhr-fill-workspace__submit-sign-label is-required">电子签名</div>
-                    <SignatureCredentialInput :signature="submitFields" v-if="submitDialogVisible"
-                      v-model="submitForm.password"
-                      @keyup.enter="handleSubmitExecution"
-                    />
-                  </div>
                 </div>
-                <template #footer>
+                <el-form v-if="hasSubmitReviewAssigneeOptions" :disabled="submitLoading" label-position="top">
+                  <el-form-item
+                    v-for="option in submitReviewAssigneeOptions"
+                    :key="option.signatureCellKey"
+                    :label="'审核/批准人 · ' + (option.reviewSourceName || option.signatureCellKey)"
+                    required
+                  >
+                    <el-select
+                      v-model="submitReviewAssigneeSelections[option.signatureCellKey]"
+                      class="edhr-page-shell__submit-select"
+                      placeholder="请选择办理人"
+                    >
+                      <el-option
+                        v-for="candidate in option.candidates"
+                        :key="candidate.userId"
+                        :label="candidate.userName || String(candidate.userId)"
+                        :value="candidate.userId"
+                      />
+                    </el-select>
+                  </el-form-item>
+                </el-form>
+                <template #footer="{ confirm }">
                   <el-button
                     class="edhr-fill-workspace__submit-sign-confirm"
                     type="primary"
                     :loading="submitLoading"
-                    @click="handleSubmitExecution"
+                    @click="confirm"
                   >
                     确认
                   </el-button>
                 </template>
-              </el-dialog>
+              </ElectronicSignatureDialog>
 
               <el-dialog
                 class="edhr-fill-workspace__result-dialog"
@@ -1260,6 +1264,13 @@
                 >
                   保存变更
                 </el-button>
+                <el-button
+                  v-if="!isReadonly && hasFieldAuditUpdatePermission"
+                  :disabled="!canSaveFieldAuditChanges"
+                  @click="openChangeSignDialog"
+                >
+                  签署变更
+                </el-button>
               </div>
             </div>
 
@@ -1438,7 +1449,52 @@
       </div>
     </div>
 
-    <Dialog title="表单复核签名" v-model="formReviewSignDialogVisible" width="620px">
+    <ElectronicSignatureDialog
+      v-model="changeSignVisible"
+      v-model:credential="changeCredential"
+      title="签署字段与附件变更"
+      width="min(620px, 94vw)"
+      :signature="changeFields"
+      :confirm-action="handleSignFieldChanges"
+      :loading="fieldAuditSaveLoading"
+      confirm-label="签署并保存"
+    >
+      <p>执行记录 {{ execution?.executionCode || execution?.id }}，本次签署以下全部变更。</p>
+      <el-table v-if="pendingFieldChanges.length" :data="pendingFieldChanges" max-height="200">
+        <el-table-column prop="fieldLabel" label="字段" />
+        <el-table-column prop="oldValueDisplay" label="修改前" />
+        <el-table-column prop="newValueDisplay" label="修改后" />
+      </el-table>
+      <el-table v-if="pendingAttachmentChanges.length" :data="pendingAttachmentChanges" max-height="200">
+        <el-table-column prop="fieldLabel" label="附件字段" />
+        <el-table-column label="操作" width="80">
+          <template #default="{ row }">{{ attachmentActionLabels[row.attachmentAction] }}</template>
+        </el-table-column>
+        <el-table-column prop="fileName" label="文件名" />
+      </el-table>
+      <el-form class="mt-12px" label-position="top" :disabled="fieldAuditSaveLoading">
+        <el-form-item label="原因分类" required>
+          <el-select v-model="fieldAuditReasonForm.reasonCategory" placeholder="请选择变更原因">
+            <el-option
+              v-for="option in EDHR_FIELD_CHANGE_REASON_OPTIONS"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="原因说明" required>
+          <el-input v-model="fieldAuditReasonForm.reasonText" type="textarea" placeholder="请说明变更原因" />
+        </el-form-item>
+      </el-form>
+    </ElectronicSignatureDialog>
+
+    <ElectronicSignatureDialog title="表单复核签名" v-model="formReviewSignDialogVisible" width="620px"
+      v-model:credential="formReviewSignForm.password"
+      :signature="reviewFields"
+      :confirm-action="handleFormReviewSign"
+      :loading="formReviewSignLoading"
+    >
       <el-alert
         v-if="formReviewSignError"
         :title="formReviewSignError"
@@ -1467,12 +1523,6 @@
         </el-descriptions-item>
       </el-descriptions>
       <el-form label-width="90px" class="edhr-page-shell__signature-form">
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="reviewFields" v-if="formReviewSignDialogVisible"
-            v-model="formReviewSignForm.password"
-            @keyup.enter="handleFormReviewSign"
-          />
-        </el-form-item>
         <el-form-item label="复核备注">
           <el-input
             v-model="formReviewSignForm.comment"
@@ -1482,27 +1532,26 @@
           />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="closeFormReviewSignDialog">取 消</el-button>
-        <el-button type="primary" :loading="formReviewSignLoading" @click="handleFormReviewSign">
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="closeFormReviewSignDialog">取 消</el-button>
+        <el-button type="primary" :loading="formReviewSignLoading" @click="confirm">
           确 认 签 名
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
-    <Dialog title="生成归档打印件" v-model="archiveDialogVisible" width="520px">
+    <ElectronicSignatureDialog title="生成归档打印件" v-model="archiveDialogVisible" width="520px"
+      v-model:credential="archiveForm.sealPassword"
+      :signature="archiveFields"
+      :confirm-action="handleGenerateArchive"
+      :loading="archiveGenerateLoading"
+    >
       <el-form label-width="96px">
         <el-form-item label="执行编号">
           <el-input :model-value="execution?.executionCode || execution?.id || '--'" disabled />
         </el-form-item>
         <el-form-item label="归档格式">
           <el-input :model-value="archiveArtifactType" disabled />
-        </el-form-item>
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="archiveFields" v-if="archiveDialogVisible"
-            v-model="archiveForm.sealPassword"
-            @keyup.enter="handleGenerateArchive"
-          />
         </el-form-item>
         <el-form-item label="归档备注">
           <el-input
@@ -1516,13 +1565,13 @@
           <el-switch v-model="archiveForm.regenerate" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="closeArchiveGenerateDialog">取 消</el-button>
-        <el-button type="primary" :loading="archiveGenerateLoading" @click="handleGenerateArchive">
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="closeArchiveGenerateDialog">取 消</el-button>
+        <el-button type="primary" :loading="archiveGenerateLoading" @click="confirm">
           确 认 生 成
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
     </ContentWrap>
 </template>
@@ -1535,7 +1584,7 @@ import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { createSecureUuid } from '@/utils/uuid'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {
   EDHR_EXECUTION_ARCHIVE_ARTIFACT_PDF,
@@ -1607,6 +1656,7 @@ import {
   navigateToEdhrWorkTask,
   stringifyEdhrExecutionPageQuery
 } from '@/utils/edhrWorkTaskNavigation'
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import { parsePositiveRouteQueryId, sameRouteQueryId } from '@/utils/routeQueryId'
 import {
   edhrDateTimeFormatter,
@@ -1621,8 +1671,8 @@ import type {
 } from '@/views/mes/pro/batchrecord-shared/batchRecordTemplateRules'
 import EdhrExecutionTemplateEditableForm from './components/EdhrExecutionTemplateEditableForm.vue'
 import EdhrExecutionReadonlyForm from './components/EdhrExecutionReadonlyForm.vue'
-import { buildSignatureTimePayload } from './signatureTime'
-import { selectLatestSignature } from './signatureSelection'
+import { matchesSignatureCell, selectLatestSignature } from './signatureSelection'
+const changeFields = createSignature()
 const submitFields = createSignature()
 const reviewFields = createSignature()
 const archiveFields = createSignature()
@@ -1713,6 +1763,7 @@ type NormalizedSnapshotField = {
   attachmentRule?: SnapshotAttachmentRule
   unit?: string
   defaultValue: DraftFieldValue
+  nullDefault: boolean
   expectedOldValueHash?: string
   signatureMarker?: NormalizedSignatureCellMarker
   signatureActionType?: string
@@ -1821,6 +1872,8 @@ const SIGNATURE_ACTION_LABELS: Record<string, string> = {
   FIELD_CHANGE: '字段变更电子签名',
   FORM_REVIEW: '表单复核签名',
   SUBMIT: '提交签名',
+  RECORD_CHANGE_REQUEST: '变更申请签名',
+  REVIEW_APPROVE: '审核签名',
   APPROVE: '审批签名',
   REJECT: '驳回签名',
   ARCHIVE_SEAL: '归档封存签名'
@@ -1876,6 +1929,8 @@ const draftAttachmentValues = ref<Record<string, DraftAttachmentValue>>({})
 const draftImageAttachmentValues = ref<Record<string, string>>({})
 const attachmentMetadataByUrl = ref<Record<string, EdhrAttachmentPrepareUploadRespVO>>({})
 const baselineFieldValues = ref<Record<string, DraftFieldValue>>({})
+// 输入控件用空串或未勾选显示空值，审计仍须区分 null、空串和 false。
+const nullBaselineFields = ref(new Set<string>())
 const baselineFieldValueHashes = ref<Record<string, string>>({})
 const draftRemark = ref('')
 const submitDialogVisible = ref(false)
@@ -1905,6 +1960,10 @@ const fieldAuditLastSuccessTitle = computed(() => {
     : ''
 })
 const fieldAuditIdempotencyKey = ref('')
+const changeSignVisible = ref(false)
+const changeCredential = ref('')
+const attachmentActionLabels: Record<string, string> = { ADD: '新增', REPLACE: '替换', VOID: '作废' }
+let changeSignContext = ''
 const submitForm = reactive({
   password: ''
 })
@@ -2444,12 +2503,15 @@ const resolveSnapshotComponentKind = (
   return 'text'
 }
 
+const snapshotSeed = (field: ProFeedbackEdhrSnapshotFieldVO) =>
+  field.defaultValue === undefined ? field.value : field.defaultValue
+
 const resolveSnapshotDefaultValue = (
   field: ProFeedbackEdhrSnapshotFieldVO,
   componentKind: NormalizedSnapshotField['componentKind'],
   options: SnapshotFieldOption[] = []
 ): DraftFieldValue => {
-  const seed = field.defaultValue ?? field.value ?? ''
+  const seed = snapshotSeed(field) ?? ''
   if (componentKind === 'radio') {
     return seed == null ? '' : String(seed)
   }
@@ -2511,7 +2573,7 @@ const resolveSnapshotFieldContractError = (
     return `第 ${index + 1} 个字段缺少 fieldPath，不能保存字段审计。`
   }
   const componentKind = resolveSnapshotComponentKind(field)
-  const seed = field.defaultValue ?? field.value ?? ''
+  const seed = snapshotSeed(field) ?? ''
   if (
     componentKind === 'number' &&
     seed != null &&
@@ -2605,6 +2667,7 @@ const normalizeSnapshotField = (
     attachmentRule: resolveSnapshotAttachmentRule(field),
     unit: typeof field.unit === 'string' && field.unit.trim() ? field.unit.trim() : undefined,
     defaultValue: resolveSnapshotDefaultValue(field, componentKind, options),
+    nullDefault: snapshotSeed(field) == null,
     expectedOldValueHash:
       typeof field.expectedOldValueHash === 'string' ? field.expectedOldValueHash : undefined,
     signatureMarker,
@@ -3581,23 +3644,9 @@ const formatFieldPosition = (row: Pick<PendingFieldChange, 'rowIndex' | 'columnI
 const resolveExpectedOldTypedJsonValue = (
   field: NormalizedSnapshotField
 ): EdhrFieldTypedJsonValue => {
-  const savedHash = baselineFieldValueHashes.value[field.fieldIdentity]
-  if (savedHash) {
-    return resolveTypedJsonValue(baselineFieldValues.value[field.fieldIdentity], field)
-  }
-  if (
-    field.valueType === 'NUMBER' ||
-    field.valueType === 'DATE' ||
-    field.valueType === 'DATETIME' ||
-    field.valueType === 'NULL' ||
-    field.valueType === 'JSON'
-  ) {
-    return null
-  }
-  if (field.valueType === 'BOOLEAN') {
-    return false
-  }
-  return resolveTypedJsonValue(field.defaultValue, field)
+  const baseline = baselineFieldValues.value[field.fieldIdentity]
+  if (nullBaselineFields.value.has(field.fieldIdentity) || baseline == null) return null
+  return resolveTypedJsonValue(baseline, field)
 }
 
 const readNumberConstraint = (field: NormalizedSnapshotField, key: string) => {
@@ -4157,6 +4206,8 @@ const trackingReadonlyFormViewModel = computed(() => {
     return undefined
   }
   return {
+    fieldAuditRevision: execution.value.fieldAuditRevision,
+    fieldAuditHeadHash: execution.value.fieldAuditHeadHash,
     sheetLayoutJson: execution.value.sheetLayoutJson,
     executionSnapshotJson: execution.value.executionSnapshotJson,
     cellValuesJson: JSON.stringify(execution.value.cellValues),
@@ -4226,7 +4277,7 @@ const fieldAuditOpenGateError = computed(() => {
     return formRenderError.value
   }
   if (!hasPendingFieldAuditChanges.value) {
-    return '没有待保存字段变更。'
+    return '没有待保存的字段或附件变更。'
   }
   if (!fieldAuditBaseReady.value) {
     return '缺少 baseCellValuesHash、baseFieldAuditRevision 或 baseFieldAuditHeadHash，不能保存字段审计。'
@@ -4244,7 +4295,9 @@ const fieldAuditOpenGateError = computed(() => {
   return ''
 })
 const fieldAuditSaveGateError = computed(() => fieldAuditOpenGateError.value)
-const canSaveFieldAuditChanges = computed(() => !fieldAuditSaveGateError.value)
+const canSaveFieldAuditChanges = computed(
+  () => !fieldAuditSaveGateError.value && !fieldAuditSaveLoading.value && !loading.value
+)
 
 const normalizeSignatureActionType = (value?: string) => (value || '').trim().toUpperCase()
 
@@ -4264,18 +4317,10 @@ const formatSignatureCellTime = (value?: string | number) => {
 const findSignatureCellRecord = (field: NormalizedSnapshotField) => {
   const actionType = normalizeSignatureActionType(field.signatureActionType)
   if (!actionType) return undefined
-  const signatureCellKey = field.signatureCellKey
-  const exactMatches = signatureRows.value.filter((record) => {
-    if (record.actionType !== actionType) return false
-    if (signatureCellKey && record.signatureCellKey === signatureCellKey) return true
-    return (
-      record.signatureRowIndex === field.rowIndex &&
-      record.signatureColumnIndex === field.columnIndex
-    )
-  })
-  const candidates = exactMatches.length
-    ? exactMatches
-    : signatureRows.value.filter((record) => record.actionType === actionType)
+  const marker = { actionType, signatureCellKey: field.signatureCellKey, rowIndex: field.rowIndex, columnIndex: field.columnIndex }
+  const candidates = signatureRows.value.filter((record) =>
+    matchesSignatureCell(marker, record, execution.value)
+  )
   return selectLatestSignature(candidates, (record) => toSignatureTime(record.signedAt))
 }
 
@@ -4321,7 +4366,7 @@ const handleSignatureCellAction = (field: NormalizedSnapshotField) => {
   }
   switch (normalizeSignatureActionType(field.signatureActionType)) {
     case 'FIELD_CHANGE':
-      handleSaveFieldAuditChanges()
+      openChangeSignDialog()
       return
     case 'FORM_REVIEW':
       openFormReviewSignDialog()
@@ -4353,19 +4398,14 @@ const formReviewSignGateError = computed(() => {
   if (formSubmitGateError.value) {
     return formSubmitGateError.value
   }
-  if (hasPendingFieldChanges.value) {
-    return '存在未保存字段变更，请先完成字段审计签名保存后再复核签名。'
+  if (hasPendingFieldAuditChanges.value) {
+    return '请先保存字段或附件变更，再复核签名。'
   }
   if (!fieldAuditBaseReady.value) {
     return '缺少 cellValuesHash、fieldAuditRevision 或 fieldAuditHeadHash，不能复核签名。'
   }
   return ''
 })
-const canOpenFormReviewSignDialog = computed(() => !formReviewSignGateError.value)
-const showFormReviewSignAction = computed(() => {
-  return Boolean(execution.value?.id) && hasExecutionUpdatePermission.value && isFormReviewSignStatusAllowed.value
-})
-
 const semanticSummary = computed(() => {
   const currentExecution = execution.value
   const resolveSemanticValue = (
@@ -4455,6 +4495,7 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
   const nextDraftAttachmentValues: Record<string, DraftAttachmentValue> = {}
   const nextDraftImageAttachmentValues: Record<string, string> = {}
   const nextFieldHashes: Record<string, string> = {}
+  const nextNullFields = new Set<string>()
   for (const field of snapshotFields.value) {
     const cellKey = buildCellValueKey(field.rowIndex, field.columnIndex)
     if (isAttachmentComponentKind(field.componentKind)) {
@@ -4469,8 +4510,11 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
       continue
     }
     const storedValue = cellValueMap.get(cellKey)
-    if (storedValue?.value != null) {
-      const hydratedStoredValue = hydrateStoredDraftValue(storedValue.value, field)
+    if (storedValue) {
+      if (storedValue.value == null) nextNullFields.add(field.fieldIdentity)
+      const hydratedStoredValue = storedValue.value == null
+        ? null
+        : hydrateStoredDraftValue(storedValue.value, field)
       nextDraftValues[field.fieldIdentity] = hydratedStoredValue
       nextBaselineValues[field.fieldIdentity] = hydratedStoredValue
       if (storedValue.valueHash) {
@@ -4478,6 +4522,7 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
       }
       continue
     }
+    if (field.nullDefault) nextNullFields.add(field.fieldIdentity)
     nextBaselineValues[field.fieldIdentity] = field.defaultValue
     nextDraftValues[field.fieldIdentity] = field.defaultValue
   }
@@ -4486,11 +4531,14 @@ const hydrateDraftState = (detail: ProFeedbackEdhrExecutionVO) => {
   draftImageAttachmentValues.value = nextDraftImageAttachmentValues
   attachmentMetadataByUrl.value = {}
   baselineFieldValues.value = nextBaselineValues
+  nullBaselineFields.value = nextNullFields
   baselineFieldValueHashes.value = nextFieldHashes
   draftRemark.value = detail.remark || ''
   fieldAuditSaveError.value = ''
   fieldAuditLastResult.value = undefined
   fieldAuditIdempotencyKey.value = ''
+  fieldAuditReasonForm.reasonCategory = undefined
+  fieldAuditReasonForm.reasonText = ''
 }
 
 const resolveArchiveStatusLabel = (archiveStatus?: string) => {
@@ -4603,14 +4651,91 @@ const handleRevertPendingFieldChange = (change: PendingFieldChange) => {
   }
 }
 
-const openFieldAuditSignatureDialog = async () => {
-  await handleSaveFieldAuditChanges()
+const buildPendingAuditChanges = () => {
+  const record = execution.value
+  const taskId = workTaskId.value
+  if (!record?.id || !taskId) throw new Error('缺少执行记录或工作任务，无法保存变更。')
+  return {
+    executionId: record.id,
+    workTaskId: taskId,
+    ...(isRecordbookUnrestrictedMode.value
+      ? { fillCarrier: 'RECORDBOOK', fillMode: RECORDBOOK_UNRESTRICTED_FILL_MODE }
+      : {}),
+    baseCellValuesHash: String(record.cellValuesHash),
+    baseFieldAuditRevision: Number(record.fieldAuditRevision),
+    baseFieldAuditHeadHash: String(record.fieldAuditHeadHash),
+    changes: pendingFieldChanges.value.map(buildFieldAuditChangeRequest),
+    attachmentChanges: pendingAttachmentChanges.value.map(buildAttachmentChangeRequest)
+  }
+}
+
+const changeContext = (request: ReturnType<typeof buildPendingAuditChanges>) =>
+  JSON.stringify([executionReadSignature(), executionReadSerial, request])
+
+const closeChangeSignDialog = () => {
+  changeSignVisible.value = false
+  changeCredential.value = ''
+  changeSignContext = ''
+}
+
+const openChangeSignDialog = () => {
+  if (fieldAuditOpenGateError.value) {
+    message.error(fieldAuditOpenGateError.value)
+    return
+  }
+  if (!canSaveFieldAuditChanges.value || changeSignVisible.value) return
+  changeSignContext = changeContext(buildPendingAuditChanges())
+  changeCredential.value = ''
+  changeSignVisible.value = true
+}
+
+const handleSignFieldChanges = async () => {
+  if (!changeSignVisible.value || fieldAuditSaveLoading.value) return
+  if (fieldAuditOpenGateError.value) throw new Error(fieldAuditOpenGateError.value)
+  const request = buildPendingAuditChanges()
+  const context = changeSignContext
+  if (context !== changeContext(request)) {
+    throw new Error('执行记录或待保存内容已变化，请关闭弹框并重新核对。')
+  }
+  const { reasonCategory, reasonText } = fieldAuditReasonForm
+  if (!reasonCategory || !reasonText.trim()) throw new Error('请选择原因分类并填写原因说明。')
+  const password = changeCredential.value
+  if (!password.trim()) throw new Error('签名凭据不能为空。')
+  if (!fieldAuditIdempotencyKey.value) fieldAuditIdempotencyKey.value = createFieldAuditIdempotencyKey()
+  fieldAuditSaveLoading.value = true
+  try {
+    const response = await saveEdhrFieldChanges({
+      ...request,
+      ...changeFields.capture(),
+      idempotencyKey: fieldAuditIdempotencyKey.value,
+      reasonCategory,
+      reasonText: reasonText.trim(),
+      signature: { password }
+    })
+    if (!changeSignVisible.value || context !== changeSignContext) return
+    if (context !== changeContext(buildPendingAuditChanges())) {
+      throw new Error('签署期间表单已变化，请刷新核对签署结果。')
+    }
+    if (requireExactJavaLong(response?.executionId, '执行记录编号') !== String(request.executionId)) {
+      throw new Error('签署回执与执行记录不一致，请刷新核对。')
+    }
+    requireExactJavaLong(response.auditBatchId, '审计批次编号')
+    requireExactJavaLong(response.signatureId, '签名编号')
+    if (response.hashVerification?.status !== 'VALID') throw new Error('字段审计链校验未通过，请刷新核对。')
+    fieldAuditLastResult.value = response
+    fieldAuditIdempotencyKey.value = ''
+    closeChangeSignDialog()
+    message.success('变更已签署并保存')
+    await loadExecution()
+  } finally {
+    fieldAuditSaveLoading.value = false
+  }
 }
 
 const handleSaveFieldAuditChanges = async () => {
+  if (fieldAuditSaveLoading.value || changeSignVisible.value) return
   if (fieldAuditSaveGateError.value) {
     fieldAuditSaveError.value = fieldAuditSaveGateError.value
-    message.error(fieldAuditSaveGateError.value)
     return
   }
   if (workTaskId.value === undefined) {
@@ -4621,27 +4746,17 @@ const handleSaveFieldAuditChanges = async () => {
     fieldAuditIdempotencyKey.value = createFieldAuditIdempotencyKey()
   }
 
+  const isCurrent = captureExecutionContext()
   fieldAuditSaveLoading.value = true
   fieldAuditSaveError.value = ''
   try {
     const response = await saveEdhrFieldChanges({
-      executionId: execution.value!.id,
-      workTaskId: workTaskId.value,
-      ...(isRecordbookUnrestrictedMode.value
-        ? {
-            fillCarrier: 'RECORDBOOK',
-            fillMode: RECORDBOOK_UNRESTRICTED_FILL_MODE
-          }
-        : {}),
+      ...buildPendingAuditChanges(),
       idempotencyKey: fieldAuditIdempotencyKey.value,
-      baseCellValuesHash: String(execution.value!.cellValuesHash),
-      baseFieldAuditRevision: Number(execution.value!.fieldAuditRevision),
-      baseFieldAuditHeadHash: String(execution.value!.fieldAuditHeadHash),
       reasonCategory: resolveFieldAuditDraftReasonCategory(),
-      reasonText: resolveFieldAuditDraftReasonText(),
-      changes: pendingFieldChanges.value.map(buildFieldAuditChangeRequest),
-      attachmentChanges: pendingAttachmentChanges.value.map(buildAttachmentChangeRequest)
+      reasonText: resolveFieldAuditDraftReasonText()
     })
+    if (!isCurrent()) return
     if (response.hashVerification.status !== 'VALID') {
       throw new Error(
         `字段审计链校验未通过：${resolveHashStatusLabel(response.hashVerification.status)}`
@@ -4652,14 +4767,21 @@ const handleSaveFieldAuditChanges = async () => {
     showFillActionResultDialog('save-success')
     await loadExecution()
   } catch (error) {
+    if (!isCurrent()) throw error
     fieldAuditSaveError.value = resolveErrorMessage(error, '字段变更保存失败，请联系管理员。')
-    message.error(fieldAuditSaveError.value)
   } finally {
     fieldAuditSaveLoading.value = false
   }
 }
 
-const submitReviewAssigneeOptions = computed(() => execution.value?.reviewAssigneeOptions || [])
+// Keep the same branch choice as submitBatchRecordExecution. Ordinary fills do not create review tasks.
+const submitReviewSource = computed(() => {
+  const record = execution.value
+  if (!record || record.routeBindingId != null || record.routeBindingSnapshotHash?.trim()) return
+  if (hasGoldenFingerPermission.value && record.status !== EDHR_EXECUTION_STATUS.REOPENED) return
+  return record
+})
+const submitReviewAssigneeOptions = computed(() => submitReviewSource.value?.reviewAssigneeOptions ?? [])
 const hasSubmitReviewAssigneeOptions = computed(() => submitReviewAssigneeOptions.value.length > 0)
 
 const resetSubmitReviewAssigneeSelections = () => {
@@ -4677,16 +4799,17 @@ const buildSubmitReviewAssigneeSelections = (): ProFeedbackEdhrReviewAssigneeSel
   if (!hasSubmitReviewAssigneeOptions.value) {
     return undefined
   }
-  return submitReviewAssigneeOptions.value.map((option) => ({
-    signatureCellKey: option.signatureCellKey,
-    selectedUserId: Number(submitReviewAssigneeSelections[option.signatureCellKey])
-  }))
+  return submitReviewAssigneeOptions.value.map((option) => {
+    const selectedUserId = submitReviewAssigneeSelections[option.signatureCellKey]!
+    requireExactJavaLong(selectedUserId, '审核或批准人编号')
+    return { signatureCellKey: option.signatureCellKey, selectedUserId }
+  })
 }
 
 const hasMissingSubmitReviewAssigneeSelection = () =>
   submitReviewAssigneeOptions.value.some((option) => {
     const selectedUserId = submitReviewAssigneeSelections[option.signatureCellKey]
-    return !Number.isFinite(Number(selectedUserId)) || Number(selectedUserId) <= 0
+    return !selectedUserId || !option.candidates?.some((candidate) => candidate.userId === selectedUserId)
   })
 
 const resetSubmitForm = () => {
@@ -4699,9 +4822,20 @@ const closeSubmitDialog = () => {
   resetSubmitForm()
 }
 
+const executionSubmitBlocker = computed(() => {
+  if (isReadonly.value) return readonlySubmitReason.value
+  if (submitReviewSource.value?.reviewAssigneeOptionError) {
+    return submitReviewSource.value.reviewAssigneeOptionError
+  }
+  if (submitReviewAssigneeOptions.value.some((option) => !option.candidates?.length)) {
+    return '没有可选的审核或批准人，请核对办理人设置。'
+  }
+  return ''
+})
+
 const openSubmitDialog = () => {
-  if (isReadonly.value) {
-    message.error(readonlySubmitReason.value)
+  if (executionSubmitBlocker.value) {
+    message.error(executionSubmitBlocker.value)
     return
   }
   if (hasSlotContextBlockers.value) {
@@ -4712,8 +4846,8 @@ const openSubmitDialog = () => {
     message.error(formSubmitGateError.value)
     return
   }
-  if (hasPendingFieldChanges.value) {
-    message.error('存在未保存字段变更，请先完成字段审计签名保存后再提交。')
+  if (hasPendingFieldAuditChanges.value) {
+    message.error('请先保存字段或附件变更，再提交。')
     return
   }
   resetSubmitForm()
@@ -4725,6 +4859,10 @@ const handleSubmitExecution = async () => {
     message.error('当前执行记录不存在，无法提交。')
     return
   }
+  if (executionSubmitBlocker.value) {
+    message.error(executionSubmitBlocker.value)
+    return
+  }
   if (hasSlotContextBlockers.value) {
     message.error(slotContextBlockers.value.join('；'))
     return
@@ -4734,35 +4872,46 @@ const handleSubmitExecution = async () => {
     return
   }
   if (!submitForm.password.trim()) {
-    message.error('提交密码不能为空。')
+    message.error('签名凭据不能为空。')
     return
   }
   if (hasMissingSubmitReviewAssigneeSelection()) {
     message.error('请选择审核/批准人。')
     return
   }
-  if (hasPendingFieldChanges.value) {
-    message.error('存在未保存字段变更，请先完成字段审计签名保存后再提交。')
+  if (hasPendingFieldAuditChanges.value) {
+    message.error('请先保存字段或附件变更，再提交。')
     return
   }
-  submitLoading.value = true
+  let request: Parameters<typeof ProFeedbackApi.submitEdhrExecution>[0]
   try {
-    if (!workTaskId.value) {
-      throw new Error('缺少 eDHR 工作任务上下文，不能提交。')
-    }
-    await ProFeedbackApi.submitEdhrExecution({
+    if (!workTaskId.value) throw new Error('缺少 eDHR 工作任务上下文，不能提交。')
+    request = {
       id: execution.value.id,
       workTaskId: workTaskId.value,
-      ...submitFields.capture(), password: submitForm.password.trim(),
+      ...submitFields.capture(),
+      password: submitForm.password,
       reviewAssigneeSelections: buildSubmitReviewAssigneeSelections()
-    })
+    }
+  } catch (error) {
+    message.error(resolveErrorMessage(error, '请核对当前任务、签名和审批人。'))
+    return
+  }
+  const isCurrent = captureExecutionContext()
+  submitLoading.value = true
+  try {
+    const submitted = await ProFeedbackApi.submitEdhrExecution(request)
+    if (!isCurrent()) return
+    if (submitted !== true) throw new Error('未确认执行已提交，请刷新核对。')
     submitDialogVisible.value = false
     resetSubmitForm()
     showFillActionResultDialog('submit-success')
     await loadExecution()
   } catch (error) {
-    const submitErrorMessage = resolveErrorMessage(error, 'eDHR 执行提交失败，请联系管理员。')
-    message.error(submitErrorMessage)
+    if (!isCurrent()) throw error
+    const submitErrorMessage = String((error as { code?: unknown })?.code) === '1040750251'
+      ? '批记录的追溯资料不完整，未提交。请联系管理员核对工单、工序、表单和批号关联，补齐后再提交。'
+      : resolveErrorMessage(error, 'eDHR 执行提交失败，请联系管理员。')
     showFillActionResultDialog('submit-failed', submitErrorMessage)
   } finally {
     submitLoading.value = false
@@ -4806,21 +4955,32 @@ const handleFormReviewSign = async () => {
     return
   }
 
+  const isCurrent = captureExecutionContext()
   formReviewSignLoading.value = true
   formReviewSignError.value = ''
   try {
-    await ProFeedbackApi.cosignEdhrExecution({
-      executionId: execution.value!.id,
+    const record = execution.value!
+    const response = await ProFeedbackApi.cosignEdhrExecution({
+      executionId: record.id,
       workTaskId: workTaskId.value,
-      ...reviewFields.capture(), password: formReviewSignForm.password.trim(),
-      comment: formReviewSignForm.comment.trim() || undefined,
-      signatureTime: buildSignatureTimePayload()
+      ...reviewFields.capture(), password: formReviewSignForm.password,
+      comment: formReviewSignForm.comment.trim() || undefined
     })
+    if (!isCurrent()) return
+    if (response?.actionType !== 'FORM_REVIEW' ||
+        requireExactJavaLong(response.executionId, '执行记录编号') !== String(record.id) ||
+        response.fieldAuditRevision !== record.fieldAuditRevision ||
+        response.fieldAuditHeadHash !== record.fieldAuditHeadHash ||
+        response.cellValuesHash !== record.cellValuesHash) {
+      throw new Error('复核回执与当前执行版本不一致，请刷新核对。')
+    }
+    requireExactJavaLong(response.signatureId, '复核签名编号')
     formReviewSignDialogVisible.value = false
     resetFormReviewSignForm()
     message.success('表单复核签名已保存')
     await loadExecution()
   } catch (error) {
+    if (!isCurrent()) throw error
     formReviewSignError.value = resolveErrorMessage(error, '表单复核签名失败，请联系管理员。')
     message.error(formReviewSignError.value)
   } finally {
@@ -4828,8 +4988,19 @@ const handleFormReviewSign = async () => {
   }
 }
 
-const executionReadSignature = () => JSON.stringify([route.name, route.query.id, route.query.codeLinkVisit, route.query.batchExecutionId, route.query.batchTaskId, route.query.workTaskId])
+const executionReadSignature = () => JSON.stringify([route.name, route.query.id, route.query.codeLinkVisit, route.query.batchExecutionId, route.query.batchTaskId, route.query.workTaskId, route.query.assistUserId, route.query.batchTaskPreview, route.query.viewMode, route.query.fillMode])
 let executionReadSerial = 0
+const captureExecutionContext = () => {
+  const key = executionReadSignature()
+  const serial = executionReadSerial
+  return () => serial === executionReadSerial && key === executionReadSignature()
+}
+const closeExecutionSignatures = () => {
+  closeChangeSignDialog()
+  if (submitDialogVisible.value) closeSubmitDialog()
+  if (formReviewSignDialogVisible.value) closeFormReviewSignDialog()
+  if (archiveDialogVisible.value) closeArchiveGenerateDialog()
+}
 
 const loadLatestArchive = async () => {
   const signature = executionReadSignature()
@@ -4898,25 +5069,35 @@ const handleGenerateArchive = async () => {
     return
   }
   if (!archiveForm.sealPassword.trim()) {
-    message.error('封存密码不能为空。')
+    message.error('签名凭据不能为空。')
     return
   }
 
+  const isCurrent = captureExecutionContext()
   archiveGenerateLoading.value = true
   archiveError.value = ''
   try {
-    latestArchive.value = await generateEdhrExecutionArchive({
+    const archive = await generateEdhrExecutionArchive({
       executionId: execution.value.id,
       artifactType: archiveArtifactType,
-      ...archiveFields.capture(), sealPassword: archiveForm.sealPassword.trim(),
+      ...archiveFields.capture(), sealPassword: archiveForm.sealPassword,
       comment: archiveForm.comment.trim() || undefined,
       regenerate: archiveForm.regenerate
     })
+    if (!isCurrent()) return
+    if (archive?.archiveStatus !== 'SEALED' || archive.artifactType !== archiveArtifactType ||
+        requireExactJavaLong(archive.executionId, '执行记录编号') !== String(execution.value.id)) {
+      throw new Error('未确认当前执行记录已封存，请刷新核对。')
+    }
+    requireExactJavaLong(archive.id, '归档编号')
+    requireExactJavaLong(archive.sealSignatureId, '封存签名编号')
+    latestArchive.value = archive
     archiveDialogVisible.value = false
     resetArchiveForm()
     message.success(latestArchive.value?.created === false ? '已返回现有归档版本' : '归档生成成功')
     await loadLatestArchive()
   } catch (error) {
+    if (!isCurrent()) throw error
     archiveError.value = resolveErrorMessage(error, '归档生成失败，请联系管理员。')
     message.error(archiveError.value)
     await loadLatestArchive()
@@ -5068,6 +5249,7 @@ const loadAssistBatchTaskPreviewExecution = async (
 }
 
 const loadExecution = async () => {
+  closeExecutionSignatures()
   const serial = ++executionReadSerial
   const signature = executionReadSignature()
   const isCurrent = () => serial === executionReadSerial && signature === executionReadSignature()
@@ -5101,6 +5283,7 @@ const loadExecution = async () => {
       draftImageAttachmentValues.value = {}
       attachmentMetadataByUrl.value = {}
       baselineFieldValues.value = {}
+      nullBaselineFields.value.clear()
       baselineFieldValueHashes.value = {}
       draftRemark.value = ''
       loadError.value = resolveErrorMessage(error, '工序预览加载失败，请联系管理员。')
@@ -5149,6 +5332,7 @@ const loadExecution = async () => {
     draftImageAttachmentValues.value = {}
     attachmentMetadataByUrl.value = {}
     baselineFieldValues.value = {}
+    nullBaselineFields.value.clear()
     baselineFieldValueHashes.value = {}
     draftRemark.value = ''
     loadError.value = resolveErrorMessage(error, 'eDHR 执行页加载失败，请联系管理员。')
@@ -5848,9 +6032,12 @@ watch(
       route.query.batchExecutionId,
       route.query.batchTaskId,
       route.query.batchTaskPreview,
+      route.query.viewMode,
+      route.query.fillMode,
       route.query.codeLinkVisit
     ] as const,
   ([routeName]) => {
+    closeExecutionSignatures()
     if (routeName !== 'MesProFeedbackEdhrExecutionForm') {
       return
     }
@@ -5870,7 +6057,13 @@ onMounted(() => {
   void initializeExecutionPage()
 })
 
+onDeactivated(() => {
+  executionReadSerial++
+  closeExecutionSignatures()
+})
 onBeforeUnmount(() => {
+  executionReadSerial++
+  closeExecutionSignatures()
   document.removeEventListener('fullscreenchange', syncFillWorkspaceFullscreenState)
 })
 </script>

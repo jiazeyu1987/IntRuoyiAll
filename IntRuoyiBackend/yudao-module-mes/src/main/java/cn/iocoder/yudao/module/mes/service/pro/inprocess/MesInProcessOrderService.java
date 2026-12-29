@@ -114,6 +114,10 @@ public class MesInProcessOrderService {
         var leaders = users.getUserMap(page.stream().map(MesProcessPoolActiveOrderDO::getLeaderUserId).distinct().toList());
         var projected = activeOrders.projectActiveOrders(page);
         if (projected.size() != page.size()) throw new IllegalStateException("在制工单实时投影数量不一致");
+        var quantityUnits = mapper.selectQuantityUnits(TenantContextHolder.getRequiredTenantId(),
+                page.stream().map(MesProcessPoolActiveOrderDO::getId).toList()).stream()
+                .filter(unit -> StrUtil.isNotBlank(unit.getQuantityUnit()))
+                .collect(Collectors.toMap(MesInProcessOrderRespVO::getId, MesInProcessOrderRespVO::getQuantityUnit));
         Map<Long, Set<Long>> responsibleIds = new LinkedHashMap<>();
         for (var row : projected) {
             Set<Long> ids = new LinkedHashSet<>();
@@ -133,6 +137,7 @@ public class MesInProcessOrderService {
                 : users.getUserMap(allIds);
         return projected.stream().map(row -> {
             var result = BeanUtils.toBean(row, MesInProcessOrderRespVO.class);
+            result.setQuantityUnit(quantityUnits.get(row.getId()));
             var leader = leaders.get(row.getLeaderUserId());
             if (leader == null) throw new IllegalStateException("在制工单生产组长不存在：" + row.getLeaderUserId());
             result.setLeaderName(leader.getNickname());

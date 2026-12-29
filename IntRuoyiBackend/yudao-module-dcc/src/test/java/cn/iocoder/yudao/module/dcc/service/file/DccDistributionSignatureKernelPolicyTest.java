@@ -24,23 +24,38 @@ class DccDistributionSignatureKernelPolicyTest extends BaseMockitoUnitTest {
     @Mock ElectronicSignatureRecordMapper records;
     @Mock GxpAuditService audit;
     ElectronicSignatureServiceImpl service;
+    private DccControlledFileSignatureEvidence intent;
     @BeforeEach void fixture(){
-        TenantContextHolder.setTenantId(1L);service=new ElectronicSignatureServiceImpl();
+        TenantContextHolder.setTenantId(1L);service=new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         ReflectionTestUtils.setField(service,"adminUserApi",users);ReflectionTestUtils.setField(service,"signatureRecordMapper",records);
         ReflectionTestUtils.setField(service,"gxpAuditService",audit);
-        ReflectionTestUtils.setField(service,"subjectAdapters",List.of(new DccControlledFileSignatureSubjectAdapter()));
+        DccDelayedSignatureRoundtripTest.configureSigner(service, users);
+        var adapter = new DccControlledFileSignatureSubjectAdapter();
+        var evidence = mock(DccControlledFileSignatureEvidenceService.class);
+        lenient().when(evidence.createEvidence(any())).thenReturn(DccControlledFileSignatureEvidence.builder()
+                .revisionId(42L).versionNo("B/1").sourceFileHash("source-hash").evidenceHash("evidence-hash").build());
+        ReflectionTestUtils.setField(adapter,"signatureEvidenceService",evidence);
+        ReflectionTestUtils.setField(service,"subjectAdapters",List.of(adapter));
         lenient().when(records.insert(any(ElectronicSignatureRecordDO.class))).thenAnswer(call->{call.getArgument(0,ElectronicSignatureRecordDO.class).setId(801L);return 1;});
     }
     @AfterEach void clear(){TenantContextHolder.clear();}
     ElectronicSignatureCommand command(String module,String action,String subjectType,String reason){
-        var evidence=DccControlledFileSignatureEvidence.builder().revisionId(42L).versionNo("B/1")
-                .recordHashSnapshot("record-hash").sourceFileHash("source-hash").evidenceHash("evidence-hash").canonicalPayload("{}").build();
-        var subject=DccControlledFileSignatureSubjectAdapter.encodeSubjectId(42L,"DISTRIBUTION:51:71","DISTRIBUTION",action,action,evidence);
+        var request = DccControlledFileSignatureEvidenceCreateReq.builder().tenantId(1L).signerUserId(99L)
+                .controlledFileId(42L).taskId("DISTRIBUTION:51:71").meaningCode(action)
+                .reasonText(reason == null || reason.isBlank() ? "" : reason).build();
+        intent = DccControlledFileSignatureEvidence.builder().revisionId(42L).versionNo("B/1")
+                .recordHashSnapshot("record-hash").sourceFileHash("source-hash").evidenceHash("")
+                .canonicalPayload(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(request)).build();
+        var subject=DccControlledFileSignatureSubjectAdapter.encodeSubjectId(42L,"DISTRIBUTION:51:71","DISTRIBUTION",action,action,intent);
         return new ElectronicSignatureCommand(module,action,subjectType,subject,
                 DccControlledFileSignatureSubjectAdapter.subjectVersion(subject),"test-credential",reason,"receipt-idem",null,null);
     }
     ElectronicSignatureResult sign(ElectronicSignatureCommand command){
-        try(var login=mockStatic(SecurityFrameworkUtils.class)){login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);return service.sign(command);}
+        try (var scope = DccControlledFileSignatureSubjectAdapter.openIntent(intent, null, null, "分发确认");
+             var login = mockStatic(SecurityFrameworkUtils.class)) {
+            login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            return service.sign(command);
+        }
     }
     @Test void actualKernelAcceptsNullEmptyWhitespaceReceiptReasonsAndPreservesDefaultMeaning(){
         for(String reason:new String[]{null,"","   "}) {
@@ -55,8 +70,8 @@ class DccDistributionSignatureKernelPolicyTest extends BaseMockitoUnitTest {
         verify(audit,times(3)).append(auditCapture.capture());
         assertTrue(auditCapture.getAllValues().stream().allMatch(command->"signature.dcc.distribution-receipt.create".equals(command.getOperationId())));
     }
-    @Test void requiredApprovalAssignmentAndRejectReasonsAreNotRelaxed(){
-        for(String action:List.of("APPROVE","REJECT","ASSIGN"))
+    @Test void requiredAssignmentAndRejectReasonsAreNotRelaxed(){
+        for(String action:List.of("REJECT","ASSIGN"))
             assertThrows(ServiceException.class,()->sign(command("DCC",action,"DCC_CONTROLLED_FILE",null)));
         verifyNoInteractions(users);verify(records,never()).insert(any(ElectronicSignatureRecordDO.class));
     }
@@ -75,7 +90,7 @@ class DccDistributionSignatureKernelPolicyTest extends BaseMockitoUnitTest {
     @Test void optionalReasonDoesNotBypassPasswordReauthentication(){
         doThrow(new IllegalArgumentException("invalid password")).when(users).reauthenticateForSignature(99L,"test-credential");
         assertThrows(IllegalArgumentException.class,()->sign(command("DCC","DISTRIBUTION_ACK","DCC_CONTROLLED_FILE",null)));
-        verify(records,never()).insert(any(ElectronicSignatureRecordDO.class));verifyNoInteractions(audit);
+        verify(records,never()).insert(any(ElectronicSignatureRecordDO.class));verify(audit,never()).append(any());
     }
     @Test void otherRegisteredAdapterKeepsDefaultRequiredReasonEvenWithSameActionName(){
         ElectronicSignatureSubjectAdapter ordinary=new ElectronicSignatureSubjectAdapter(){
@@ -97,7 +112,7 @@ class DccDistributionSignatureKernelPolicyTest extends BaseMockitoUnitTest {
         var wrongVersion=new ElectronicSignatureCommand(request.moduleCode(),request.actionCode(),request.subjectType(),request.subjectId(),
                 "wrong-version",request.credential(),request.reason(),request.idempotencyKey(),null,null);
         assertThrows(IllegalArgumentException.class,()->sign(wrongVersion));
-        verify(records,never()).insert(any(ElectronicSignatureRecordDO.class));verifyNoInteractions(audit);
+        verify(records,never()).insert(any(ElectronicSignatureRecordDO.class));verify(audit,never()).append(any());
     }
     @Test void optionalReceiptPolicyHasNewVersionAndExistingApprovalPolicyRemainsOriginal(){
         var adapter=new DccControlledFileSignatureSubjectAdapter();

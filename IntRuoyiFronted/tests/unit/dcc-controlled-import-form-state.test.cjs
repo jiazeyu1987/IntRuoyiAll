@@ -4,10 +4,21 @@ const fs = require('node:fs')
 const ts = require('typescript')
 const vue = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
-const { body } = require('./dcc-detail-read-test-loader.cjs')
+const { body, load } = require('./dcc-detail-read-test-loader.cjs')
+const qmsFolderOptions = load('src/views/dcc/controlled-file/controlled-upload/qms-folder-options.ts', {
+  '../basic-data/components/project-folder-tree': load('src/views/dcc/controlled-file/basic-data/components/project-folder-tree.ts')
+})
 const drain = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); await vue.nextTick() }
 const projects = [{ id: '11', projectName: '任务项目', projectCode: 'TASK' }, { id: '12', projectName: '另一项目', projectCode: 'NEXT' }]
-const options = () => ({ projects, folders: [{ id: '21', parentId: '0', name: '技术资料' }, { id: '22', parentId: '21', name: '规范' }], fileTypes: [{ categoryId: '31', fileTypeTaxonomyId: '41', label: '其他' }], departments: [{ id: '51', name: '文控' }] })
+const options = () => {
+  const folders = [{ id: '21', parentId: '0', name: '技术资料' }, { id: '22', parentId: '21', name: '规范' }]
+  return {
+    projects, folders,
+    qmsFolders: folders.map((folder, sortOrder) => ({ ...folder, projectCodeId: '71', sortOrder, active: true })),
+    fileTypes: [{ categoryId: '31', fileTypeTaxonomyId: '41', label: '其他' }],
+    departments: [{ id: '51', name: '文控' }]
+  }
+}
 function mount(api = {}) {
   const filename = 'src/views/dcc/controlled-file/controlled-upload/index.vue'
   const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename })
@@ -17,6 +28,7 @@ function mount(api = {}) {
   let uuid = 0
   new Function('exports', 'require', ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(exports, id => {
     if (id === 'vue') return vue
+    if (id === './qms-folder-options') return qmsFolderOptions
     if (id === 'vue-router') return { useRouter: () => ({ push: value => navigation.push(value) }) }
     if (id === '@/api/dcc/controlledFile/bodyReadContext') return body
     if (id === '@/utils') return { generateUUID: () => `uuid-${++uuid}` }
@@ -126,6 +138,11 @@ test('scope and project switches clear local files, preview source and registrat
       await pending
       cleared(key)
       assert.equal(s.optionsReady, scope !== 'PROJECT')
+      if (scope === 'QMS') {
+        const child = s.qmsFolderOptions[0].children[0]
+        assert.equal(child.path, '技术资料 / 规范')
+        assert.equal(child.disabled, false)
+      }
     }
     for (const project of ['12', '']) {
       select(); const key = s.idempotencyKey

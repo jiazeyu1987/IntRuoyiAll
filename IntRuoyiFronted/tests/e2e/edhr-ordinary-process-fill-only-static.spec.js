@@ -15,28 +15,32 @@ const extractBetween = (source, startToken, endToken) => {
 }
 
 const batchRecordFormListPage = read('src/views/mes/pro/batchrecordformlist/index.vue')
+const cellRules = read('src/views/mes/pro/batchrecordformlist/BatchRecordCellRulesConfirmDialog.vue')
 const executionPage = read('src/views/mes/pro/edhr/ExecutionPage.vue')
 const batchDetailPage = read('src/views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue')
 
+assert.ok(batchRecordFormListPage.includes("openTemplateAction(selectedReport, 'cellRules')") &&
+  batchRecordFormListPage.includes('<BatchRecordCellRulesConfirmDialog'),
+  'ordinary process fill configuration must remain reachable from the form list')
 const routeUseDialog = extractBetween(
-  batchRecordFormListPage,
-  'title="批记录表单填写人设置"',
-  'const submitBatchRecordFormPermission = async () => {'
+  cellRules,
+  '<strong>整表填写责任</strong>',
+  '配置整表填写责任</el-button>'
 )
 const routeUseSubmit = extractBetween(
-  batchRecordFormListPage,
-  'const submitBatchRecordFormPermission = async () => {',
-  'const getList = async () => {'
+  cellRules,
+  '} else if (wholeFormFillRuleForSave) {',
+  'const confirmedData ='
 )
 const submitDialog = extractBetween(
   executionPage,
-  '<Dialog title="\u8868\u5355\u590d\u6838\u7b7e\u540d"',
-  '<Dialog title="\u751f\u6210\u5f52\u6863\u6253\u5370\u4ef6"'
+  'class="edhr-fill-workspace__submit-sign-dialog"',
+  '</ElectronicSignatureDialog>'
 )
 const submitHandler = extractBetween(
   executionPage,
-  'const handleSubmitExecution = async () => {',
-  'const openFormReviewSignDialog = () => {'
+  'const submitReviewSource = computed(',
+  'const resetFormReviewSignForm ='
 )
 const pendingMainPreviewStart = batchDetailPage.indexOf(
   'class="edhr-batch-detail__form-panel edhr-batch-detail__review-preview"'
@@ -56,7 +60,7 @@ const pendingTaskRules = extractBetween(
   'const canOperateSpecialNode ='
 )
 
-for (const token of ['批记录表单填写人设置', '填写人来源', '填写人', '保存填写设置']) {
+for (const token of ['整表填写责任', '填写责任来源', '整表填写人', '填写完成条件', 'wholeFormFillRule.candidateSourceIds']) {
   assert.ok(routeUseDialog.includes(token), `ordinary process config must keep filler token: ${token}`)
 }
 
@@ -76,31 +80,26 @@ for (const forbiddenToken of [
 }
 
 assert.ok(
-  routeUseSubmit.includes('fillRule: cloneCandidateRule(permissionForm.fillRule)'),
+  /saveByReport\(\{\s*batchRecordReportId: reportId.value,\s*fillRule: wholeFormFillRuleForSave\s*\}\)/.test(routeUseSubmit),
   'ordinary process config save must persist only the fill rule payload'
 )
 
-for (const forbiddenToken of [
-  'reviewAssigneeOptions.length > 0',
-  'reviewAssigneeOptionLabel',
-  'reviewCandidateOptionLabel',
-  'reviewAssigneeOptionError',
-  '请选择审核/批准人',
-  '请选择全部审核/批准人后再提交',
-  'reviewAssigneeSelections',
-  'signatureRules'
-]) {
-  assert.ok(!submitDialog.includes(forbiddenToken), `ordinary submit dialog must not expose approval selector: ${forbiddenToken}`)
-  assert.ok(!submitHandler.includes(forbiddenToken), `ordinary submit handler must not require approval selector: ${forbiddenToken}`)
-}
-
+// Both kinds of record share this dialog. Only records routed to review have a selector.
+// field-change-signature.test.cjs also executes both branches and inspects the serialized request.
 assert.ok(
-  !/reviewAssigneeSelections\s*:/.test(submitHandler),
-  'ordinary submit payload must not send process-level review/approval assignee selections'
+  submitDialog.includes('v-if="hasSubmitReviewAssigneeOptions"') &&
+    submitHandler.includes('record.routeBindingId != null || record.routeBindingSnapshotHash?.trim()') &&
+    submitHandler.includes('submitReviewSource.value?.reviewAssigneeOptions ?? []') &&
+    submitHandler.includes('submitReviewAssigneeOptions.value.length > 0') &&
+    /if \(!hasSubmitReviewAssigneeOptions.value\) \{\s*return undefined/.test(submitHandler),
+  'ordinary submissions must omit the review selector and assignee list'
 )
 assert.ok(
-  submitDialog.includes('提交密码') && submitDialog.includes('签名时间'),
-  'ordinary submit dialog must keep electronic signature password and signature time fields'
+  submitDialog.includes('v-model:credential="submitForm.password"') &&
+    submitDialog.includes(':signature="submitFields"') &&
+    submitDialog.includes(':confirm-action="handleSubmitExecution"') &&
+    submitHandler.includes('...submitFields.capture()'),
+  'ordinary submission must use the shared credential and time session'
 )
 
 for (const forbiddenToken of [

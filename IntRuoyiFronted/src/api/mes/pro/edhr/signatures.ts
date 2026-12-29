@@ -5,6 +5,7 @@ export type EdhrSignatureActionType =
   | 'FIELD_CHANGE'
   | 'FORM_REVIEW'
   | 'SUBMIT'
+  | 'RECORD_CHANGE_REQUEST'
   | 'REVIEW_APPROVE'
   | 'APPROVE'
   | 'REJECT'
@@ -54,6 +55,8 @@ export interface EdhrSignatureSummaryVO {
   bpmTaskDefinitionKey?: string
   taskDefinitionKey?: string
   bpmTaskName?: string
+  fieldAuditRevision?: number
+  fieldAuditHeadHash?: string
   signatureCellKey?: string
   signatureRowIndex?: number
   signatureColumnIndex?: number

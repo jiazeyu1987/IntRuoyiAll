@@ -1,0 +1,466 @@
+[
+  {
+    "id": "deviation-initiate-administrator",
+    "name": "偏差管理员发起偏差",
+    "role": "具备 mes:pro-edhr-deviation:create 权限且具有偏差管理员资格的当前用户，从可用生产工单发起，接收人固定为本人",
+    "ui": [
+      "views/mes/pro/edhr-deviation/index.vue#submitCreate"
+    ],
+    "api": "MesProEdhrDeviationController.java#create",
+    "service": "MesProEdhrDeviationServiceImpl.java#createByWorkOrder",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_INITIATION",
+    "result": "签名绑定本次偏差发起内容。已有正式批次时关联该批次，生产中尚无正式批次时关联当前活跃订单。签署、偏差编号、发起请求、审计及调查任务同事务完成。相同请求键与内容返回原偏差，变更内容冲突，签署失败回滚。",
+    "tests": {
+      "R03": [
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R05": [
+        "MesProEdhrDeviationServiceImplTest#administratorCannotForgeOrderSourceOrUseMissingAndAmbiguousCycles",
+        "MesProEdhrDeviationServiceImplTest#administratorSelectsProductionOrderWithoutNeedingToBeItsLeader",
+        "MesProEdhrDeviationServiceImplTest#administratorCannotInitiateAfterMarketRelease",
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R07": [
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R08": [
+        "MesProEdhrDeviationServiceImplTest#signedOrderReplayDoesNotResolveANewBatchOrSignAgain",
+        "MesProEdhrDeviationServiceImplTest#differentProductionOrderCannotReuseSignedRequestKey",
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R09": [
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R12": [
+        "MesDeviationNodeSignatureTransactionTest#administratorInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "按入口分别在 H2 执行发起服务、编号分配、请求登记、统一签名写入与原签名核验。使用生产中的活跃订单且无正式批次。核对接收人、完成时间选填、独立时钟、派发失败回滚、同一请求原样及变更重试、不同请求相同正文独立签署、错连回执及不同发起人拒绝。订单、人员、身份核验、图片、审计与派发服务为测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-initiate-team-leader",
+    "name": "生产组长从活跃订单发起偏差",
+    "role": "具备 mes:pro-process-pool-team-leader:deviation-create 权限、为当前活跃订单指定生产组长，并选择有效偏差管理员作为接收人",
+    "ui": [
+      "views/mes/pro/processpool/components/ActiveOrderDeviationDialog.vue#submit"
+    ],
+    "api": "MesProEdhrDeviationController.java#createByActiveOrder",
+    "service": "MesProEdhrDeviationServiceImpl.java#create",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_INITIATION",
+    "result": "签名绑定当前订单、选择的正式批次及偏差发起内容。没有正式批次时仍以当前活跃订单作为来源。签署成功后生成偏差并给指定接收人派调查任务。相同请求键与内容返回原偏差，变更来源或内容冲突，签署失败回滚。",
+    "tests": {
+      "R03": [
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R05": [
+        "MesProEdhrDeviationServiceImplTest#orderEntryRejectsOtherLeaderAndForeignTenantBeforeCreatingAnything",
+        "MesProEdhrDeviationServiceImplTest#orderEntryRejectsBatchFromAnotherCycle",
+        "MesProEdhrDeviationServiceImplTest#orderEntryRechecksLockedOwnerBeforeSignatureOrInsert",
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R07": [
+        "MesProEdhrDeviationSignatureIntegrationTest#productionOrderPersistsNullableBatchSignatureHashAndDispatchesExactSource",
+        "MesProEdhrDeviationSignatureIntegrationTest#productionOrderRejectedSignatureRollsBackDeviationReservationAndSequence",
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R08": [
+        "MesProEdhrDeviationServiceImplTest#createReplaysSamePayloadWithoutRelockingBatchOrAllocatingAnotherNumber",
+        "MesProEdhrDeviationServiceImplTest#createRejectsSameIdempotencyKeyWithDifferentPayload",
+        "tests/unit/active-order-deviation-create.test.cjs",
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R09": [
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R12": [
+        "MesProEdhrDeviationSignatureIntegrationTest#productionOrderRejectedSignatureRollsBackDeviationReservationAndSequence",
+        "tests/unit/active-order-deviation-create.test.cjs",
+        "MesDeviationNodeSignatureTransactionTest#leaderInitiationVerifiesOriginalReceiptAndRollsBackWithDispatch"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "按入口分别在 H2 执行发起服务、编号分配、请求登记、统一签名写入与原签名核验。使用生产中的活跃订单且无正式批次。核对接收人、完成时间选填、独立时钟、派发失败回滚、同一请求原样及变更重试、不同请求相同正文独立签署、错连回执及不同发起人拒绝。订单、人员、身份核验、图片、审计与派发服务为测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-handling-prepare",
+    "name": "偏差处理编制签署",
+    "role": "具备 mes:pro-edhr-deviation:handle 权限的本轮指定编制人，调查已提交、整改验证通过、当前编制待办有效",
+    "ui": [
+      "views/mes/pro/edhr-deviation/DeviationDetail.vue#signHandling"
+    ],
+    "api": "MesProEdhrDeviationHandlingController.java#sign",
+    "service": "MesProEdhrDeviationHandlingServiceImpl.java#sign",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_HANDLING_PREPARE",
+    "result": "签名绑定 PREPARER 节点及当前处理内容版本和哈希，完成本人该节点待办。最后一个必需节点签完后派发 QA 关闭待办。旧版内容不能签署，修订、退回或撤回后原版签名只在历史表展示。相同节点的原样重试返回原签名，意见或实际完成时间变化时拒绝。",
+    "tests": {
+      "R03": [
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R05": [
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R07": [
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R08": [
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R09": [
+        "MesProEdhrDeviationHandlingServiceTest#detailReadReturnsRevisionHistoryAndDistinguishesSupersededSignatures",
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R10": [
+        "MesProEdhrDeviationHandlingServiceTest#detailReadReturnsOnlyCurrentVersionSignaturesFromUnifiedStore",
+        "MesProEdhrDeviationHandlingServiceTest#detailReadReturnsRealSignerNameInSignatureEvidence",
+        "tests/unit/deviation-signature-opinion.test.cjs",
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R12": [
+        "MesDeviationNodeSignatureTransactionTest#preparerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "本节点单独执行并单独核对测试结果。核对指定人、权限、版本、完成时间和独立时钟。用 H2 运行处理服务、统一签名写入和待办回执。注入任务状态冲突验证事务回滚，成功后验证重试和变更拒绝。调查记录、用户目录、身份核验、图片和创建审计用测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-handling-verify",
+    "name": "偏差处理验证签署",
+    "role": "具备 mes:pro-edhr-deviation:verify 权限的本轮指定验证人，调查已提交、整改验证通过、当前验证待办有效",
+    "ui": [
+      "views/mes/pro/edhr-deviation/DeviationDetail.vue#signHandling"
+    ],
+    "api": "MesProEdhrDeviationHandlingController.java#sign",
+    "service": "MesProEdhrDeviationHandlingServiceImpl.java#sign",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_HANDLING_VERIFY",
+    "result": "签名绑定 VERIFIER 节点及当前处理内容版本和哈希，完成本人该节点待办。最后一个必需节点签完后派发 QA 关闭待办。旧版内容不能签署，修订、退回或撤回后原版签名只在历史表展示。相同节点的原样重试返回原签名，意见或实际完成时间变化时拒绝。",
+    "tests": {
+      "R03": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R05": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R07": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R08": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R09": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R10": [
+        "tests/unit/deviation-signature-opinion.test.cjs",
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R12": [
+        "MesDeviationNodeSignatureTransactionTest#verifierSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "本节点单独执行并单独核对测试结果。核对指定人、权限、版本、完成时间和独立时钟。用 H2 运行处理服务、统一签名写入和待办回执。注入任务状态冲突验证事务回滚，成功后验证重试和变更拒绝。调查记录、用户目录、身份核验、图片和创建审计用测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-handling-department-confirm",
+    "name": "偏差处理部门负责人确认",
+    "role": "具备 mes:pro-edhr-deviation:department-confirm 权限的本轮指定部门负责人，调查已提交、整改验证通过、当前部门确认待办有效",
+    "ui": [
+      "views/mes/pro/edhr-deviation/DeviationDetail.vue#signHandling"
+    ],
+    "api": "MesProEdhrDeviationHandlingController.java#sign",
+    "service": "MesProEdhrDeviationHandlingServiceImpl.java#sign",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_HANDLING_DEPARTMENT",
+    "result": "签名绑定 DEPARTMENT_OWNER 节点及当前处理内容版本和哈希，完成本人该节点待办。最后一个必需节点签完后派发 QA 关闭待办。旧版内容不能签署，修订、退回或撤回后原版签名只在历史表展示。相同节点的原样重试返回原签名，意见或实际完成时间变化时拒绝。",
+    "tests": {
+      "R03": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R05": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R07": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R08": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R09": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R10": [
+        "tests/unit/deviation-signature-opinion.test.cjs",
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R12": [
+        "MesDeviationNodeSignatureTransactionTest#departmentOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "本节点单独执行并单独核对测试结果。核对指定人、权限、版本、完成时间和独立时钟。用 H2 运行处理服务、统一签名写入和待办回执。注入任务状态冲突验证事务回滚，成功后验证重试和变更拒绝。调查记录、用户目录、身份核验、图片和创建审计用测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-handling-qa-confirm",
+    "name": "偏差处理 QA 关闭确认签署",
+    "role": "具备 mes:pro-edhr-deviation:qa-close 权限的本轮指定 QA，调查已提交、整改验证通过、当前 QA 审核待办有效",
+    "ui": [
+      "views/mes/pro/edhr-deviation/DeviationDetail.vue#signHandling"
+    ],
+    "api": "MesProEdhrDeviationHandlingController.java#sign",
+    "service": "MesProEdhrDeviationHandlingServiceImpl.java#sign",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_HANDLING_QA",
+    "result": "签名绑定 QA 节点及当前处理内容版本和哈希，完成本人该节点待办。最后一个必需节点签完后派发 QA 关闭待办，实际关闭另行执行。旧版内容不能签署，修订、退回或撤回后原版签名只在历史表展示。相同节点的原样重试返回原签名，意见或实际完成时间变化时拒绝。",
+    "tests": {
+      "R03": [
+        "MesProEdhrDeviationHandlingServiceTest#signedNodeRetryRequiresOriginalCompletionTimeAndOpinion",
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R05": [
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R07": [
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R08": [
+        "MesProEdhrDeviationHandlingServiceTest#signedNodeRetryRequiresOriginalCompletionTimeAndOpinion",
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R09": [
+        "MesProEdhrDeviationHandlingServiceTest#reviewedContentMustMatchLockedVersionBeforeSigning",
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R10": [
+        "tests/unit/deviation-signature-opinion.test.cjs",
+        "tests/unit/deviation-signature-opinion.test.cjs",
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R12": [
+        "MesProEdhrDeviationHandlingServiceTest#reviewedContentMustMatchLockedVersionBeforeSigning",
+        "MesProEdhrDeviationHandlingServiceTest#signedNodeRetryRequiresOriginalCompletionTimeAndOpinion",
+        "MesDeviationNodeSignatureTransactionTest#qaSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "本节点单独执行并单独核对测试结果。核对指定人、权限、版本、完成时间和独立时钟。用 H2 运行处理服务、统一签名写入和待办回执。注入任务状态冲突验证事务回滚，成功后验证重试和变更拒绝。调查记录、用户目录、身份核验、图片和创建审计用测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-handling-quality-approve",
+    "name": "偏差处理质量负责人批准签署",
+    "role": "具备 mes:pro-edhr-deviation:quality-approve 权限的本轮指定质量负责人，调查已提交、整改验证通过、当前质量批准待办有效",
+    "ui": [
+      "views/mes/pro/edhr-deviation/DeviationDetail.vue#signHandling"
+    ],
+    "api": "MesProEdhrDeviationHandlingController.java#sign",
+    "service": "MesProEdhrDeviationHandlingServiceImpl.java#sign",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_HANDLING_QUALITY",
+    "result": "签名绑定 QUALITY_OWNER 节点及当前处理内容版本和哈希，完成本人该节点待办。最后一个必需节点签完后派发 QA 关闭待办。质量负责人和 QA 可以按任意顺序签署，同一人具备相应资格时可分别签两个节点。相同节点的原样重试返回原签名，意见或实际完成时间变化时拒绝。",
+    "tests": {
+      "R03": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R05": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R07": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R08": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R09": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R10": [
+        "tests/unit/deviation-signature-opinion.test.cjs",
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R12": [
+        "MesDeviationNodeSignatureTransactionTest#qualityOwnerSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "本节点单独执行并单独核对测试结果。核对指定人、权限、版本、完成时间和独立时钟。用 H2 运行处理服务、统一签名写入和待办回执。注入任务状态冲突验证事务回滚，成功后验证重试和变更拒绝。调查记录、用户目录、身份核验、图片和创建审计用测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-handling-management-approve",
+    "name": "关键偏差管理者代表批准签署",
+    "role": "关键偏差且具备 mes:pro-edhr-deviation:critical-management-approve 权限的本轮指定管理者代表，调查已提交、整改验证通过、当前管理者代表批准待办有效",
+    "ui": [
+      "views/mes/pro/edhr-deviation/DeviationDetail.vue#signHandling"
+    ],
+    "api": "MesProEdhrDeviationHandlingController.java#sign",
+    "service": "MesProEdhrDeviationHandlingServiceImpl.java#sign",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "DEVIATION_HANDLING_MANAGEMENT",
+    "result": "仅关键偏差需要此节点。签名绑定 MANAGEMENT_REP 节点及当前处理内容版本和哈希，完成本人该节点待办。最后一个必需节点签完后派发 QA 关闭待办。旧版内容不能签署，修订、退回或撤回后原版签名只在历史表展示。相同节点的原样重试返回原签名，意见或实际完成时间变化时拒绝。",
+    "tests": {
+      "R03": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R04": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R05": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R06": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R07": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R08": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R09": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R10": [
+        "tests/unit/deviation-signature-opinion.test.cjs",
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R12": [
+        "MesDeviationNodeSignatureTransactionTest#managementRepresentativeSignsCurrentRevisionOnlyAndRollsBackWithTask"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "本节点单独执行并单独核对测试结果。核对指定人、权限、版本、完成时间和独立时钟。用 H2 运行处理服务、统一签名写入和待办回执。注入任务状态冲突验证事务回滚，成功后验证重试和变更拒绝。调查记录、用户目录、身份核验、图片和创建审计用测试替身。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-single-transfer-nonconformance",
+    "name": "单条关键偏差转不合格评审签署",
+    "role": "具备 mes:pro-edhr-nonconformance-review:deviation-create 权限的 QA，当前关键偏差未关闭且来源有效，选择有效 QA 评审人",
+    "ui": [
+      "views/mes/pro/edhr-deviation/DeviationDetail.vue#submitNcrCreate"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#createFromCriticalDeviations",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#createCriticalDeviationReview",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "NONCONFORMANCE_REVIEW_CREATE",
+    "result": "创建来源为偏差的不合格评审及 QA 待办，关联统一签名，冻结来源工单及存在的正式批次，原子地将该偏差转为不合格关闭并终结原偏差待办。相同请求键与业务内容返回原评审，内容变更冲突，签署失败不冻结或关闭偏差。重试须核对原签名和完成时间。",
+    "tests": {
+      "R08": [
+        "MesProEdhrDeviationNcrIntegrationTest#singleAndMultipleDeviationTransferRetryRequiresOriginalCompletionTime"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "deviation-bulk-transfer-nonconformance",
+    "name": "批量关键偏差转不合格评审签署",
+    "role": "具备 mes:pro-edhr-nonconformance-review:deviation-create 权限的 QA，选中同一有效来源的多条未关闭关键偏差，选择有效 QA 评审人",
+    "ui": [
+      "views/mes/pro/edhr-deviation/index.vue#submitBatchNcr"
+    ],
+    "api": "MesProEdhrNonconformanceReviewController.java#createFromCriticalDeviations",
+    "service": "MesProEdhrNonconformanceReviewServiceImpl.java#createCriticalDeviationReview",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "NONCONFORMANCE_REVIEW_CREATE",
+    "result": "所选偏差整组创建一个来源为偏差的不合格评审及 QA 待办，关联统一签名，冻结来源工单及存在的正式批次，整组关闭并终结原偏差待办。混入普通、已关闭或其他来源偏差时整组拒绝。相同请求键与业务内容返回原评审，内容变更冲突，签署失败不冻结或关闭偏差。重试须核对原签名和完成时间。",
+    "tests": {
+      "R08": [
+        "MesProEdhrDeviationNcrIntegrationTest#sameIdempotencyKeyReplaysExistingReviewWithoutNewSignature",
+        "MesProEdhrDeviationNcrIntegrationTest#idempotencyPayloadConflictIsRejected",
+        "MesProEdhrDeviationNcrIntegrationTest#singleAndMultipleDeviationTransferRetryRequiresOriginalCompletionTime"
+      ],
+      "R12": [
+        "MesProEdhrDeviationNcrIntegrationTest#signatureFailureStopsFreezeAndDeviationClose",
+        "MesProEdhrDeviationNcrIntegrationTest#mixedBatchOrNormalDeviationIsRejectedAsWholeSet"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#deviationAndReviewUseOwnIds"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

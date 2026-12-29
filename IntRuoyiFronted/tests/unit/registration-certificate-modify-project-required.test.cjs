@@ -13,8 +13,9 @@ test('已选系统项目与保留的历史产品相互独立，显式清空不�
   assert.deepEqual(systemProjectIds({}, 55), ['55'])
   assert.deepEqual(systemProjectIds({}), [])
 })
-test('统一修改对全部归属执行系统项目校验，无手动选品或产品解析请求', () => {
-  assert.match(source, /label="系统项目代码" required/)
+test('管理员修正允许清空原项目，无手动选品或产品解析请求', () => {
+  assert.doesNotMatch(source, /label="系统项目代码"[^>]*required|!projectIds\.value\.length|projectRequired/)
+  assert.match(source, /placeholder="选填，可清空"/)
   assert.match(source, /projectSelect\.value\?\.focus\(\)/)
   assert.match(source, /projectError\.value = '请选择系统项目代码'/)
   assert.match(source, /watch\(companyId,[\s\S]*?searchProjects\('', true\)/)

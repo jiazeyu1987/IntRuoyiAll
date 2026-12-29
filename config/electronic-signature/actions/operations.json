@@ -1,0 +1,269 @@
+[
+  {
+    "id": "work-order-abnormal-close",
+    "name": "签名解除工单异常",
+    "role": "具有异常处理和复核权限的原组长，工单未冻结、未放行、无未关闭偏差，版本匹配",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitDisposition"
+    ],
+    "api": "MesWorkOrderAbnormalCloseController.java#close",
+    "service": "MesWorkOrderAbnormalCloseService.java#close",
+    "writer": "MesWorkOrderAbnormalCloseService.java#close",
+    "action": "CLOSE_WORK_ORDER_ABNORMAL",
+    "result": "签名、关闭和审计同一事务，条件更新失败则撤销。",
+    "tests": {
+      "R05": [
+        "MesWorkOrderAbnormalCloseServiceTest#oldSummaryCanCloseExactlyOneLiveReportWithEvidence"
+      ],
+      "R12": [
+        "MesWorkOrderAbnormalCloseServiceTest#failedSignatureCannotUpdate",
+        "MesWorkOrderAbnormalCloseServiceTest#lostConditionalUpdateFailsTransactionBeforeSuccessAudit"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#workOrderUsesAbnormalIdentity"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#workOrderUsesAbnormalIdentity"
+      ]
+    },
+    "module": "MES_WORK_ORDER",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "release-rehearsal-pqc",
+    "name": "生产放行演练签名",
+    "role": "限测试A的指定演练范围、对应角色、申请、任务和批次，同一轮先生产后上市",
+    "ui": [
+      "views/mes/pro/production-release/PqcProductionReleasePage.vue#submitRelease"
+    ],
+    "api": "MesReleaseRehearsalController.java#signProduction",
+    "service": "MesReleaseRehearsalService.java#sign",
+    "writer": "MesReleaseRehearsalService.java#record",
+    "action": "PQC_RELEASE_REHEARSAL",
+    "result": "独立演练签名并读取回执，重复签署提示已签，不产生正式放行。当前本地测试1不执行。",
+    "tests": {
+      "R05": [
+        "MesMarketReleaseRehearsalTest#bothSignaturesAreRehearsalOnlyAndPreserveWarnings"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#rehearsalIsLabelledAndKeepsTheEnteredOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#rehearsalIsLabelledAndKeepsTheEnteredOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "release-rehearsal-market",
+    "name": "上市放行演练签名",
+    "role": "限测试A的指定演练范围、对应角色、申请、任务和批次，同一轮先生产后上市",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionListPage.vue#submitRelease"
+    ],
+    "api": "MesReleaseRehearsalController.java#signMarket",
+    "service": "MesReleaseRehearsalService.java#sign",
+    "writer": "MesReleaseRehearsalService.java#record",
+    "action": "MARKET_RELEASE_REHEARSAL",
+    "result": "独立演练签名并读取回执，重复签署提示已签，不产生正式放行。当前本地测试1不执行。",
+    "tests": {
+      "R05": [
+        "MesMarketReleaseRehearsalTest#bothSignaturesAreRehearsalOnlyAndPreserveWarnings"
+      ],
+      "R09": [
+        "MesMarketReleaseRehearsalTest#marketRequiresProductionSignatureForSameRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#rehearsalIsLabelledAndKeepsTheEnteredOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#rehearsalIsLabelledAndKeepsTheEnteredOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "released-parameter-correction",
+    "name": "上市放行后参数更正",
+    "role": "持查询及上市审批权限，已上市且允许更正，参数版本与当前修订一致",
+    "ui": [
+      "views/mes/pro/processpool/components/ReleasedParameterEditor.vue#save"
+    ],
+    "api": "MesProEdhrBatchExecutionController.java#correctReleasedParameter",
+    "service": "MesReleasedRecordCorrectionService.java#change",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "同一参数按修订追加历史，保留原始值及签名，证据缺失则拒绝追加。",
+    "tests": {
+      "R09": [
+        "MesReleasedRecordCorrectionServiceTest#appendsHistoryAndPreservesSignedSourceAndTenantBoundary"
+      ],
+      "R12": [
+        "MesReleasedRecordCorrectionServiceTest#signatureFailureOrMissingEvidenceCannotAppendHistory"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "returned-production-system-employee",
+    "name": "组长办理生产退回更正（原系统员工签署）",
+    "role": "当前退回待办对应班长，匹配本人负责的员工、原始工单、最新退回轮次及修订",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineRejectedProduction.vue#submit"
+    ],
+    "api": "MesProProcessPoolEventRevisionController.java#correctProductionReport",
+    "service": "MesProcessPoolProductionReportCorrectionService.java#correct",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#recordProductionReturnCorrectionSignature",
+    "action": "FIELD_CHANGE",
+    "result": "区分办理人与签名人，写正式修订、关联原退回及新复核任务。",
+    "tests": {
+      "R05": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#leaderCorrectsOriginalReturnedRecordWithOriginalEmployeeSignatureAndSeparateOperator"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R03": [
+        "MesProBatchRecordExecutionSignatureServiceTest#productionReturnSignsAsOriginalEmployeeAndKeepsLoginOperatorSeparate"
+      ],
+      "R04": [
+        "MesProBatchRecordExecutionSignatureServiceTest#productionReturnSignsAsOriginalEmployeeAndKeepsLoginOperatorSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "returned-production-profile-owner",
+    "name": "组长办理生产退回更正（档案员工由责任班长签署）",
+    "role": "当前退回待办对应班长，匹配本人负责的员工、原始工单、最新退回轮次及修订",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineRejectedProduction.vue#submit"
+    ],
+    "api": "MesProProcessPoolEventRevisionController.java#correctProductionReport",
+    "service": "MesProcessPoolProductionReportCorrectionService.java#correct",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "区分办理人与签名人，写正式修订、关联原退回及新复核任务。",
+    "tests": {
+      "R05": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#profileOwnerSignsReturnedCorrectionBoundToThePersistedReviewAndRevision"
+      ],
+      "R06": [
+        "MesProcessPoolProductionReportCorrectionAuditTransactionTest#profileOriginalIdentitySurvivesLeaderSignedCorrectionAndActualAuditWrites"
+      ],
+      "R07": [
+        "MesProcessPoolProductionReportCorrectionAuditTransactionTest#profileOwnerAuditFailureRollsBackSignatureRevisionAndBusinessBeforeCompletingTheReturn",
+        "MesProcessPoolProductionReportCorrectionAuditTransactionTest#profileOwnerInvalidStoredSignatureRollsBackWithoutCompletingTheReturn"
+      ],
+      "R08": [
+        "MesProcessPoolProductionReportCorrectionAuditTransactionTest#profileOwnerRetryOfTheOldRevisionCannotCreateAnotherSignatureOrCompleteAnotherReturn"
+      ],
+      "R09": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#profileOwnerSignsReturnedCorrectionBoundToThePersistedReviewAndRevision",
+        "MesProcessPoolProductionReportCorrectionServiceTest#profileReturnRejectsMissingOrEarlierReviewBeforeSignature",
+        "MesProcessPoolProductionReportCorrectionServiceTest#returnedRequestCannotBecomeOrdinaryCorrectionAfterReviewHasChanged"
+      ],
+      "R10": [
+        "MesProcessPoolProductionReportCorrectionAuditTransactionTest#profileOriginalIdentitySurvivesLeaderSignedCorrectionAndActualAuditWrites",
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R12": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#profileReturnRequiresBothTheResponsibleLeaderAndTheOriginalRejectingLeader",
+        "MesProcessPoolProductionReportCorrectionServiceTest#profileReturnCannotUseTheOriginalProfileIdAsTheNewCorrectionSigner",
+        "MesProcessPoolProductionReportCorrectionServiceTest#profileOwnerSignatureFailureLeavesTheOriginalReturnUncompleted",
+        "MesProcessPoolProductionReportCorrectionServiceTest#profileReturnRejectsMissingOrEarlierReviewBeforeSignature",
+        "MesProcessPoolProductionReportCorrectionServiceTest#returnedRequestCannotBecomeOrdinaryCorrectionAfterReviewHasChanged",
+        "MesProcessPoolProductionReportCorrectionAuditTransactionTest#profileOwnerAuditFailureRollsBackSignatureRevisionAndBusinessBeforeCompletingTheReturn",
+        "MesProcessPoolProductionReportCorrectionAuditTransactionTest#profileOwnerInvalidStoredSignatureRollsBackWithoutCompletingTheReturn"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "module": "MES",
+    "testScope": "H2 实测修订与审计写入、原员工身份保留及回滚，人员身份、责任归属和待办交接由替身提供。重试验证过期修订不能重复签署，未证明所有时间重试情形。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "team-reallocation-approved",
+    "name": "已批准报工的分配发生变化",
+    "role": "原组长复核，已有批准签名，当前分配与正式报工归属不同且更正原因有效",
+    "ui": [
+      "views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue#submitReview",
+      "views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue#submit"
+    ],
+    "api": "MesProcessPoolTeamLeaderController.java#approveProductionReport",
+    "service": "MesReportAllocationCommandService.java#save",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "更正依赖已有分配和上一笔批准证据，使用新分配版本签名，签名身份错误不能替换原分配。",
+    "tests": {
+      "R09": [
+        "MesReportAllocationCommandServiceTest#shouldReplaceUnreleasedAWithCAndCreateNewVersion",
+        "MesReportAllocationCommandServiceTest#correctedApprovedReportSignsTheResultingQuantityForManualAndDirectApproval",
+        "tests/unit/batch-submission-approval.test.cjs"
+      ],
+      "R12": [
+        "MesReportAllocationCommandServiceTest#shouldReplaceUnreleasedAWithCAndCreateNewVersion"
+      ],
+      "R05": [
+        "MesReportAllocationCommandServiceTest#correctedApprovedReportSignsTheResultingQuantityForManualAndDirectApproval"
+      ],
+      "R08": [
+        "MesReportAllocationCommandServiceTest#productionApprovalReceiptIsBoundToTheLeaderAndDisplayedAllocationVersion"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ]
+    },
+    "gap": "已验证弹框提交与后端重新分配。报工历史提供撤回批准和结束误报整改，更正按钮只在非历史页。已批准报工从何处直接发起更正仍待确认。撤回批准后整改属于另一条业务链。",
+    "module": "MES",
+    "testScope": "单条与批量弹框测试确认按页面展示的复核版本提交，不发送分配明细。后端用例验证原分配 100 经签名更正后直接批准为 120、手工调整为 80，核对实际数量和分配版本。未走真实工单更正。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "market-release-inline-approve",
+    "name": "后端直接批准上市放行",
+    "role": "具备放行审批权限，正式事务和内联签名条件匹配",
+    "ui": [],
+    "api": "MesProEdhrReleaseController.java#approve",
+    "service": "MesProEdhrReleaseServiceImpl.java#approve",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#writeSnapshot",
+    "action": "MARKET_RELEASE",
+    "result": "后端转交正式批准签名，最终化前仍须核对放行资料。活跃订单缺少已签资料时拒绝批准。",
+    "tests": {
+      "R02": [
+        "MesProEdhrReleaseServiceImplTest#directInlineApproveForwardsFormalSignatureAndRawCredentialButRequiresSignedDossier"
+      ],
+      "R05": [
+        "MesProEdhrReleaseServiceImplTest#directInlineApproveForwardsFormalSignatureAndRawCredentialButRequiresSignedDossier"
+      ],
+      "R12": [
+        "MesProEdhrReleaseServiceImplTest#directInlineApproveStopsAtSignatureAuthenticationFailureBeforeFinalization"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#releaseKeepsBatchAndOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#releaseKeepsBatchAndOpinion"
+      ]
+    },
+    "gap": "仅发现前端 approveEdhrRelease API 定义，现行页面通过审批中心办理 BPM APPROVE。未证明直接批准有独立页面或成功完成活跃订单放行。",
+    "module": "MES",
+    "testScope": "仅验证 batchrecord 包的内联签署调用、凭据原文和签署或资料核对失败时停止。不能作为直接批准成功的证据。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

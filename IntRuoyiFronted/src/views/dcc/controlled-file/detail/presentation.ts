@@ -1,3 +1,4 @@
+import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import dayjs from 'dayjs'
 import { getDccVersionDisplayText } from '../shared/version-display'
@@ -442,12 +443,8 @@ export const getDetailTrainingCompletionSummary = (
   }
 }
 
-export const getSignatureActorSummary = (
-  signature: ControlledFileSignatureSummaryVO,
-  userNameMap: Map<number, string>
-) => {
-  return signature.actorNicknameSnapshot || userNameMap.get(signature.actorId) || '用户姓名未记录'
-}
+export const getSignatureActorSummary = (signature: ControlledFileSignatureSummaryVO) =>
+  signature.actorNicknameSnapshot || '签名人姓名未记录'
 
 export const formatSignatureSnapshotValue = (value?: string | number | null) => {
   if (value === undefined || value === null) return '旧版证据未记录'
@@ -651,8 +648,10 @@ export const buildDetailLifecycleTimelineItems = (
       categoryLabel: '签名',
       title: '电子签名',
       occurredAt: signature.signedAt,
-      description: [meaningLabel, actionLabel, getDccSignatureOpinionLabel(signature.comment)].filter((item) => toText(item)).join(' · '),
-      actorText: getSignatureActorSummary(signature, context.userNameMap),
+      description: [meaningLabel, actionLabel, getDccSignatureOpinionLabel(signature.comment),
+        ...signatureTimeLines(signature.signedAt, signature.businessOccurredAt).slice(1)
+      ].filter((item) => toText(item)).join(' · '),
+      actorText: getSignatureActorSummary(signature),
       tagType: signature.taskActionResult === 'REJECTED' ? 'danger' : 'success'
     })
   }

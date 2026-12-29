@@ -141,6 +141,10 @@ public interface PermissionService {
      */
     void assignUserRole(Long userId, Set<Long> roleIds, String reason, String idempotencyKey);
 
+    void assignUserRole(Long userId, Set<Long> roleIds, Set<String> registrationTypes, String reason, String idempotencyKey);
+
+    java.util.Map<Long, Set<String>> getRegistrationScopes();
+
     /**
      * 处理用户删除时，删除关联授权数据
      *

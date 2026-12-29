@@ -57,10 +57,12 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
     private ErpKingdeeProperties properties;
     private MesKingdeeProductionMaterialListSyncServiceImpl syncService;
 
+    @Mock private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
+    @Mock private cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncRunMapper runMapper;
+    @Mock private cn.iocoder.yudao.module.erp.service.config.ErpKingdeeSourceLock sourceLock;
+
     @BeforeEach
     void setUp() {
-        var checkpointService = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService.class);
-        var runMapper = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncRunMapper.class);
         org.mockito.Mockito.lenient().when(runMapper.selectById(91L)).thenReturn(
                 cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncRunDO.builder().id(91L).triggerType("FULL").windowEndTime(java.time.LocalDateTime.of(2026, 11, 29, 12, 0)).build());
         org.mockito.Mockito.lenient().when(checkpointService.open(org.mockito.ArgumentMatchers.eq(91L), any(), any())).thenReturn(
@@ -74,7 +76,9 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
         properties.getProductionOrder().setQueryLimit(500);
         when(configService.getEffectiveProperties()).thenReturn(properties);
         syncService = new MesKingdeeProductionMaterialListSyncServiceImpl(
-                client, configService, materialListMapper, workOrderMapper, workOrderBomMapper, itemMapper, batchWriter);        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
+                client, configService, materialListMapper, workOrderMapper, workOrderBomMapper, itemMapper, batchWriter);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "sourceLock", sourceLock);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "checkpointService", checkpointService);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "runMapper", runMapper);
         org.mockito.Mockito.lenient().when(itemExecutor.execute(any(), any(), any(), any(), any()))
@@ -309,4 +313,51 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
                 .build();
     }
 
+
+    @Test
+    void autoSeeksOriginalCursorRefreshesPerPageAndStopsAtFailedWrite() {
+        var start = LocalDateTime.of(2026, 12, 25, 0, 0);
+        var end = start.plusDays(1);
+        var run = cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncRunDO.builder()
+                .id(92L).triggerType("AUTO").syncType("PRODUCTION_MATERIAL_LIST")
+                .windowStartTime(start).windowEndTime(end).build();
+        when(runMapper.selectById(92L)).thenReturn(run);
+        var cursor = cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialListCursor.of(buildRow()).toJson();
+        var checkpoint = cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO.builder()
+                .cursorJson(cursor).mode("AUTO_UPDATE").exhausted(false).build();
+        when(checkpointService.open(org.mockito.ArgumentMatchers.eq(92L), any(),
+                org.mockito.ArgumentMatchers.eq("AUTO_UPDATE"))).thenReturn(checkpoint);
+        var written = new java.util.concurrent.atomic.AtomicInteger();
+        var holdingMutex = new java.util.concurrent.atomic.AtomicBoolean();
+        when(sourceLock.withProductionWrite(any())).thenAnswer(call -> {
+            org.junit.jupiter.api.Assertions.assertTrue(holdingMutex.compareAndSet(false, true));
+            try {
+                return call.<java.util.function.Supplier<?>>getArgument(0).get();
+            } finally {
+                holdingMutex.set(false);
+            }
+        });
+        when(batchWriter.writeRefreshPage(org.mockito.ArgumentMatchers.eq(92L), any())).thenAnswer(call -> {
+            org.junit.jupiter.api.Assertions.assertTrue(holdingMutex.get());
+            if (written.getAndIncrement() == 1) throw new IllegalStateException("second commit interrupted");
+            return cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 0, 1, 0, 0);
+        });
+        org.mockito.Mockito.doAnswer(call -> {
+            assertEquals(start, call.getArgument(1));
+            assertEquals(end, call.getArgument(2));
+            assertEquals(cursor, call.getArgument(3));
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pages = call.getArgument(4);
+            pages.accept(List.of(buildRow()));
+            assertEquals(1, written.get());
+            org.junit.jupiter.api.Assertions.assertFalse(holdingMutex.get());
+            pages.accept(List.of(buildRow()));
+            return org.junit.jupiter.api.Assertions.fail("must stop when the second commit fails");
+        }).when(client).forEachProductionMaterialListPage(any(), any(), any(), any(), any());
+        var error = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> syncService.syncAutomaticWindow(92L, start, end));
+        assertEquals("second commit interrupted", error.getCause().getMessage());
+        verify(checkpointService, never()).finish(92L);
+        verify(client, never()).fetchProductionMaterialListsModifiedBetween(any(), any(), any());
+        org.junit.jupiter.api.Assertions.assertFalse(holdingMutex.get());
+    }
 }

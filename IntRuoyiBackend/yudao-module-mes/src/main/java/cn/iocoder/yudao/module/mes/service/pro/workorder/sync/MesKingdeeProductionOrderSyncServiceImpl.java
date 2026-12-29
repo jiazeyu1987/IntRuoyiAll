@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
+import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeSourceLock;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
@@ -64,6 +65,9 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODU
 @RequiredArgsConstructor
 @Slf4j
 public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProductionOrderSyncService {
+
+    @jakarta.annotation.Resource
+    private ErpKingdeeSourceLock sourceLock;
 
     private static final String DEFAULT_ITEM_TYPE_CODE = "KINGDEE_PRODUCT";
     private static final String DEFAULT_ITEM_TYPE_NAME = "Kingdee Imported Product";
@@ -718,49 +722,30 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 .setSourceCreateTime(productionOrder.getSourceCreateTime()));
     }
 
+    private static final int HISTORY_PAGE_SIZE = 500;
+
     private void syncInactiveWorkOrders(ErpKingdeeProperties kingdeeProperties,
                                         MesKingdeeProductionOrderSyncResult result,
                                         Set<String> activeWorkOrderCodes) {
-        List<MesKingdeeProductionOrderSyncRecordDO> syncRecords = syncRecordMapper.selectList();
-        if (syncRecords == null || syncRecords.isEmpty()) {
-            return;
-        }
         Map<String, List<MesKingdeeProductionOrderSyncRecordDO>> recordsByBillNo = new LinkedHashMap<>();
-        List<String> billNosToVerify = new ArrayList<>();
-        for (MesKingdeeProductionOrderSyncRecordDO syncRecord : syncRecords) {
-            Long workOrderId = syncRecord.getWorkOrderId();
-            if (workOrderId == null) {
-                throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
-                        "production order sync record workOrderId is blank: " + syncRecord.getId());
+        Long afterId = null;
+        while (true) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new java.util.concurrent.CancellationException("ERP同步已停止");
             }
-            String sourceBillNo = StrUtil.trimToNull(syncRecord.getSourceBillNo());
-            if (sourceBillNo == null) {
-                throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
-                        "production order sync record sourceBillNo is blank: " + syncRecord.getId());
+            var page = syncRecordMapper.selectHistoryPage(afterId, HISTORY_PAGE_SIZE);
+            if (page.isEmpty()) break;
+            Long lastId = page.get(page.size() - 1).getId();
+            if (lastId == null || (afterId != null && lastId <= afterId)) {
+                throw new IllegalStateException("生产订单历史关联查询游标未推进");
             }
-            if (activeWorkOrderCodes.contains(sourceBillNo)) {
-                continue;
-            }
-            MesProWorkOrderDO workOrder = workOrderMapper.selectById(workOrderId);
-            if (workOrder == null) {
-                throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
-                        "production order sync record points to missing work order: " + syncRecord.getId());
-            }
-            // 已取消工单不再接受完工或作废状态变更；已完工工单仍需核验后续作废。
-            // 未知状态不能视为终结，继续执行严格核验。
-            if (workOrder != null
-                    && Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
-                continue;
-            }
-            if (!recordsByBillNo.containsKey(sourceBillNo)) {
-                recordsByBillNo.put(sourceBillNo, new ArrayList<>());
-                billNosToVerify.add(sourceBillNo);
-            }
-            recordsByBillNo.get(sourceBillNo).add(syncRecord);
+            collectHistoricalOrders(page, activeWorkOrderCodes, recordsByBillNo);
+            if (page.size() < HISTORY_PAGE_SIZE) break;
+            afterId = lastId;
         }
-        if (billNosToVerify.isEmpty()) {
-            return;
-        }
+        if (recordsByBillNo.isEmpty()) return;
+        // Validate all links before asking for statuses. Share one login and de-duplicate across page boundaries.
+        List<String> billNosToVerify = new ArrayList<>(recordsByBillNo.keySet());
         List<ErpKingdeeProductionOrder> statusOrders =
                 productionOrderClient.fetchProductionOrdersByBillNos(kingdeeProperties, billNosToVerify);
         if (itemExecutor.hasFailures()) return;
@@ -788,6 +773,45 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 }, one -> ErpKingdeeSyncRunResult.success(null, 0,
                         one.getUpdatedCount() + one.getFinishedCount() + one.getCanceledCount(), one.getSkippedCount(), 0));
                 if (outcome.succeeded()) mergeResult(result, outcome.value());
+            }
+        }
+    }
+
+    private void collectHistoricalOrders(List<MesKingdeeProductionOrderSyncRecordDO> page,
+                                         Set<String> activeWorkOrderCodes,
+                                         Map<String, List<MesKingdeeProductionOrderSyncRecordDO>> recordsByBillNo) {
+        List<MesKingdeeProductionOrderSyncRecordDO> candidates = new ArrayList<>();
+        Set<Long> workOrderIds = new LinkedHashSet<>();
+        for (var record : page) {
+            if (record.getWorkOrderId() == null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                        "production order sync record workOrderId is blank: " + record.getId());
+            }
+            String billNo = StrUtil.trimToNull(record.getSourceBillNo());
+            if (billNo == null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                        "production order sync record sourceBillNo is blank: " + record.getId());
+            }
+            if (!activeWorkOrderCodes.contains(billNo)) {
+                candidates.add(record);
+                workOrderIds.add(record.getWorkOrderId());
+            }
+        }
+        if (workOrderIds.isEmpty()) return;
+        Map<Long, MesProWorkOrderDO> orders = new LinkedHashMap<>();
+        for (var order : workOrderMapper.selectListByIds(workOrderIds)) {
+            orders.put(order.getId(), order);
+        }
+        for (var record : candidates) {
+            MesProWorkOrderDO order = orders.get(record.getWorkOrderId());
+            if (order == null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                        "production order sync record points to missing work order: " + record.getId());
+            }
+            // 已完工工单仍可能被作废，未知状态也需要回查。只排除已取消工单。
+            if (!Objects.equals(order.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
+                recordsByBillNo.computeIfAbsent(StrUtil.trim(record.getSourceBillNo()), ignored -> new ArrayList<>())
+                        .add(record);
             }
         }
     }
@@ -910,7 +934,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
             throw ServiceExceptionUtil.exception0(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID.getCode(),
                     "ERP中未找到生产订单 " + code + "，请检查订单号是否正确");
         }
-        var result = syncProductionOrders(properties, orders, false);
+        var result = sourceLock.withProductionWrite(() -> syncProductionOrders(properties, orders, false));
         if (result.getCreatedCount() + result.getUpdatedCount() == 0) {
             throw ServiceExceptionUtil.exception0(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID.getCode(),
                     "ERP生产订单 " + code + " 不可同步，请检查订单是否已作废");

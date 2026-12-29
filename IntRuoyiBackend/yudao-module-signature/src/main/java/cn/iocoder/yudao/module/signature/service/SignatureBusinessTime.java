@@ -33,9 +33,27 @@ public final class SignatureBusinessTime {
     static ElectronicSignatureCommand bind(ElectronicSignatureCommand command) {
         String selected = requestedTime();
         if (selected == null) return command;
+        return withTime(command, selected);
+    }
+
+    /** Reconstruct a verified receipt from the signed row alone. Never consult the current request. */
+    public static ElectronicSignatureCommand withRecordedTime(ElectronicSignatureCommand command, LocalDateTime stored) {
+        return withTime(command, recordedValue(stored));
+    }
+
+    private static String recordedValue(LocalDateTime stored) {
+        if (stored == null) return null;
+        if (stored.getNano() != 0 || stored.getYear() < 1000 || stored.getYear() > 9999) {
+            throw exception(ESIGN_COMMAND_INVALID, "原签名的实际完成时间无效");
+        }
+        return FORMAT.format(stored);
+    }
+
+    private static ElectronicSignatureCommand withTime(ElectronicSignatureCommand command, String selected) {
         if (command.businessOccurredAt() != null || command.businessTimeZone() != null) {
             throw exception(ESIGN_COMMAND_INVALID, "实际完成时间重复指定");
         }
+        if (selected == null) return command;
         return new ElectronicSignatureCommand(command.moduleCode(), command.actionCode(), command.subjectType(),
                 command.subjectId(), command.expectedSubjectVersion(), command.credential(), command.reason(),
                 command.idempotencyKey(), selected, ZONE);
@@ -51,6 +69,20 @@ public final class SignatureBusinessTime {
         String value = requestedTime();
         if (value != null) validate(value, ZONE, LocalDateTime.now(java.time.ZoneId.of(ZONE)));
         return java.util.Objects.equals(stored, value);
+    }
+
+    /** The caller must first establish the original record's identity. A missing row is not a blank time. */
+    public static boolean matchesStored(LocalDateTime stored) {
+        return matchesRequest(recordedValue(stored));
+    }
+
+    /** For business receipts created by bindRequest, check both fields together, including absence. */
+    public static boolean matchesReceipt(Map<String, ?> stored) {
+        var value = stored.get("businessOccurredAt");
+        if (!stored.containsKey("businessOccurredAt") && !stored.containsKey("businessTimeZone")) {
+            return matchesRequest(null);
+        }
+        return value instanceof String time && ZONE.equals(stored.get("businessTimeZone")) && matchesRequest(time);
     }
 
     public static LocalDateTime fromRequest(LocalDateTime signedAt) {

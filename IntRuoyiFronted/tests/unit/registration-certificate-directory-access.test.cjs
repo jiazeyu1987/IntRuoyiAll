@@ -26,8 +26,8 @@ const arrange = (roles, permissions, query = {}) => init(reactive, computed, { g
   wanted => permissions.includes('*:*:*') || wanted.some(key => permissions.includes(key)),
   { query }, params => ({ source: 'directory', params }), params => ({ source: 'plain', params }))
 
-test('两个指定角色凭现行证件权限查看目录，不要求授予项目查询', async () => {
-  for (const role of [manager, projectAdmin]) {
+test('目录角色和管理员凭现行证件权限查看目录，不要求授予项目查询', async () => {
+  for (const role of [manager, projectAdmin, 'tenant_admin', 'super_admin']) {
     const app = arrange(['other', role], [readPermission])
     assert.equal(app.canReadDirectory.value, true)
     assert.equal(app.queryParams.directoryId, 0)
@@ -40,7 +40,7 @@ test('两个指定角色凭现行证件权限查看目录，不要求授予项�
 })
 
 test('其他角色即使有通配权限也只走普通列表，清除旧目录、编码筛选和排序', async () => {
-  for (const role of ['tenant_admin', 'super_admin', 'doc_control', 'dcc_project_leader',
+  for (const role of ['doc_control', 'dcc_project_leader',
     'dcc_project_viewer', 'dcc_registration_certificate_upload', 'REGISTRATION_CERTIFICATE_ADMIN']) {
     for (const grants of [['*:*:*'], [readPermission, 'dcc:project-code:query']]) {
       const app = arrange([role], grants, {

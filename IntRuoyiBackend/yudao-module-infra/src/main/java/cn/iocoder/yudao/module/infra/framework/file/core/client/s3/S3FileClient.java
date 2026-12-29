@@ -11,7 +11,6 @@ import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetention
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -82,7 +81,7 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
         String regionStr = resolveRegion();
         Region region = Region.of(regionStr);
         AwsCredentialsProvider credentialsProvider = StaticCredentialsProvider.create(
-                AwsBasicCredentials.create(config.getAccessKey(), config.getAccessSecret()));
+                CheckpointCredentials.resolve(getId(), config, System.getenv()));
         URI endpoint = URI.create(buildEndpoint());
         URI presignerEndpoint = URI.create(buildPresignerEndpoint());
         S3Configuration serviceConfiguration = S3Configuration.builder() // Path-style 访问

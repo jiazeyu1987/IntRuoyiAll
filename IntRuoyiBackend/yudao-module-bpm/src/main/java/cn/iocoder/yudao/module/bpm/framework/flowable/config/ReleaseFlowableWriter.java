@@ -3,14 +3,35 @@ package cn.iocoder.yudao.module.bpm.framework.flowable.config;
 import cn.iocoder.yudao.framework.common.release.ReleaseWriter;
 import org.flowable.job.service.impl.asyncexecutor.AsyncExecutor;
 import org.flowable.spring.SpringProcessEngineConfiguration;
+import cn.iocoder.yudao.framework.common.release.CheckpointGate;
+import org.flowable.common.engine.impl.interceptor.AbstractCommandInterceptor;
+import org.flowable.common.engine.impl.interceptor.Command;
+import org.flowable.common.engine.impl.interceptor.CommandConfig;
+import org.flowable.common.engine.impl.interceptor.CommandExecutor;
 
 /** Retains the configured normal state while preventing engine startup from acquiring jobs. */
 public class ReleaseFlowableWriter implements ReleaseWriter {
     private SpringProcessEngineConfiguration configuration;
     private boolean asyncWanted;
     private boolean historyWanted;
+    private CheckpointGate checkpoint;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCheckpointGate(CheckpointGate checkpoint) {
+        this.checkpoint = checkpoint;
+    }
 
     public void prepare(SpringProcessEngineConfiguration value) {
+        if (checkpoint != null) {
+            value.addCustomPreCommandInterceptor(new AbstractCommandInterceptor() {
+                @Override
+                public <T> T execute(CommandConfig config, Command<T> command, CommandExecutor executor) {
+                    try (var scope = checkpoint.enter()) {
+                        return next.execute(config, command, executor);
+                    }
+                }
+            });
+        }
         configuration = value;
         asyncWanted = value.isAsyncExecutorActivate();
         historyWanted = value.isAsyncHistoryEnabled() && value.isAsyncHistoryExecutorActivate();

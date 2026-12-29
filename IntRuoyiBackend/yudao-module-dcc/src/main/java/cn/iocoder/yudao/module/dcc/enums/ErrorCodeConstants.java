@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
  * DCC error codes.
  */
 public interface ErrorCodeConstants {
+    ErrorCode CONTROLLED_IMPORT_DUPLICATE = new ErrorCode(1_080_000_681,
+            "上传重复：当前项目或文件库的同一文件类型下已存在编号、版本和原始文件名相同的文件");
     ErrorCode CONTROLLED_IMPORT_PERMISSION_REQUIRED = new ErrorCode(1_080_000_376,
             "未获得已受控文件上传权限，请联系管理员授权");
     ErrorCode CONTROLLED_IMPORT_PROJECT_EDIT_REQUIRED = new ErrorCode(1_080_000_377,
@@ -551,7 +553,7 @@ public interface ErrorCodeConstants {
     ErrorCode REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT = new ErrorCode(1_080_000_285,
             "注册证审批绑定状态异常，请刷新后重试");
     ErrorCode REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY = new ErrorCode(1_080_000_286,
-            "未配置注册部经理审批人，请先配置注册证上传审批权限");
+            "该注册证类型没有可用审批人，请配置对应的注册部经理并确保审批人与申请人不同");
     ErrorCode REGISTRATION_CERTIFICATE_ACCESS_APPROVAL_REJECT_REASON_REQUIRED = new ErrorCode(1_080_000_287,
             "请填写注册证访问申请驳回原因");
     ErrorCode REGISTRATION_CERTIFICATE_ACCESS_WITHDRAW_CONFLICT = new ErrorCode(1_080_000_288,

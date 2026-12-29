@@ -3,6 +3,7 @@ import request from '@/config/axios'
 export interface PermissionAssignUserRoleReqVO {
   userId: number
   roleIds: number[]
+  registrationTypes?: string[]
   reason: string
   idempotencyKey: string
 }
@@ -65,3 +66,7 @@ export const getTenantCommonMenus = (): Promise<TenantCommonMenus> =>
 export const saveTenantCommonMenus = (
   data: Omit<PermissionAssignRoleMenuReqVO, 'roleId'> & { tenantId: number }
 ) => request.post({ url: '/system/permission/tenant-common-menus', data })
+
+export const registrationManagerCode = 'dcc_registration_certificate_approver'
+export const getRegistrationScopes = (): Promise<Record<string, string[]>> =>
+  request.get({ url: '/system/permission/registration-scopes' })

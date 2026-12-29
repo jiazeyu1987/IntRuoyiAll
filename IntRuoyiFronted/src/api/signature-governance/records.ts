@@ -7,9 +7,7 @@ export type SignatureGovernanceRecordSourceCode =
   | 'MES'
   | 'SHOWROOM'
   | 'BPM'
-  | 'MES_FEEDBACK'
-  | 'SCHEDULING'
-  | 'DOCUMENT_CONTROL'
+  | 'MES_WORK_ORDER'
 
 export interface SignatureGovernanceRecordPageReqVO extends PageParam {
   sourceCodes?: SignatureGovernanceRecordSourceCode[]
@@ -91,7 +89,10 @@ export interface SignatureGovernanceEvidenceDetail {
 }
 
 export const getSignatureGovernanceRecordEvidence = (globalId: string): Promise<SignatureGovernanceEvidenceDetail> =>
-  request.get({ url: `/signature-governance/signature-records/${encodeURIComponent(globalId)}/evidence` })
+  request.get({
+    url: `/signature-governance/signature-records/${encodeURIComponent(globalId)}/evidence`,
+    ignoreErrorMessage: true // 证据弹窗会持续展示本次读取的错误
+  })
 
 export const getSignatureGovernanceRecordPage = async (
   params: SignatureGovernanceRecordPageReqVO

@@ -162,7 +162,7 @@ class MesEdhrApprovalOutcomeReaderTest {
         var task = marketFacts().setReason("APPROVE").setCompletedAt(AT.minusSeconds(1));
         String imageHash = "a".repeat(64);
         String subject = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-                ("EDHR\nEDHR_WORK_TASK\n177\n177\n\n" + imageHash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                ("EDHR\nEDHR_WORK_TASK\n177\n177\n\n" + imageHash + "\n\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String canonical = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Map.of(
                 "adapter", "BPM_APPROVAL", "moduleCode", "EDHR", "sourceTaskType", "EDHR_WORK_TASK",
                 "sourceTaskId", "177", "businessKey", "177", "processInstanceId", "",

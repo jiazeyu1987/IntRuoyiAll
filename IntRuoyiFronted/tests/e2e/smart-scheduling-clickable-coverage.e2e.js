@@ -71,14 +71,6 @@ const PAGE_SPECS = [
     contentSelector: '.app-main'
   },
   {
-    id: 'PAGE-PHS',
-    title: '璞慧排产',
-    path: '/mes/pro/puhui-schedule',
-    role: 'supervisor',
-    expectedText: '璞慧排产',
-    contentSelector: '.app-main'
-  },
-  {
     id: 'PAGE-HOME',
     title: '排产看板',
     path: '/mes/home/index',

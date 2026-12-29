@@ -11,6 +11,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFeedbackMaterialBatchQueryService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFeedbackMaterialBatchEvidence;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteSnapshotCanonicalizer;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionSnapshotResolver;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,7 +62,8 @@ class MesFrontlineProcessMaterialServiceTest {
     @BeforeEach
     void setUp() {
         service = new MesFrontlineProcessMaterialServiceImpl(activeOrderSnapshotResolver, processSnapshotMapper,
-                routeVersionMapper, workOrderMapper, itemMapper);
+                routeVersionMapper, workOrderMapper, itemMapper,
+                new MesProRouteVersionSnapshotResolver(routeVersionMapper, new MesProRouteSnapshotCanonicalizer()));
         lenient().when(activeOrderSnapshotResolver.requireEffective(ACTIVE_ORDER_ID))
                 .thenReturn(new ActiveOrderSnapshotResolver.ActiveOrderSnapshot(ACTIVE_ORDER_ID, WORK_ORDER_ID,
                         ROUTE_ID, ROUTE_VERSION_ID, 71L, 81L, 91L));
@@ -103,6 +108,229 @@ class MesFrontlineProcessMaterialServiceTest {
         assertEquals(List.of(503L, 502L), materials.stream().map(MesFrontlineProcessMaterial::materialId).toList());
         assertEquals(0, new BigDecimal("2000").compareTo(materials.get(1).plannedQuantity()));
         verifyNoInteractions(batchQueryService);
+    }
+
+    @Test
+    void recalculatedOrderListReadsSelectedOutputsForProductionAndArchivedDetailWithoutChangingHistory() {
+        configureRecalculatedOrderList();
+        var frozen = processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        String originalJson = frozen.getProductionConfigSnapshotJson();
+        String originalHash = frozen.getProductionConfigSnapshotSha256();
+        when(activeOrderSnapshotResolver.requireFormalSource(ACTIVE_ORDER_ID))
+                .thenReturn(new ActiveOrderSnapshotResolver.ActiveOrderSnapshot(ACTIVE_ORDER_ID, WORK_ORDER_ID,
+                        ROUTE_ID, ROUTE_VERSION_ID, 71L, 81L, 91L));
+        for (var materials : List.of(
+                service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID),
+                service.listArchivedFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID))) {
+            assertEquals(List.of(503L, 502L), materials.stream().map(MesFrontlineProcessMaterial::materialId).toList());
+            assertEquals(new BigDecimal("2"), materials.get(1).quantityFactor());
+            assertEquals(new BigDecimal("2000"), materials.get(1).plannedQuantity());
+            var outputs = materials.stream().filter(material -> "OUTPUT".equals(material.materialRole())).toList();
+            var lossReasons = org.mockito.Mockito.mock(
+                    cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesFrontlineLossReasonValidator.class);
+            when(lossReasons.requireSnapshotLossReasons(List.of(), List.of(), BigDecimal.ZERO)).thenReturn(List.of());
+            var validator = new cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackMaterialSubmissionValidator(lossReasons);
+            var request = new cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackMaterialReqVO()
+                    .setMaterialId(502L).setOutputQuantity(new BigDecimal("198")).setLossQuantity(BigDecimal.ZERO);
+            assertEquals(new BigDecimal("99"), validator.validate(outputs, List.of(), List.of(request)).productionQuantity());
+            var oldZeroRow = new cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackMaterialReqVO()
+                    .setMaterialId(501L).setOutputQuantity(BigDecimal.ZERO).setLossQuantity(BigDecimal.ZERO);
+            assertThrows(ServiceException.class, () -> validator.validate(outputs, List.of(), List.of(request, oldZeroRow)));
+        }
+        assertEquals(ROUTE_VERSION_ID, frozen.getRouteVersionId());
+        assertEquals(originalJson, frozen.getProductionConfigSnapshotJson());
+        assertEquals(originalHash, frozen.getProductionConfigSnapshotSha256());
+        verifyNoInteractions(batchQueryService);
+        verify(processSnapshotMapper, never()).updateById(
+                org.mockito.ArgumentMatchers.any(MesProcessPoolActiveOrderProcessSnapshotDO.class));
+    }
+
+    @Test
+    void recalculatedOrderListRejectsInvalidFrozenIdentitySelectionAndListEvidence() {
+        configureRecalculatedOrderList();
+        var frozen = processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        String valid = frozen.getProductionConfigSnapshotJson();
+        List<java.util.function.Consumer<JSONObject>> invalidChanges = List.of(
+                config -> config.remove("outputRuleSourceVersionId"),
+                config -> config.put("materialGroupVersionId", 628),
+                config -> config.put("materialGroupWorkOrderId", 4102),
+                config -> config.put("outputMaterialIds", JSON.parseArray("[501]")),
+                config -> config.getJSONObject("outputMaterialQuantityFactors").put("502", 3),
+                config -> config.getJSONObject("materialGroupSelections").getJSONObject("627:1001:outputMaterialGroups:0")
+                        .put("materialId", 501),
+                config -> config.getJSONObject("materialGroupSelections").getJSONObject("627:1001:outputMaterialGroups:0")
+                        .put("code", "M501"),
+                config -> config.getJSONObject("materialGroupSelections").getJSONObject("627:1001:outputMaterialGroups:0")
+                        .put("bills", JSON.parseArray("[\" \" ]")),
+                config -> config.getJSONObject("materialGroupSelections").getJSONObject("627:1001:outputMaterialGroups:0")
+                        .put("bills", JSON.parseArray("[\"BOM-40\",\"BOM-40\"]")),
+                config -> config.getJSONObject("outputGroupMaterialCodes").put("501", "CHANGED-UNSELECTED"),
+                config -> config.getJSONArray("inputMaterialIds").add(504));
+        for (var change : invalidChanges) {
+            JSONObject config = JSON.parseObject(valid);
+            change.accept(config);
+            String json = config.toJSONString();
+            frozen.setProductionConfigSnapshotJson(json)
+                    .setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(json));
+            assertThrows(ServiceException.class,
+                    () -> service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID));
+        }
+        frozen.setProductionConfigSnapshotJson(valid).setProductionConfigSnapshotSha256("changed");
+        assertThrows(ServiceException.class,
+                () -> service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID));
+    }
+
+    @Test
+    void recalculatedOrderListRejectsUnpublishedWrongOrTamperedSourceVersion() {
+        var source = configureRecalculatedOrderList();
+        String json = source.getRouteSnapshotJson();
+        String hash = source.getRouteSnapshotSha256();
+        source.setLifecycleStatus("DRAFT");
+        assertRecalculatedReadRejected();
+        source.setLifecycleStatus("SUPERSEDED").setId(999L);
+        assertRecalculatedReadRejected();
+        source.setId(628L).setRouteId(999L);
+        assertRecalculatedReadRejected();
+        source.setRouteId(ROUTE_ID).setRouteSnapshotSha256("changed");
+        assertRecalculatedReadRejected();
+        source.setRouteSnapshotSha256(hash).setRouteSnapshotJson(json);
+        source.setRouteSnapshotFormatVersion("UNKNOWN");
+        assertRecalculatedReadRejected();
+        source.setRouteSnapshotFormatVersion(MesProRouteSnapshotCanonicalizer.FORMAT_VERSION);
+        source.setRouteSnapshotJson(json.replace("\"502\":2", "\"502\":3"));
+        assertRecalculatedReadRejected();
+    }
+
+    @Test
+    void recalculatedOrderListRejectsCandidateFactorGroupAndProcessChangesInSource() {
+        var source = configureRecalculatedOrderList();
+        String valid = source.getRouteSnapshotJson();
+        List<java.util.function.Consumer<JSONObject>> invalidChanges = List.of(
+                root -> sourceBatch(root).getJSONObject("outputMaterialQuantityFactors").put("501", 9),
+                root -> sourceBatch(root).getJSONArray("outputMaterialIds").remove(0),
+                root -> sourceBatch(root).getJSONArray("outputMaterialGroups").getJSONObject(0).put("mode", "ANY"),
+                root -> root.getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes")
+                        .getJSONObject(0).put("processId", 202),
+                root -> root.getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes")
+                        .add(JSON.parseObject("{\"routeProcessId\":2002,\"processId\":201,\"sopFileUrl\":null}")),
+                root -> root.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").add(sourceBatch(root)));
+        for (var change : invalidChanges) {
+            JSONObject root = JSON.parseObject(valid);
+            change.accept(root);
+            source.setRouteSnapshotJson(JSON.toJSONString(root,
+                    com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue));
+            source.setRouteSnapshotSha256(new MesProRouteSnapshotCanonicalizer().sha256(source.getRouteSnapshotJson()));
+            assertRecalculatedReadRejected();
+        }
+    }
+
+    @Test
+    void recalculatedOrderListRejectsChangesToLockedVersionAndItsNodeIdentity() {
+        configureRecalculatedOrderList();
+        var locked = routeVersionMapper.selectById(ROUTE_VERSION_ID);
+        String valid = locked.getRouteSnapshotJson();
+        List<java.util.function.Consumer<JSONObject>> invalidChanges = List.of(
+                root -> sourceBatch(root).getJSONObject("outputMaterialQuantityFactors").put("501", 9),
+                root -> sourceBatch(root).getJSONArray("outputMaterialIds").remove(0),
+                root -> sourceBatch(root).put("outputMaterialGroups", JSON.parseArray(
+                        "[{\"mode\":\"ORDER_LIST\",\"materialIds\":[501,502]}]")),
+                root -> root.getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes")
+                        .getJSONObject(0).put("processId", 202),
+                root -> root.getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes")
+                        .add(JSON.parseObject("{\"routeProcessId\":1002,\"processId\":201,\"sopFileUrl\":null}")));
+        for (var change : invalidChanges) {
+            JSONObject root = JSON.parseObject(valid);
+            change.accept(root);
+            locked.setRouteSnapshotJson(JSON.toJSONString(root,
+                    com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue));
+            locked.setRouteSnapshotSha256(new MesProRouteSnapshotCanonicalizer().sha256(locked.getRouteSnapshotJson()));
+            assertRecalculatedReadRejected();
+        }
+        locked.setRouteSnapshotJson(valid).setRouteSnapshotSha256("changed");
+        assertRecalculatedReadRejected();
+    }
+
+    @Test
+    void recalculatedSingleCandidateWithoutInputsRemainsReadable() {
+        var source = configureRecalculatedOrderList();
+        var locked = routeVersionMapper.selectById(ROUTE_VERSION_ID);
+        for (var version : List.of(locked, source)) {
+            JSONObject root = JSON.parseObject(version.getRouteSnapshotJson());
+            JSONObject batch = sourceBatch(root);
+            batch.put("inputMaterialIds", JSON.parseArray("[]"));
+            batch.remove("inputMaterialGroups");
+            batch.put("outputMaterialIds", JSON.parseArray("[502]"));
+            batch.getJSONObject("outputMaterialQuantityFactors").remove("501");
+            if (version == source) batch.getJSONArray("outputMaterialGroups").getJSONObject(0)
+                    .put("materialIds", JSON.parseArray("[502]"));
+            version.setRouteSnapshotJson(JSON.toJSONString(root,
+                    com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue));
+            version.setRouteSnapshotSha256(new MesProRouteSnapshotCanonicalizer().sha256(version.getRouteSnapshotJson()));
+        }
+        var frozen = processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        JSONObject config = JSON.parseObject(frozen.getProductionConfigSnapshotJson());
+        config.put("inputMaterialIds", JSON.parseArray("[]"));
+        config.remove("inputMaterialGroups");
+        config.remove("inputGroupMaterialCodes");
+        config.getJSONObject("materialGroupSelections").remove("627:1001:inputMaterialGroups:0");
+        config.getJSONObject("outputGroupMaterialCodes").remove("501");
+        config.getJSONArray("outputMaterialGroups").getJSONObject(0).put("materialIds", JSON.parseArray("[502]"));
+        frozen.setProductionConfigSnapshotJson(config.toJSONString())
+                .setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(config.toJSONString()));
+        when(itemMapper.selectListByIds(List.of(502L))).thenReturn(List.of(item(502L, "M502", "40atm")));
+        var materials = service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        assertEquals(List.of(502L), materials.stream().map(MesFrontlineProcessMaterial::materialId).toList());
+        assertEquals(new BigDecimal("2000"), materials.get(0).plannedQuantity());
+    }
+
+    private void assertRecalculatedReadRejected() {
+        RuntimeException error = assertThrows(RuntimeException.class,
+                () -> service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID));
+        assertTrue(error instanceof ServiceException || error instanceof IllegalStateException, error::getMessage);
+    }
+
+    private static JSONObject sourceBatch(JSONObject root) {
+        return root.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+    }
+
+    private MesProRouteVersionDO configureRecalculatedOrderList() {
+        String inputs = "\"inputMaterialGroups\":[{\"mode\":\"ANY\",\"materialIds\":[503,504]}]";
+        String outputs = "\"outputMaterialGroups\":[{\"mode\":\"ORDER_LIST\",\"materialIds\":[501,502]}]";
+        configureFrozenProcess("""
+                {"routeProcessId":1001,"processId":201,"inputMaterialIds":[503],"outputMaterialIds":[502],
+                "materialGroupVersionId":627,"materialGroupWorkOrderId":4101,
+                "inputGroupMaterialCodes":{"503":"M503","504":"M504"},
+                "outputGroupMaterialCodes":{"501":"M501","502":"M502"},
+                "materialGroupSelections":{"627:1001:inputMaterialGroups:0":{"materialId":503},
+                "627:1001:outputMaterialGroups:0":{"materialId":502,"code":"M502","bills":["BOM-40"]}},
+                "outputRuleRecalculated":true,"outputRuleSourceVersionId":628,
+                "outputMaterialQuantityFactors":{"502":2},%s,%s}
+                """.formatted(inputs, outputs));
+        String locked = """
+                {"routeId":101,"configSnapshots":{"flowGraph":{"nodes":[
+                {"routeProcessId":1001,"processId":201,"sopFileUrl":null}]},"batchUseConfigs":[
+                {"routeProcessId":1001,"inputMaterialIds":[503,504],"outputMaterialIds":[501,502],
+                "outputMaterialQuantityFactors":{"501":1,"502":2},%s}]}}
+                """.formatted(inputs);
+        String published = """
+                {"routeId":101,"configSnapshots":{"flowGraph":{"nodes":[
+                {"routeProcessId":2001,"processId":201,"sopFileUrl":null}]},"batchUseConfigs":[
+                {"routeProcessId":2001,"inputMaterialIds":[503,504],"outputMaterialIds":[501,502],
+                "outputMaterialQuantityFactors":{"501":1,"502":2},%s,%s}]}}
+                """.formatted(inputs, outputs);
+        var original = publishedMaterialVersion(ROUTE_VERSION_ID, locked);
+        var source = publishedMaterialVersion(628L, published);
+        lenient().when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(original);
+        lenient().when(routeVersionMapper.selectById(628L)).thenReturn(source);
+        lenient().when(itemMapper.selectListByIds(List.of(503L, 502L, 501L)))
+                .thenReturn(List.of(item(503L, "M503", "已选输入"), item(502L, "M502", "40atm"), item(501L, "M501", "30atm")));
+        return source;
+    }
+
+    private static MesProRouteVersionDO publishedMaterialVersion(Long id, String json) {
+        return MesProRouteVersionDO.builder().id(id).routeId(ROUTE_ID).active(false).lifecycleStatus("SUPERSEDED")
+                .routeSnapshotJson(json).routeSnapshotFormatVersion(MesProRouteSnapshotCanonicalizer.FORMAT_VERSION)
+                .routeSnapshotSha256(new MesProRouteSnapshotCanonicalizer().sha256(json)).build();
     }
 
     @Test

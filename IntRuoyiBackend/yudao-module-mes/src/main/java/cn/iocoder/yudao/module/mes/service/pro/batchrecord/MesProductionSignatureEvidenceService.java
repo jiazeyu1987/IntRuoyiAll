@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
-import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
@@ -137,7 +136,7 @@ public class MesProductionSignatureEvidenceService {
                 && Objects.equals(event.getProcessId(), payload.getLong("processId"))
                 && Objects.equals("SIM-AO-PROD-" + active.getId() + "-" + event.getRouteProcessId()
                 + "-" + event.getProcessId() + "-" + run, event.getEventIdempotencyKey()));
-        var projection = projectionMapper.selectById(event.getSignatureId());
+        var projection = projectionMapper.selectSimulationActivity(event.getSignatureId());
         String sourceName = "Stage1模拟[stage=STAGE1][run=" + run + "]";
         require(projection != null && Objects.equals(projection.getId(), event.getSignatureId())
                 && Objects.equals(projection.getActorId(), event.getActualEmployeeId())
@@ -237,9 +236,9 @@ public class MesProductionSignatureEvidenceService {
                 && Objects.equals(evidence.evidenceHash(), verification.calculatedEvidenceHash())
                 && Objects.equals(evidence.algorithm(), verification.algorithm())
                 && Objects.equals(evidence.keyVersion(), verification.keyVersion()));
-        require(identity == null ? SignatureCredentialPolicy.matchesMethod(evidence.authenticationMethod(), "SESSION_PLUS_PASSWORD")
-                : SignatureCredentialPolicy.matchesMethod(evidence.authenticationMethod(), "MES_EMPLOYEE_PROFILE".equals(identity.getString("domain"))
-                    ? "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD" : Objects.equals(identity.getLong("signerId"),identity.getLong("operatorId")) && "V2".equals(trusted.verification().evidenceFormatVersion()) ? "SESSION_PLUS_PASSWORD" : "SESSION_PLUS_SELECTED_USER_PASSWORD"));
+        // The verified MES protocol above owns identity and authentication-mode compatibility.
+        // Keep the consumer DTO bound to that same trusted authentication result.
+        require(Objects.equals(trusted.authenticationMethod(), evidence.authenticationMethod()));
         var audit = cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled() ? null : requireUnifiedSignatureAudit(evidence);
         return new Snapshot(identity != null && "MES_EMPLOYEE_PROFILE".equals(identity.getString("domain"))
                 ? "UNIFIED_EMPLOYEE_PROFILE" : "UNIFIED_SYSTEM_USER", signatureId, actorId, evidence.signedAt().toString(),

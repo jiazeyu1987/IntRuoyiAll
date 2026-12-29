@@ -92,6 +92,8 @@ public class MesFrontlineRuntimeConfigRespVO {
         private String materialName;
         private String materialSpecification;
         private BigDecimal bomQuantity;
+        private String unitName;
+        private String balanceClass;
         private List<String> batchCodes;
         private String materialRole;
         private BigDecimal quantityFactor;

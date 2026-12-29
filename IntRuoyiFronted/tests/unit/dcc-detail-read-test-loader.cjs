@@ -9,6 +9,6 @@ function load(file, dependencies = {}) {
   return c.exports
 }
 const body = load('src/api/dcc/controlledFile/bodyReadContext.ts')
-module.exports = { body, ...load('src/views/dcc/controlled-file/detail/detail-read-context.ts', {
+module.exports = { load, body, ...load('src/views/dcc/controlled-file/detail/detail-read-context.ts', {
   '@/api/dcc/controlledFile/bodyReadContext': body
 }) }

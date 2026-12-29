@@ -18,7 +18,8 @@ const exitHandlers = source.slice(
 )
 
 const setup = ({ created = true, changed = false, saved = false, discarded = false,
-  status = 'DRAFT', serverStatus = status, editing = true, decision = 'close', cancelError, readError } = {}) => {
+  status = 'DRAFT', serverStatus = status, cancelStatus = 'CANCELLED',
+  editing = true, decision = 'close', cancelError, readError } = {}) => {
   const calls = []
   const changedRef = ref(changed)
   const context = vm.createContext({
@@ -39,16 +40,19 @@ const setup = ({ created = true, changed = false, saved = false, discarded = fal
     ProRouteApi: { getRouteVersion: async () => {
       if (readError) throw new Error(readError)
       return { lifecycleStatus: serverStatus }
-    }, cancelRouteCandidateVersion: async (id) => {
+    }, cancelRouteCandidateVersion: async (id, discardUnsavedOnly) => {
+      assert.equal(discardUnsavedOnly, true)
       calls.push(['cancel-draft', id])
       if (cancelError) throw new Error(cancelError)
+      return { lifecycleStatus: cancelStatus }
     } },
     ElMessageBox: { confirm: async () => {
       calls.push('prompt')
       if (decision !== 'save') throw decision
     } },
     resolveRouteOperationErrorMessage: (error) => error.message,
-    message: { error: (text) => calls.push(['error', text]), success: () => calls.push('success') }
+    message: { error: (text) => calls.push(['error', text]), success: () => calls.push('success'),
+      info: (text) => calls.push(['info', text]) }
   })
   vm.runInContext(`${dirtyChecks}\n${exitHandlers}\nglobalThis.leave = confirmRouteEditPageLeave`, context)
   return { context, calls, changedRef }
@@ -60,6 +64,16 @@ test('列表新建候选版本未修改直接返回，无保存提示并丢弃�
   assert.deepEqual(h.calls, [['cancel-draft', 805], 'discard-local'])
   assert.equal(h.context.listEditCandidateDraftDiscarded.value, true)
   assert.equal(h.context.routeVersionActionLoading.value, false)
+})
+
+test('退出时服务器保留已保存的草稿，只丢弃本地修改并提示', async () => {
+  const h = setup({ cancelStatus: 'DRAFT' })
+  assert.equal(await h.context.leave(), true)
+  assert.deepEqual(h.calls.slice(0, 2), [['cancel-draft', 805], 'discard-local'])
+  assert.equal(h.calls[2][0], 'info')
+  assert.match(h.calls[2][1], /已保留该版本/)
+  assert.equal(h.context.listEditCandidateDraftDiscarded.value, false)
+  assert.equal(h.context.listEditCandidateDraftSaved.value, true)
 })
 
 test('已有草稿未修改返回，不提示且不取消版本', async () => {

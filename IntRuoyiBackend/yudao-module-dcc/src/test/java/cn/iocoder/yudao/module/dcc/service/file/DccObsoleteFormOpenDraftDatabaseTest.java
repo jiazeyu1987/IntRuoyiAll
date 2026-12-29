@@ -145,7 +145,11 @@ class DccObsoleteFormOpenDraftDatabaseTest extends BaseDbUnitTest {
         preparationEngine=org.flowable.engine.ProcessEngineConfiguration.createStandaloneInMemProcessEngineConfiguration().setJdbcUrl("jdbc:h2:mem:ic29_prepare_engine_"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1").setDatabaseSchemaUpdate("true").setAsyncExecutorActivate(false).buildProcessEngine();
         Path root=Path.of("").toAbsolutePath();while(root!=null&&!Files.isRegularFile(root.resolve("AGENTS.md")))root=root.getParent();var deployment=preparationEngine.getRepositoryService().createDeployment().tenantId("1").addString("actual-obsolete.bpmn20.xml",Files.readString(root.resolve("doc/tasks/20261011-dcc-w05-approval-signatures/bpmn-v5/obsolete.bpmn20.xml"))).deploy();var definition=preparationEngine.getRepositoryService().createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult();
         var definitions=mock(cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService.class);preparedDefinitions=definitions;when(definitions.getActiveProcessDefinition(DccControlledFileProcessDefinitionKeys.OBSOLETE)).thenReturn(definition);when(definitions.getProcessDefinition(anyString())).thenAnswer(c->preparationEngine.getRepositoryService().createProcessDefinitionQuery().processDefinitionId(c.getArgument(0)).singleResult());when(definitions.getProcessDefinitionBpmnModel(anyString())).thenAnswer(c->preparationEngine.getRepositoryService().getBpmnModel(c.getArgument(0)));
-        var contracts=new DccApplicationExecutionContractService();wire(contracts,"definitions",definitions);wire(source,"routeResolver",resolver,"readiness",readiness,"executionContracts",contracts);
+        var builtin = mock(DccBuiltinWorkflowService.class);
+        when(builtin.require(DccControlledFileProcessDefinitionKeys.OBSOLETE)).thenReturn(definition);
+        var contracts = new DccApplicationExecutionContractService();
+        wire(contracts, "definitions", definitions, "builtinWorkflows", builtin);
+        wire(source,"routeResolver",resolver,"readiness",readiness,"executionContracts",contracts);
     }
     DccControlledFileObsoleteReqVO prepareRequest(FormInstanceRespVO form){var preview=phase(phaseRequest(form,"PREVIEW"));var r=phaseRequest(form,"SAVE");r.setPrepareExecution(true);r.setExpectedApprovalRouteId(preview.getApprovalMatrixAfter().getRouteId());r.setExpectedApprovalRouteVersionNo(preview.getApprovalMatrixAfter().getRouteVersionNo());r.setExpectedApprovalMatrixDigest(preview.getApprovalMatrixAfter().getMatrixDigest());r.setApprovalMatrixBaselineToken(preview.getApprovalMatrixBaselineToken());r.setApprovalMatrixConfirmationToken(preview.getApprovalMatrixConfirmationToken());r.setMatrixChangeConfirmed(preview.isApprovalMatrixChanged());return r;}
     @Test void preparedNumericDraftKeepsOriginalSourceAndExactProofAcrossSamePayloadTrueSave()throws Exception{
@@ -203,8 +207,12 @@ class DccObsoleteFormOpenDraftDatabaseTest extends BaseDbUnitTest {
         currentMatrix(1);var form=open(request("OPEN-SAVE"));var formBefore=forms.selectById(form.getId());var attrsBefore=attributesRows.find("OBSOLETE",20L,ownRound(form));var r=phaseRequest(form,"SAVE");r.setPrepareExecution(true);r.setReason("不能丢掉原草稿的晚失败原因");r.setProjectAttributes(d2);
         var error=assertThrows(IllegalStateException.class,()->phase(r));assertEquals("DCC_OBSOLETE_SUPERVISOR_SOURCE_NOT_READY",error.getMessage());assertEquals(formBefore,forms.selectById(form.getId()));assertEquals(attrsBefore,attributesRows.find("OBSOLETE",20L,ownRound(form)));assertEquals(1L,formSnapshots.selectCount(null));
     }
-    @Test void getDraftReturnsOnlyActualSavedFactsAcrossReopenWithoutWritingOrProvider(){
-        assertNull(getDraft());var form=open(request("OPEN-SAVE"));var before=forms.selectById(form.getId());var saved=attributesRows.find("OBSOLETE",20L,ownRound(form));
+    @Test void getDraftReturnsOnlyActualSavedFactsAcrossReopenWithoutWritingOrProvider() throws Exception {
+        currentMatrix(1);
+        authoritativePreparationPorts();
+        assertEquals("NEW", getDraft().getApplicationEntryMode());
+        assertEquals(0L, forms.selectCount(null));
+        var form=open(request("OPEN-SAVE"));var before=forms.selectById(form.getId());var saved=attributesRows.find("OBSOLETE",20L,ownRound(form));
         jdbc.update("UPDATE dcc_project_code SET default_attributes_json=? WHERE id=5",attributes.encode(d2));var reopened=getDraft();assertNotNull(reopened);
         assertEquals(before,forms.selectById(form.getId()));assertEquals(saved,attributesRows.find("OBSOLETE",20L,ownRound(form)));assertEquals(1L,formSnapshots.selectCount(null));
     }

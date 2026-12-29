@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.bpm.enums.definition.BpmUserTaskTimeoutHandlerTyp
 import jakarta.validation.Valid;
 import org.flowable.bpmn.model.UserTask;
 import org.flowable.engine.history.HistoricActivityInstance;
+import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.TaskInfo;
 import org.flowable.task.api.history.HistoricTaskInstance;
@@ -45,6 +46,9 @@ public interface BpmTaskService {
      * @return 待办任务
      */
     BpmTaskRespVO getTodoTask(Long userId, String taskId, String processInstanceId);
+
+    /** Whether approval needs the complete task page to collect form data or select the next approvers. */
+    boolean requiresDetailApproval(Task task, ProcessInstance processInstance);
 
     /**
      * 获得已办的流程任务分页
@@ -193,6 +197,9 @@ public interface BpmTaskService {
      * @param reqVO  通过请求
      */
     void approveTask(Long userId, @Valid BpmTaskApproveReqVO reqVO);
+
+    /** Interactive native task approval, including any required handwritten and electronic signatures. */
+    void approveTaskFromDetail(Long userId, @Valid BpmTaskApproveReqVO reqVO);
 
     /**
      * 不通过任务

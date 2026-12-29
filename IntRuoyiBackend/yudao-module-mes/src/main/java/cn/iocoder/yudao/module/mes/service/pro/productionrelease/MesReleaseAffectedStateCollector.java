@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** Current, tenant-scoped reads for existing MES audit envelopes, in their business transaction. */
 @Component
@@ -64,15 +65,7 @@ public class MesReleaseAffectedStateCollector {
         if (taskTransactionId == null && !transactions.isEmpty()) {
             taskTransactionId = ((Number) transactions.get(0).get("id")).longValue();
         }
-        state.put("workTasks", rows("mes_pro_edhr_work_task",
-                "id,task_code,task_type,batch_execution_id,batch_task_id,business_scope_type,business_scope_id,execution_id,"
-                        + "work_order_id,assignee_user_id,candidate_source_type,candidate_source_id,candidate_user_snapshot,"
-                        + "source_user_id,responsibility_source_type,responsibility_source_key,responsibility_source_version,"
-                        + "responsibility_source_digest,responsibility_scope_json,ownership_locked,ownership_last_transferred_at,"
-                        + "ownership_last_transferred_by,status,started_at,completed_at,due_time,reason,remark,action_url",
-                "(batch_execution_id = ? OR (business_scope_type = 'RELEASE_APPLICATION' AND business_scope_id = ?)"
-                        + " OR (business_scope_type = 'RELEASE_TRANSACTION' AND business_scope_id = ?))",
-                batchId, applicationId, taskTransactionId));
+        state.put("workTasks", workTasks(batchId, applicationId, taskTransactionId));
         // Only active-order market release changes the work order and its production tasks.
         // Earlier stages keep the empty audit lists without taking locks for a null work order.
         state.put("workOrders", workOrderId == null ? List.of() : rows("mes_pro_work_order",
@@ -132,6 +125,31 @@ public class MesReleaseAffectedStateCollector {
             // AFTER_COMMIT Tx-C changes are not part of this parent transaction's snapshot.
         }
         return state;
+    }
+
+    private List<Map<String, Object>> workTasks(Long batchId, Long applicationId, Long transactionId) {
+        // A single OR across the batch and business-scope indexes can lock other orders'
+        // tasks while each release already holds its own task. Lock the scopes in fixed order.
+        Map<Long, Map<String, Object>> tasks = new TreeMap<>();
+        collectWorkTasks(tasks, "batch_execution_id = ?", batchId);
+        collectWorkTasks(tasks, "business_scope_type = 'RELEASE_APPLICATION' AND business_scope_id = ?", applicationId);
+        collectWorkTasks(tasks, "business_scope_type = 'RELEASE_TRANSACTION' AND business_scope_id = ?", transactionId);
+        // A task may match both its batch and a release scope. Preserve the audit's unique id order.
+        return List.copyOf(tasks.values());
+    }
+
+    private void collectWorkTasks(Map<Long, Map<String, Object>> tasks, String predicate, Long scopeId) {
+        if (scopeId == null) return;
+        var matching = rows("mes_pro_edhr_work_task",
+                "id,task_code,task_type,batch_execution_id,batch_task_id,business_scope_type,business_scope_id,execution_id,"
+                        + "work_order_id,assignee_user_id,candidate_source_type,candidate_source_id,candidate_user_snapshot,"
+                        + "source_user_id,responsibility_source_type,responsibility_source_key,responsibility_source_version,"
+                        + "responsibility_source_digest,responsibility_scope_json,ownership_locked,ownership_last_transferred_at,"
+                        + "ownership_last_transferred_by,status,started_at,completed_at,due_time,reason,remark,action_url",
+                predicate, scopeId);
+        for (var task : matching) {
+            tasks.put(((Number) task.get("id")).longValue(), task);
+        }
     }
 
     public GxpAuditStateEnvelope withAffected(GxpAuditStateEnvelope envelope, Map<String, Object> affected) {

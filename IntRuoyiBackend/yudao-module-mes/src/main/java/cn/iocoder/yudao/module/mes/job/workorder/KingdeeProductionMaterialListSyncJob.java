@@ -8,7 +8,7 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeFullSyncHandler;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -45,29 +45,34 @@ public class KingdeeProductionMaterialListSyncJob implements JobHandler, ErpKing
         if (ErpKingdeeFullSyncHandler.FULL_SYNC_JOB_PARAM.equals(param)) {
             return executeFullSync();
         }
-        LocalDateTime windowEnd = LocalDateTime.now();
-        AtomicReference<MesKingdeeProductionMaterialListSyncResult> resultReference = new AtomicReference<>();
-        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        var result = executeAutomatic(null);
+        return String.format("ERP production material list sync: created=%d, updated=%d",
+                result.getCreatedCount(), result.getUpdatedCount());
+    }
+
+    private ErpKingdeeSyncRunResult executeAutomatic(Long resumeRunId) {
+        return syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
                 .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
-                .windowEnd(windowEnd)
+                .resumeRunId(resumeRunId)
+                .windowEnd(LocalDateTime.now().withNano(0))
                 .build(), context -> {
-            MesKingdeeProductionMaterialListSyncResult result =
-                    syncService.syncModifiedBetween(context.getWindowStart(), context.getWindowEnd());
-            resultReference.set(result);
+            var result = syncService.syncAutomaticWindow(context.getRunId(),
+                    context.getWindowStart(), context.getWindowEnd());
             return ErpKingdeeSyncRunResult.success(context.getWindowEnd(), result.getCreatedCount(),
-                    result.getUpdatedCount(), 0, 0);
+                    result.getUpdatedCount(), result.getSkippedCount(), result.getFailedCount());
         });
-        MesKingdeeProductionMaterialListSyncResult result = resultReference.get();
-        return String.format("ERP production material list sync: created=%d, updated=%d",
-                result.getCreatedCount(), result.getUpdatedCount());
     }
 
     @Override
     public String executeResume(Long runId) {
         if (runId == null || runId <= 0) throw new IllegalArgumentException("续传任务编号无效");
         var checkpoint = java.util.Objects.requireNonNull(checkpointService.get(runId), "同步断点不存在");
+        if (ErpKingdeeResumeCapabilities.AUTO_UPDATE.equals(checkpoint.getMode())) {
+            executeAutomatic(runId);
+            return "ERP production material list resumed: runId=" + runId;
+        }
         boolean update = "FULL_UPDATE".equals(checkpoint.getMode());
         if (!update && !"WINDOW_SKIP".equals(checkpoint.getMode())) throw new IllegalArgumentException("不支持的续传模式");
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()

@@ -104,7 +104,7 @@ v-else-if="missingApprovedKinds.length" type="warning" :closable="false" show-ic
 v-if="detail && is510k(facts)" ref="draftBar"
           :detail="detail" :request-id="requestId" :disabled="saving || loading"
           :collect="collectDraft" :apply="restoreDraft" @busy="draftBusy = $event" />
-        <span v-else class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息{{ filing ? '' : '及材料' }}后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="embedded ? emit('cancel') : visible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading||draftBusy" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
+        <span v-else class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息{{ filing ? '' : '及材料' }}后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="embedded ? emit('cancel') : visible=false">取消</button><el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">{{ recovery.state.value === 'UPLOADING' ? '上传中，正在核实' : '核实上传结果' }}</el-button><button v-else type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading||draftBusy" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
     </template>
   </ChangeFormFrame>
 </template>
@@ -125,6 +125,7 @@ import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archiv
 import FdaChangeDraftBar from './FdaChangeDraft.vue'
 import type { FdaChangeDraft } from './fdaChangeDraft'
 import { approvedFdaFiles, clearInactiveFdaFields, kMaterialKinds, type KMaterialKind } from './fdaChange'
+import { useInterruptedSubmission } from '../shared/interruptedSubmission'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-CHANGE')
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
@@ -342,6 +343,10 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
    approvedFiles.value = files
  }
  detail.value=data
+ await recovery.restore(({ fields, ...draft }) => {
+   Object.assign(values, fields)
+   Object.assign(changeInputs, draft)
+ })
 }catch(e){if(current===generation)error.value=e instanceof Error?e.message:String(e)}finally{if(current===generation)loading.value=false}})
 watch(() => facts.value.submissionType, (type, previous) => {
  if (type === previous || loading.value) return
@@ -413,11 +418,20 @@ watch([() => values.PRODUCT_NAME, () => facts.value.certificateNo, () => facts.v
   if (localValidationError.value && error.value === localValidationError.value) error.value = ''
   localValidationError.value = ''
 }, { flush: 'sync' })
+const changeInputs = reactive({ facts, entrusted, self, enterpriseIds, enterprises, approvalDate,
+  other, files, attachments, modelSpecificationFiles, technicalRequirementFiles, otherChangeFiles,
+  ceProductProofFiles, ceDocFiles, ceIfuFiles, ceOtherFiles, descriptions, fdaSummaryFiles,
+  fdaLabelingFiles, fdaOtherFiles, fdaIndicationsFiles, fdaListingFiles, instructionsOnly, instructionFiles, instructionDate, retainedFiles })
+const recovery = useInterruptedSubmission(submissionKey, () => props.modelValue && !!detail.value,
+  () => ['change', props.requestId, detail.value?.certificateId, detail.value?.versionId, detail.value?.rowVersion],
+  () => ({ ...changeInputs, fields: values }),
+  () => { visible.value = false; emit('saved') })
 const submit=async()=>{
  if (saving.value || loading.value || draftBusy.value) return
  const current = generation
  materialValidationAttempted.value=true;error.value='';try{
  if(!detail.value)throw new Error('当前正式信息未加载')
+ const certificateId = detail.value.certificateId
  if(instructionsOnly.value){
    if (filing.value || !['DOMESTIC','CE'].includes(facts.value.certificateType)) throw new Error('该类型不支持单独更新说明书')
    if (!instructionFiles.value.length && !selectedRetained.value.length) throw new Error('请上传本次说明书')
@@ -433,7 +447,7 @@ const submit=async()=>{
    data.append('expectedRowVersion',String(detail.value.rowVersion))
    for(const file of instructionFiles.value){if(!file.raw)throw new Error('说明书内容丢失，请重新选择');data.append(facts.value.certificateType==='CE'?'ceIfuFiles':'domesticInstructionFiles',file.raw)}
    saving.value=true
-   await submitRegistrationCertificateChange(detail.value.certificateId,data,submissionKey.get())
+   await recovery.send((id, attempt) => submitRegistrationCertificateChange(certificateId, data, id, attempt))
    submissionKey.clear();visible.value=false;emit('saved');return
  }
 
@@ -495,7 +509,7 @@ const submit=async()=>{
  if(props.requestId){data.append('sourceRequestId',String(props.requestId));selectedRetained.value.forEach(f=>data.append('retainedFileIds',String(f.id)))}
  for(const [key,list]of [['attachments',attachments.value],['modelSpecificationFiles',modelSpecificationFiles.value],['technicalRequirementFiles',technicalRequirementFiles.value],['otherChangeFiles',otherChangeFiles.value],['fdaListingFiles',fdaListingFiles.value],['fdaIndicationsFiles',fdaIndicationsFiles.value],['fdaSummaryFiles',fdaSummaryFiles.value],['fdaLabelingFiles',fdaLabelingFiles.value],['fdaOtherFiles',fdaOtherFiles.value],['ceProductProofFiles',ceProductProofFiles.value],['ceDocFiles',ceDocFiles.value],['ceIfuFiles',ceIfuFiles.value],['ceOtherFiles',ceOtherFiles.value]] as const)for(const file of list){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}
  saving.value=true
- await submitRegistrationCertificateChange(detail.value.certificateId,data,submissionKey.get())
+ await recovery.send((id, attempt) => submitRegistrationCertificateChange(certificateId, data, id, attempt))
  if (current !== generation) return
  try {
    await draftBar.value?.clear()

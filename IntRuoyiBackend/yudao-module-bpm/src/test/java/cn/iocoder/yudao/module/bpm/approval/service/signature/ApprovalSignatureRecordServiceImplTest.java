@@ -40,7 +40,7 @@ class ApprovalSignatureRecordServiceImplTest {
     @Test
     void fullOpinionSurvivesActualKernelMapperCapacityAndPrefixUniquenessContract() {
         var rows = org.mockito.Mockito.mock(cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class);
-        var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
+        var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         var auth = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
         var systemIdentity = org.mockito.Mockito.mock(SignatureAuthenticationApi.class);
         when(systemIdentity.identityDomain()).thenReturn("SYSTEM_USER");
@@ -146,6 +146,85 @@ class ApprovalSignatureRecordServiceImplTest {
     @Mock
     private ApprovalSignatureImageSnapshotProvider signatureImageSnapshotProvider;
 
+    @ParameterizedTest
+    @EnumSource(ApprovalTaskReviewResult.class)
+    void repeatedDelegationsAreDistinctAndRetriesKeepTheSameIdentity(ApprovalTaskReviewResult result) {
+        var context = ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM, "BPM_TASK_TODO",
+                "task", "instance", "instance", result, "复核意见", "credential", false);
+        var task = org.mockito.Mockito.mock(org.flowable.task.api.Task.class);
+        when(task.getDelegationState()).thenReturn(org.flowable.task.api.DelegationState.PENDING);
+        var key = cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnVariableConstants.TASK_DELEGATION_ROUND;
+        when(task.getTaskLocalVariables()).thenReturn(java.util.Map.of());
+        assertThrows(IllegalStateException.class, () -> context.bindDelegationRound(task));
+        when(task.getTaskLocalVariables()).thenReturn(java.util.Map.of(key, "one"));
+        when(signatureImageSnapshotProvider.requireActiveSnapshot(100L)).thenReturn(signatureImageSnapshot());
+        when(electronicSignatureService.sign(org.mockito.ArgumentMatchers.any())).thenReturn(signatureResult(810001L));
+        var service = newService();
+        context.bindDelegationRound(task);
+        service.recordReviewSignature(context);
+        context.bindDelegationRound(task);
+        service.recordReviewSignature(context);
+        when(task.getTaskLocalVariables()).thenReturn(java.util.Map.of(key, "two"));
+        context.setSignatureSubjectId("first");
+        assertThrows(IllegalStateException.class, () -> context.bindDelegationRound(task));
+        context.setSignatureSubjectId(null);
+        context.bindDelegationRound(task);
+        service.recordReviewSignature(context);
+        context.setHandwriting(new ApprovalTaskReviewContext.Handwriting(123L, "e".repeat(64)));
+        service.recordReviewSignature(context);
+        var captor = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
+        verify(electronicSignatureService, org.mockito.Mockito.times(4)).sign(captor.capture());
+        var commands = captor.getAllValues();
+        commands.forEach(command -> assertEquals(result.name(), command.actionCode()));
+        assertEquals(commands.get(0), commands.get(1));
+        assertNotEquals(commands.get(0).idempotencyKey(), commands.get(2).idempotencyKey());
+        assertNotEquals(commands.get(0).subjectId(), commands.get(2).subjectId());
+        assertNotEquals(commands.get(2).subjectId(), commands.get(3).subjectId());
+        var signed = commands.get(3);
+        var snapshot = new BpmApprovalSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
+                100L, "BPM", result.name(), "BPM_APPROVAL_TASK", signed.subjectId(), signed.expectedSubjectVersion(), "复核意见"));
+        var json = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(snapshot.canonicalContentJson());
+        assertEquals("two", json.path("delegationRound").asText());
+        assertEquals(123L, json.path("handwriting").path("fileId").asLong());
+        assertEquals("e".repeat(64), json.path("handwriting").path("sha256").asText());
+        assertEquals(result.name(), json.path("reviewResult").asText());
+    }
+
+    @Test
+    void addSignChildrenAndParentHaveDistinctSubjectsWhileSameChildRetryKeepsIdentity() {
+        when(signatureImageSnapshotProvider.requireActiveSnapshot(100L)).thenReturn(signatureImageSnapshot());
+        when(electronicSignatureService.sign(org.mockito.ArgumentMatchers.any())).thenReturn(signatureResult(810001L));
+        var service = newService();
+        for (String taskId : java.util.List.of("parent", "before-child", "before-child", "after-child")) {
+            var context = ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM, "BPM_TASK_TODO",
+                    taskId, "instance", "instance", ApprovalTaskReviewResult.APPROVE, "核对完成", "credential", false);
+            context.setHandwriting(new ApprovalTaskReviewContext.Handwriting(123L, "e".repeat(64)));
+            service.recordReviewSignature(context);
+        }
+
+        var captor = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
+        verify(electronicSignatureService, org.mockito.Mockito.times(4)).sign(captor.capture());
+        var commands = captor.getAllValues();
+        assertEquals(commands.get(1), commands.get(2));
+        for (int index : java.util.List.of(1, 3)) {
+            assertNotEquals(commands.get(0).subjectId(), commands.get(index).subjectId());
+            assertNotEquals(commands.get(0).idempotencyKey(), commands.get(index).idempotencyKey());
+        }
+        assertNotEquals(commands.get(1).subjectId(), commands.get(3).subjectId());
+        assertNotEquals(commands.get(1).idempotencyKey(), commands.get(3).idempotencyKey());
+        var taskIds = java.util.List.of("parent", "before-child", "before-child", "after-child");
+        for (int index = 0; index < commands.size(); index++) {
+            var command = commands.get(index);
+            var snapshot = new BpmApprovalSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
+                    100L, "BPM", "APPROVE", "BPM_APPROVAL_TASK", command.subjectId(), command.expectedSubjectVersion(), "核对完成"));
+            var json = JsonUtils.parseTree(snapshot.canonicalContentJson());
+            assertEquals(taskIds.get(index), json.path("sourceTaskId").asText());
+            assertEquals("instance", json.path("processInstanceId").asText());
+            assertEquals("APPROVE", json.path("reviewResult").asText());
+            assertEquals(123L, json.path("handwriting").path("fileId").asLong());
+        }
+    }
+
     @Test
     void recordReviewSignatureDelegatesToUnifiedKernelForNativeBpmReviewSignature() {
         ApprovalSignatureRecordServiceImpl service = newService();
@@ -154,7 +233,7 @@ class ApprovalSignatureRecordServiceImplTest {
 
         ApprovalSignatureRecordResult result = service.recordReviewSignature(ApprovalTaskReviewContext.of(100L,
                 ApprovalModuleCode.BPM, "BPM_TASK_TODO", "task-100", "pi-100", "pi-100",
-                ApprovalTaskReviewResult.APPROVE, "reviewed production evidence", "secret", false));
+                ApprovalTaskReviewResult.APPROVE, "reviewed production evidence", " unit-only ", false));
 
         ElectronicSignatureCommand command = captureSignatureCommand();
         assertEquals("BPM", command.moduleCode());
@@ -162,7 +241,7 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals("BPM_APPROVAL_TASK", command.subjectType());
         assertEquals(command.expectedSubjectVersion(),
                 BpmApprovalSignatureSubjectAdapter.subjectVersion(command.subjectId()));
-        assertEquals("secret", command.credential());
+        assertEquals(" unit-only ", command.credential());
         assertEquals("reviewed production evidence", command.reason());
         assertTrue(command.idempotencyKey().matches("BPM_APPROVAL_REVIEW_V1\\|[0-9a-f]{64}"));
         assertEquals(810001L, result.getRecordId());
@@ -173,6 +252,15 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals("/admin-api/infra/file/28/get/dcc/signature-images/signature.png",
                 result.getSignatureImageFileUrl());
         verify(signatureImageSnapshotProvider, org.mockito.Mockito.never()).markReferenced(9101L);
+    }
+
+    @Test
+    void nativeBpmOpinionRejectsOverLimitBeforeReadingAnImageOrSigning() {
+        var context = ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.BPM, "BPM_TASK_TODO",
+                "task-limit", "pi-limit", "pi-limit", ApprovalTaskReviewResult.APPROVE,
+                "字".repeat(1001), "unit-only", false);
+        assertThrows(IllegalArgumentException.class, () -> newService().recordReviewSignature(context));
+        verifyNoInteractions(signatureImageSnapshotProvider, electronicSignatureService);
     }
 
     @Test
@@ -381,7 +469,7 @@ class ApprovalSignatureRecordServiceImplTest {
     }
 
     private static ElectronicSignatureResult signatureResult(Long id) {
-        return new ElectronicSignatureResult(id, "VALID", LocalDateTime.now(), "SERVER_CLOCK:now",
+        return new ElectronicSignatureResult(id, "VALID", LocalDateTime.now(), null, "SERVER_CLOCK:now",
                 "version", "contentHash", "evidenceHash", "SHA-256", "system-local-v1");
     }
 

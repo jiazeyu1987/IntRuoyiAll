@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.*;
 import cn.iocoder.yudao.module.signature.api.dto.*;
 import cn.iocoder.yudao.module.signature.service.*;
@@ -14,7 +15,7 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class MesPqcReleaseAuthenticatedSignatureService {
-    private final ElectronicSignatureTransactionExecutor executor;
+    private final ElectronicSignatureService executor;
     private final ElectronicSignatureVerifiedFactService verifier;
     private final AdminUserApi users;
     private final cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService authorization;

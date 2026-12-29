@@ -47,6 +47,35 @@ public class MesProRouteProductController {
     @Resource
     private MesMdUnitMeasureService unitMeasureService;
 
+    @PostMapping("/save-candidate")
+    @Operation(summary = "保存候选版本产品并返回快照保存回执")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
+    public CommonResult<MesProRouteProductService.CandidateProductSaveReceipt> saveCandidateRouteProduct(
+            @Valid @RequestBody MesProRouteProductSaveReqVO reqVO) {
+        return success(routeProductService.saveCandidateRouteProduct(reqVO, reqVO.getExpectedRouteSnapshotSha256()));
+    }
+
+    @PostMapping("/copy-candidate-with-receipt")
+    @Operation(summary = "复制候选版本产品并返回快照保存回执")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
+    public CommonResult<MesProRouteProductService.CandidateProductSaveReceipt> copyCandidateRouteProductWithReceipt(
+            @Valid @RequestBody MesProRouteProductCandidateCopyReqVO reqVO) {
+        return success(routeProductService.copyCandidateRouteProductWithReceipt(reqVO.getRouteId(),
+                reqVO.getRouteVersionId(), reqVO.getSourceItemId(), reqVO.getTargetItemId(),
+                reqVO.getExpectedRouteSnapshotSha256()));
+    }
+
+    @DeleteMapping("/unbind-with-receipt")
+    @Operation(summary = "立即解绑产品并返回当前候选版本快照保存回执")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
+    public CommonResult<MesProRouteProductService.CandidateProductSaveReceipt> unbindRouteProductWithReceipt(
+            @RequestParam("routeId") Long routeId, @RequestParam("itemId") Long itemId,
+            @RequestParam("routeVersionId") Long routeVersionId,
+            @RequestParam("expectedRouteSnapshotSha256") String expectedRouteSnapshotSha256) {
+        return success(routeProductService.unbindRouteProductWithReceipt(routeId, itemId, routeVersionId,
+                expectedRouteSnapshotSha256));
+    }
+
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线产品")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")

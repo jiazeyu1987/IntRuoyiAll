@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrSupplementDraftReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRecordChangeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -129,8 +130,8 @@ public class MesProEdhrRecordChangeController {
     @PutMapping("/supplement/save-draft")
     @Operation(summary = "保存补录草稿")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-change:supplement')")
-    public CommonResult<EdhrRecordChangeRespVO> saveSupplementDraft(@Valid @RequestBody EdhrRecordChangeRequestReqVO reqVO) {
-        return success(edhrRecordChangeService.saveSupplementDraft(reqVO));
+    public CommonResult<EdhrRecordChangeRespVO> saveSupplementDraft(@Valid @RequestBody EdhrSupplementDraftReqVO reqVO) {
+        return success(edhrRecordChangeService.saveSupplementDraft(reqVO.toRequest()));
     }
 
     @PostMapping("/supplement/submit")

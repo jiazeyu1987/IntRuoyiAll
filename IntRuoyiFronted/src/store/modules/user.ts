@@ -1,3 +1,4 @@
+import { sessionExit } from '@/utils/sessionExit'
 import { store } from '@/store'
 import { defineStore } from 'pinia'
 import { getAccessToken, removeToken } from '@/utils/auth'
@@ -61,6 +62,7 @@ export const useUserStore = defineStore('admin-user', {
       this.roles = userInfo.roles
       this.user = userInfo.user
       this.isSetUser = true
+      sessionExit.active = true
       wsCache.set(CACHE_KEY.USER, userInfo)
       wsCache.set(CACHE_KEY.ROLE_ROUTERS, userInfo.menus)
     },
@@ -92,6 +94,7 @@ export const useUserStore = defineStore('admin-user', {
       this.permissions = new Set<string>()
       this.roles = []
       this.isSetUser = false
+      sessionExit.active = false
       this.user = {
         id: 0,
         username: '',

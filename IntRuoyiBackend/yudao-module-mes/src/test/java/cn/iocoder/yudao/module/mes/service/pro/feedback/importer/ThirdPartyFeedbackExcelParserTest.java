@@ -15,6 +15,8 @@ import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_HEADERS_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_NUMBER_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_QUANTITY_NOT_POSITIVE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -22,6 +24,27 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ThirdPartyFeedbackExcelParserTest {
 
     private final ThirdPartyFeedbackExcelParser parser = new ThirdPartyFeedbackExcelParser();
+
+    @Test
+    void parseWorkbook_rejectsNonPositiveAndMalformedQuantitiesWithRowContext() throws Exception {
+        for (String value : List.of("0", "-1", "not-a-number", "")) {
+            byte[] bytes;
+            try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(buildWorkbook()));
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                workbook.getSheetAt(1).getRow(1).getCell(15).setCellValue(value);
+                workbook.write(output);
+                bytes = output.toByteArray();
+            }
+            ServiceException failure = assertThrows(ServiceException.class,
+                    () -> parser.parse(new ByteArrayInputStream(bytes)));
+            var expected = value.isEmpty() ? PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY
+                    : value.equals("not-a-number") ? PRO_FEEDBACK_IMPORT_NUMBER_INVALID
+                    : PRO_FEEDBACK_IMPORT_QUANTITY_NOT_POSITIVE;
+            assertEquals(expected.getCode(), failure.getCode());
+            org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("造影导管"));
+            org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("第 2 行"));
+        }
+    }
 
     @Test
     void parseWorkbook_readsAllNonEmptySheets() throws Exception {

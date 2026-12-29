@@ -551,6 +551,10 @@ public interface ErrorCodeConstants {
             "模拟报工工序数量必须在 1 到 20 之间");
     ErrorCode PRO_FEEDBACK_SIMULATE_SOURCE_NOT_ENOUGH = new ErrorCode(1_040_506_032,
             "当前可模拟报工的排产工序数量不足，请求数量：{}，可用数量：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_NUMBER_INVALID = new ErrorCode(1_040_506_033,
+            "第三方报工导入 {} 第 {} 行字段 [{}] 数量格式不正确：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_QUANTITY_NOT_POSITIVE = new ErrorCode(1_040_506_034,
+            "第三方报工导入 {} 第 {} 行字段 [{}] 必须大于 0：{}");
     ErrorCode PRO_FRONTLINE_TEMPLATE_BINDING_REQUIRED = new ErrorCode(1_040_506_100,
             "一线固定模板绑定缺失，actualEmployeeId={}，routeProcessId={}，processId={}");
     ErrorCode PRO_FRONTLINE_TEMPLATE_CONTEXT_REQUIRED = new ErrorCode(1_040_506_101,
@@ -1055,18 +1059,18 @@ public interface ErrorCodeConstants {
     ErrorCode MD_WORKSHOP_CHARGE_POST_NOT_READY = new ErrorCode(1_040_105_004, "车间负责人岗位 {} 不存在或未启用，请先创建并启用该岗位");
     ErrorCode MD_WORKSHOP_CHARGE_USER_EMPTY = new ErrorCode(1_040_105_005, "车间负责人岗位 {} 下没有启用用户，请先分配启用用户");
 
-    // ========== MES 鎵瑰鐞嗘ā鏉匡紙1-040-750-000锛?==========
-    ErrorCode PRO_BATCH_RECORD_IMPORT_NOT_EXISTS = new ErrorCode(1_040_750_000, "鎵瑰鐞嗗鍏ヨ褰曚笉瀛樺湪");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_REQUIRED = new ErrorCode(1_040_750_001, "鎵瑰鐞嗘枃浠朵笉鑳戒负绌?");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_EXTENSION_INVALID = new ErrorCode(1_040_750_002, "浠呮敮鎸?doc 鎴?docx 鎵瑰鐞嗘枃浠?");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_FAILED = new ErrorCode(1_040_750_003, "鎵瑰鐞嗘枃浠惰В鏋愬け璐?");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_TIMEOUT = new ErrorCode(1_040_750_004, "鎵瑰鐞嗘枃浠惰В鏋愯秴鏃?");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_STATUS_INVALID = new ErrorCode(1_040_750_005, "鎵瑰鐞嗗鍏ョ姸鎬佷笉鍏佽褰撳墠鎿嶄綔");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_CANDIDATE_EMPTY = new ErrorCode(1_040_750_006, "鎵瑰鐞嗘枃浠舵湭瑙ｆ瀽鍑轰换浣曟ā鏉垮€欓€夐」");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_COMMIT_EMPTY = new ErrorCode(1_040_750_007, "鑷冲皯闇€瑕侀€夋嫨涓€涓壒澶勭悊妯℃澘");
-    ErrorCode PRO_BATCH_RECORD_IMPORT_TABLE_NOT_EXISTS = new ErrorCode(1_040_750_008, "鎸囧畾鐨勬潵婧愯〃鏍间笉瀛樺湪");
-    ErrorCode PRO_BATCH_RECORD_TEMPLATE_NOT_EXISTS = new ErrorCode(1_040_750_100, "鎵瑰鐞嗘ā鏉夸笉瀛樺湪");
-    ErrorCode PRO_BATCH_RECORD_TEMPLATE_CODE_DUPLICATE = new ErrorCode(1_040_750_101, "鎵瑰鐞嗘ā鏉跨紪鐮佸凡瀛樺湪");
+    // ========== MES 批记录模板（1-040-750-000）==========
+    ErrorCode PRO_BATCH_RECORD_IMPORT_NOT_EXISTS = new ErrorCode(1_040_750_000, "批记录导入记录不存在");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_REQUIRED = new ErrorCode(1_040_750_001, "批记录文件不能为空");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_FILE_EXTENSION_INVALID = new ErrorCode(1_040_750_002, "仅支持 .doc 或 .docx 格式的批记录文件");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_FAILED = new ErrorCode(1_040_750_003, "批记录文件解析失败");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_PARSE_TIMEOUT = new ErrorCode(1_040_750_004, "批记录文件解析超时");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_STATUS_INVALID = new ErrorCode(1_040_750_005, "当前批记录导入状态不允许此操作");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_CANDIDATE_EMPTY = new ErrorCode(1_040_750_006, "未从批记录文件中解析出可选模板");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_COMMIT_EMPTY = new ErrorCode(1_040_750_007, "请至少选择一个批记录模板");
+    ErrorCode PRO_BATCH_RECORD_IMPORT_TABLE_NOT_EXISTS = new ErrorCode(1_040_750_008, "指定的来源表格不存在");
+    ErrorCode PRO_BATCH_RECORD_TEMPLATE_NOT_EXISTS = new ErrorCode(1_040_750_100, "批记录模板不存在");
+    ErrorCode PRO_BATCH_RECORD_TEMPLATE_CODE_DUPLICATE = new ErrorCode(1_040_750_101, "批记录模板编码已存在");
     ErrorCode PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY = new ErrorCode(1_040_750_200,
             "工序表单权限规则候选人为空，请检查候选来源配置");
     ErrorCode PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SOURCE_INVALID = new ErrorCode(1_040_750_201,
@@ -1132,7 +1136,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_EMPTY = new ErrorCode(1_040_760_113,
             "当前没有活跃订单，PQC 不能选择订单");
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED = new ErrorCode(1_040_760_114,
-            "PQC 选择的订单不是当前活跃订单，workOrderId={}, routeId={}");
+            "当前订单已不在活跃订单中，请重新选择订单。");
     ErrorCode PRO_FRONTLINE_PQC_ACTIVE_ORDER_ROUTE_REQUIRED = new ErrorCode(1_040_760_115,
             "PQC 活跃订单缺少产品对应的正式工艺路线，workOrderId={}, productId={}, routeId={}");
     ErrorCode PRO_FRONTLINE_PQC_ROUTE_PROCESS_EMPTY = new ErrorCode(1_040_760_116,
@@ -1368,6 +1372,8 @@ public interface ErrorCodeConstants {
             "活跃订单已进入生产放行链路，禁止移除、重建或版本升级：activeOrderId={}，releaseApplicationRefs={}");
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_REPORT_REMOVAL_BLOCKED = new ErrorCode(1_040_760_422,
             "该订单已有报工记录，不能移除（包含待批准、已批准和已驳回的报工）");
+    ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_SUMMARY_PENDING = new ErrorCode(1_040_760_424,
+            "活跃订单汇总尚未同步，暂时无法读取订单。请联系管理员同步订单汇总后刷新。");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_SNAPSHOT_INVALID = new ErrorCode(1_040_760_373,
             "一线生产活跃订单工序快照无效：activeOrderId={}，{}");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_MISMATCH = new ErrorCode(1_040_760_374,

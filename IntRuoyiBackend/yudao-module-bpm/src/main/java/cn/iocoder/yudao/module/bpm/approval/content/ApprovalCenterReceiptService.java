@@ -5,6 +5,8 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.approval.BpmApprovalReviewReceiptMapper;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpCreationAuditVerificationService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import org.springframework.stereotype.Service;
@@ -138,7 +140,13 @@ public class ApprovalCenterReceiptService {
                 || !Objects.equals(fact.processInstanceId(),identity.path("processInstanceId").isNull()?null:identity.path("processInstanceId").textValue()))
             throw new IllegalStateException("APPROVAL_RECEIPT_SIGNATURE_CONTEXT_MISMATCH");
         var stable=new LinkedHashMap<String,Object>();stable.put("itemCode","CENTER");stable.put("centerRequestHash",row.getRequestHash());stable.put("prepareId",row.getPrepareId());stable.put("contentPolicyVersion",row.getContentPolicyVersion());stable.put("previewContentHash",row.getPreviewContentHash());stable.put("identity",identity);
-        var request=new LinkedHashMap<String,Object>();request.put("commandHashVersion","V2");request.put("tenantId",row.getTenantId().toString());request.put("operatorId",row.getOperatorId().toString());request.put("identityDomain",row.getIdentityDomain());request.put("actorId",row.getActorId().toString());request.put("moduleCode","BPM");request.put("actionCode",row.getActionCode());request.put("subjectType","BPM_APPROVAL_TASK");request.put("stableSubjectKey",stable);request.put("expectedSubjectVersion",row.getSubjectVersion());request.put("reason",row.getReason());request.put("idempotencyKey","AC:"+row.getIdempotencyKey()+":CENTER");request.put("businessOccurredAt",null);request.put("businessTimeZone",null);
+        var request=new LinkedHashMap<String,Object>();request.put("commandHashVersion","V2");request.put("tenantId",row.getTenantId().toString());request.put("operatorId",row.getOperatorId().toString());request.put("identityDomain",row.getIdentityDomain());request.put("actorId",row.getActorId().toString());request.put("moduleCode","BPM");request.put("actionCode",row.getActionCode());request.put("subjectType","BPM_APPROVAL_TASK");request.put("stableSubjectKey",stable);request.put("expectedSubjectVersion",row.getSubjectVersion());request.put("reason",row.getReason());request.put("idempotencyKey","AC:"+row.getIdempotencyKey()+":CENTER");
+        // Receipt reads use the verified original declaration, independently of the current HTTP request.
+        var signedCommand = SignatureBusinessTime.withRecordedTime(new ElectronicSignatureCommand(
+                "BPM", row.getActionCode(), "BPM_APPROVAL_TASK", fact.subjectId(), row.getSubjectVersion(),
+                null, row.getReason(), "AC:" + row.getIdempotencyKey() + ":CENTER", null, null), fact.businessOccurredAt());
+        request.put("businessOccurredAt", signedCommand.businessOccurredAt());
+        request.put("businessTimeZone", signedCommand.businessTimeZone());
         if(!Objects.equals(fact.commandHash(),cn.iocoder.yudao.module.signature.service.ElectronicSignatureV2Protocol.hash(request)))
             throw new IllegalStateException("APPROVAL_RECEIPT_SIGNATURE_COMMAND_MISMATCH");
     }

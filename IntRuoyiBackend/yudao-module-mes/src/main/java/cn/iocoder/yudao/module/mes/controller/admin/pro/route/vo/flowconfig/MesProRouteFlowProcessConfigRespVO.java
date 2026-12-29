@@ -41,6 +41,8 @@ public class MesProRouteFlowProcessConfigRespVO {
     @Schema(description = "当前工序输入物料ID列表")
     private List<Long> inputMaterialIds;
 
+    private Map<String, String> inputBalanceClasses;
+
     @Schema(description = "当前工序输出物料ID列表，一线报工需要填写完成数量、损耗数量和批号")
     private List<Long> outputMaterialIds;
 

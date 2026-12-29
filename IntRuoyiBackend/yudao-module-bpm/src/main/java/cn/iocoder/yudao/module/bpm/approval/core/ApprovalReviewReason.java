@@ -20,4 +20,12 @@ public final class ApprovalReviewReason {
         }
         return normalized;
     }
+
+    public static String requireBpmValid(ApprovalTaskReviewResult result, String reason) {
+        String normalized = requireValid(result, reason);
+        if (normalized.length() > 1000) {
+            throw new IllegalArgumentException("审批意见不能超过1000字");
+        }
+        return normalized;
+    }
 }

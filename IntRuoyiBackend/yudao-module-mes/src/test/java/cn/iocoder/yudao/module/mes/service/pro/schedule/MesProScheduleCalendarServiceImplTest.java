@@ -178,6 +178,21 @@ class MesProScheduleCalendarServiceImplTest {
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(1L);
+        // Existing calendar fixtures use one active schedule identity per work order.
+        lenient().when(taskScheduleExtMapper.selectListByScheduleOrderIds(anyCollection())).thenAnswer(invocation -> {
+            Collection<Long> scheduleOrderIds = invocation.getArgument(0);
+            List<MesProTaskDO> tasks = taskMapper.selectListByStartTimeRange(null, null);
+            Map<Long, Long> identities = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(
+                            tasks.stream().map(MesProTaskDO::getWorkOrderId).filter(Objects::nonNull).distinct().toList()).stream()
+                    .filter(order -> scheduleOrderIds.contains(order.getId()))
+                    .collect(java.util.stream.Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId,
+                            MesProScheduleOrderDO::getId));
+            return tasks.stream()
+                    .filter(task -> identities.containsKey(task.getWorkOrderId()))
+                    .map(task -> MesProTaskScheduleExtDO.builder().taskId(task.getId())
+                            .scheduleOrderId(identities.get(task.getWorkOrderId())).build())
+                    .toList();
+        });
         lenient().when(routeProcessService.getProcessIdentityMap(anyCollection()))
                 .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
         lenient().when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Collections.emptyMap());
@@ -749,7 +764,7 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
-    void getMonth_shouldOnlyCountTasksWithEffectiveScheduleOrder() {
+    void getMonth_shouldExcludeOldIdentityTasksAfterSameWorkOrderReentry() {
         stubRuleAndSimulation();
         LocalDate today = LocalDate.of(2026, 5, 13);
         MesProTaskDO activeTask = MesProTaskDO.builder()
@@ -767,7 +782,7 @@ class MesProScheduleCalendarServiceImplTest {
         MesProTaskDO staleTask = MesProTaskDO.builder()
                 .id(101L)
                 .code("PT-STALE")
-                .workOrderId(201L)
+                .workOrderId(200L)
                 .workstationId(301L)
                 .processId(401L)
                 .itemId(501L)
@@ -778,6 +793,8 @@ class MesProScheduleCalendarServiceImplTest {
         staleTask.setUpdateTime(today.atTime(10, 30));
         when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(activeTask, staleTask));
         when(taskMapper.selectCurrentScheduleCount()).thenReturn(2L);
+        when(taskScheduleExtMapper.selectListByScheduleOrderIds(List.of(900L))).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleOrderId(900L).build()));
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(staleTask);
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(anyCollection())).thenReturn(List.of(
                 MesProScheduleOrderDO.builder().id(900L).workOrderId(200L).build()

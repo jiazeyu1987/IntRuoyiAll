@@ -3,6 +3,7 @@ import { ElMessageBox } from 'element-plus'
 
 import avatarImg from '@/assets/imgs/default-avatar.png'
 import { useDesign } from '@/hooks/web/useDesign'
+import { sessionExit } from '@/utils/sessionExit'
 import { useIdleLogout } from '@/hooks/web/useIdleLogout'
 import { useTagsViewStore } from '@/store/modules/tagsView'
 import { useUserStore } from '@/store/modules/user'
@@ -24,7 +25,7 @@ const { getPrefixCls } = useDesign()
 
 const prefixCls = getPrefixCls('user-info')
 
-useIdleLogout()
+const idle = useIdleLogout()
 
 const avatar = computed(() => userStore.user.avatar || avatarImg)
 const userName = computed(() => userStore.user.nickname ?? 'Admin')
@@ -59,6 +60,17 @@ const toDocument = () => {
 </script>
 
 <template>
+  <el-dialog :model-value="idle.remaining.value > 0 && !sessionExit.pending" title="即将自动退出登录"
+    class="session-warning" width="min(420px, 92vw)" append-to-body :show-close="false"
+    :close-on-click-modal="false" :close-on-press-escape="false">
+    长时间未操作，将在 <strong role="timer">00:{{ String(idle.remaining.value).padStart(2, '0') }}</strong> 后自动退出登录。
+    <el-alert v-if="idle.checkError.value" class="mt-12px" type="error" :closable="false"
+      :title="idle.checkError.value" />
+    <template #footer>
+      <el-button @click="idle.exit">退出登录</el-button>
+      <el-button type="primary" :loading="idle.checking.value" @click="idle.continueSession">继续使用</el-button>
+    </template>
+  </el-dialog>
   <ElDropdown class="custom-hover" :class="prefixCls" trigger="click">
     <div class="flex items-center">
       <ElAvatar :src="avatar" alt="" class="w-[calc(var(--logo-height)-25px)] rounded-[50%]" />

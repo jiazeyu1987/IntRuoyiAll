@@ -199,7 +199,8 @@ class DccRegistrationCertificateFormalizationTest {
         when(certificateMapper.update(any(), any())).thenReturn(1);
         var result = service.formalize(draftState(LocalDate.of(2026, 8, 17)), resolved, 1L, 99L, 1, null);
         assertNull(result.businessFileId());
-        org.mockito.Mockito.verifyNoInteractions(fileMapper);
+        verify(fileMapper).selectList(any());
+        verify(fileMapper, never()).update(any(), any());
     }
 
     @Test

@@ -5,6 +5,11 @@ const ts = require('typescript')
 const { ref, reactive, computed, compile, proxyRefs } = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 
+const decimalModule = {}
+new Function('exports', ts.transpileModule(fs.readFileSync(
+  `${__dirname}/../../../../utils/decimalDisplay.ts`, 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+}).outputText)(decimalModule)
 const panel = fs.readFileSync(`${__dirname}/FrontlineFixedTemplatePanel.vue`, 'utf8').replace(/\r\n/g, '\n')
 const { descriptor } = parse(panel)
 const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
@@ -126,17 +131,17 @@ test('real template compiles and the inspection page keeps only the route table 
   const template = descriptor.template.content
   assert.match(template, /data-pqc-page-toolbar[\s\S]*data-pqc-order-summary-card/)
   assert.match(template, /data-pqc-inspection-item-table/)
-  assert.match(template, /label="检验数量"[\s\S]*label="损耗数量"[\s\S]*data-pqc-row-scrap-quantity[\s\S]*label="检验结果"/)
+  assert.match(template, /label="检验数量（支）"[\s\S]*label="损耗数量（支）"[\s\S]*data-pqc-row-scrap-quantity[\s\S]*label="检验结果"/)
   assert.doesNotMatch(template, /data-pqc-setup-collapse|工序与检验类型设置|frontline-pqc-quantity-toolbar/)
   assert.doesNotMatch(template, /frontlinePqcInspectionTotal|frontlinePqcInspectionQuantity|frontlinePqcScrapQuantity/)
 })
 
 const renderScrap = compile(descriptor.template.content.match(
-  /<el-table-column label="损耗数量"[^>]*>\s*<template #default="\{ row \}">([\s\S]*?)<\/template>\s*<\/el-table-column>/
+  /<el-table-column label="损耗数量（支）"[^>]*>\s*<template #default="\{ row \}">([\s\S]*?)<\/template>\s*<\/el-table-column>/
 )[1])
 const rowMethods = compileMethods(['getPqcProcessForTaskOption', 'getPqcTaskDraftKey', 'createPqcTaskDraftState',
   'getPqcTaskDraft', 'persistCurrentPqcTaskDraft', 'normalizePqcQuantity', 'getPqcInspectionQuantityForTask',
-  'updatePqcRouteRowScrapQuantity', 'markPqcTaskTouched', 'isPqcInspectionRowSigned', 'requirePqcScrapQuantity',
+  'updatePqcRouteRowScrapQuantity', 'markPqcTaskTouched', 'isPqcInspectionRowSigned', 'isPqcReceiptAwaitingDetail', 'requirePqcScrapQuantity',
   'assertPqcSignatureAndQuantityReady', 'buildPqcInspectionSubmitPayloadForTask', 'syncPqcSubmissionReceipts',
   'withPqcTaskOptions', 'updatePqcSubmittedTasksInProcess', 'syncPqcSubmittedTasksInProcessOptions'])
 
@@ -148,7 +153,7 @@ function scrapRows() {
     pqcTaskOptions: [first, patrol, final].filter(t => t.qaProcessId === qaProcessId) }))
   const deviceState = { selectedProcess: processes[0], processOptions: processes, selectedEmployee: { userId: 1 } }
   const deps = {
-    deviceState, allSwitchablePqcProcessOptions: computed(() => deviceState.processOptions),
+    displayDecimal: decimalModule.displayDecimal, deviceState, allSwitchablePqcProcessOptions: computed(() => deviceState.processOptions),
     isFrontlinePqcProcess: p => !!p?.pqcTaskOptions, getPqcTaskOptions: p => p.pqcTaskOptions,
     activePqcTaskOptionId: ref(1), pqcTaskDrafts: reactive({}), pqcDraft: reactive({}), pqcTouchedTaskIds: new Set(),
     isPqcProcessNavigationBlocked: ref(false), pqcBatchSignatureValidating: ref(false),

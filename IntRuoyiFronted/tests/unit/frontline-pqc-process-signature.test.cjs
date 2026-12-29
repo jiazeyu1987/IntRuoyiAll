@@ -26,7 +26,7 @@ function setup() {
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false),
     activePqcTaskOptionId: ref(), deviceState: {}, describePqcTaskIdentity: t => t.pqcTaskId,
     console: { info() {} }, pqcSignatureDialogVisible: ref(false), pqcRowSignatureTaskId: ref(),
-    pqcSignaturePassword: ref(''), pqcSignatureCredentialType: ref(), pqcMissingInspectionCell: ref(),
+    pqcSignaturePassword: ref(''), pqcMissingInspectionCell: ref(),
     pqcSubmitGuard: { capture: () => () => true }, clearFrontlineError() {},
     showFrontlineError: error => errors.push(String(error)),
     allSwitchablePqcProcessOptions: { value: [{ pqcTaskOptions: rows.value.map(r => r.taskOption) }] },
@@ -39,8 +39,7 @@ function setup() {
     assertPqcFormalSubmissionReady() {}, assertPqcSignatureAndQuantityReady() {},
     assertPqcCurrentProcessAllMethodSubmissionReady() {}, assertPqcCurrentProcessInspectionDisplayFieldsReady() {},
     findPqcMissingInspectionCell(task) { checked.push(task.pqcTaskId) },
-    focusPqcMissingInspectionCell(cell) { ctx.pqcMissingInspectionCell.value = cell },
-    getSignatureSettings: () => ({ credentialType: 'PIN' })
+    focusPqcMissingInspectionCell(cell) { ctx.pqcMissingInspectionCell.value = cell }
   }
   const api = loadPanelFunctions([
     'isFrontlinePqcProcess', 'isSameProcess', 'pqcSignatureGroups', 'pqcInspectionCellSpanMethod',
@@ -121,6 +120,36 @@ test('daily report warnings do not cross dates or disappear behind a later signa
   const groups = api.pqcSignatureGroups.value
   assert.equal(groups.get(rows[0].rowKey).signers.get(1).timeWarning, true)
   assert.equal(groups.get(rows[2].rowKey).signers.get(1).timeWarning, false)
+})
+
+test('production refresh updates only the matching signed event color and keeps signing enabled', async () => {
+  const { api, rows, single } = setup()
+  const { syncPqcReportedProduction } = loadPanelFunctions(['syncPqcReportedProduction'], {})
+  const early = rows[4].taskOption
+  const onTime = rows[6].taskOption
+  Object.assign(early, { submittedEventId: 101, productionTimeWarning: false,
+    businessDate: '2026-12-27', dailyProductionQuantity: 7013, productionEvidence: 'original' })
+  Object.assign(onTime, { submittedEventId: 102, productionTimeWarning: true })
+  const selected = { pqcTaskOptions: [early, onTime] }
+  const signer = index => api.pqcSignatureGroups.value.get(rows[index].rowKey).signers.get(1)
+  assert.equal(signer(4).timeWarning, false)
+  assert.equal(signer(6).timeWarning, true)
+  syncPqcReportedProduction(selected, { pqcTaskOptions: [
+    { ...early, productionTimeWarning: true, submittedAt: 999, productionEvidence: 'changed' },
+    { ...onTime, productionTimeWarning: false }
+  ] })
+  assert.equal(signer(4).timeWarning, true)
+  assert.equal(signer(4).at.getTime(), 123)
+  assert.equal(early.productionEvidence, 'original')
+  assert.equal(signer(6).timeWarning, false)
+  syncPqcReportedProduction(selected, { pqcTaskOptions: [
+    { ...early, submittedEventId: 103, productionTimeWarning: false },
+    { ...onTime, businessDate: '2026-12-26', productionTimeWarning: true }
+  ] })
+  assert.equal(signer(4).timeWarning, true)
+  assert.equal(signer(6).timeWarning, false)
+  await api.signPqcInspectionRow(rows[4])
+  assert.deepEqual(single, [22])
 })
 
 test('historical rows show only the latest time per inspector even out of order', () => {

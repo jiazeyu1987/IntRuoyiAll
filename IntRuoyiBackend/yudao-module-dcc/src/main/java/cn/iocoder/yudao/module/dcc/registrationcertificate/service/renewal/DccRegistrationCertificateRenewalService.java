@@ -177,7 +177,8 @@ public class DccRegistrationCertificateRenewalService {
                 requireSnapshot(certificate.getCurrentSnapshotId(), currentVersion.getId()).getFactsJson());
         boolean ceRenewal = isCeRenewal(certificate, currentVersion);
         var selectedProjects = currentFacts.boundProjectCodeIds();
-        if (selectedProjects.isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择系统项目代码");
+        if (selectedProjects.isEmpty() && certificate.getProjectCodeId() != null)
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("注册证项目与当前快照不一致，请核对系统项目代码");
         for (Long projectId : selectedProjects) projectPrerequisites.validateSelectedProjectCode(command.tenantId(), command.actorId(), projectId);
         if (ceRenewal && (command.voidOriginalCertificate() || !command.voidChangeIds().isEmpty())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
@@ -694,9 +695,7 @@ public class DccRegistrationCertificateRenewalService {
         } else if (ceCertificatesJson != null) {
             throw new ServiceException(400, "国内延续不接受CE证书记录");
         }
-        facts.setExpiryDate(expiry);
-        if ("DOMESTIC".equals(facts.getCertificateType()))
-            facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
+        facts.setCertificateStatus(facts.statusOn(businessClock.businessDate()));
         return facts.toJson();
     }
 

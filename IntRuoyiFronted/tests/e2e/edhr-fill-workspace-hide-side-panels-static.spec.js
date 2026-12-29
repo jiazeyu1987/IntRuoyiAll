@@ -38,7 +38,7 @@ assert.ok(
 )
 assert.match(
   executionPage,
-  /<div\s+v-if="isTrackingReadonlyMode"\s+class="edhr-page-shell__toolbar">/,
+  /<div\s+v-if="isTrackingReadonlyMode"\s+class="edhr-page-shell__toolbar edhr-tablet-toolbar-head">/,
   '非追踪填写页不得显示截图红框中的外层标题和右上角工具栏。'
 )
 
@@ -119,7 +119,7 @@ assert.match(
 )
 assert.match(
   workspaceRail,
-  /openFieldAuditSignatureDialog[\s\S]*openSubmitDialog[\s\S]*toggleFillWorkspaceFullscreen/,
+  /handleSaveFieldAuditChanges[\s\S]*openSubmitDialog[\s\S]*toggleFillWorkspaceFullscreen/,
   '左侧操作栏隐藏红框信息后仍必须保留保存、提交执行和最大化。'
 )
 

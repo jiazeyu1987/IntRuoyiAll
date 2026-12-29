@@ -93,7 +93,7 @@ public final class MesOutputCompletionRule {
             }
         }
         if (matched.size() != 1) {
-            throw invalidParamException("{}：任一完成要求生产用料清单中恰有一种候选物料应发数量大于零。候选：{}，实际匹配：{}",
+            throw invalidParamException("{}：按订单用料清单要求恰有一种候选物料应发数量大于零。候选：{}，实际匹配：{}",
                     processName, byCode.keySet(), matched);
         }
         String code = matched.iterator().next();

@@ -1,5 +1,17 @@
 <template>
   <Dialog v-model="dialogVisible" title="导入报工" width="560">
+    <el-alert type="info" :closable="false" class="mb-12px"
+      title="每次上传一个 .xlsx 文件；重新选择会替换当前文件。表头顺序须与模板一致，传统报工数量必须大于 0，日期格式为 YYYY-MM-DD HH:mm:ss。" />
+    <div class="mb-12px">
+      <el-button :disabled="formLoading" @click="downloadTemplate('THIRD_PARTY')">下载传统报工模板</el-button>
+      <el-button :disabled="formLoading" @click="downloadTemplate('DIRECT_WORK_REPORT')">下载直接报工模板</el-button>
+      <el-button v-if="fileList.length" :disabled="formLoading" @click="clearSelectedFile">移除文件</el-button>
+    </div>
+    <el-alert type="info" :closable="false" class="mb-12px"
+      title="传统报工导入后进入待归属，确认归属后创建报工草稿，再确认提交；直接报工对匹配且校验通过的行创建并提交正式报工（审批中），同时更新排产进度。未匹配或校验未通过的处理结果请查看导入反馈。" />
+    <p>传统报工必填：报工日期、报工人编码、工段长、生产订单号、派工单号、产品编码、工序编码、工序名称、报工数量；数量须大于0。报工人名称为选填。</p>
+    <p>直接报工需提供任务单、生产订单、产品代码、工序编码、工序名称、人员工号、工段长、日期、总产出；连续行可沿用上一行的任务单、生产订单和产品代码，缺少任务单或生产订单的行会跳过。请保留模板完整表头。</p>
+    <p v-if="detectedImportMode">已识别类型：{{ IMPORT_MODE_LABELS[detectedImportMode] }}（按首张表表头识别，最终以服务端校验为准）</p>
     <el-upload
       ref="uploadRef"
       v-model:file-list="fileList"
@@ -43,13 +55,13 @@
           >
             <span class="direct-import-result__work-order-title">{{ group.workOrderCode }}</span>
             <span class="direct-import-result__work-order-meta">
-              {{ group.processCount }} 道工序 / {{ formatQuantity(group.totalFeedbackQuantity) }} 支
+              {{ group.processCount }} 道工序 / 成功报工 {{ formatQuantity(group.totalFeedbackQuantity) }} 件
             </span>
             <span class="direct-import-result__work-order-link">更新结果</span>
             <span class="direct-import-result__work-order-tags">
-              <el-tag size="small" effect="light">本次 {{ formatQuantity(group.totalFeedbackQuantity) }}</el-tag>
+              <el-tag size="small" effect="light">成功 {{ group.details.length }} 行</el-tag>
               <el-tag size="small" type="success" effect="light">
-                进度 {{ formatProgressDelta(group.totalProgressDeltaPercent) }}
+                成功报工 {{ formatQuantity(group.totalFeedbackQuantity) }} 件
               </el-tag>
               <el-tag
                 v-if="group.warnings.length"
@@ -175,7 +187,7 @@ import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { showImportResult } from '@/utils/importResult'
 import { ProFeedbackApi, type ThirdPartyFeedbackImportResultVO } from '@/api/mes/pro/feedback'
-import type { UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
+import { genFileId, type UploadRawFile, type UploadFile, type UploadFiles, type UploadUserFile } from 'element-plus'
 
 defineOptions({ name: 'ThirdPartyFeedbackImportForm' })
 
@@ -191,7 +203,6 @@ interface DirectWorkOrderGroup {
   productName?: string
   processCount: number
   totalFeedbackQuantity: number
-  totalProgressDeltaPercent: number
   details: DirectWorkReportDetail[]
   warnings: DirectWorkReportSkipWarning[]
 }
@@ -440,7 +451,6 @@ const groupedDirectWorkOrders = computed<DirectWorkOrderGroup[]>(() => {
         productName,
         processCount: 0,
         totalFeedbackQuantity: 0,
-        totalProgressDeltaPercent: 0,
         details: [],
         warnings: []
       }
@@ -460,7 +470,6 @@ const groupedDirectWorkOrders = computed<DirectWorkOrderGroup[]>(() => {
     const group = ensureDirectWorkOrderGroup(workOrderCode, detail.productCode, detail.productName)
     group.details.push(detail)
     group.totalFeedbackQuantity += sumNumeric(detail.feedbackQuantity)
-    group.totalProgressDeltaPercent += sumNumeric(detail.progressDeltaPercent)
   }
   for (const warning of warnings) {
     const workOrderCode = String(warning.workOrderCode || '').trim()
@@ -469,10 +478,13 @@ const groupedDirectWorkOrders = computed<DirectWorkOrderGroup[]>(() => {
     }
     const group = ensureDirectWorkOrderGroup(workOrderCode, warning.productCode, warning.productName)
     group.warnings.push(warning)
-    group.totalFeedbackQuantity += sumNumeric(warning.feedbackQuantity)
   }
   for (const group of groupMap.values()) {
-    group.processCount = group.details.length + group.warnings.length
+    group.processCount = new Set(
+      [...group.details, ...group.warnings]
+        .map((row) => row.processCode?.trim())
+        .filter(Boolean)
+    ).size
   }
   return Array.from(groupMap.values())
 })
@@ -559,8 +571,10 @@ const handleFileChange = async (file: UploadFile, files: UploadFiles) => {
   if (!selectedFile.value) {
     return
   }
+  const fileBeingRead = selectedFile.value
   try {
-    const detectedMode = detectImportModeByHeaders(await readWorkbookHeaders(selectedFile.value))
+    const detectedMode = detectImportModeByHeaders(await readWorkbookHeaders(fileBeingRead))
+    if (selectedFile.value !== fileBeingRead) return
     detectedImportMode.value = detectedMode
     if (!detectedMode) {
       message.warning('未识别 Excel 表头，请确认导入类型后再提交。')
@@ -575,6 +589,7 @@ const handleFileChange = async (file: UploadFile, files: UploadFiles) => {
       message.warning(`检测到“${IMPORT_MODE_LABELS[detectedMode]}”表头，已自动切换导入类型。`)
     }
   } catch (error) {
+    if (selectedFile.value !== fileBeingRead) return
     selectedFile.value = null
     detectedImportMode.value = null
     fileList.value = []
@@ -589,8 +604,31 @@ const handleFileRemove = () => {
   detectedImportMode.value = null
 }
 
-const handleExceed = () => {
-  message.error('最多只能上传一个文件！')
+const clearSelectedFile = () => {
+  uploadRef.value?.clearFiles()
+  fileList.value = []
+  handleFileRemove()
+}
+
+const handleExceed = (files: File[]) => {
+  if (files.length !== 1) {
+    message.error('请一次选择一个文件')
+    return
+  }
+  clearSelectedFile()
+  const file = files[0] as UploadRawFile
+  file.uid = genFileId()
+  uploadRef.value?.handleStart(file)
+  message.info('已替换所选文件')
+}
+
+const downloadTemplate = async (mode: ImportMode) => {
+  const { utils, writeFileXLSX } = await import('xlsx')
+  const workbook = utils.book_new()
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([
+    mode === 'THIRD_PARTY' ? THIRD_PARTY_HEADERS : DIRECT_WORK_REPORT_HEADERS
+  ]), '报工')
+  writeFileXLSX(workbook, mode === 'THIRD_PARTY' ? '传统报工模板.xlsx' : '直接报工模板.xlsx')
 }
 
 const resetForm = async () => {

@@ -5,9 +5,6 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalReviewReason;
-import cn.iocoder.yudao.module.dcc.enums.DccControlledFileSignatureModeEnum;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
-import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
@@ -30,6 +27,8 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.Objects;
+import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -58,10 +57,8 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
     @Resource
     private DccElectronicSignatureImageService signatureImageService;
     @Resource
-    private DccControlledFileSignatureMapper signatureMapper;
-    @Resource
     private ElectronicSignatureService electronicSignatureService;
-    @Resource private cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper unifiedRecords;
+    @Resource private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService signatureQueryService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -69,6 +66,29 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                                                                       String stageCode, String actionType,
                                                                       String password, String comment) {
         return createSignature(actorId, controlledFileId, taskId, null, stageCode, actionType, password, comment);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DccUnifiedSignatureResult signWorkflowRouting(Long actorId, Long controlledFileId, String taskId,
+            String processInstanceId, String stageCode, String password, String comment, DccWorkflowRoutingFacts routing) {
+        if (StrUtil.isBlank(processInstanceId) || routing == null) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        }
+        return createSignature(actorId, controlledFileId, taskId, processInstanceId, stageCode, routing.actionType(),
+                password, comment, null, null, null, routing);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DccUnifiedSignatureResult signAssignment(Long actorId, Long controlledFileId, String taskId,
+            String processInstanceId, String password, String comment, DccSignoffAssignmentFacts facts) {
+        if (StrUtil.isBlank(processInstanceId) || facts == null || facts.assignees().isEmpty()
+                || StrUtil.hasBlank(facts.assignmentPayloadHash(), facts.relationPayloadHash())) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        }
+        return createSignature(actorId, controlledFileId, taskId, processInstanceId, "MATRIX_REVIEW",
+                "ASSIGN", password, comment, null, null, facts, null);
     }
 
     @Override
@@ -85,15 +105,22 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
             String taskId, String processInstanceId, Integer attributeRound, LocalDateTime selectedEffectiveTime, String password, String comment) {
         if(StrUtil.isBlank(processInstanceId) || attributeRound==null || attributeRound<=0 || selectedEffectiveTime==null || selectedEffectiveTime.getNano()!=0)
             throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
-        return createSignature(actorId,controlledFileId,taskId,processInstanceId,"DELAYED_EFFECTIVE_CONFIRM","APPROVE",password,comment,selectedEffectiveTime,attributeRound);
+        return createSignature(actorId, controlledFileId, taskId, processInstanceId, "DELAYED_EFFECTIVE_CONFIRM",
+                "APPROVE", password, comment, selectedEffectiveTime, attributeRound, null, null);
     }
 
     private DccUnifiedSignatureResult createSignature(Long actorId, Long controlledFileId, String taskId,
             String processInstanceId, String stageCode, String actionType, String password, String comment) {
-        return createSignature(actorId,controlledFileId,taskId,processInstanceId,stageCode,actionType,password,comment,null,null);
+        return createSignature(actorId, controlledFileId, taskId, processInstanceId, stageCode, actionType,
+                password, comment, null, null, null, null);
     }
     private DccUnifiedSignatureResult createSignature(Long actorId, Long controlledFileId, String taskId,
-            String processInstanceId, String stageCode, String actionType, String password, String comment,LocalDateTime selectedEffectiveTime,Integer attributeRound) {
+            String processInstanceId, String stageCode, String actionType, String password, String comment,
+            LocalDateTime selectedEffectiveTime, Integer attributeRound, DccSignoffAssignmentFacts assignment,
+            DccWorkflowRoutingFacts routing) {
+        if ("ASSIGN".equals(actionType) != (assignment != null)) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        }
         String reasonText = "APPROVE".equals(actionType)
                 || "DISTRIBUTION".equals(stageCode) && "DISTRIBUTION_ACK".equals(actionType)
                 ? ApprovalReviewReason.normalize(comment) : requireReasonText(ApprovalReviewReason.normalize(comment));
@@ -101,7 +128,6 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
         String meaningCode = resolveMeaningCode(stageCode, actionType);
         AdminUserDO user = adminUserService.getUser(actorId);
         boolean delayed="DELAYED_EFFECTIVE_CONFIRM".equals(stageCode);
-        LocalDateTime signedAt = delayed ? LocalDateTime.now() : LocalDateTime.now().withNano(0);
         SignatureActorSnapshot actorSnapshot = buildActorSnapshot(user, meaningCode);
         DccElectronicSignatureImageSnapshot imageSnapshot = signatureImageService.requireSigningSnapshot(actorId);
         DccControlledFileSignatureEvidenceCreateReq evidenceRequest = DccControlledFileSignatureEvidenceCreateReq.builder()
@@ -121,9 +147,8 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                         .signaturePurpose(actorSnapshot.signaturePurpose())
                         .authorizationBasis(actorSnapshot.authorizationBasis())
                         .authenticationMethod(actorSnapshot.authenticationMethod())
-                        .signedAt(signedAt)
                         .selectedEffectiveTime(selectedEffectiveTime).attributeRound(attributeRound)
-                        .reasonText(reasonText)
+                        .reasonText(reasonText).assignment(assignment).routing(routing)
                         .controlledCopyHashStatus(DccControlledFileSignatureEvidenceServiceImpl.COPY_HASH_STATUS_NOT_APPLICABLE)
                         .signatureImageId(imageSnapshot.getImageId())
                         .signatureImageVersionNo(imageSnapshot.getVersionNo())
@@ -135,7 +160,7 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                         .signatureImageStatusSnapshot(imageSnapshot.getImageStatus())
                         .signatureImageVerifiedStatus(imageSnapshot.getVerifiedStatus())
                         .build();
-        DccControlledFileSignatureEvidence evidence = delayed ? signatureEvidenceService.createDelayedSigningIntent(evidenceRequest) : signatureEvidenceService.createEvidence(evidenceRequest);
+        var evidence = signatureEvidenceService.prepareSigningIntent(evidenceRequest);
         String subjectId = DccControlledFileSignatureSubjectAdapter.encodeSubjectId(controlledFileId, taskId,
                 stageCode, actionType, meaningCode, evidence);
         ElectronicSignatureCommand unifiedCommand = new ElectronicSignatureCommand(
@@ -150,106 +175,58 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                 null,
                 null);
         ElectronicSignatureResult signature;
-        if(delayed){try(var scope=DccControlledFileSignatureSubjectAdapter.openDelayedIntent(evidence)){signature=electronicSignatureService.sign(unifiedCommand);}}
-        else signature=electronicSignatureService.sign(unifiedCommand);
+        try (var scope = DccControlledFileSignatureSubjectAdapter.openIntent(evidence,
+                actorSnapshot.clientIpSnapshot(), actorSnapshot.userAgentSnapshot(), resolveMeaningLabel(meaningCode))) {
+            signature = electronicSignatureService.sign(unifiedCommand);
+        }
         if(signature==null || signature.signatureId()==null || signature.signatureId()<=0
                 || !"VALID".equals(signature.verificationStatus()) || signature.signedAt()==null
                 || StrUtil.hasBlank(signature.subjectVersion(),signature.contentHash(),signature.evidenceHash(),
                     signature.algorithm(),signature.keyVersion(),signature.timeEvidenceId()))
             throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
-        if(delayed){
-            signedAt=signature.signedAt();
-            if(selectedEffectiveTime.isBefore(signedAt)) throw new IllegalArgumentException("生效时间早于本次真实签名时间，请重新选择");
-            var persisted=unifiedRecords.selectById(signature.signatureId());
-            if(persisted==null || !java.util.Objects.equals(persisted.getActorId(),actorId) || !java.util.Objects.equals(persisted.getSignedAt(),signedAt)
-                    || !java.util.Objects.equals(persisted.getSubjectId(),subjectId) || !java.util.Objects.equals(persisted.getProcessInstanceId(),processInstanceId)
-                    || !java.util.Objects.equals(persisted.getTaskId(),taskId))throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
-            var finalized=JsonUtils.parseObject(persisted.getCanonicalContentJson(),java.util.Map.class);
-            if(finalized==null || !signedAt.toString().equals(finalized.get("serverSignedAt")) || finalized.get("derivedSignatureEvidence")==null)
-                throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
-            evidence=JsonUtils.parseObject(JsonUtils.toJsonString(finalized.get("derivedSignatureEvidence")),DccControlledFileSignatureEvidence.class);
-            if(evidence==null || !java.util.Objects.equals(evidence.getSelectedEffectiveTime(),selectedEffectiveTime) || !java.util.Objects.equals(evidence.getAttributeRound(),attributeRound)
-                    || !"VALID".equals(evidence.getEvidenceStatus()) || !DccControlledFileSignatureEvidenceServiceImpl.PAYLOAD_VERSION_V5_DELAYED.equals(evidence.getEvidencePayloadVersion()))
-                throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
+        LocalDateTime signedAt = signature.signedAt();
+        if (delayed && selectedEffectiveTime.isBefore(signedAt)) {
+            throw new IllegalArgumentException("生效时间早于本次真实签名时间，请重新选择");
         }
-        DccControlledFileSignatureDO projection = persistSignatureEvidence(actorId, controlledFileId, taskId,
-                actionType, reasonText, signedAt, meaningCode, actorSnapshot, evidence, signature);
-        return DccUnifiedSignatureResult.builder()
-                .signatureId(projection.getId())
-                .controlledFileId(controlledFileId)
-                .revisionId(evidence.getRevisionId())
-                .versionNo(evidence.getVersionNo())
-                .meaningCode(meaningCode)
-                .controlledCopyHashStatus(evidence.getControlledCopyHashStatus())
-                .evidenceStatus(projection.getEvidenceStatus())
-                .evidenceHash(projection.getEvidenceHash())
-                .signedAt(projection.getSignedAt())
-                .build();
-    }
-
-    private DccControlledFileSignatureDO persistSignatureEvidence(Long actorId, Long controlledFileId, String taskId,
-                                                                  String actionType, String comment,
-                                                                  LocalDateTime signedAt, String meaningCode,
-                                                                  SignatureActorSnapshot actorSnapshot,
-                                                                  DccControlledFileSignatureEvidence evidence,
-                                                                  ElectronicSignatureResult signature) {
-        DccControlledFileSignatureDO record = DccControlledFileSignatureDO.builder()
-                .controlledFileId(controlledFileId)
-                .revisionId(evidence.getRevisionId())
-                .versionNo(evidence.getVersionNo())
-                .taskId(taskId)
-                .processInstanceId(evidence.getProcessInstanceId())
-                .fileNumberSnapshot(evidence.getFileNumberSnapshot())
-                .actorId(actorId)
-                .actorUsernameSnapshot(actorSnapshot.actorUsernameSnapshot())
-                .actorNicknameSnapshot(actorSnapshot.actorNicknameSnapshot())
-                .actorDeptIdSnapshot(actorSnapshot.actorDeptIdSnapshot())
-                .actorDeptNameSnapshot(actorSnapshot.actorDeptNameSnapshot())
-                .actorPostNamesSnapshot(actorSnapshot.actorPostNamesSnapshot())
-                .actorRoleNamesSnapshot(actorSnapshot.actorRoleNamesSnapshot())
-                .signaturePurpose(actorSnapshot.signaturePurpose())
-                .authorizationBasis(actorSnapshot.authorizationBasis())
-                .authenticationMethod(actorSnapshot.authenticationMethod())
-                .recordVersionSnapshot(evidence.getRecordVersionSnapshot())
-                .recordHashSnapshot(evidence.getRecordHashSnapshot())
-                .clientIpSnapshot(actorSnapshot.clientIpSnapshot())
-                .userAgentSnapshot(actorSnapshot.userAgentSnapshot())
-                .snapshotStatus(actorSnapshot.snapshotStatus())
-                .actionType(actionType)
-                .meaningCode(meaningCode)
-                .meaningLabel(resolveMeaningLabel(meaningCode))
-                .signatureMode(actorSnapshot.authenticationMethod())
-                .passwordVerified(Boolean.TRUE)
-                .comment(comment)
-                .signedAt(signedAt)
-                .selectedEffectiveTime(evidence.getSelectedEffectiveTime()).attributeRound(evidence.getAttributeRound())
-                .sourceFileId(evidence.getSourceFileId())
-                .sourceFileHash(evidence.getSourceFileHash())
-                .sourceFileHashAlgorithm(evidence.getSourceFileHashAlgorithm())
-                .sourceFileHashStatus(evidence.getSourceFileHashStatus())
-                .controlledCopyFileId(evidence.getControlledCopyFileId())
-                .controlledCopyHash(evidence.getControlledCopyHash())
-                .controlledCopyHashAlgorithm(evidence.getControlledCopyHashAlgorithm())
-                .controlledCopyHashStatus(evidence.getControlledCopyHashStatus())
-                .signatureImageId(evidence.getSignatureImageId())
-                .signatureImageVersionNo(evidence.getSignatureImageVersionNo())
-                .signatureImageFileId(evidence.getSignatureImageFileId())
-                .signatureImageFileUrl(evidence.getSignatureImageFileUrl())
-                .signatureImageSha256(evidence.getSignatureImageSha256())
-                .signatureImageContentType(evidence.getSignatureImageContentType())
-                .signatureImageFileSize(evidence.getSignatureImageFileSize())
-                .signatureImageStatusSnapshot(evidence.getSignatureImageStatusSnapshot())
-                .signatureImageVerifiedStatus(evidence.getSignatureImageVerifiedStatus())
-                .evidencePayloadVersion(evidence.getEvidencePayloadVersion())
-                .evidenceKeyVersion(evidence.getEvidenceKeyVersion())
-                .evidenceHash(evidence.getEvidenceHash())
-                .evidenceHashAlgorithm(evidence.getEvidenceHashAlgorithm())
-                .evidenceStatus(evidence.getEvidenceStatus())
-                .build();
-        if (signatureMapper.insert(record) <= 0) {
+        var persisted = signatureQueryService.getById(signature.signatureId());
+        if (persisted == null || !Objects.equals(persisted.actorId(), actorId)
+                || !Objects.equals(persisted.signedAt(), signedAt)
+                || !Objects.equals(persisted.subjectId(), subjectId)
+                || !Objects.equals(persisted.processInstanceId(), processInstanceId)
+                || !Objects.equals(persisted.taskId(), taskId)
+                || !Objects.equals(persisted.authenticationMethod(), "SESSION_PLUS_" + actorSnapshot.authenticationMethod())) {
             throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
         }
-        return record;
+        var content = JsonUtils.parseTree(persisted.canonicalContentJson());
+        if (!signedAt.toString().equals(content.path("serverSignedAt").asText())
+                || !content.hasNonNull("derivedSignatureEvidence")
+                || (assignment != null && !assignment.equals(JsonUtils.parseObject(
+                        content.path("assignment").toString(), DccSignoffAssignmentFacts.class)))
+                || (routing != null && !routing.equals(JsonUtils.parseObject(
+                        content.path("routing").toString(), DccWorkflowRoutingFacts.class)))
+                || !imageSnapshot.getSha256().equals(content.path("signatureImage").path("snapshot").path("sha256").asText())
+                || !String.valueOf(imageSnapshot.getImageId()).equals(content.path("signatureImage").path("snapshot").path("imageId").asText())) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
+        }
+        evidence = JsonUtils.parseObject(content.get("derivedSignatureEvidence").toString(), DccControlledFileSignatureEvidence.class);
+        if (evidence == null || !Objects.equals(evidence.getSelectedEffectiveTime(), selectedEffectiveTime)
+                || !Objects.equals(evidence.getAttributeRound(), attributeRound)
+                || !"VALID".equals(evidence.getEvidenceStatus())
+                || delayed && !DccControlledFileSignatureEvidenceServiceImpl.PAYLOAD_VERSION_V5_DELAYED.equals(evidence.getEvidencePayloadVersion())) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
+        }
+        return DccUnifiedSignatureResult.builder()
+                .signatureId(signature.signatureId())
+                .controlledFileId(controlledFileId)
+                .revisionId(evidence.getRevisionId())
+                .versionNo(evidence.getVersionNo())
+                .meaningCode(meaningCode)
+                .controlledCopyHashStatus(evidence.getControlledCopyHashStatus())
+                .evidenceStatus(evidence.getEvidenceStatus())
+                .evidenceHash(evidence.getEvidenceHash())
+                .signedAt(signedAt)
+                .businessOccurredAt(persisted.businessOccurredAt())
+                .build();
     }
 
     private static String requireReasonText(String comment) {
@@ -269,7 +246,7 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                     "MATRIX_APPROVAL_REJECT", "DOC_CONTROL_APPROVAL_REJECT" -> "审批驳回";
             case "RETURN", "APPLICANT_REWORK_RETURN", "DOC_CONTROL_REVIEW_RETURN", "MATRIX_REVIEW_RETURN",
                     "MATRIX_APPROVAL_RETURN", "DOC_CONTROL_APPROVAL_RETURN" -> "流程回退";
-            case "TRANSFER", "APPLICANT_REWORK_TRANSFER", "DOC_CONTROL_REVIEW_TRANSFER", "MATRIX_REVIEW_TRANSFER",
+            case "TRANSFER", "SUPERVISOR_REVIEW_TRANSFER", "APPLICANT_REWORK_TRANSFER", "DOC_CONTROL_REVIEW_TRANSFER", "MATRIX_REVIEW_TRANSFER",
                     "MATRIX_APPROVAL_TRANSFER", "DOC_CONTROL_APPROVAL_TRANSFER" -> "任务转办";
             case "ADD_SIGN", "APPLICANT_REWORK_ADD_SIGN", "DOC_CONTROL_REVIEW_ADD_SIGN", "MATRIX_REVIEW_ADD_SIGN",
                     "MATRIX_APPROVAL_ADD_SIGN", "DOC_CONTROL_APPROVAL_ADD_SIGN" -> "加签";
@@ -290,7 +267,7 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                 + "|" + meaningCode
                 + "|" + evidence.getRevisionId()
                 + "|" + evidence.getVersionNo()
-                + "|" + evidence.getEvidenceHash();
+                + "|" + ApprovalSignatureHash.sha256(evidence.getCanonicalPayload());
     }
 
     private SignatureActorSnapshot buildActorSnapshot(AdminUserDO user, String meaningCode) {
@@ -310,7 +287,7 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                 roleNames,
                 meaningCode,
                 "DCC电子签名授权启用；系统角色/岗位快照已记录",
-                DccControlledFileSignatureModeEnum.PASSWORD.getCode(),
+                SignatureCredentialPolicy.requireType(user.getSignatureCredentialType()),
                 resolveClientIpSnapshot(),
                 resolveUserAgentSnapshot(),
                 "CAPTURED");

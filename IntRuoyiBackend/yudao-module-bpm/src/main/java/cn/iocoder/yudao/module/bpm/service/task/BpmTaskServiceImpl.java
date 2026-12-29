@@ -1,6 +1,11 @@
 package cn.iocoder.yudao.module.bpm.service.task;
 
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalReviewReason;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.ApprovalSignatureRecordService;
+import cn.iocoder.yudao.module.bpm.approval.service.signature.BpmHandwrittenSignatureService;
 import cn.iocoder.yudao.module.bpm.approval.service.ownership.NativeApprovalOwnership;
 import cn.iocoder.yudao.module.bpm.approval.service.ownership.NativeApprovalOwnershipPolicy;
 
@@ -71,6 +76,7 @@ import java.util.*;
 import java.util.stream.Stream;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.*;
 import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.*;
 import static cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnModelConstants.START_USER_NODE_ID;
@@ -91,6 +97,10 @@ public class BpmTaskServiceImpl implements BpmTaskService {
 
     @Resource
     private TaskService taskService;
+    @Resource
+    private ApprovalSignatureRecordService approvalSignatureRecordService;
+    @Resource
+    private BpmHandwrittenSignatureService handwrittenSignatureService;
     @Resource
     private HistoryService historyService;
     @Resource
@@ -214,6 +224,37 @@ public class BpmTaskServiceImpl implements BpmTaskService {
             return null;
         }
         return task;
+    }
+
+    @Override
+    public boolean requiresDetailApproval(Task task, ProcessInstance processInstance) {
+        Objects.requireNonNull(task, "APPROVAL_TASK_REQUIRED");
+        Objects.requireNonNull(processInstance, "APPROVAL_PROCESS_INSTANCE_REQUIRED");
+        BpmnModel model = Objects.requireNonNull(modelService.getBpmnModelByDefinitionId(task.getProcessDefinitionId()),
+                "APPROVAL_PROCESS_MODEL_REQUIRED");
+        if (StrUtil.isNotBlank(task.getFormKey())) {
+            return true;
+        }
+        Map<String, String> permissions = BpmnModelUtils.parseFormFieldsPermission(model, task.getTaskDefinitionKey());
+        if (permissions != null && permissions.containsValue(
+                BpmFieldPermissionEnum.WRITE.getPermission().toString())) {
+            return true;
+        }
+        Map<String, Object> variables = processInstance.getProcessVariables() == null
+                ? Map.of() : processInstance.getProcessVariables();
+        for (FlowNode next : getNextFlowNodes(model.getFlowElement(task.getTaskDefinitionKey()), model, variables)) {
+            Integer strategy = parseCandidateStrategy(next);
+            if (Objects.equals(strategy, BpmTaskCandidateStrategyEnum.APPROVE_USER_SELECT.getStrategy())) {
+                return true;
+            }
+            if (Objects.equals(strategy, BpmTaskCandidateStrategyEnum.START_USER_SELECT.getStrategy())) {
+                Map<String, List<Long>> selected = FlowableUtils.getStartUserSelectAssignees(variables);
+                if (selected == null || CollUtil.isEmpty(selected.get(next.getId()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -580,6 +621,17 @@ public class BpmTaskServiceImpl implements BpmTaskService {
     @Transactional(rollbackFor = Exception.class)
     @DataPermission(enable = false) // 关闭数据权限，避免查询不到用户数据。相关案例：https://gitee.com/zhijiantianya/yudao-cloud/issues/ID1UYA
     public void approveTask(Long userId, @Valid BpmTaskApproveReqVO reqVO) {
+        doApproveTask(userId, reqVO, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @DataPermission(enable = false)
+    public void approveTaskFromDetail(Long userId, @Valid BpmTaskApproveReqVO reqVO) {
+        doApproveTask(userId, reqVO, true);
+    }
+
+    private void doApproveTask(Long userId, BpmTaskApproveReqVO reqVO, boolean fromDetail) {
         // 1.1 校验任务存在
         Task task = validateTask(userId, reqVO.getId());
         DccSignedTaskActionGuard.require(task,userId,"APPROVE");
@@ -591,32 +643,41 @@ public class BpmTaskServiceImpl implements BpmTaskService {
         // 1.3 校验签名
         BpmnModel bpmnModel = modelService.getBpmnModelByDefinitionId(task.getProcessDefinitionId());
         Boolean signEnable = parseSignEnable(bpmnModel, task.getTaskDefinitionKey());
-        if (signEnable && StrUtil.isEmpty(reqVO.getSignPicUrl())) {
+        if (signEnable && StrUtil.isBlank(reqVO.getSignPicUrl())) {
             throw exception(TASK_SIGNATURE_NOT_EXISTS);
         }
-        reqVO.setReason(ApprovalReviewReason.normalize(reqVO.getReason()));
+        reqVO.setReason(ApprovalReviewReason.requireBpmValid(ApprovalTaskReviewResult.APPROVE, reqVO.getReason()));
+
+        if (signEnable && fromDetail) {
+            if (StrUtil.isBlank(reqVO.getSignaturePassword())) {
+                throw invalidParamException("请先确认电子签名");
+            }
+            var review = ApprovalTaskReviewContext.of(userId, ApprovalModuleCode.BPM, "BPM_TASK_TODO",
+                    task.getId(), task.getProcessInstanceId(), task.getProcessInstanceId(),
+                    ApprovalTaskReviewResult.APPROVE, reqVO.getReason(), reqVO.getSignaturePassword(), false);
+            review.bindDelegationRound(task);
+            review.setHandwriting(handwrittenSignatureService.capture(userId, reqVO.getSignPicUrl()));
+            var signed = approvalSignatureRecordService.recordReviewSignature(review);
+            if (signed == null || signed.getUnifiedSignatureId() == null || StrUtil.isBlank(signed.getEvidenceHash())) {
+                throw new IllegalStateException("未取得本次审批的电子签名凭据");
+            }
+        }
 
         // 情况一：被委派的任务，不调用 complete 去完成任务
         if (DelegationState.PENDING.equals(task.getDelegationState())) {
+            // Preserve the delegate's submitted form before returning the task to its owner.
+            // Final approval metadata and next-assignee selection still belong to the owner.
+            if (CollUtil.isNotEmpty(reqVO.getVariables())) {
+                runtimeService.setVariables(task.getProcessInstanceId(), new HashMap<>(reqVO.getVariables()));
+            }
             approveDelegateTask(reqVO, task);
             return;
         }
 
-        // 情况二：审批有【后】加签的任务
-        if (BpmTaskSignTypeEnum.AFTER.getType().equals(task.getScopeType())) {
-            approveAfterSignTask(task, reqVO);
-            return;
-        }
-
-        // 情况三：审批普通的任务。大多数情况下，都是这样
-        // 2.1 更新 task 状态、原因、签字
-        updateTaskStatusAndReason(task.getId(), BpmTaskStatusEnum.APPROVE.getStatus(), reqVO.getReason());
+        // 普通审批与后加签都先保存父审批人确认的图片、表单及下一审批人。
         if (signEnable) {
             taskService.setVariableLocal(task.getId(), BpmnVariableConstants.TASK_SIGN_PIC_URL, reqVO.getSignPicUrl());
         }
-        // 2.2 添加评论
-        taskService.addComment(task.getId(), task.getProcessInstanceId(), BpmCommentTypeEnum.APPROVE.getType(),
-                BpmCommentTypeEnum.APPROVE.formatComment(reqVO.getReason()));
 
         // 3. 设置流程变量。如果流程变量前端传空，需要从历史实例中获取，原因：前端表单如果在当前节点无可编辑的字段时 variables 一定会为空
         // 场景一：A 节点发起，B 节点表单无可编辑字段，审批通过时，C 节点需要流程变量获取下一个执行节点，但因为 B 节点无可编辑的字段，variables 为空，流程可能出现问题。
@@ -640,6 +701,16 @@ public class BpmTaskServiceImpl implements BpmTaskService {
         Map<String, Object> variables = validateAndSetNextAssignees(task.getTaskDefinitionKey(), processVariables,
                 bpmnModel, reqVO.getNextAssignees(), instance);
         runtimeService.setVariables(task.getProcessInstanceId(), variables);
+
+        // 后加签只激活子任务，父审批人提交的信息已在同一事务保存。
+        if (BpmTaskSignTypeEnum.AFTER.getType().equals(task.getScopeType())) {
+            approveAfterSignTask(task, reqVO);
+            return;
+        }
+
+        updateTaskStatusAndReason(task.getId(), BpmTaskStatusEnum.APPROVE.getStatus(), reqVO.getReason());
+        taskService.addComment(task.getId(), task.getProcessInstanceId(), BpmCommentTypeEnum.APPROVE.getType(),
+                BpmCommentTypeEnum.APPROVE.formatComment(reqVO.getReason()));
 
         // 5. 如果当前节点 Id 存在于需要预测的流程节点中，从中移除。 流程变量在回退操作中设置
         Object needSimulateTaskIds = runtimeService.getVariable(task.getProcessInstanceId(), BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_NEED_SIMULATE_TASK_IDS);
@@ -834,6 +905,7 @@ public class BpmTaskServiceImpl implements BpmTaskService {
         if (ApprovalReviewReason.normalize(reqVO.getReason()).isEmpty()) {
             throw exception(TASK_REASON_REQUIRE);
         }
+        reqVO.setReason(ApprovalReviewReason.requireBpmValid(ApprovalTaskReviewResult.REJECT, reqVO.getReason()));
         // 1.1 校验任务存在
         Task task = validateTask(userId, reqVO.getId());
         DccSignedTaskActionGuard.require(task,userId,"REJECT");
@@ -1057,6 +1129,8 @@ public class BpmTaskServiceImpl implements BpmTaskService {
             taskService.setOwner(taskId, task.getAssignee());
         }
         // 3.2 执行委派，将任务委派给 delegateUser
+        // Flowable reuses this task ID after resolve. Change the round only when a new delegation starts.
+        taskService.setVariableLocal(taskId, BpmnVariableConstants.TASK_DELEGATION_ROUND, java.util.UUID.randomUUID().toString());
         taskService.delegateTask(taskId, reqVO.getDelegateUserId().toString());
         // 补充说明：委托不单独设置状态。如果需要，可通过 Task 的 DelegationState 字段，判断是否为 DelegationState.PENDING 委托中
     }

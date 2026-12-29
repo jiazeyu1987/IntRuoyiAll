@@ -1,4 +1,5 @@
 export const MES_SCHEDULE_ORDER_REFRESH_EVENT = 'mes-schedule-order-refresh'
+export const MES_OUTPUT_RULES_RECALCULATED = 'mes-output-rules-recalculated'
 export const MES_PRO_TASK_GANTT_REFRESH_EVENT = 'mes-pro-task-gantt-refresh'
 
 export interface MesScheduleOrderRefreshPayload {

@@ -13,7 +13,7 @@ function setup(fail=false){
     '@/utils/auth':{getTenantId:()=>state.tenant,getAccessToken:()=>state.token}}
   Function('exports','require','document','window','MutationObserver','Element','requestAnimationFrame',javascript)(exports,
     name=>{assert.ok(modules[name],name);return modules[name]},document,{addEventListener(){},removeEventListener(){}},
-    class{observe(){}disconnect(){}},Element,fn=>timers.push(fn))
+    class{constructor(callback){listeners.set('toast',callback)}observe(){}disconnect(){}},Element,fn=>timers.push(fn))
   const log=exports.useWorkflowInteractionLog('PRODUCTION')
   return{log,posts,listeners,timers,state,Element}
 }
@@ -30,6 +30,23 @@ test('blocked observations retain the visible reason and redact long numeric ide
   const f=setup();f.log.blocked('当前工序上下文 123456789 已失效')
   await new Promise(resolve=>setImmediate(resolve))
   assert.equal(f.posts[0].data.control,'当前工序上下文 某编号 已失效')
+})
+test('已提交的警告不记为拦截，同批的校验失败仍按后端允许的字符记录',()=>{
+  const f=setup()
+  function warning(textContent,submitted){
+    const node=new f.Element()
+    node.textContent=textContent
+    node.querySelectorAll=()=>[]
+    node.matches=selector=>selector.includes('.el-message--warning') ||
+      (submitted && selector==='.workflow-submitted-warning')
+    return node
+  }
+  const success=warning('累计生产数量514超过参考上限513，已保存正式报工，待组长处理；数量超限不影响进度和放行。',true)
+  const rejected=warning('请核对“原报工”；工序 #123456 未完成！',false)
+  f.listeners.get('toast')([{addedNodes:[success,rejected]}])
+  assert.deepEqual(f.posts.map(p=>p.data),[
+    {scope:'PRODUCTION',outcome:'BLOCKED',control:'请核对原报工，工序 某编号 未完成'}
+  ])
 })
 test('logging failure is surfaced and unauthenticated events are not sent as another person',async()=>{
   const f=setup(true);await f.log.record('CANCELED','取消')

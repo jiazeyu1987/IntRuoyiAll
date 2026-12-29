@@ -122,6 +122,12 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
 
         private String actorUsernameSnapshot;
 
+        private String signatureCellKey;
+        private Integer signatureRowIndex;
+        private Integer signatureColumnIndex;
+        private Long fieldAuditRevision;
+        private String fieldAuditHeadHash;
+
         private String actionType;
 
         private String signatureMode;
@@ -389,6 +395,10 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
     @Accessors(chain = true)
     public static class FormViewModel {
 
+        private Long fieldAuditRevision;
+
+        private String fieldAuditHeadHash;
+
         private String sheetLayoutJson;
 
         private String metaJson;
@@ -411,6 +421,8 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private Integer columnIndex;
 
         private Boolean enabled;
+
+        private String signatureCellKey;
 
         private String actionType;
 

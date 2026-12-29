@@ -11,6 +11,15 @@ import org.apache.ibatis.annotations.Update;
 public interface DccRegistrationCertificateAccessRequestMapper
         extends BaseMapperX<DccRegistrationCertificateAccessRequestDO> {
 
+    @org.apache.ibatis.annotations.Select("""
+            SELECT JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType'))
+              FROM dcc_registration_certificate c
+              JOIN dcc_registration_certificate_snapshot s ON s.id=c.current_snapshot_id
+                   AND s.tenant_id=c.tenant_id AND s.deleted=0
+             WHERE c.tenant_id=#{tenantId} AND c.id=#{certificateId} AND c.deleted=0
+            """)
+    String currentCertificateType(@Param("tenantId") Long tenantId, @Param("certificateId") Long certificateId);
+
     @Update("""
             UPDATE dcc_registration_certificate_access_request_file SET status = 'WITHDRAWN'
              WHERE tenant_id = #{tenantId} AND request_id = #{requestId} AND status = 'REQUESTED' AND deleted = 0

@@ -149,7 +149,7 @@ class MesNcrDispositionMysqlTransactionTest {
         var authorization = new DccElectronicSignatureAuthorizationServiceImpl();
         inject(authorization, "authorizationMapper", mapper(DccElectronicSignatureAuthorizationMapper.class));
         var adapter = new MesBatchRecordSignatureSubjectAdapter();
-        var sign = new ElectronicSignatureServiceImpl();
+        var sign = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         inject(sign, "adminUserApi", userApi);
         inject(sign, "signatureRecordMapper", mapper(ElectronicSignatureRecordMapper.class));
         inject(sign, "gxpAuditService", audit);

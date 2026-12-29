@@ -186,7 +186,7 @@ import {
   type TemplateSimulationComponentKind
 } from '@/views/mes/pro/batchrecord-shared/batchRecordTemplateRules'
 import { formatEdhrDateTime, toEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
-import { selectLatestSignature } from '@/views/mes/pro/edhr/signatureSelection'
+import { matchesSignatureCell, selectLatestSignature } from '@/views/mes/pro/edhr/signatureSelection'
 import EdhrTemplateFitViewport from './EdhrTemplateFitViewport.vue'
 
 defineOptions({ name: 'EdhrExecutionReadonlyForm' })
@@ -204,6 +204,9 @@ type RawLayoutCell = {
 }
 
 type RawSignatureCellMarker = {
+  signatureCellKey?: string
+  rowIndex?: number
+  columnIndex?: number
   enabled?: boolean
   actionType?: string
   label?: string
@@ -837,7 +840,7 @@ const resolveSignatureMarker = (
   cell: RawLayoutCell | undefined
 ) => {
   const directMarker = cell?.edhrSignature
-  if (directMarker?.enabled) return directMarker
+  if (directMarker?.enabled) return { ...directMarker, rowIndex, columnIndex }
   return signatureCellMarkers.value.get(`${rowIndex}:${columnIndex}`)
 }
 
@@ -846,13 +849,17 @@ const resolveSignatureText = (marker: EdhrSignatureCellMarker | RawSignatureCell
   const signature = findSignatureRecord(marker)
   if (!signature) return '未签名'
   const actor = signature.actorName || (signature.actorId != null ? String(signature.actorId) : '未知签名人')
-  return `${actor}\n${formatSignatureTime(signature.signedAt)}`
+  const signed = formatSignatureTime(signature.signedAt)
+  if (signature.businessOccurredAt != null) {
+    return `${actor}\n完成于 ${formatEdhrDateTime(signature.businessOccurredAt)}\n签署于 ${signed}`
+  }
+  return `${actor}\n${signed}`
 }
 
 const findSignatureRecord = (marker: EdhrSignatureCellMarker | RawSignatureCellMarker | undefined) => {
   if (!marker?.actionType) return undefined
   const matched = (props.signatureRecords || []).filter(
-    (record) => record.actionType === marker.actionType
+    (record) => matchesSignatureCell(marker, record, props.formViewModel)
   )
   return selectLatestSignature(matched, (record) => toTime(record.signedAt))
 }

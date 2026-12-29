@@ -7,6 +7,8 @@ const transpile = source => ts.transpileModule(source, { compilerOptions: { modu
 const helperContext = { exports: {}, Error, String, Number, Set, Array }
 vm.runInNewContext(transpile(read('native-approval-progress.ts')), helperContext)
 const helpers = helperContext.exports
+const times = {}
+Function('exports', transpile(fs.readFileSync('src/views/signature-governance/components/signatureRecordEvidence.ts', 'utf8')))(times)
 function declaration(file, name) {
   const ast = ts.createSourceFile(file, parse(read(file)).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const node = ast.statements.find(row => ts.isVariableStatement(row) && row.declarationList.declarations.some(decl => decl.name.text === name))
@@ -16,7 +18,7 @@ function declaration(file, name) {
 const selected = { id: '2054545668044084260', processInstanceId: 'round-A2', versionNo: 'A/2', status: 'ACTIVE' }
 const signature = { taskId: 'signed-task', processInstanceId: selected.processInstanceId, versionNo: 'A/2', actionType: 'ASSIGN', meaningCode: 'MATRIX_REVIEW_ASSIGN' }
 function actualTraceRole(signed, file = selected) {
-  const c = { exports: {}, ...helpers, fileDetail: vue.ref(file), approvalTaskList: vue.ref([]), approvalProgressScope: vue.ref(undefined),
+  const c = { exports: {}, ...helpers, ...times, fileDetail: vue.ref(file), approvalTaskList: vue.ref([]), approvalProgressScope: vue.ref(undefined),
     userNameMap: vue.ref(new Map()), getSignatureActorSummary: () => 'frozen actor', formatSignatureTraceComment: value => value,
     formatControlledFileDateTime: value => value, getSignatureEvidenceStatusLabel: value => value,
     buildSignatureTraceFileEvidenceText: () => '', hasSignatureTraceFileEvidence: () => false }

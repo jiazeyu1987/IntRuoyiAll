@@ -9,13 +9,22 @@ const source = fs.readFileSync('src/views/dcc/controlled-file/detail/index.vue',
 const ast = ts.createSourceFile('detail.ts', parse(source).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const decl = name => ast.statements.find(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => d.name.text === name)).getText(ast)
 function moduleFrom(file, deps = {}) {
-  const c = { exports: {}, Error, Date, require: name => deps[name] || {} }
+  const c = { exports: {}, Error, Date, TextEncoder, TextDecoder, atob, btoa, require: name => deps[name] || {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, c)
   return c.exports
 }
+const body = moduleFrom('src/api/dcc/controlledFile/bodyReadContext.ts')
+const { resolveDetailReadSelection } = moduleFrom('src/views/dcc/controlled-file/detail/detail-read-context.ts', {
+  '@/api/dcc/controlledFile/bodyReadContext': body
+})
+const taskQuery = bpmRound => ({ bodyReadContext: body.serializeDccBodyReadContext('10', {
+  intent: 'APPROVAL_TASK', controlledFileId: '10', expectedVersionNo: 'A/1', bpmRound, taskId: 'dept2', applicationType: 'OBSOLETE'
+}) })
+const readSelection = bpmRound => vue.ref({ selection: resolveDetailReadSelection('10', taskQuery(bpmRound)) })
+
 test('selected obsolete department task uses exact verified list task rather than another task of same leader', () => {
-  const c = { exports: {}, String, Number, DCC_BPM_TASK_STATUS: { RUNNING: 1, APPROVING: 7 }, currentUserId: vue.ref('1'), route: { query: { taskId: 'dept2' } }, approvalProcessInstanceId: vue.ref('obsolete') }
-  vm.runInNewContext(ts.transpileModule(decl('toNumericUserId') + '\n' + decl('findCurrentUserTodoTask') + '\nexports.find=findCurrentUserTodoTask', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
+  const c = { exports: {}, String, Number, DCC_BPM_TASK_STATUS: { RUNNING: 1, APPROVING: 7 }, currentUserId: vue.ref('1'), detailReadSelectionState: readSelection('obsolete'), approvalProcessInstanceId: vue.ref('obsolete') }
+  vm.runInNewContext(ts.transpileModule(decl('toExactUserId') + '\n' + decl('findCurrentUserTodoTask') + '\nexports.find=findCurrentUserTodoTask', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
   const rows = [{ id: 'dept1', processInstanceId: 'obsolete', status: 1, assigneeUser: { id: 1 } }, { id: 'dept2', processInstanceId: 'obsolete', status: 1, assigneeUser: { id: 1 } }]
   assert.equal(c.exports.find(rows).id, 'dept2')
   assert.equal(c.exports.find([{ ...rows[1], processInstanceId: 'old-upload' }]), null)
@@ -25,7 +34,10 @@ test('actual loader retains exact enriched obsolete task instead of generic todo
   const actual = [{ id: 'dept1', processInstanceId: 'O', taskDefinitionKey: 'MATRIX_REVIEW', status: 1, assigneeUser: { id: 1 } },
     { id: 'dept2', processInstanceId: 'O', taskDefinitionKey: 'MATRIX_REVIEW', status: 1, assigneeUser: { id: 1 } }]
   const c = { exports: {}, String, Number, Promise, DCC_BPM_TASK_STATUS: { RUNNING: 1, APPROVING: 7 },
-    currentUserId: vue.ref('1'), route: { query: { processInstanceId: 'O', taskId: 'dept2' }, fullPath: 'route-O' },
+    currentUserId: vue.ref('1'), route: { query: taskQuery('O'), fullPath: 'route-O' },
+    detailReadSelectionState: readSelection('O'), resolveDetailReadSelection,
+    serializeDccBodyReadContext: body.serializeDccBodyReadContext, resolveReadSideErrorMessage: e => e.message,
+    stageProgressList: vue.ref([]),
     approvalProcessInstanceId: vue.ref('O'), fileDetail: vue.ref({ id: '10', processInstanceId: 'original-upload' }),
     detailLoadSequence: 1, controlledFileId: vue.ref('10'), applicationRoundContextKey: vue.ref('context-O'),
     isCurrentDetailLoad: () => true, viewerMode: vue.ref(false), isBrowserTraceabilityPage: vue.ref(false), checkPermi: () => true,
@@ -35,8 +47,8 @@ test('actual loader retains exact enriched obsolete task instead of generic todo
     validateApplicationRoundMappings: (_id, rows) => rows, getControlledFileApplicationRounds: async () => [{ controlledFileId: '10', bpmRound: 'O', applicationType: 'OBSOLETE' }],
     resolveApprovalProgressScope: () => ({ fileId: '10', bpmRound: 'O', applicationType: 'OBSOLETE' }), syncStageProgress: () => calls.push('sync')
   }
-  for (const name of ['applicationApprovalRead', 'approvalProgressScope', 'approvalProgressError', 'approvalLoading', 'approvalTaskList', 'approvalTodoTask']) c[name] = vue.ref()
-  vm.runInNewContext(ts.transpileModule(decl('toNumericUserId') + '\n' + decl('findCurrentUserTodoTask') + '\n' + decl('loadApprovalDetail') + '\nexports.load=loadApprovalDetail', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
+  for (const name of ['applicationApprovalRead', 'approvalProgressScope', 'approvalProgressNotice', 'approvalProgressError', 'approvalLoading', 'approvalTaskList', 'approvalTodoTask']) c[name] = vue.ref()
+  vm.runInNewContext(ts.transpileModule(decl('toExactUserId') + '\n' + decl('findCurrentUserTodoTask') + '\n' + decl('loadApprovalDetail') + '\nexports.load=loadApprovalDetail', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
   await c.exports.load()
   assert.equal(c.approvalTodoTask.value.id, 'dept2')
   assert.equal(c.approvalTodoTask.value.assigneeUser.id, 1)
@@ -52,7 +64,7 @@ test('ordinary training loader uses DCC file-scoped read rather than generic BPM
 })
 test('actual eligible training read publishes completed facts without ever calling generic BPM', async () => {
   const c = { exports: {}, String, Promise, route: { query: { processInstanceId: 'T' }, fullPath: 'training' },
-    detailLoadSequence: 1, controlledFileId: vue.ref('10'), applicationRoundContextKey: vue.ref('training-context'),
+    resolveDetailReadSelection, detailLoadSequence: 1, controlledFileId: vue.ref('10'), applicationRoundContextKey: vue.ref('training-context'),
     fileDetail: vue.ref({ id: '10', processInstanceId: 'T', canReadTrainingApplicationProgress: true }),
     isCurrentDetailLoad: () => true, viewerMode: vue.ref(false), isBrowserTraceabilityPage: vue.ref(false), checkPermi: () => false,
     canUploadApplicantTrainingRecord: vue.ref(false), TaskApi: { getTaskListByProcessInstanceId: () => { throw Error('Generic BPM forbidden') } },
@@ -61,7 +73,7 @@ test('actual eligible training read publishes completed facts without ever calli
     validateApplicationApprovalRead: (processInstanceId, taskId) => ({ processInstanceId, taskId }),
     resolveApprovalProgressScope: ({ rounds }) => ({ fileId: '10', bpmRound: rounds[0].bpmRound, applicationType: rounds[0].applicationType }),
     syncStageProgress: () => {}, resolveReadSideErrorMessage: e => e.message }
-  for (const name of ['applicationApprovalRead', 'approvalProgressScope', 'approvalProgressError', 'approvalLoading', 'approvalTaskList', 'approvalTodoTask', 'stageProgressList']) c[name] = vue.ref()
+  for (const name of ['applicationApprovalRead', 'approvalProgressScope', 'approvalProgressNotice', 'approvalProgressError', 'approvalLoading', 'approvalTaskList', 'approvalTodoTask', 'stageProgressList']) c[name] = vue.ref()
   vm.runInNewContext(ts.transpileModule(decl('loadApprovalDetail') + '\nexports.load=loadApprovalDetail', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
   await c.exports.load()
   assert.equal(c.approvalTodoTask.value, null)
@@ -73,9 +85,9 @@ test('actual eligible training read publishes completed facts without ever calli
   assert.equal(c.approvalProgressScope.value, undefined)
   assert.equal(c.stageProgressList.value.length, 0)
 })
-test('native training waiting responsibility remains document control even when process read is denied', () => {
+test('native training upload belongs to the requester even when process read is denied', () => {
   const summary = moduleFrom('src/views/dcc/controlled-file/shared/handlingSummary.ts')
-  assert.match(summary.getControlledFileHandlingSummary({ status: 'PENDING_APPLICANT_TRAINING_RECORD' }).responsibilityHint, /文控/)
+  assert.match(summary.getControlledFileHandlingSummary({ status: 'PENDING_APPLICANT_TRAINING_RECORD' }).responsibilityHint, /本次上传人.*上传线下培训记录/)
 })
 test('distribution pending means waiting receipt only when formal distribution time exists', () => {
   const detail = moduleFrom('src/views/dcc/controlled-file/detail/presentation.ts', { dayjs: require('dayjs') })
@@ -83,7 +95,7 @@ test('distribution pending means waiting receipt only when formal distribution t
   assert.equal(detail.getDistributionStatusLabel('PENDING', {}), '待分发')
   assert.equal(detail.getDistributionStatusLabel('ACKNOWLEDGED', { distributedTime: '2026-10-07' }), '已确认')
   assert.equal(detail.getDistributionStatusLabel('future-code', {}), 'future-code')
-  assert.match(fs.readFileSync('src/views/dcc/controlled-file/detail/ControlledFileBrowseRecords.vue', 'utf8'), /getDistributionStatusLabel\(row.status,\s*file\)/)
+  assert.match(fs.readFileSync('src/views/dcc/controlled-file/detail/ControlledDetailDistributionPanel.vue', 'utf8'), /getDistributionStatusLabel\(row.status,\s*file\)/)
 })
 test('actual browser summary formats Java LocalDate and rejects impossible calendar dates', () => {
   const b = moduleFrom('src/views/dcc/controlled-file/browser/presentation.ts', {

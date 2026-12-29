@@ -354,8 +354,8 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
         var failure=assertThrows(ServiceException.class,()->new TransactionTemplate(manager).execute(s->{
             var record=DccControlledFileSignatureDO.builder().controlledFileId(2L).revisionId(2L).versionNo("B/1").processInstanceId(nativeRound)
                     .taskId("audit-ref-task").actorId(7L).actionType("ASSIGN").signatureMode("PASSWORD").signedAt(dates.now().withNano(0))
-                    .evidenceHash("actual-projection-reference-test").evidenceStatus("VALID").comment("签名关联测试；"+prepared.signedReasonMarker()).build();
-            assertEquals(1,signatures.insert(record));
+                    .evidenceHash("actual-projection-reference-test").evidenceStatus("VALID").comment("签名关联测试").relationPayloadHash(prepared.payloadHash()).build();
+            DccAssignmentSignatureFixture.insert(jdbc, record);
             service.freeze(prepared,new DccRelationStageContracts.SignatureIdentity(record.getId(),record.getSignedAt(),record.getEvidenceHash()));
             // Deliberately omit a required audit reference; this is a failing test input to the real kernel, never successful fallback.
             new DccRelationStore(jdbc,realAudit).audit("dcc.relation.stage.freeze","MISSING_REF_TEST","真实拒绝输入",null,Map.of("id",record.getId()));
@@ -463,20 +463,24 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
             var bpm=new BpmTaskServiceImpl();wire(bpm,"taskService",engine.getTaskService());
             var signing=mock(DccSignatureVerificationService.class);
             // The authentication/HMAC kernel remains an explicit test port; its actual signature projection joins this transaction.
-            when(signing.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any())).thenAnswer(call->{
+            when(signing.signAssignment(any(),any(),any(),any(),any(),any(),any())).thenAnswer(call->{
                 var record=DccControlledFileSignatureDO.builder().controlledFileId(2L).revisionId(2L).versionNo("B/1")
                         .processInstanceId(call.getArgument(3)).taskId(task.getId()).actorId(7L).actionType("ASSIGN").meaningCode("MATRIX_REVIEW_ASSIGN")
-                        .signatureMode("PASSWORD").passwordVerified(true).signedAt(dates.now().withNano(0)).comment(call.getArgument(7)).evidencePayloadVersion("v4-workflow").evidenceStatus("VALID").build();
-                assertEquals(1,signatures.insert(record));
+                        .signatureMode("PASSWORD").passwordVerified(true).signedAt(dates.now().withNano(0)).comment(call.getArgument(5))
+                        .assignmentPayloadHash(call.<DccSignoffAssignmentFacts>getArgument(6).assignmentPayloadHash())
+                        .relationPayloadHash(call.<DccSignoffAssignmentFacts>getArgument(6).relationPayloadHash()).evidencePayloadVersion("v4-workflow").evidenceStatus("VALID").build();
+                DccAssignmentSignatureFixture.insert(jdbc, record);
                 record.setEvidenceHash("isolated-actual-signed-arrangement-"+record.getId());
-                assertEquals(1,signatures.updateById(record));
+                assertEquals(1,jdbc.update("UPDATE dcc_controlled_file_signature SET evidence_hash=? WHERE id=?",record.getEvidenceHash(),record.getId()));
                 return DccUnifiedSignatureResult.builder().signatureId(record.getId()).signedAt(record.getSignedAt())
                         .evidenceHash(record.getEvidenceHash()).evidenceStatus("VALID").build();
             });
             var definitions=new cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionServiceImpl();
             wire(definitions,"repositoryService",engine.getRepositoryService());
             var assignment=new DccWorkflowSignoffAssignmentService();
-            wire(assignment,"definitions",definitions);
+            when(departments.getChildDeptList(10L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO()
+                    .setId(11L).setParentId(10L).setLeaderUserId(9L).setStatus(0)));
+            wire(assignment,"definitions",definitions,"deptApi",departments);
             wire(assignment,"fileMapper",files,"masterMapper",masters,"snapshotMapper",obligations,"bpmTaskService",bpm,
                     "taskService",engine.getTaskService(),"runtimeService",engine.getRuntimeService(),"adminUserApi",users,
                     "readinessService",mock(DccControlledFileRouteReadinessService.class),"signatureService",signing,
@@ -508,7 +512,7 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
             assertEquals("DCC_CONTROLLED_FILE_SIGNATURE:"+saved.getAssignmentSignatureId(),stageAudit.get("signature_record_id"));
             assertEquals(signatures.selectById(saved.getAssignmentSignatureId()).getEvidenceHash(),stageAudit.get("signature_content_hash"));
             assertEquals(saved.getAssignmentSignatureId(),engine.getTaskService().getVariableLocal(task.getId(),"dccAssignmentSignatureId"));
-            assertTrue(signatures.selectById(saved.getAssignmentSignatureId()).getComment().contains(saved.getAssignmentPayloadHash()));
+            assertEquals(saved.getAssignmentPayloadHash(), signatures.selectById(saved.getAssignmentSignatureId()).getAssignmentPayloadHash());
             assertEquals(selected?1:0,count("dcc_relation_arrangement"));assertEquals(initialAudit+1+(selected?1:0),count("gxp_audit_event"));assertEquals(0,count("system_tenant_notify_message"));assertTrue(queue.tasks.isEmpty());
             assertEquals(selected?1:0,jdbc.queryForObject("SELECT COUNT(*) FROM gxp_audit_event WHERE tenant_id=1 AND operation_id='dcc.relation.arrange' AND subject_id=?",Integer.class,"ARRANGEMENT:2:"+round+":20"));
             new TransactionTemplate(manager).executeWithoutResult(status->assignment.assign(7L,2L,input));assertEquals(1,count("dcc_controlled_file_signature"));

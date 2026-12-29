@@ -31,7 +31,7 @@ function harness(failure) {
     isActiveOrderProgressComplete: value => Number(value) >= 100,
     formatActiveOrderProgressPercent: value => `${Number(value) || 0}%`,
     freezeActiveOrderReleaseRequest: row => ({ rowId: row.id, activeOrderId: String(row.id) }),
-    h: () => ({}), ElMessageBox: { confirm: async () => {} },
+    h: (tag, ...args) => args.at(-1), ElMessageBox: { confirm: async () => {} },
     ElMessage: { error: value => errors.push(value), success: value => successes.push(value) },
     ActiveOrderCompletionExceptions: 'active-order-completion-exceptions',
     getTeamLeaderActiveOrderCompletionExceptions: async () => ({ orderExceptions: [] }),
@@ -90,7 +90,7 @@ test('persistent feedback can be dismissed and clears its message for the next e
     source.indexOf('table-key="mes.processPool.teamLeader.activeOrders"'))
   assert.match(panel, /:closable="true"/)
   assert.match(panel, /@close="releaseApplicationErrorMessage = ''"/)
-  assert.match(panel, /工单号：\{\{ releaseApplicationErrorOrder\.workOrderCode \}\}/)
+  assert.match(panel, /订单号：\{\{ releaseApplicationErrorOrder\.workOrderCode \}\}/)
   assert.doesNotMatch(panel, /openActiveOrderSubmissionDetail|查看订单详情并处理缺项/)
 })
 
@@ -105,11 +105,16 @@ test('missing pick list keeps the actual order number and ERP synchronization in
 
 test('无报工、无检验时可人工确认带异常申请，不补写数量、签名、批号或模拟确认', async () => {
   const h = harness()
-  const row = { id: 110, batchCode: 'LOT-1', productionProgressPercent: 0, inspectionProgressPercent: 0 }
+  const row = { id: 110, workOrderCode: 'MO-110', batchCode: 'LOT-1', productionProgressPercent: 0, inspectionProgressPercent: 0 }
   const pending = { code: 'LOSS_SOURCE_NOT_FORMED', message: '清洗缺少报工，损耗待核实' }
   h.context.getTeamLeaderActiveOrderCompletionExceptions = async () => ({ orderExceptions: [pending], lossBlockers: [] })
   let button, payload
-  h.context.ElMessageBox.confirm = async (_, title, options) => { button = options.confirmButtonText }
+  h.context.ElMessageBox.confirm = async (body, title, options) => {
+    assert.equal(body[0].join(''), '订单号MO-110')
+    assert.equal(body[1].join(''), '批次号LOT-1')
+    assert.doesNotMatch(body.flat(Infinity).join(''), /申请编号|工单号/)
+    button = options.confirmButtonText
+  }
   h.context.applyTeamLeaderActiveOrderRelease = async data => { payload = data }
   await h.context.run(row)
   assert.equal(button, '确认完工')

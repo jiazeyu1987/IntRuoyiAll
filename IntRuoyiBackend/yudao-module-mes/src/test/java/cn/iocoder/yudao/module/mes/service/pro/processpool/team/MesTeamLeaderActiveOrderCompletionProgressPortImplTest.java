@@ -401,6 +401,65 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
         org.junit.jupiter.api.Assertions.assertFalse(result.isDoubleComplete());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"13,92.307692", "15,93.333333"})
+    void orderListSelectionRecalculatesApprovedQuantityAndRemovesZeroException(int processCount, String beforePercent) {
+        var snapshots = java.util.stream.LongStream.range(101, 101 + processCount)
+                .mapToObj(id -> snapshotWithOutputMaterials(id, 100, 501L)).toList();
+        var clean = snapshots.get(0).setProcessNameSnapshot("清洁工序");
+        var config = com.alibaba.fastjson.JSON.parseObject("""
+                {"routeProcessId":101,"processId":1,"inputMaterialIds":[],"outputMaterialIds":[501,502],
+                 "outputMaterialQuantityFactors":{"501":2,"502":1}}
+                """);
+        clean.setProductionConfigSnapshotJson(config.toJSONString());
+        var allocations = snapshots.stream().map(p -> MesProcessPoolReportAllocationDO.builder()
+                .id(p.getRouteProcessId() + 100).activeOrderId(10L).workOrderId(30L)
+                .routeProcessId(p.getRouteProcessId()).processId(1L).eventId(p.getRouteProcessId() + 300)
+                .reviewId(p.getRouteProcessId() + 1300).allocatedQuantity(new BigDecimal("100")).build()).toList();
+        var events = snapshots.stream().map(p -> productionSubmit(p.getRouteProcessId() + 300, p.getRouteProcessId(),
+                p == clean ? "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":200},{\"materialId\":502,\"outputQuantity\":0}]}"
+                        : "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}")
+                .setReportOutputQuantity(new BigDecimal("100"))).toList();
+        var completion = zeroRecord(701L).setCompletionStatus("IN_PROGRESS");
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(snapshots);
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(allocations);
+        when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(events);
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(completion));
+        when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 901L)));
+        var before = port.read(20L, order());
+        assertEquals(new BigDecimal(beforePercent), before.getProductionProgressPercent());
+        assertEquals(1, before.getOrderExceptions().size());
+        org.junit.jupiter.api.Assertions.assertFalse(before.isDoubleComplete());
+
+        var rule = com.alibaba.fastjson.JSON.parseObject(config.toJSONString());
+        rule.put("outputMaterialGroups", com.alibaba.fastjson.JSON.parseArray("[{\"mode\":\"ORDER_LIST\",\"materialIds\":[501,502]}]"));
+        cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups.freeze(rule, config, 41L, 30L, "清洁工序",
+                new java.util.LinkedHashMap<>(), null,
+                ids -> List.of(cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.builder().id(501L).code("30").build(),
+                        cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.builder().id(502L).code("40").build()),
+                () -> List.of(cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO.builder()
+                        .workOrderId(30L).sourceBillNo("BOM-1").childMaterialId(501L).childMaterialCode("30")
+                        .requiredQuantity(new BigDecimal("200")).build()));
+        config.put("outputRuleRecalculated", true);
+        clean.setProductionConfigSnapshotJson(config.toJSONString())
+                .setProductionConfigSnapshotSha256(MesDeviceSelectionSnapshotCodec.sha256(config.toJSONString()));
+        var completionService = new MesTeamLeaderOrderProcessCompletionService(allocationMapper,
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper.class),
+                completionMapper, org.mockito.Mockito.mock(MesTeamLeaderOrderProcessTargetService.class), snapshotMapper,
+                eventMapper, org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper.class));
+        when(completionMapper.selectByWorkOrderAndProcessForUpdate(30L, 101L, 1L)).thenReturn(completion);
+        when(completionMapper.updateById(completion)).thenReturn(1);
+        completionService.recalculateApprovedOutput(order(), clean, events, allocations);
+        var after = port.read(20L, order());
+        assertEquals(new BigDecimal("100.000000"), completion.getConfirmedQuantity());
+        assertEquals("COMPLETED", completion.getCompletionStatus());
+        assertEquals(new BigDecimal("100.000000"), after.getProductionProgressPercent());
+        assertEquals(List.of(), after.getOrderExceptions());
+        org.junit.jupiter.api.Assertions.assertTrue(after.isDoubleComplete());
+        assertEquals(0, com.alibaba.fastjson.JSON.parseObject(events.get(0).getRawPayload())
+                .getJSONArray("materialDetails").getJSONObject(1).getBigDecimal("outputQuantity").signum());
+    }
+
     private MesProcessPoolActiveOrderDO order() {
         return MesProcessPoolActiveOrderDO.builder().id(10L).leaderUserId(20L).workOrderId(30L)
                 .routeId(40L).routeVersionId(41L).activeStatus("ACTIVE").version(2).build();

@@ -7,7 +7,12 @@ const root = process.cwd()
 const files = [
   'src/views/mes/pro/edhr/ApprovalDetailPage.vue',
   'src/views/mes/pro/edhr/ExecutionPage.vue',
-  'src/views/mes/pro/edhr/signatureTime.ts'
+  'src/components/SignatureCredentialInput/signatureTime.ts',
+  'src/api/mes/pro/edhr/approval.ts',
+  'src/api/mes/pro/edhr/archive.ts',
+  'src/api/mes/pro/edhr/fieldAudit.ts',
+  'src/api/mes/pro/feedback/index.ts',
+  'src/api/mes/pro/edhr/batchExecution.ts'
 ]
 
 for (const file of files) {
@@ -20,10 +25,7 @@ for (const file of files) {
     !source.includes('选择人工签名时间时必须说明原因'),
     `${file} 正式电子签名入口不得继续收集人工签名时间原因。`
   )
+  // Response summaries can still describe the source of existing evidence.
+  const requestCode = file.endsWith('.vue') ? source : source.replace(/export interface EdhrBatchExecutionReviewSignatureRecord \{[^}]*\}/g, '')
+  assert.doesNotMatch(requestCode, /\bselectedSignedAt\s*[?:]|\bselectedTimeZone\s*[?:]|\bselectedTimeReason\s*[?:]|\bsignatureTime\s*[?:]|buildSignatureTimePayload/, file)
 }
-
-const signatureTime = fs.readFileSync(path.resolve(root, 'src/views/mes/pro/edhr/signatureTime.ts'), 'utf8')
-assert.ok(
-  /return undefined/.test(signatureTime) && !signatureTime.includes('selectedSignedAt: normalizeSelectedSignedAt'),
-  '正式签名 payload 不得携带 selectedSignedAt；签名时间必须由后端系统时间生成。'
-)

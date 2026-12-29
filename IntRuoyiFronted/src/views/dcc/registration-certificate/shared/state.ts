@@ -29,20 +29,38 @@ export const REGISTRATION_CERTIFICATE_STATUS_OPTIONS = Object.entries(
   label: meta.label
 }))
 
+const currentStatusLabel = (
+  visualState?: string | null,
+  expiryDate?: DccRegistrationCertificateLocalDateValue | null,
+  certificateStatus?: string
+) => {
+  if (certificateStatus === 'SUSPENDED') return '暂停'
+  if (certificateStatus === 'REVOKED') return '撤销'
+  if (visualState === 'EXPIRED' || isRegistrationCertificateExpired(expiryDate)) return '已过期'
+}
+
 export const formatRegistrationCertificateStatus = (
   status?: DccRegistrationCertificateStatus | string | null,
   visualState?: string | null,
-  expiryDate?: DccRegistrationCertificateLocalDateValue | null
+  expiryDate?: DccRegistrationCertificateLocalDateValue | null,
+  certificateStatus?: string
 ) => {
-  if (status === 'CURRENT' && (visualState === 'EXPIRED' || isRegistrationCertificateExpired(expiryDate))) return '已过期'
   if (!status) return '未返回状态'
+  if (status === 'CURRENT') {
+    const label = currentStatusLabel(visualState, expiryDate, certificateStatus)
+    return label ?? ''
+  }
   return REGISTRATION_CERTIFICATE_STATUS_META[status as DccRegistrationCertificateStatus]?.label ?? '未识别状态'
 }
 
 export const getRegistrationCertificateStatusTagType = (
   status?: DccRegistrationCertificateStatus | string | null, visualState?: string | null,
-  expiryDate?: DccRegistrationCertificateLocalDateValue | null
-) => status === 'CURRENT' && (visualState === 'EXPIRED' || isRegistrationCertificateExpired(expiryDate)) ? 'danger' : REGISTRATION_CERTIFICATE_STATUS_META[status as DccRegistrationCertificateStatus]?.tagType || 'info'
+  expiryDate?: DccRegistrationCertificateLocalDateValue | null,
+  certificateStatus?: string
+) => {
+  if (status === 'CURRENT' && currentStatusLabel(visualState, expiryDate, certificateStatus)) return 'danger'
+  return REGISTRATION_CERTIFICATE_STATUS_META[status as DccRegistrationCertificateStatus]?.tagType || 'info'
+}
 
 export const formatMissingMarker = (present?: boolean | null) => (present ? '已提供' : '缺失')
 

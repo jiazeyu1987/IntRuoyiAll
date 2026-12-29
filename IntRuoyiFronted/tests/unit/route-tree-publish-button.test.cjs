@@ -133,7 +133,10 @@ test('product writes block publication and product changes refresh candidate eli
   await h.publishDraft()
   assert.deepEqual(h.submitted, [])
   h.productBusy.value = false
-  await h.productsChanged()
+  const refreshing = h.productsChanged()
+  // Switching to the list can unmount the tree before its request finishes.
+  assert.deepEqual(h.events, ['changed'])
+  await refreshing
   assert.equal(h.state.lists, 1)
   assert.deepEqual(h.events, ['changed'])
 })

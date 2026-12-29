@@ -24,14 +24,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -96,8 +94,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
     @Resource
     private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
     @Resource
-    private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
-    @Resource
     private MesProEdhrRecordChangeEventMapper changeEventMapper;
     @Resource
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
@@ -150,6 +146,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         Long signatureId = signatureService.recordApprovalSignature(signatureCommand);
         if (signatureId == null || signatureId <= 0) throw new IllegalStateException("决定签名未保存");
         event.setChangeStatus(req.getDecision()).setDecisionReason(req.getReason().trim())
+                .setApprovalComment(StrUtil.trimToNull(req.getComment()))
                 .setApprovedBy(SecurityFrameworkUtils.getLoginUserId()).setApprovedAt(now()).setApprovalSignatureId(signatureId);
         if (changeEventMapper.updateById(event) != 1) throw new IllegalStateException("变更决定保存失败");
         recordChangeTaskService.completeNegativeDecision(event);
@@ -226,33 +223,10 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         assertNoOpenChange(execution.getId(), CHANGE_TYPE_VOID);
         recordChangeTaskService.validateApprover(reqVO.getApproverUserId(), SecurityFrameworkUtils.getLoginUserId());
 
-        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
-        if (signatureId == null || signatureId <= 0) throw new IllegalStateException("作废申请签名未保存");
         MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
-        MesProEdhrRecordChangeEventDO event = MesProEdhrRecordChangeEventDO.builder()
-                .changeCode("EDHR-VOID-" + execution.getId() + "-" + System.currentTimeMillis())
-                .changeType(CHANGE_TYPE_VOID)
-                .targetScope(TARGET_SCOPE_EXECUTION)
-                .batchExecutionId(reqVO.getBatchExecutionId())
-                .executionId(execution.getId())
-                .sourceArchiveId(archive == null ? null : archive.getId())
-                .changeStatus(CHANGE_STATUS_SUBMITTED)
-                .reasonCategory(StrUtil.trim(reqVO.getReasonCategory()))
-                .reasonText(StrUtil.trim(reqVO.getReasonText()))
-                .requestedBy(SecurityFrameworkUtils.getLoginUserId())
-                .requestedAt(now())
-                .requestSignatureId(signatureId)
-                .previousStatus(String.valueOf(execution.getStatus()))
-                .newStatus(String.valueOf(STATUS_VOIDED))
-                .previousHeadHash(execution.getFieldAuditHeadHash())
-                .newHeadHash(execution.getFieldAuditHeadHash())
-                .previousArchiveHash(archive == null ? null : archive.getSha256())
-                .newArchiveHash(archive == null ? null : archive.getSha256())
-                .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), null))
-                .build();
-        if (changeEventMapper.insert(event) != 1 || event.getId() == null) throw new IllegalStateException("作废申请保存失败");
-        recordChangeTaskService.assign(event, reqVO.getApproverUserId());
-        return toResp(event);
+        MesProEdhrRecordChangeEventDO event = buildExecutionChangeEvent(reqVO, execution, archive,
+                CHANGE_TYPE_VOID, CHANGE_STATUS_SUBMITTED, STATUS_VOIDED);
+        return insertSignedRequest(event, reqVO);
     }
 
     @Override
@@ -277,7 +251,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                         .setPassword(reqVO.getPassword())
                         .setComment(reqVO.getComment())
                         .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
-                        .setReason(event.getReasonText())
                         .setReviewSourceType("RECORD_CHANGE")
                         .setReviewSourceId(event.getId())
                         .setReviewSourceName(event.getChangeCode())
@@ -308,6 +281,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
                 .setApprovedAt(now)
                 .setApprovalSignatureId(approvalSignatureId)
+                .setApprovalComment(StrUtil.trimToNull(reqVO.getComment()))
                 .setEffectiveAt(now)
                 .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getSha256())
                 .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getSha256())) != 1) {
@@ -488,7 +462,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         assertNoOpenBatchChange(batch.getId(), CHANGE_TYPE_REOPEN);
         recordChangeTaskService.validateApprover(reqVO.getApproverUserId(), SecurityFrameworkUtils.getLoginUserId());
 
-        Long signatureId = signatureService.recordSubmitSignature(0L, reqVO.getPassword(), reqVO.getComment());
         MesProEdhrBatchExecutionArchiveDO archive = latestBatchArchive(batch.getId());
         MesProEdhrRecordChangeEventDO event = MesProEdhrRecordChangeEventDO.builder()
                 .changeCode("EDHR-REOPEN-" + batch.getId() + "-" + System.currentTimeMillis())
@@ -501,7 +474,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .reasonText(StrUtil.trim(reqVO.getReasonText()))
                 .requestedBy(SecurityFrameworkUtils.getLoginUserId())
                 .requestedAt(now())
-                .requestSignatureId(signatureId)
                 .previousStatus(String.valueOf(batch.getStatus()))
                 .newStatus(String.valueOf(BATCH_STATUS_REOPENED))
                 .previousHeadHash(batch.getAggregateHash())
@@ -510,9 +482,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .newArchiveHash(archive == null ? null : archive.getContentHash())
                 .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), null))
                 .build();
-        changeEventMapper.insert(event);
-        recordChangeTaskService.assign(event, reqVO.getApproverUserId());
-        return toResp(event);
+        return insertSignedRequest(event, reqVO);
     }
 
     @Override
@@ -538,7 +508,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                         .setPassword(reqVO.getPassword())
                         .setComment(reqVO.getComment())
                         .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
-                        .setReason(event.getReasonText())
                         .setReviewSourceType("RECORD_CHANGE")
                         .setReviewSourceId(event.getId())
                         .setReviewSourceName(event.getChangeCode()));
@@ -561,6 +530,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
                 .setApprovedAt(now)
                 .setApprovalSignatureId(approvalSignatureId)
+                .setApprovalComment(StrUtil.trimToNull(reqVO.getComment()))
                 .setEffectiveAt(now)
                 .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getContentHash())
                 .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getContentHash()));
@@ -585,13 +555,10 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         assertNoOpenChange(execution.getId(), CHANGE_TYPE_REOPEN);
         recordChangeTaskService.validateApprover(reqVO.getApproverUserId(), SecurityFrameworkUtils.getLoginUserId());
 
-        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
         MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
         MesProEdhrRecordChangeEventDO event = buildExecutionChangeEvent(reqVO, execution, archive,
-                CHANGE_TYPE_REOPEN, CHANGE_STATUS_SUBMITTED, STATUS_REOPENED, signatureId);
-        changeEventMapper.insert(event);
-        recordChangeTaskService.assign(event, reqVO.getApproverUserId());
-        return toResp(event);
+                CHANGE_TYPE_REOPEN, CHANGE_STATUS_SUBMITTED, STATUS_REOPENED);
+        return insertSignedRequest(event, reqVO);
     }
 
     @Override
@@ -617,7 +584,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                         .setPassword(reqVO.getPassword())
                         .setComment(reqVO.getComment())
                         .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
-                        .setReason(event.getReasonText())
                         .setReviewSourceType("RECORD_CHANGE")
                         .setReviewSourceId(event.getId())
                         .setReviewSourceName(event.getChangeCode())
@@ -644,6 +610,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
                 .setApprovedAt(now)
                 .setApprovalSignatureId(approvalSignatureId)
+                .setApprovalComment(StrUtil.trimToNull(reqVO.getComment()))
                 .setEffectiveAt(now)
                 .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getSha256())
                 .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getSha256()));
@@ -664,32 +631,10 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         assertNoOpenChange(execution.getId(), CHANGE_TYPE_SUPPLEMENT);
         recordChangeTaskService.validateApprover(reqVO.getApproverUserId(), SecurityFrameworkUtils.getLoginUserId());
 
-        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
         MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
-        MesProEdhrRecordChangeEventDO event = MesProEdhrRecordChangeEventDO.builder()
-                .changeCode("EDHR-SUPPLEMENT-" + execution.getId() + "-" + System.currentTimeMillis())
-                .changeType(CHANGE_TYPE_SUPPLEMENT)
-                .targetScope(TARGET_SCOPE_EXECUTION)
-                .batchExecutionId(reqVO.getBatchExecutionId())
-                .executionId(execution.getId())
-                .sourceArchiveId(archive == null ? null : archive.getId())
-                .changeStatus(CHANGE_STATUS_SUBMITTED)
-                .reasonCategory(StrUtil.trim(reqVO.getReasonCategory()))
-                .reasonText(StrUtil.trim(reqVO.getReasonText()))
-                .requestedBy(SecurityFrameworkUtils.getLoginUserId())
-                .requestedAt(now())
-                .requestSignatureId(signatureId)
-                .previousStatus(String.valueOf(execution.getStatus()))
-                .newStatus(String.valueOf(execution.getStatus()))
-                .previousHeadHash(execution.getFieldAuditHeadHash())
-                .newHeadHash(execution.getFieldAuditHeadHash())
-                .previousArchiveHash(archive == null ? null : archive.getSha256())
-                .newArchiveHash(archive == null ? null : archive.getSha256())
-                .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), null))
-                .build();
-        changeEventMapper.insert(event);
-        recordChangeTaskService.assign(event, reqVO.getApproverUserId());
-        return toResp(event);
+        MesProEdhrRecordChangeEventDO event = buildExecutionChangeEvent(reqVO, execution, archive,
+                CHANGE_TYPE_SUPPLEMENT, CHANGE_STATUS_SUBMITTED, execution.getStatus());
+        return insertSignedRequest(event, reqVO);
     }
 
     @Override
@@ -704,9 +649,8 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         assertNoOpenChange(execution.getId(), CHANGE_TYPE_SUPPLEMENT);
         MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
         MesProEdhrRecordChangeEventDO event = buildExecutionChangeEvent(reqVO, execution, archive,
-                CHANGE_TYPE_SUPPLEMENT, CHANGE_STATUS_DRAFT, execution.getStatus(), null);
-        event.setRequestedBy(SecurityFrameworkUtils.getLoginUserId());
-        changeEventMapper.insert(event);
+                CHANGE_TYPE_SUPPLEMENT, CHANGE_STATUS_DRAFT, execution.getStatus());
+        insertChangeEvent(event);
         return toResp(event);
     }
 
@@ -728,16 +672,19 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 || Boolean.FALSE.equals(execution.getActiveRevisionFlag()) || execution.getSupersededByExecutionId() != null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
-        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
-        changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+        Long signatureId = signChange(event, reqVO.getApproverUserId(), reqVO.getPassword(), reqVO.getComment());
+        if (changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
                 .setId(event.getId())
                 .setChangeStatus(CHANGE_STATUS_SUBMITTED)
                 .setRequestedBy(SecurityFrameworkUtils.getLoginUserId())
                 .setRequestedAt(now())
                 .setRequestSignatureId(signatureId)
-                .setRemark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), event.getRemark())));
-        recordChangeTaskService.assign(changeEventMapper.selectById(event.getId()), reqVO.getApproverUserId());
-        return toResp(changeEventMapper.selectById(event.getId()));
+                .setRemark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), event.getRemark()))) != 1) {
+            throw new IllegalStateException("补录申请提交失败");
+        }
+        MesProEdhrRecordChangeEventDO submitted = changeEventMapper.selectById(event.getId());
+        recordChangeTaskService.assign(submitted, reqVO.getApproverUserId());
+        return toResp(submitted);
     }
 
     @Override
@@ -763,7 +710,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                         .setPassword(reqVO.getPassword())
                         .setComment(reqVO.getComment())
                         .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
-                        .setReason(event.getReasonText())
                         .setReviewSourceType("RECORD_CHANGE")
                         .setReviewSourceId(event.getId())
                         .setReviewSourceName(event.getChangeCode())
@@ -780,6 +726,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
                 .setApprovedAt(now)
                 .setApprovalSignatureId(approvalSignatureId)
+                .setApprovalComment(StrUtil.trimToNull(reqVO.getComment()))
                 .setEffectiveAt(now));
         workTaskService.createRecordChangeRework(event.getId(), execution.getId(), revision.getId(), event.getReasonText());
         recordChangeTaskService.complete(changeEventMapper.selectById(event.getId()));
@@ -951,7 +898,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                                                                           MesProEdhrBatchExecutionDO batch,
                                                                           Long actorUserId) {
         Map<String, Object> transientVariables = new LinkedHashMap<>();
-        transientVariables.put("password", StrUtil.trim(reqVO.getPassword()));
+        transientVariables.put("password", reqVO.getPassword());
         return BusinessApprovalContext.builder()
                 .tenantId(TenantContextHolder.getRequiredTenantId())
                 .dataDomain("MES")
@@ -1068,13 +1015,42 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
         return "批次已作废：" + reasonText;
     }
 
+    private void insertChangeEvent(MesProEdhrRecordChangeEventDO event) {
+        if (changeEventMapper.insert(event) != 1 || event.getId() == null) {
+            throw new IllegalStateException("记录变更申请保存失败");
+        }
+    }
+
+    // 申请、签名、签名回填和派单共用外层事务，任一步失败都回滚。
+    private EdhrRecordChangeRespVO insertSignedRequest(MesProEdhrRecordChangeEventDO event,
+                                                      EdhrRecordChangeRequestReqVO reqVO) {
+        insertChangeEvent(event);
+        Long signatureId = signChange(event, reqVO.getApproverUserId(), reqVO.getPassword(), reqVO.getComment());
+        if (changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                .setId(event.getId()).setRequestSignatureId(signatureId)) != 1) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        event.setRequestSignatureId(signatureId);
+        recordChangeTaskService.assign(event, reqVO.getApproverUserId());
+        return toResp(event);
+    }
+
+    private Long signChange(MesProEdhrRecordChangeEventDO event, Long approverId, String password, String comment) {
+        Long signatureId = signatureService.recordExecutionSignature(
+                MesExecutionSignatureSubject.change(event, approverId), password,
+                StrUtil.blankToDefault(StrUtil.trim(comment), event.getReasonText()));
+        if (signatureId == null || signatureId <= 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        return signatureId;
+    }
+
     private MesProEdhrRecordChangeEventDO buildExecutionChangeEvent(EdhrRecordChangeRequestReqVO reqVO,
                                                                     MesProBatchRecordExecutionDO execution,
                                                                     MesProBatchRecordExecutionArchiveDO archive,
                                                                     String changeType,
                                                                     String changeStatus,
-                                                                    Integer newStatus,
-                                                                    Long requestSignatureId) {
+                                                                    Integer newStatus) {
         return MesProEdhrRecordChangeEventDO.builder()
                 .changeCode("EDHR-" + changeType + "-" + execution.getId() + "-" + System.currentTimeMillis())
                 .changeType(changeType)
@@ -1085,9 +1061,8 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .changeStatus(changeStatus)
                 .reasonCategory(StrUtil.trim(reqVO.getReasonCategory()))
                 .reasonText(StrUtil.trim(reqVO.getReasonText()))
-                .requestedBy(requestSignatureId == null ? null : SecurityFrameworkUtils.getLoginUserId())
-                .requestedAt(requestSignatureId == null ? null : now())
-                .requestSignatureId(requestSignatureId)
+                .requestedBy(SecurityFrameworkUtils.getLoginUserId())
+                .requestedAt(CHANGE_STATUS_SUBMITTED.equals(changeStatus) ? now() : null)
                 .previousStatus(String.valueOf(execution.getStatus()))
                 .newStatus(String.valueOf(newStatus))
                 .previousHeadHash(execution.getFieldAuditHeadHash())

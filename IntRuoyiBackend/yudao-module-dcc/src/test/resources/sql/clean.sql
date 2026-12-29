@@ -1,4 +1,5 @@
 DELETE FROM dcc_workflow_obsolete_archive;
+DELETE FROM mdm_enterprise;
 DELETE FROM dcc_workflow_lifecycle_event;
 DELETE FROM `dcc_controlled_file_name_claim`;
 DELETE FROM `dcc_registration_certificate_access_audit`;
@@ -97,6 +98,8 @@ DELETE FROM dcc_folder_template;
 DELETE FROM dcc_project_product_relation;
 DELETE FROM dcc_project_product_identity_claim;
 DELETE FROM dcc_project_product_create_request;
+DELETE FROM dcc_registration_folder_code;
+DELETE FROM dcc_registration_folder;
 DELETE FROM dcc_product_catalog;
 DELETE FROM dcc_product_catalog_node;
 INSERT INTO dcc_product_catalog_node(tenant_id,parent_id,depth,name,source_key,sort_order)

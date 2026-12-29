@@ -32,6 +32,7 @@ public class ReleaseWorkflowOrchestrator {
     private final ReleaseWorkflowAuthorizationService authorizationService;
     private final ReleaseWorkflowProductionPreviewService productionPreviewService;
     private final ReleaseWorkflowTestEvidenceStore testEvidenceStore;
+    private final SpugTestReleaseStore spugTestReleaseStore;
     private final Map<String, ReleaseWorkflowService.OptionalLease> activeLeases = new ConcurrentHashMap<>();
     private final Map<String, String> prodIdempotencyOperations = new ConcurrentHashMap<>();
 
@@ -42,7 +43,8 @@ public class ReleaseWorkflowOrchestrator {
                                        RuntimeControlService runtimeControlService,
                                        ReleaseWorkflowAuthorizationService authorizationService,
                                        ReleaseWorkflowProductionPreviewService productionPreviewService,
-                                       ReleaseWorkflowTestEvidenceStore testEvidenceStore) {
+                                       ReleaseWorkflowTestEvidenceStore testEvidenceStore,
+                                       SpugTestReleaseStore spugTestReleaseStore) {
         this.properties = properties;
         this.workflowService = workflowService;
         this.operationStore = operationStore;
@@ -50,6 +52,18 @@ public class ReleaseWorkflowOrchestrator {
         this.authorizationService = authorizationService;
         this.productionPreviewService = productionPreviewService;
         this.testEvidenceStore = testEvidenceStore;
+        this.spugTestReleaseStore = spugTestReleaseStore;
+    }
+
+    public ReleaseWorkflowOrchestrator(RuntimeControlProperties properties,
+                                       ReleaseWorkflowService workflowService,
+                                       RuntimeControlOperationStore operationStore,
+                                       RuntimeControlService runtimeControlService,
+                                       ReleaseWorkflowAuthorizationService authorizationService,
+                                       ReleaseWorkflowProductionPreviewService productionPreviewService,
+                                       ReleaseWorkflowTestEvidenceStore testEvidenceStore) {
+        this(properties, workflowService, operationStore, runtimeControlService, authorizationService,
+                productionPreviewService, testEvidenceStore, new SpugTestReleaseStore(properties));
     }
 
     public ReleaseWorkflowOrchestrator(RuntimeControlProperties properties,
@@ -65,6 +79,7 @@ public class ReleaseWorkflowOrchestrator {
 
     public synchronized ReleaseWorkflowRecord startBuild(String requestedBy, String reason,
                                                          String sourceSelectionId) {
+        spugTestReleaseStore.assertNoActive();
         properties.getReleaseWorkflow().validate();
         if (!properties.getReleaseWorkflow().getApprovedSourceSelectionId().equals(sourceSelectionId)) {
             throw new IllegalArgumentException("RELEASE_WORKFLOW_SOURCE_SELECTION_NOT_APPROVED");
@@ -77,6 +92,13 @@ public class ReleaseWorkflowOrchestrator {
                 workflow.workflowId());
         if (!lease.acquired()) {
             lease.close();
+            ReleaseWorkflowRecord unstarted = workflowService.require(workflow.workflowId());
+            if (unstarted.state() == ReleaseWorkflowRecord.State.SOURCE_FREEZING
+                    && unstarted.operationId() == null) {
+                workflow = workflowService.verifyAdvance(unstarted.workflowId(), unstarted.stateVersion(),
+                        ReleaseWorkflowRecord.State.FAILED, "BUILD_LEASE_CONFLICT", false, true,
+                        List.of("workflow/build-lease-conflict-no-dispatch.json"));
+            }
             throw new WorkflowLeaseConflictException("build");
         }
         activeLeases.put(leaseKey(workflow.workflowId(), "build"), lease);
@@ -120,6 +142,7 @@ public class ReleaseWorkflowOrchestrator {
 
     public synchronized ReleaseWorkflowRecord startTestPublish(String workflowId, String requestedBy,
                                                                String reason) {
+        spugTestReleaseStore.assertNoActive();
         ReleaseWorkflowRecord workflow = reconcile(workflowId);
         if (workflow.state() != ReleaseWorkflowRecord.State.READY) {
             throw new IllegalStateException("RELEASE_WORKFLOW_NOT_READY");

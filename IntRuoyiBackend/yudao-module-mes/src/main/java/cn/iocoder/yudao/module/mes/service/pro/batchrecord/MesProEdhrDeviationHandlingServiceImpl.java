@@ -4,6 +4,8 @@ import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostic
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrDeviationCorrectiveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrDeviationCorrectiveVerifyReqVO;
@@ -29,6 +31,7 @@ import jakarta.annotation.Resource;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -39,6 +42,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_DUPLICATE_IDEMPOTENCY_KEY;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_DEVIATION_HANDLING_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_DEVIATION_HANDLING_CLOSE_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS;
@@ -511,7 +515,26 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
             throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, MesDeviationTaskDescription.title("DEVIATION_SIGN", node, false));
         }
         var signatures = effectiveSignatures(deviation, handling, requiredNodes(deviation));
-        if (signatures.containsKey(node)) return signatures.get(node);
+        if (signatures.containsKey(node)) {
+            Long signatureId = signatures.get(node);
+            ElectronicSignatureRecordDO recorded = signatureRecordMapper.selectById(signatureId);
+            String intent = "偏差 " + deviation.getDeviationCode() + " 处理节点 " + node;
+            String requestedReason = cn.hutool.core.util.StrUtil.blankToDefault(
+                    cn.hutool.core.util.StrUtil.trim(comment), intent);
+            if (recorded == null || !Objects.equals(recorded.getActorId(), actorUserId)) {
+                throw exception(ESIGN_DUPLICATE_IDEMPOTENCY_KEY);
+            }
+            LocalDateTime originalTime = recorded.getBusinessOccurredAt();
+            String original = originalTime == null ? null
+                    : originalTime.format(DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss"));
+            if (!Objects.equals(recorded.getReason(), requestedReason) || !SignatureBusinessTime.matchesRequest(original)) {
+                String completed = original == null ? "未填写" : "为 " + original.replace('T', ' ') + "（北京时间）";
+                throw new ServiceException(ESIGN_DUPLICATE_IDEMPOTENCY_KEY.getCode(),
+                        "此节点已签署，原记录的实际完成时间" + completed
+                                + "。本次时间或意见有变化，原签名未修改。请关闭弹框，刷新后查看签名记录。");
+            }
+            return signatureId;
+        }
         var task = reviewTaskService.require(deviationId, handling, node, actorUserId);
         var signer = signatureService.authenticateDeviation(actorUserId, password,
                 "DEVIATION_HANDLING|" + handling.getId() + "|" + node + "|" + handling.getContentHash());
@@ -828,35 +851,11 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
                     && Objects.equals(actor, reviewerAssignments(handling).get(NODE_VERIFIER))
                     && !Objects.equals(actor, handling.getCorrectiveOwnerId())
                     && securityFrameworkService.hasPermission("mes:pro-edhr-deviation:verify"));
-        if (signatureQueryService != null) {
-            response.setSignatureEvidence(nodes.stream().map(node -> signatureEvidence(deviation, handling, node))
-                    .filter(Objects::nonNull).toList());
-            response.setSignatureHistory(signatureHistory(deviation, handling, nodes, response.getRevisionHistory()));
-        }
+        var history = signatureHistory(deviation, handling, nodes, response.getRevisionHistory());
+        response.setSignatureHistory(history);
+        response.setSignatureEvidence(history.stream()
+                .filter(item -> "CURRENT_VALID".equals(item.getValidityStatus())).toList());
         return response;
-    }
-
-    private MesProEdhrDeviationHandlingRespVO.SignatureEvidence signatureEvidence(
-            MesProEdhrDeviationDO deviation, MesProEdhrDeviationHandlingDO handling, String node) {
-        String subjectId = handlingSubjectId(deviation, handling, node);
-        List<ElectronicSignatureEvidenceDTO> records = signatureQueryService.listBySubject(
-                MesBatchRecordSignatureSubjectAdapter.MODULE_CODE,
-                MesBatchRecordSignatureSubjectAdapter.SUBJECT_TYPE, subjectId);
-        return records.stream()
-                .filter(record -> Objects.equals(record.subjectVersion(),
-                        MesBatchRecordSignatureSubjectAdapter.subjectVersion(subjectId)))
-                .findFirst()
-                .map(record -> new MesProEdhrDeviationHandlingRespVO.SignatureEvidence()
-                        .setId(record.id()).setNode(node).setActorId(record.actorId())
-                        .setActorDisplayName(record.actorDisplayName())
-                        .setMeaningLabel(record.meaningLabel()).setSignedAt(record.signedAt())
-                        .setTimeZone(record.timeZone())
-                        .setTimeEvidenceId(record.timeEvidenceId())
-                        .setVerificationStatus(record.verificationStatus()).setContentHash(record.contentHash())
-                        .setEvidenceHash(record.evidenceHash())
-                        .setPolicyVersion(record.policyVersion()).setSubjectVersion(record.subjectVersion())
-                        .setValidityStatus("CURRENT_VALID"))
-                .orElse(null);
     }
 
     private MesProEdhrDeviationHandlingRespVO.SignatureEvidence signatureEvidence(
@@ -873,8 +872,8 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
                 .map(record -> new MesProEdhrDeviationHandlingRespVO.SignatureEvidence()
                         .setId(record.id()).setNode(node).setActorId(record.actorId())
                         .setActorDisplayName(record.actorDisplayName())
-                        .setMeaningLabel(record.meaningLabel()).setSignedAt(record.signedAt())
-                        .setTimeZone(record.timeZone())
+                        .setMeaningLabel(record.meaningLabel()).setReason(record.reason()).setSignedAt(record.signedAt())
+                        .setBusinessOccurredAt(record.businessOccurredAt()).setTimeZone(record.timeZone())
                         .setTimeEvidenceId(record.timeEvidenceId())
                         .setVerificationStatus(record.verificationStatus()).setContentHash(record.contentHash())
                         .setEvidenceHash(record.evidenceHash())
@@ -950,11 +949,6 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
                     .setAfterContentHash(metadata.getString("afterContentHash")));
         }
         return result;
-    }
-
-    private String handlingSubjectId(MesProEdhrDeviationDO deviation,
-                                     MesProEdhrDeviationHandlingDO handling, String node) {
-        return handlingSubjectId(deviation, handling, node, handling.getContentVersion(), handling.getContentHash());
     }
 
     private String handlingSubjectId(MesProEdhrDeviationDO deviation,

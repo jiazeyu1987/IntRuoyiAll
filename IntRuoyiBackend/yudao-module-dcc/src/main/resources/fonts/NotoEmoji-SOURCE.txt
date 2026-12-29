@@ -1,0 +1,11 @@
+Noto Emoji Regular, weight 400, unmodified static TrueType distribution.
+Copyright 2013-2026 Google LLC.
+License: SIL Open Font License 1.1. See NotoEmoji-OFL.txt.
+Font obtained through the official Google Fonts CSS endpoint:
+https://fonts.googleapis.com/css2?family=Noto+Emoji:wght@400
+Exact font binary URL:
+https://fonts.gstatic.com/s/notoemoji/v65/bMrnmSyK7YY-MEu6aWjPDs-ar6uWaGWuob-r0jwv.ttf
+License source (Google Fonts repository, served by jsDelivr):
+https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoemoji/OFL.txt
+This font supplies symbols and emoji alongside LXGWWenKai in evidence PDFs.
+Both fonts are embedded. Input Unicode characters are retained in PDF text.

@@ -24,24 +24,46 @@
         <div class="w-full"><slot name="relation-arrangements" :disabled="busy || assigned"></slot></div>
       </el-form-item>
       <el-form-item label="指派意见（选填）">
-        <el-input v-model="reason" type="textarea" :rows="2" name="dcc-signoff-assignment-opinion" autocomplete="off" :readonly="!reasonFocused" @focus="reasonFocused = true" aria-label="指派意见" placeholder="请输入指派意见" :disabled="busy || assigned" />
+        <el-input
+          v-model="reason"
+          type="textarea"
+          :rows="2"
+          :maxlength="1000"
+          show-word-limit
+          name="dcc-signoff-assignment-opinion"
+          autocomplete="off"
+          :readonly="!reasonFocused"
+          aria-label="指派意见"
+          placeholder="请输入指派意见"
+          :disabled="busy || assigned"
+          @focus="reasonFocused = true"
+        />
       </el-form-item>
-      <el-form-item label="电子签名" required :error="fieldErrors.password" data-assignment-field="password">
-        <div class="signature-area">
-          <SignatureCredentialInput :signature="signatureFields" :key="taskId" v-model="password" name="dcc-signoff-signature-password" allow-pin-visibility assignment-presentation :disabled="busy || assigned" />
-          <div class="signature-flow-note">
-            <p>下一节点：实际会签人会签。指派本人时同样进入该环节。</p>
-            <p>每位被指派人员分别完成会签，全部通过后进入后续审批。</p>
-            <p>本次关联文件的增减及整改安排随指派签名提交。</p>
-          </div>
-        </div>
-      </el-form-item>
+      <div class="signature-flow-note">
+        <p>下一节点：实际会签人会签。指派本人时同样进入该环节。</p>
+        <p>每位被指派人员分别完成会签，全部通过后进入后续审批。</p>
+        <p>本次关联文件的增减及整改安排随指派签名提交。</p>
+      </div>
+      <ElectronicSignatureDialog
+        v-model="signatureOpen"
+        v-model:credential="password"
+        title="确认会签指派"
+        :signature="signatureFields"
+        :confirm-action="submit"
+        :loading="busy"
+        :blocked="assigned || blocked"
+        :field-error="error"
+        :context-key="taskId"
+        :input-attrs="{ name: 'dcc-signoff-signature-password', allowPinVisibility: true, assignmentPresentation: true }"
+      >
+        <p>指派给 {{ selectedLabels }}</p>
+      </ElectronicSignatureDialog>
     </el-form>
     <p v-if="error" data-assignment-field="context" role="alert" tabindex="-1">{{ error }}</p>
     <Teleport to="body">
       <div class="signoff-assignment-actions" aria-label="当前任务操作" :aria-busy="busy">
         <span class="assignment-summary" aria-live="polite">指派给：<strong>{{ selectedLabels || '未选择' }}</strong> · 已选 {{ selected.length }} 人 · 补充文件 {{ supplementalCount }} 份 · 需整改 {{ arrangementCount }} 项</span>
-        <el-button type="primary" :loading="busy" :disabled="assigned || blocked" @click="submit">{{ busy ? '处理中' : '确认指派并签名' }}</el-button>
+        <el-button type="primary" :loading="busy" :disabled="assigned || blocked" @click="signatureOpen = true">{{ busy ? '处理中' : '确认指派并签名' }}</el-button>
         <slot name="actions" :disabled="busy || assigned || blocked"></slot>
       </div>
     </Teleport>
@@ -49,10 +71,11 @@
   </section>
 </template>
 <script setup lang="ts">
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { isWorkflowId, submitSignoffAssignment, type SignoffAssignment, type WorkflowId, type ArrangementCommand } from './workflow-actions'
+const signatureOpen = ref(false)
 const signatureFields = createSignature()
 const props = withDefaults(defineProps<{
   fileId: WorkflowId
@@ -92,7 +115,7 @@ const includeSelf = () => {
 const password = ref('')
 const reason = ref('')
 // 签名输入仅在本人聚焦后开放，阻止浏览器把登录账密回填到指派表单。
-const reasonFocused = ref(false), passwordFocused = ref(false)
+const reasonFocused = ref(false)
 const error = ref('')
 const busy = ref(false)
 const formElement = ref<HTMLElement>()
@@ -114,12 +137,12 @@ defineExpose({ scrollToForm: () => locate() })
 let requestSequence = 0
 let mounted = true
 watch(() => [String(props.fileId), props.processInstanceId, props.taskId], () => {
+  signatureOpen.value = false
   requestSequence++
   selected.value = []
   password.value = ''
   reason.value = ''
   reasonFocused.value = false
-  passwordFocused.value = false
   error.value = ''
   fieldErrors.value = {}
   busy.value = false
@@ -154,7 +177,7 @@ const submit = async () => {
     if (result.error) showError(result.error,
       /密码|口令|PIN|凭据/i.test(result.error) ? 'password' : /会签人|候选/.test(result.error) ? 'selected'
         : /整改|关联/.test(result.error) ? 'arrangements' : 'context')
-    if (result.success) { password.value = ''; emit('saved', context) }
+    if (result.success) { signatureOpen.value = false; password.value = ''; emit('saved', context) }
   } finally { if (mounted && sequence === requestSequence) busy.value = false }
 }
 </script>

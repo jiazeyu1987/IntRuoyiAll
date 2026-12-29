@@ -497,6 +497,25 @@ assert.deepEqual(
   'Frontend projection must keep common packaging regulations after product QA and display them as 7. 小包装 / 8. 中大包装.'
 )
 
+const meilian = processForOrder(9103, 12, '美联初包装过程检验规程', 'COMMON_PACKAGING')
+const reversed = projectFrontlinePqcProcesses([
+  processForOrder(9102, 11, ' 中大包装 ', 'COMMON_PACKAGING'),
+  meilian,
+  processForOrder(9001, 10, '美联初包装过程检验规程', 'PRODUCT_QA'),
+  processForOrder(9104, 13, '美联初包装过程检验规程复查', 'COMMON_PACKAGING')
+])
+assert.deepEqual(
+  reversed.map(({ qaProcessId, qaProcessSort, qaProcessName }) => [qaProcessId, qaProcessSort, qaProcessName]),
+  [
+    [9001, 10, '美联初包装过程检验规程'],
+    [9103, 11, '小包装'],
+    [9102, 12, '中大包装'],
+    [9104, 13, '美联初包装过程检验规程复查']
+  ]
+)
+assert.equal(meilian.qaProcessName, '美联初包装过程检验规程')
+assert.equal(meilian.qaProcessSort, 12)
+
 const verifyRealConsumerIdentityAndStaleIsolation = async () => {
   const pendingLoads = new Map()
   const employeeContext = loadTypeScriptModule(

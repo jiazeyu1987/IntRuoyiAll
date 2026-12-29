@@ -240,6 +240,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private final MesProWorkOrderService workOrderService;
     private final MesProWorkOrderMapper workOrderMapper;
     private final MesMdItemMapper itemMapper;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper balanceUnits;
     private final MesProcessPoolTeamMaintenanceAuditMapper auditMapper;
     private final MesProScheduleOrderMapper scheduleOrderMapper;
     private final MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
@@ -2014,7 +2016,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         return labels.isEmpty() ? "" : "；变化：" + labels.stream().sorted().collect(Collectors.joining("、"));
     }
 
-    /** 仅将已发布的“全部完成”改为“任一完成”，不重建订单、不替换已签署报工。 */
+    /** 按已发布的选料规则重算产出，不重建订单、不替换已签署报工。 */
     @Override
     @Transactional(rollbackFor = Exception.class)
     @MesWorkflowOperation("ACTIVE_ORDER_OUTPUT_RULES")
@@ -2041,10 +2043,12 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 : processPoolEventMapper.selectProductionSubmitsByIdsForUpdate(eventIds);
         String before = outputRuleAuditSnapshot(order, snapshots);
         List<MesProcessPoolActiveOrderProcessSnapshotDO> changes = new ArrayList<>();
+        boolean alreadyFrozen = false;
         for (var process : processes) {
             JSONObject rule = requireRouteMaterialConfig(published, order, process);
             String mode = MesOutputCompletionRule.mode(rule);
-            if (MesOutputCompletionRule.ALL.equals(mode)) continue;
+            boolean groupedOutput = rule.get(MesRouteMaterialGroups.OUTPUT) != null;
+            if (MesOutputCompletionRule.ALL.equals(mode) && !groupedOutput) continue;
             // 版本发布可能重新生成节点 ID，只允许按唯一工序主档匹配。
             var matches = snapshots.stream().filter(p -> process.getProcessId().equals(p.getProcessId())).toList();
             if (matches.size() != 1 || processes.stream().filter(p -> process.getProcessId().equals(p.getProcessId())).count() != 1) {
@@ -2063,7 +2067,16 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 throw invalidParamException("{}：原工序快照与订单不一致", process.getProcessName());
             }
             String previousMode = config.getString(MesOutputCompletionRule.MODE);
-            if (mode.equals(previousMode)) continue;
+            if (!groupedOutput && mode.equals(previousMode)) {
+                alreadyFrozen = true;
+                continue;
+            }
+            MesRouteMaterialGroups.validateSnapshot(config, frozen);
+            if (groupedOutput && config.get(MesRouteMaterialGroups.OUTPUT) != null) {
+                requireSameFrozenOutputGroups(config, rule, frozen.getProcessNameSnapshot());
+                alreadyFrozen = true;
+                continue;
+            }
             if (previousMode != null && !MesOutputCompletionRule.ALL.equals(previousMode)) {
                 throw invalidParamException("{}：已按其他选料规则冻结，请通过更新工艺核对变更", process.getProcessName());
             }
@@ -2071,7 +2084,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 throw invalidParamException("{}已按组冻结产出，不可套用任一完成规则", process.getProcessName());
             }
             requireUnchangedOutputMaterials(order, process, config, rule);
-            if (MesOutputCompletionRule.REPORT_ANY.equals(mode)) {
+            if (groupedOutput) {
+                freezeRecalculatedOrderListOutputs(order, frozen, config, rule, published.getId());
+            } else if (MesOutputCompletionRule.REPORT_ANY.equals(mode)) {
                 config.put(MesOutputCompletionRule.MODE, mode);
                 config.put("outputRuleSourceVersionId", published.getId());
             } else {
@@ -2084,7 +2099,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(order, frozen, events, allocations);
             changes.add(frozen);
         }
-        if (changes.isEmpty()) throw invalidParamException("没有可更新的工序，请先发布本路线的任一完成规则");
+        if (changes.isEmpty()) {
+            if (alreadyFrozen) return 0;
+            throw invalidParamException("没有可更新的工序，请先发布本路线的选料规则");
+        }
         var reviewIds = allocations.stream().map(MesProcessPoolReportAllocationDO::getReviewId)
                 .filter(Objects::nonNull).distinct().toList();
         var approved = MesOutputMaterialProgressCalculator.approvedAllocations(allocations,
@@ -2104,6 +2122,58 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 "cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderServiceImpl#recalculateOutputRules",
                 leaderUserId, order, expectedVersion, before, outputRuleAuditSnapshot(order, snapshots), "OUTPUT_RULES");
         return changes.size();
+    }
+
+    private void requireSameFrozenOutputGroups(JSONObject config, JSONObject rule, String processName) {
+        MesRouteMaterialGroups.validateRoute(rule);
+        if (!Objects.equals(config.get(MesRouteMaterialGroups.OUTPUT), rule.get(MesRouteMaterialGroups.OUTPUT))) {
+            throw invalidParamException("{}：产出分组已经冻结且规则不同，请通过更新工艺核对变更", processName);
+        }
+        var publishedFactors = MesRouteOutputFactors.requireForFreeze(rule, processName);
+        var frozenFactors = config.getJSONObject("outputMaterialQuantityFactors");
+        var selected = config.getJSONArray("outputMaterialIds").toJavaList(Long.class);
+        if (frozenFactors == null || frozenFactors.size() != selected.size()
+                || selected.stream().map(String::valueOf).anyMatch(id -> frozenFactors.getBigDecimal(id) == null
+                || publishedFactors.getBigDecimal(id) == null
+                || frozenFactors.getBigDecimal(id).compareTo(publishedFactors.getBigDecimal(id)) != 0)) {
+            throw invalidParamException("{}：已冻结产出的换算系数已变化，请通过更新工艺核对变更", processName);
+        }
+    }
+
+    private void freezeRecalculatedOrderListOutputs(MesProcessPoolActiveOrderDO order,
+            MesProcessPoolActiveOrderProcessSnapshotDO frozen, JSONObject config, JSONObject rule, Long sourceVersionId) {
+        MesRouteMaterialGroups.validateRoute(rule);
+        var groups = MesRouteMaterialGroups.read(rule, MesRouteMaterialGroups.OUTPUT);
+        if (groups.stream().noneMatch(group -> "ORDER_LIST".equals(group.getMode()))
+                || groups.stream().anyMatch(group -> !Set.of("ALL", "ORDER_LIST").contains(group.getMode()))) {
+            throw invalidParamException("{}：重算仅支持按用料清单选用的产出分组，其他规则请通过更新工艺核对变更",
+                    frozen.getProcessNameSnapshot());
+        }
+        // 只冻结输出方向，原输入分组、设备、参数等配置均保留。
+        JSONObject outputRule = new JSONObject(true);
+        outputRule.put("inputMaterialIds", config.get("inputMaterialIds"));
+        outputRule.put("outputMaterialIds", config.get("outputMaterialIds"));
+        outputRule.put(MesRouteMaterialGroups.OUTPUT, rule.get(MesRouteMaterialGroups.OUTPUT));
+        JSONObject outputSnapshot = new JSONObject(true);
+        outputSnapshot.put("routeProcessId", config.get("routeProcessId"));
+        outputSnapshot.put("processId", config.get("processId"));
+        outputSnapshot.put("inputMaterialIds", config.get("inputMaterialIds"));
+        outputSnapshot.put("outputMaterialIds", config.get("outputMaterialIds"));
+        outputSnapshot.put("outputMaterialQuantityFactors", config.get("outputMaterialQuantityFactors"));
+        // 分组仍归属原冻结工艺版本，另记本次采用规则的发布版本。
+        MesRouteMaterialGroups.freeze(outputRule, outputSnapshot, frozen.getRouteVersionId(), order.getWorkOrderId(),
+                frozen.getProcessNameSnapshot(), new LinkedHashMap<>(), null, itemMapper::selectListByIds,
+                () -> simulationMaterialListMapper.selectListByWorkOrderId(order.getWorkOrderId()));
+        JSONObject decisions = config.getJSONObject("materialGroupSelections");
+        if (decisions == null) decisions = new JSONObject(true);
+        decisions.putAll(outputSnapshot.getJSONObject("materialGroupSelections"));
+        config.put("materialGroupSelections", decisions);
+        for (String key : List.of(MesRouteMaterialGroups.OUTPUT, MesRouteMaterialGroups.OUTPUT_CODES,
+                "materialGroupVersionId", "materialGroupWorkOrderId", "outputMaterialIds", "outputMaterialQuantityFactors")) {
+            config.put(key, outputSnapshot.get(key));
+        }
+        config.put("outputRuleSourceVersionId", sourceVersionId);
+        config.put("outputRuleRecalculated", true);
     }
 
     private String outputRuleAuditSnapshot(MesProcessPoolActiveOrderDO order,
@@ -5435,6 +5505,32 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             MesRouteMaterialGroups.freeze(routeMaterials, snapshot, routeVersion.getId(), activeOrder.getWorkOrderId(),
                     process.getProcessName(), pending, productSpecification, itemMapper::selectListByIds,
                     () -> simulationMaterialListMapper.selectListByWorkOrderId(activeOrder.getWorkOrderId()));
+        }
+        var inputIds = snapshot.getJSONArray("inputMaterialIds").toJavaList(Long.class);
+        snapshot.put("inputBalanceClasses", cn.iocoder.yudao.module.mes.service.pro.route.InputBalanceClasses
+                .read(routeMaterials, inputIds));
+        if (!inputIds.isEmpty()) {
+            Map<String, String> units = new LinkedHashMap<>();
+            for (var item : itemMapper.selectListByIds(inputIds)) {
+                var unit = item.getUnitMeasureId() == null ? null : balanceUnits.selectById(item.getUnitMeasureId());
+                if (unit != null && unit.getName() != null) units.put(item.getId().toString(), unit.getName());
+            }
+            snapshot.put("inputUnits", units);
+            var work = workOrderMapper.selectById(activeOrder.getWorkOrderId());
+            Map<String, BigDecimal> perProduct = new LinkedHashMap<>();
+            if (work != null && work.getQuantity() != null && work.getQuantity().signum() > 0) {
+                var rows = workOrderBomMapper.selectListByWorkOrderId(work.getId());
+                for (Long id : inputIds) {
+                    var matches = rows.stream().filter(row -> id.equals(row.getItemId())).toList();
+                    if (matches.size() != 1) continue;
+                    var quantity = matches.get(0).getQuantity();
+                    if (quantity != null && quantity.signum() > 0) {
+                        perProduct.put(id.toString(), quantity.divide(work.getQuantity(), 12,
+                                java.math.RoundingMode.HALF_UP).stripTrailingZeros());
+                    }
+                }
+            }
+            snapshot.put("inputBomQuantities", perProduct);
         }
         String outputMode = MesOutputCompletionRule.mode(routeMaterials);
         if (MesOutputCompletionRule.ANY.equals(outputMode)) {

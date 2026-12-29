@@ -85,7 +85,7 @@ class DccRelationObsoleteReworkSourceTest extends DccRelationStageSnapshotServic
         var task=new ValidatedTaskIdentity(1L,bpm,"ot-"+formId,"form-"+formId+":5","MATRIX_REVIEW","node-"+formId,5L,"ASSIGN","OBSOLETE",number,formId);
         var prepared=tx.execute(s->service.prepare(7L,100L,task,List.of(),List.of(),"command-"+formId,null,"正式作废指派"));
         tx.executeWithoutResult(s->{
-            jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(?,100,?,?,7,?,'VALID',?,'ASSIGN',?,0)",signatureId,task.taskId(),bpm,signedAt,"evidence-"+signatureId,"正式作废指派；"+prepared.signedReasonMarker());
+            jdbc.update("INSERT INTO dcc_controlled_file_signature VALUES(?,100,?,?,7,?,'VALID',?,'ASSIGN',?,0)",signatureId,task.taskId(),bpm,signedAt,"evidence-"+signatureId,prepared.payloadHash());
             service.freeze(prepared,new SignatureIdentity(signatureId,signedAt,"evidence-"+signatureId));
         });
     }

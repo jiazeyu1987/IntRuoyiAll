@@ -11,6 +11,12 @@ import java.util.List;
 /** Existing behavior fixtures explicitly model opening a fresh production record before submitting. */
 public final class MesProductionDisplayedContextFixture {
     public static void attach(MesReportAllocationCommandService service) {
+        var transactions = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        lenient().when(transactions.getTransaction(any()))
+                .thenAnswer(call -> new org.springframework.transaction.support.SimpleTransactionStatus());
+        ReflectionTestUtils.setField(service, "transactionManager", transactions);
+        ReflectionTestUtils.setField(service, "workflowSignatureLockService",
+                mock(cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService.class));
         var revisions = mock(MesProProcessPoolEventRevisionMapper.class);
         lenient().when(revisions.selectListByEventIdForUpdate(anyLong())).thenReturn(List.of());
         ReflectionTestUtils.setField(service, "revisionMapper", revisions);
@@ -23,6 +29,12 @@ public final class MesProductionDisplayedContextFixture {
         var event = events.selectByIdForUpdate(id);
         if (event == null) return null;
         var state = states.selectByEventIdForUpdate(id);
+        var allocations = (MesProcessPoolReportAllocationMapper) ReflectionTestUtils.getField(service, "allocationMapper");
+        var current = allocations.selectListByEventIdForUpdate(id);
+        // Model the same displayed facts through the new nonlocking discovery reads.
+        lenient().when(events.selectById(id)).thenReturn(event);
+        lenient().when(states.selectByEventId(id)).thenReturn(state);
+        lenient().when(allocations.selectListByEventId(id)).thenReturn(current);
         var review = reviews.selectLatestByEventIdForUpdate(id);
         if (review != null && review.getReviewRound() == null) review.setReviewRound(0);
         var changes = revisions.selectListByEventIdForUpdate(id);

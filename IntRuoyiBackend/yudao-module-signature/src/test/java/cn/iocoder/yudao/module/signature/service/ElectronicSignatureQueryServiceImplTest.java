@@ -90,7 +90,7 @@ class ElectronicSignatureQueryServiceImplTest {
         account.setTenantId(1L);
         when(directory.selectGxpAuditActor(1L, 7L)).thenReturn(account);
         ReflectionTestUtils.setField(auditWriter, "adminUserMapper", directory);
-        writer = new ElectronicSignatureServiceImpl();
+        writer = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         var images = mock(cn.iocoder.yudao.module.signature.api.SignatureImageProvider.class);
         when(images.capture(anyLong())).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree("{\"state\":\"CAPTURED\",\"snapshot\":{\"imageId\":\"1\",\"versionNo\":\"1\",\"fileId\":\"3\",\"fileUrl\":\"signed.png\",\"contentType\":\"image/png\",\"fileSize\":\"120\",\"imageStatus\":\"ACTIVE\",\"verifiedStatus\":\"VALID\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"));
         when(users.getUser(anyLong())).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(7L).setNickname("签署时姓名"));
@@ -166,6 +166,7 @@ class ElectronicSignatureQueryServiceImplTest {
     @ValueSource(strings = {"timeColumn", "crossMicrosecond", "subMicrosecond", "secondsPrefix"})
     void microsecondApprovalRejectsChangedTimeAndUnsupportedPrecision(String mutation) {
         signEmptyDccApproval("");
+        ElectronicSignatureVerifiedFactServiceTest.asV1(record, audit);
         var at = java.time.LocalDateTime.of(2026, 10, 27, 10, 0, 0, 123456000);
         record.setSignedAt(at);
         record.setTimeEvidenceId("SERVER_MICROS_CLOCK:" + at);
@@ -199,6 +200,7 @@ class ElectronicSignatureQueryServiceImplTest {
     @ValueSource(strings = {"reason", "reasonSource", "rejection", "otherAction"})
     void emptyApprovalStillRejectsAlteredReasonSourceAndNonApprovalHistory(String mutation) {
         signEmptyDccApproval("");
+        ElectronicSignatureVerifiedFactServiceTest.asV1(record, audit);
         switch (mutation) {
             case "reason" -> { record.setReason("改写意见"); rehashSignature(); }
             case "reasonSource" -> { audit.setReasonSource("USER"); rehashAudit(); }
@@ -236,20 +238,20 @@ class ElectronicSignatureQueryServiceImplTest {
         verifyNoInteractions(users);
     }
     @ParameterizedTest @ValueSource(strings={"ordinary", "SYSTEM_USER", "MES_EMPLOYEE_PROFILE"})
-    void generatedV1FactsPassActualDigestTimeAndCreationAudit(String domain) {
+    void generatedV2FactsPassActualDigestTimeAndCreationAudit(String domain) {
         sign(domain);
         var result = query.verifyEvidence(10L);
         assertEquals("VALID", result.verificationStatus()); assertEquals("CONSISTENT", result.digestStatus());
         assertEquals("CONSISTENT", result.timeConsistencyStatus()); assertEquals("CONSISTENT", result.auditBindingStatus());
         assertEquals("NOT_BOUND", result.timeTrustStatus());
-        assertEquals("LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", result.verificationScope()); assertEquals("V1", result.evidenceFormatVersion());
+        assertEquals("LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", result.verificationScope()); assertEquals("V2", result.evidenceFormatVersion());
         var evidence = query.getById(10L);
         assertEquals("签署时姓名", evidence.actorDisplayName());
         assertEquals("SNAPSHOT", evidence.identitySnapshotStatus());
         assertEquals("ordinary".equals(domain) ? "SYSTEM_USER" : domain, evidence.identityDomain());
         var serialized = JsonUtils.parseTree(JsonUtils.toJsonString(evidence));
         assertEquals(evidence.identitySnapshotStatus(), serialized.get("identitySnapshotStatus").asText());
-        assertEquals("V1", serialized.get("evidenceFormatVersion").asText());
+        assertEquals("V2", serialized.get("evidenceFormatVersion").asText());
         verifyNoInteractions(adapter, users);
     }
     @Test void currentAdapterAndDirectoryNeverParticipateInHistoricalVerification() {
@@ -263,15 +265,14 @@ class ElectronicSignatureQueryServiceImplTest {
         record.setCanonicalContentJson(JsonUtils.parseTree(record.getCanonicalContentJson()).toPrettyString());
         assertEquals("VALID", query.verifyEvidence(10L).verificationStatus()); verifyNoInteractions(adapter, users);
     }
-    @Test void businessKeysDoNotDeclareASignatureProtocol() {
+    @Test void writerRejectsReservedProtocolKeys() {
         when(adapter.loadAndAuthorize(any())).thenReturn(new SignatureSubjectSnapshot("TYPE", "10", "v1",
                 "{\"evidenceFormatVersion\":\"business-V2\",\"commandHashVersion\":{\"business\":1}}",
                 null, null, null, "pi", "task", "node", 1));
-        sign("ordinary");
-        assertEquals("VALID", query.verifyEvidence(10L).verificationStatus());
-        assertEquals("V1", query.verifyEvidence(10L).evidenceFormatVersion());
-        assertEquals("V1", query.getById(10L).evidenceFormatVersion());
-        verifyNoInteractions(adapter, users);
+        var failure = assertThrows(IllegalArgumentException.class, () -> sign("ordinary"));
+        assertTrue(failure.getMessage().startsWith("SIGNATURE_RESERVED_CONTENT_KEY:"));
+        verify(records, never()).insert(any(ElectronicSignatureRecordDO.class));
+        verify(audits, never()).insert(any(GxpAuditEventDO.class));
     }
     @ParameterizedTest @ValueSource(strings={"timeColumn", "crossSecond", "invalidTime", "missingTime", "missingSignedAt", "algorithm", "businessFieldTamper", "json", "jsonAndHashes", "missingBody", "unknownKeyVersion", "identityActor", "missingAudit", "duplicateAudit", "auditSource"})
     void refusesIncompleteOrContradictoryHistory(String mutation) {
@@ -283,7 +284,7 @@ class ElectronicSignatureQueryServiceImplTest {
             case "missingTime" -> record.setTimeEvidenceId(null);
             case "missingSignedAt" -> record.setSignedAt(null);
             case "algorithm" -> record.setAlgorithm("MD5");
-            case "businessFieldTamper" -> record.setCanonicalContentJson(record.getCanonicalContentJson().replaceFirst("\\{", "{\"evidenceFormatVersion\":\"V2\","));
+            case "businessFieldTamper" -> record.setCanonicalContentJson(record.getCanonicalContentJson().replace("中文事实", "改写事实"));
             case "json" -> record.setCanonicalContentJson("{");
             case "jsonAndHashes" -> { record.setCanonicalContentJson(record.getCanonicalContentJson().replace("中文事实", "改写事实")); rehashSignature(); }
             case "missingBody" -> record.setCanonicalContentJson(null);
@@ -306,7 +307,10 @@ class ElectronicSignatureQueryServiceImplTest {
     }
     @ParameterizedTest @ValueSource(strings={"SERVER_CLOCK:not-a-time", "UNSUPPORTED:2026-10-06T10:00", ""})
     void missingOrInvalidTimeIsIncompleteWhenDigestAndAuditHaveNoIndependentContradiction(String evidence) {
-        sign("ordinary"); record.setTimeEvidenceId(evidence.isEmpty() ? null : evidence); rehashSignature();
+        sign("ordinary");
+        ElectronicSignatureVerifiedFactServiceTest.asV1(record, audit);
+        record.setTimeEvidenceId(evidence.isEmpty() ? null : evidence);
+        rehashSignature();
         // Synthetic stored fixture isolates time classification without claiming the writer emits bad time.
         Map<String,Object> state = ReflectionTestUtils.invokeMethod(verifiedFacts, "afterState",
                 (Object) ReflectionTestUtils.invokeMethod(verifiedFacts, "freeze", record));
@@ -318,6 +322,12 @@ class ElectronicSignatureQueryServiceImplTest {
         assertTrue(result.reasonCodes().contains(evidence.isEmpty() ? "TIME_EVIDENCE_MISSING" : "TIME_EVIDENCE_INVALID"));
     }
     private void rehashSignature() {
+        if ("V2".equals(record.getEvidenceFormatVersion())) {
+            record.setContentHash(DigestUtil.sha256Hex(ElectronicSignatureJsonCanonicalizer.canonicalize(record.getCanonicalContentJson())));
+            record.setEvidenceHash(ElectronicSignatureV2Protocol.hash(ElectronicSignatureV2Protocol.evidence(
+                    record, JsonUtils.parseTree(record.getCanonicalContentJson()))));
+            return;
+        }
         record.setContentHash(DigestUtil.sha256Hex(ElectronicSignatureJsonCanonicalizer.canonicalize(record.getCanonicalContentJson())));
         String payload = ReflectionTestUtils.invokeMethod(verifiedFacts, "evidencePayload",
                 (Object) ReflectionTestUtils.invokeMethod(verifiedFacts, "freeze", record), record.getContentHash());
@@ -325,6 +335,7 @@ class ElectronicSignatureQueryServiceImplTest {
     }
     @Test void minuteAndSecondRepresentationsCompareValuesWithoutRewritingByteProtocol() {
         sign("ordinary");
+        ElectronicSignatureVerifiedFactServiceTest.asV1(record, audit);
         var at = java.time.LocalDateTime.of(2026, 10, 6, 10, 0, 0);
         record.setSignedAt(at); record.setTimeEvidenceId("SERVER_CLOCK:2026-10-06T10:00"); rehashSignature();
         // Original after-state is updated only in this synthetic fixture; production never repairs historical rows.

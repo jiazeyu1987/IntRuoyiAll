@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.*;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.*;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.flowable.engine.HistoryService;
@@ -67,6 +68,9 @@ public class DccDelayedEffectiveConfirmationService {
                     || saved==null || !Objects.equals(saved.getComment(),reason) || local==null
                     || !Objects.equals(local.get("dccDelayedConfirmationKey"),request.getIdempotencyKey()))
                 throw invalid("延迟生效确认重放载荷或幂等身份冲突");
+            if (!Objects.equals(saved.getBusinessOccurredAt(), SignatureBusinessTime.fromRequest(verified.signedAt()))) {
+                throw invalid("延迟生效确认已签署，实际完成时间与原记录不一致，请刷新查看原签署结果");
+            }
             return result(file,bound,verified);
         }
         requireTask(actor,file,bound,request.getTaskId(),request.getProcessInstanceId(),request.getAttributeRound());

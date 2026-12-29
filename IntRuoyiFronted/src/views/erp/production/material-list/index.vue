@@ -507,7 +507,13 @@ watch(detailDialogVisible, (visible) => {
   detailLoading.value = false
 })
 
+let initialActivation = true
 onActivated(() => {
+  // KeepAlive 首次进入也会触发 activated，首次查询已由 mounted 执行。
+  if (initialActivation) {
+    initialActivation = false
+    return
+  }
   applyRouteQuery()
   getList()
 })

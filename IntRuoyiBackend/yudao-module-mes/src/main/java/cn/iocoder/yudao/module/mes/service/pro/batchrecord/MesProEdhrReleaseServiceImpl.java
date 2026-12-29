@@ -10,12 +10,9 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalIdentity;
-import cn.iocoder.yudao.module.bpm.dal.dataobject.signature.BpmApprovalSignatureRecordDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
-import cn.iocoder.yudao.module.bpm.dal.mysql.signature.BpmApprovalSignatureRecordMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormInstanceStatus;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemRespVO;
@@ -53,6 +50,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -209,8 +207,6 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     @Resource
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
-    private BpmApprovalSignatureRecordMapper approvalSignatureRecordMapper;
-    @Resource
     private MesProEdhrBatchTraceabilityService batchTraceabilityService;
     @Resource
     private AdminUserApi adminUserApi;
@@ -329,7 +325,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             request.setQaReviewerUserId(command.getQaReviewerUserId());
             request.setNonconformanceReason(command.getDecisionReason());
             request.setRemark("上市放行不予批准；原放行事务:" + transaction.getId());
-            var review = nonconformanceReviewService.create(request);
+            var review = nonconformanceReviewService.createFromMarketReleaseRejection(
+                    request, transaction.getId(), command.getSignatureId());
             if (review == null || review.getId() == null || review.getId() <= 0
                     || !Objects.equals(review.getActiveOrderId(), request.getActiveOrderId())
                     || !Objects.equals(review.getBatchExecutionId(), transaction.getBatchExecutionId())
@@ -709,6 +706,21 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private record ApprovalReviewGraph(Long tenantId, MesProEdhrWorkTaskDO task,
             MesProEdhrReleaseTransactionDO transaction, MesProEdhrBatchExecutionDO batch) {}
 
+    // 完工回填会先锁报工，再写完成记录并触发活跃订单汇总。上市也须在写申请、关单前锁定来源。
+    private List<MesProProcessPoolEventDO> lockReportSources(Long releaseTransactionId) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        var applications = releaseApplicationMapper.selectListByReleaseTransactionId(releaseTransactionId);
+        if (applications.size() != 1 || applications.get(0).getActiveOrderId() == null) {
+            throw new IllegalStateException("MANAGED_APPLICATION_REQUIRED");
+        }
+        Long orderId = applications.get(0).getActiveOrderId();
+        var order = approvalActiveOrders.selectByIdForUpdate(orderId);
+        if (order == null || !Objects.equals(order.getId(), orderId) || !Objects.equals(order.getTenantId(), tenantId)) {
+            throw new IllegalStateException("APPROVAL_ACTIVE_ORDER_REQUIRED");
+        }
+        return reportManagementSummaryService.lockReleaseReports(List.of(orderId));
+    }
+
     @Override
     public cn.iocoder.yudao.module.mes.approval.content.MesEdhrApprovalFinalizationGraph readForApproval(Long workTaskId, Long actorId, boolean locked) {
         ApprovalReviewDiagnostics.checkpoint("TASK_AND_RELEASE_AUTHORITY");
@@ -716,7 +728,11 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         if (locked) {
             ApprovalReviewDiagnostics.checkpoint("LOCK_AND_RECHECK_TASK");
             gxpAuditService.acquireLedgerLock();
-        approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
+            approvalAuthority.lockTenantApprovalAuthority(observed.tenantId());
+            if (managerApprovalService.isManagedReleaseTransaction(observed.transaction().getId())) {
+                ApprovalReviewDiagnostics.checkpoint("LOCK_REPORT_SOURCES");
+                lockReportSources(observed.transaction().getId());
+            }
             batchExecutionMapper.selectByTenantIdAndIdForUpdate(observed.tenantId(), observed.batch().getId());
             requireTransactionForUpdate(observed.transaction().getId());
             workTaskMapper.selectByIdAndTenantForUpdate(workTaskId, observed.tenantId());
@@ -1041,6 +1057,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProEdhrReleaseTransactionDO observed = requireTransaction(command.getReleaseTransactionId());
         Long batchExecutionId = observed.getBatchExecutionId();
+        diagnostic.stage("LOCK_REPORT_SOURCES");
+        boolean managed = managerApprovalService.isManagedReleaseTransaction(observed.getId());
+        var reports = managed ? lockReportSources(observed.getId()) : List.<MesProProcessPoolEventDO>of();
         diagnostic.stage("BATCH_ROW_LOCK");
         MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectByTenantIdAndIdForUpdate(
                 tenantId, batchExecutionId);
@@ -1058,7 +1077,10 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         lifecycleGuard.requireReleaseAllowed(batchExecutionId);
         // Both deviation creation and final market release lock the batch first, then the release transaction.
         deviationService.ensureNoOpenDeviationForMarketRelease(tenantId, batchExecutionId);
-        if (managerApprovalService.isManagedReleaseTransaction(command.getReleaseTransactionId())) {
+        if (managed != managerApprovalService.isManagedReleaseTransaction(command.getReleaseTransactionId())) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
+        if (managed) {
             MesProEdhrReleaseApproveReqVO approve = new MesProEdhrReleaseApproveReqVO()
                     .setReleaseTransactionId(command.getReleaseTransactionId())
                     .setReleaseApplicationId(command.getReleaseApplicationId())
@@ -1131,7 +1153,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             diagnostic.stage("CLOSE_UPSTREAM");
             closeUpstreamAfterRelease(command, released, decision);
             diagnostic.stage("REFRESH_REPORT_SUMMARY");
-            reportManagementSummaryService.refreshByReleaseTransactionId(command.getReleaseTransactionId());
+            reports.forEach(reportManagementSummaryService::refreshProductionEvent);
             diagnostic.stage("APPEND_MARKET_RELEASE_AUDIT");
             appendMarketReleaseGxpAudit(command, released, decision, auditBefore);
             return toResp(result.getBatchExecution(), released);
@@ -1376,38 +1398,10 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     }
 
     private String requireReleaseSignaturePassword(String rawPassword) {
-        String password = StrUtil.trim(rawPassword);
-        if (StrUtil.isBlank(password)) {
+        if (StrUtil.isBlank(rawPassword)) {
             throw exception(PRO_EDHR_RELEASE_SIGNATURE_PASSWORD_REQUIRED);
         }
-        return password;
-    }
-
-    private void requireApprovalCenterSignoffEvidence(MesProEdhrWorkTaskDO approvalTask,
-                                                       Long actorUserId,
-                                                       String signoffEvidenceHash) {
-        if (approvalTask == null || approvalTask.getId() == null || actorUserId == null) {
-            throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
-        }
-        List<BpmApprovalSignatureRecordDO> records = approvalSignatureRecordMapper.selectList(
-                new LambdaQueryWrapperX<BpmApprovalSignatureRecordDO>()
-                        .eq(BpmApprovalSignatureRecordDO::getModuleCode, MODULE_EDHR)
-                        .eq(BpmApprovalSignatureRecordDO::getSourceTaskType, APPROVAL_SOURCE_TASK_TYPE_EDHR_WORK_TASK)
-                        .eq(BpmApprovalSignatureRecordDO::getSourceTaskId, String.valueOf(approvalTask.getId()))
-                        .eq(BpmApprovalSignatureRecordDO::getSignerUserId, actorUserId)
-                        .eq(BpmApprovalSignatureRecordDO::getReviewResult, APPROVAL_REVIEW_RESULT_APPROVE));
-        boolean evidenceMatched = records.stream().anyMatch(record ->
-                Boolean.TRUE.equals(record.getPasswordVerified())
-                        && matchesSignoffEvidenceHash(record.getSignatureImageFileUrl(), signoffEvidenceHash));
-        if (!evidenceMatched) {
-            throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
-        }
-    }
-
-    private boolean matchesSignoffEvidenceHash(String signatureImageFileUrl, String signoffEvidenceHash) {
-        String normalizedUrl = StrUtil.trim(signatureImageFileUrl);
-        return StrUtil.isNotBlank(normalizedUrl)
-                && Objects.equals(DigestUtil.sha256Hex(normalizedUrl), signoffEvidenceHash);
+        return rawPassword;
     }
 
     private String requireIdempotencyKey(String rawIdempotencyKey) {
@@ -2115,7 +2109,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     }
 
     private String finalizationPayloadHash(MesReleaseFinalizationCommand command) {
-        return MesReleaseFlowIdempotency.payloadHash(
+        String[] parts = {
                 String.valueOf(command.getReleaseTransactionId()),
                 String.valueOf(command.getAction()),
                 String.valueOf(command.getBatchExecutionId()),
@@ -2139,7 +2133,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 command.getDecisionReason(),
                 String.valueOf(command.getQaReviewerUserId()),
                 JSON.toJSONString(command.getIndependentPrerequisiteReceipt()),
-                JSON.toJSONString(command.getMaterialGateReceipt()));
+                JSON.toJSONString(command.getMaterialGateReceipt())};
+        return command.getAction() == MesReleaseFinalizationAction.REJECT
+                ? MesReleaseFlowIdempotency.signedPayloadHash(parts) : MesReleaseFlowIdempotency.payloadHash(parts);
     }
 
     private String finalizationPayloadHash(
@@ -2536,7 +2532,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         if (submissionSignature != null) {
             snapshot.put("signatureId", submissionSignature.signatureId());
-            var completed = SignatureBusinessTime.fromRequest(submissionSignature.signedAt());
+            var completed = submissionSignature.businessOccurredAt();
             if (completed != null) snapshot.put("businessOccurredAt", completed.toString());
         }
         snapshot.put("releaseTransactionId", transaction.getId());

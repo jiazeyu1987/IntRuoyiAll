@@ -152,7 +152,11 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     @jakarta.annotation.Resource
     private MesFrontlinePqcReviewHistoryReader pqcReviewHistoryReader;
     @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
+    @jakarta.annotation.Resource
     private MesPqcProductionTimeReader productionTimeReader;
+    @jakarta.annotation.Resource
+    private MesPqcDailyProduction dailyProduction;
 
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesProProcessPoolEventMapper processPoolEventMapper;
@@ -434,7 +438,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var order = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (order == null || !"ACTIVE".equals(order.getActiveStatus()) || !"ACTIVE".equals(order.getBusinessStatus())
                 || order.getReleaseDecisionId() != null) {
-            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED, activeOrderId, null);
+            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED);
         }
         nonconformanceReviewService.ensurePqcSubmissionNotFrozen(activeOrderId, order.getWorkOrderId(), action);
         if (roundReleaseStateService.findReleasedActiveOrderIdsForUpdate(List.of(activeOrderId)).contains(activeOrderId)
@@ -457,7 +461,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var order = lockEditableInspectionOrder(loginUserId, request.activeOrderId(), "登记分日检验");
         var tasks = pqcTaskMapper.selectInitialListByActiveOrderIdForUpdate(order.getId());
         validateFrozenSampling(order, tasks);
-        var changes = request.plan(tasks, samplingRecalculation);
+        long orderQuantity = defaultInspectionTotal(requireWorkOrder(order.getWorkOrderId()).getQuantity());
+        var changes = request.plan(tasks, samplingRecalculation, orderQuantity);
+        var source = tasks.stream().filter(t -> request.sourceTaskId().equals(t.getId())).findFirst().orElseThrow();
+        var days = dailyProduction.requireDays(source);
+        MesPqcDailyProduction.require(days, request.productionDate(), request.quantity());
+        if (request.initialDate() != null) MesPqcDailyProduction.require(days, request.initialDate(), request.initialQuantity());
         for (var update : changes.updates()) {
             if (CollUtil.isNotEmpty(pqcPieceDetailMapper.selectListByTaskIdForUpdate(update.getId()))) {
                 throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "当天已有正式检验明细，不能修改");
@@ -571,8 +580,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             for (var option : process.getPqcTaskOptions()) {
                 if (!PQC_TASK_STATUS_PENDING.equals(option.getTaskStatus())) continue;
                 var task = byId.get(option.getPqcTaskId());
-                long total = task.getDailyProductionQuantity() == null
-                        ? defaultInspectionTotal(orderQuantity) : task.getDailyProductionQuantity();
+                long total = defaultInspectionTotal(orderQuantity);
                 option.setInspectionTotal(total);
                 option.setQuantitySourceEventId(latest == null ? null : latest.getSubmittedEventId());
                 // FIRST already has the fixed item quantities from the locked QA version.
@@ -738,6 +746,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                                                                           Long actualEmployeeId) {
         List<MesFrontlinePqcProcessRespVO> processes = listProcessesByActiveOrder(activeOrderId);
         applyLastSelectedEquipmentDefaults(loginUserId, actualEmployeeId, processes);
+        dailyProduction.apply(requireActiveOrder(activeOrderId), processes);
         productionTimeReader.apply(activeOrderId, processes);
         return processes;
     }
@@ -880,9 +889,14 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         var event = requireUniqueSubmittedEvent(task);
                         var payload = JSONObject.parseObject(event.getRawPayload());
                         option.setInspectionTotal(payload.getLong("inspectionTotal"));
+                        option.setProductionEvidence(payload.getString("productionEvidence"));
                         option.setQuantitySourceEventId(payload.getLong("quantitySourceEventId"));
-                        option.setSubmittedDate(event.getServerSubmitTime().toLocalDate());
-                        option.setSubmittedAt(event.getServerSubmitTime());
+                        var submittedAt = payload.containsKey("pqcResubmissionRejectedReviewId")
+                                ? processPoolEventMapper.selectPqcResubmittedAt(event.getId(), event.getTenantId())
+                                : event.getServerSubmitTime();
+                        requireValue(submittedAt, "pqcTask.submittedAt taskId=" + task.getId());
+                        option.setSubmittedDate(submittedAt.toLocalDate());
+                        option.setSubmittedAt(submittedAt);
                         Map<String, Object> signatureSnapshot = JsonUtils.parseObject(
                                 event.getSignatureSnapshot(), Map.class);
                         if (signatureSnapshot == null
@@ -1370,6 +1384,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 .filter(Objects::nonNull)
                 .max(Integer::compareTo)
                 .orElse(0);
+        commonPackagingProcesses.sort((a, b) -> QaProcessDisplayName.compareCommon(
+                a.getQaProcessName(), a.getQaProcessId(), b.getQaProcessName(), b.getQaProcessId()));
         int nextSort = productMaxSort;
         for (MesFrontlinePqcProcessRespVO process : commonPackagingProcesses) {
             process.setQaProcessSort(++nextSort);
@@ -1621,6 +1637,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        // 与放行签署一致，先锁租户审批权限，再锁订单，避免并发评审刷新活跃订单时反向等待。
+        signatureService.lockPqcSigningAuthority();
         var first = commands.get(0);
         activeOrderMapper.selectByIdForUpdate(first.getActiveOrderId());
         // 整组在第一次写入前校验，同一工序内的检验总数均以提交前的订单记录为依据。
@@ -1709,15 +1727,37 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                                                             MesPqcProcessSignatureContext scope) {
         var task = inspection.task();
         var event = requireUniqueSubmittedEvent(task);
-        if ((scope != null && !scope.equals(MesPqcProcessSignatureContext.fromSnapshot(event.getSignatureSnapshot())))
+        if (!Objects.equals(scope, MesPqcProcessSignatureContext.fromSnapshot(event.getSignatureSnapshot()))
                 || (!Objects.equals(inspection.contentHash(), task.getSubmittedContentHash())
                 && (scope != null || !Objects.equals(CanonicalPqcSubmissionV1.hash(task, inspection.command(),
                     readLegacyNonconformanceDescription(event), inspection.pieceDetails()), task.getSubmittedContentHash())))) {
             throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, task.getId());
         }
         var result = loadPqcSubmitResult(event.getId(), task.getId(), task.getSubmittedContentHash());
+        requireReplaySignature(inspection, event, scope);
         appendPqcSubmitGxpAudit(task, event.getId());
         return result;
+    }
+
+    private void requireReplaySignature(PreparedInspection inspection, MesProProcessPoolEventDO event,
+            MesPqcProcessSignatureContext scope) {
+        var task = inspection.task();
+        var fact = verifiedSignatureFacts.requireVerifiedFact(event.getSignatureId());
+        var content = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol
+                .parseVerifiedContent(fact, task.getTenantId());
+        var subject = content.subject();
+        String sourceType = scope == null ? "MES_PQC_INSPECTION_TASK" : MesPqcProcessSignatureContext.SOURCE_TYPE;
+        Long sourceId = scope == null ? task.getId() : scope.qaProcessId();
+        if (!Objects.equals(event.getSignatureId(), fact.id())
+                || !Objects.equals(inspection.command().getActualEmployeeId(), fact.actorId())
+                || !Objects.equals(event.getSignatureUserId(), fact.actorId())
+                || !MesProBatchRecordExecutionSignatureService.ACTION_PQC_SUBMIT.equals(fact.actionCode())
+                || !sourceType.equals(subject.reviewSourceType())
+                || !sourceId.toString().equals(subject.reviewSourceId())
+                || (scope != null && !scope.digest().equals(subject.cellValuesHash()))
+                || !cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.matchesStored(fact.businessOccurredAt())) {
+            throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, task.getId());
+        }
     }
 
     private MesFrontlinePqcSubmitResult persistInspection(Long loginUserId, PreparedInspection inspection,
@@ -1729,6 +1769,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var inspectionResult = inspection.inspectionResult();
         if (PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
             var planUpdate = MesPqcInspectionTaskDO.builder().id(task.getId())
+                    .dailyProductionQuantity(task.getDailyProductionQuantity())
                     .inspectionSamplingPlanJson(task.getInspectionSamplingPlanJson())
                     .inspectionItemPlanJson(task.getInspectionItemPlanJson())
                     .plannedInspectionQuantity(task.getPlannedInspectionQuantity()).build();
@@ -1737,6 +1778,10 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var formalPayload = JsonUtils.parseObject(buildPqcInspectionEventRawPayload(command, pieceDetails, inspectionResult),
                 com.fasterxml.jackson.databind.node.ObjectNode.class);
         formalPayload.put("inspectionTotal", command.getInspectionTotal());
+        if (command.getProductionEvidence() != null) {
+            formalPayload.put("dailyProductionQuantity", command.getReportedDailyQuantity());
+            formalPayload.put("productionEvidence", command.getProductionEvidence());
+        }
         formalPayload.put("quantitySourceEventId", command.getQuantitySourceEventId());
         formalPayload.set("inspectionItemPlan", JsonUtils.getObjectMapper().valueToTree(MesPqcInspectionItemPlan.require(task)));
         formalPayload.set("inspectionSamplingPlan", JsonUtils.getObjectMapper().valueToTree(MesPqcInspectionItemPlan.requireSampling(task)));
@@ -1761,6 +1806,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (scope != null) {
             signatureSnapshot.put("pqcProcessScope", scope);
             signatureSnapshot.put("signedAt", signature.signedAt().toString());
+            if (signature.businessOccurredAt() != null) {
+                signatureSnapshot.put("businessOccurredAt", signature.businessOccurredAt().toString());
+            }
         }
         signatureSnapshot.put("performedBy", JsonUtils.parseObject(performedBy, Map.class));
 
@@ -2151,9 +2199,16 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             if (command.getInspectionTotal() == null) {
                 throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "inspectionTotal");
             }
-            if (task.getDailyProductionQuantity() != null
-                    && !task.getDailyProductionQuantity().equals(command.getInspectionTotal())) {
-                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "当天产量已变化，请刷新后核对抽样数量");
+            if (task.getDailyProductionQuantity() != null) {
+                var day = MesPqcDailyProduction.require(dailyProduction.requireDays(task),
+                        task.getBusinessDate(), command.getReportedDailyQuantity());
+                if (!day.evidence().equals(command.getProductionEvidence())
+                        || defaultInspectionTotal(requireWorkOrder(task.getWorkOrderId()).getQuantity()) != command.getInspectionTotal()) {
+                    throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "报工或订单数量已变化，请刷新后核对");
+                }
+                task.setDailyProductionQuantity(day.quantity());
+            } else if (command.getProductionEvidence() != null || command.getReportedDailyQuantity() != null) {
+                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "请先登记实际生产日期");
             }
             if (command.getInspectionTotal() <= 0) {
                 throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "检验总数必须是正整数");
@@ -2434,7 +2489,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         requirePositive(activeOrderId, "activeOrderId");
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectById(activeOrderId);
         if (activeOrder == null || !Objects.equals("ACTIVE", activeOrder.getActiveStatus())) {
-            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED, activeOrderId, null);
+            throw exception(PRO_FRONTLINE_PQC_ACTIVE_ORDER_REQUIRED);
         }
         requireActiveOrderIdentity(activeOrder);
         requirePositive(activeOrder.getRouteVersionId(), "activeOrder.routeVersionId");
@@ -2653,13 +2708,24 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         return details;
     }
 
+    private static ServiceException invalidInspectionEquipment(MesFrontlinePqcInspectionItem item, String reason) {
+        return new ServiceException(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID.getCode(),
+                "检验项目“" + item.itemName() + "”" + reason);
+    }
+
     static MesFrontlinePqcInspectionItem.EquipmentOption resolveSelectedEquipment(
             MesFrontlinePqcInspectionItem item, MesFrontlinePqcSubmitCommand.ItemResult itemResult) {
         boolean hasSelectedEquipment = itemResult.getSelectedEquipmentId() != null
                 || StrUtil.isNotBlank(itemResult.getSelectedEquipmentNumber());
         if (!Boolean.TRUE.equals(item.equipmentRequired()) && hasSelectedEquipment) {
-            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                    item.itemCode() + ".selectedEquipment");
+            String inspectionTool = StrUtil.trimToNull(item.inspectionTool());
+            if (itemResult.getSelectedEquipmentId() != null || inspectionTool == null
+                    || inspectionTool.length() > 64
+                    || !Objects.equals(inspectionTool, StrUtil.trimToNull(itemResult.getSelectedEquipmentNumber()))) {
+                throw invalidInspectionEquipment(item, "的器具与检验规程不一致，请刷新后核对规程中的器具。");
+            }
+            return new MesFrontlinePqcInspectionItem.EquipmentOption(
+                    null, null, null, inspectionTool, false, Integer.MAX_VALUE);
         }
         if (!hasSelectedEquipment) {
             return null;
@@ -2667,15 +2733,13 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (itemResult.getSelectedEquipmentId() == null) {
             String customEquipmentText = StrUtil.trim(itemResult.getSelectedEquipmentNumber());
             if (StrUtil.isBlank(customEquipmentText) || customEquipmentText.length() > 64) {
-                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                        item.itemCode() + ".selectedEquipment");
+                throw invalidInspectionEquipment(item, "的器具名称应为 1 至 64 个字符，请修改后再签名。");
             }
             return new MesFrontlinePqcInspectionItem.EquipmentOption(
                     null, null, null, customEquipmentText, false, Integer.MAX_VALUE);
         }
         if (StrUtil.isBlank(itemResult.getSelectedEquipmentNumber())) {
-            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                    item.itemCode() + ".selectedEquipment");
+            throw invalidInspectionEquipment(item, "缺少设备编号，请重新选择检验设备。");
         }
         if (CollUtil.isNotEmpty(item.equipmentOptions())) {
             Optional<MesFrontlinePqcInspectionItem.EquipmentOption> configuredEquipment =
@@ -2687,8 +2751,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 return configuredEquipment.get();
             }
         }
-        throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
-                item.itemCode() + ".selectedEquipment");
+        throw invalidInspectionEquipment(item, "所选设备不在当前规程的设备清单中，请刷新后重新选择。");
     }
 
     private MesProWorkOrderDO requireWorkOrder(Long workOrderId) {

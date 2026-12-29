@@ -104,7 +104,7 @@ public class ExcelExecutionArchiveRenderer implements MesProBatchRecordExecution
                     signature.getSignatureMode(),
                     signature.getPasswordVerified(),
                     officialSignedAt(signature),
-                    signature.getSelectedSignedAt(),
+                    signature.getBusinessOccurredAt(),
                     officialSignedAt(signature),
                     signature.getSignatureTimeMode(),
                     signature.getSelectedTimeZone(),

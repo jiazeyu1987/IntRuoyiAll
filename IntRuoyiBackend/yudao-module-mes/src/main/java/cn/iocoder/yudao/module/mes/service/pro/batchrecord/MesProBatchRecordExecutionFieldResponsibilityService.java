@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -673,8 +674,7 @@ public class MesProBatchRecordExecutionFieldResponsibilityService {
                 || !ACTION_FIELD_CHANGE.equals(signature.getActionType())
                 || !ACTION_FIELD_CHANGE.equals(batch.getActionType())
                 || !Boolean.TRUE.equals(signature.getPasswordVerified())
-                || !MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_PASSWORD.equals(
-                        signature.getSignatureMode())
+                || !SignatureCredentialPolicy.isSupportedType(signature.getSignatureMode())
                 || !Objects.equals(signature.getActorId(), audit.getActorId())
                 || !Objects.equals(signature.getActorName(), audit.getActorName())
                 || !Objects.equals(signature.getActorId(), batch.getActorId())
@@ -689,39 +689,12 @@ public class MesProBatchRecordExecutionFieldResponsibilityService {
         }
         try {
             String calculated = MesProBatchRecordExecutionFieldAuditHasher.hashSignatureProjection(
-                    toSignatureProjection(signature));
+                    MesProBatchRecordExecutionFieldAuditSignatureProjection.fromEvidence(signature));
             return Objects.equals(calculated, audit.getSignatureProjectionHash())
                     && Objects.equals(calculated, batch.getSignatureProjectionHash());
         } catch (RuntimeException ex) {
             return false;
         }
-    }
-
-    private MesProBatchRecordExecutionFieldAuditSignatureProjection toSignatureProjection(
-            MesProBatchRecordExecutionSignatureDO signature) {
-        return new MesProBatchRecordExecutionFieldAuditSignatureProjection()
-                .setId(signature.getId())
-                .setExecutionId(signature.getExecutionId())
-                .setActionType(signature.getActionType())
-                .setActorId(signature.getActorId())
-                .setActorName(signature.getActorName())
-                .setSignatureMode(signature.getSignatureMode())
-                .setPasswordVerified(signature.getPasswordVerified())
-                .setSignedAt(signature.getSignedAt())
-                .setSelectedSignedAt(signature.getSelectedSignedAt())
-                .setSignatureDisplayAt(signature.getSignatureDisplayAt())
-                .setSignatureTimeMode(signature.getSignatureTimeMode())
-                .setSelectedTimeZone(signature.getSelectedTimeZone())
-                .setSelectedTimeReason(signature.getSelectedTimeReason())
-                .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
-                .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash())
-                .setReasonCategory(signature.getReasonCategory())
-                .setReasonText(signature.getReason())
-                .setAuditBatchId(signature.getAuditBatchId())
-                .setSignatureChallengeHash(signature.getSignatureChallengeHash())
-                .setFieldAuditRevision(signature.getFieldAuditRevision())
-                .setFieldAuditHeadHash(signature.getFieldAuditHeadHash())
-                .setCellValuesHash(signature.getCellValuesHash());
     }
 
     private boolean validateChain(

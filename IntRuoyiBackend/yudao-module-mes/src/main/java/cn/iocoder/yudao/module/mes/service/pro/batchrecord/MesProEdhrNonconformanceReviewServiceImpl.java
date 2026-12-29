@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
@@ -193,6 +194,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     @Resource
     private GxpAuditService unifiedAudit;
     @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService workflowSignatureLocks;
+    @Resource
     private cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditEventMapper auditReceiptMapper;
     @Resource
     private ElectronicSignatureRecordMapper signatureRecordMapper;
@@ -251,16 +254,18 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         MesWorkflowDiagnostics.reference("batchExecutionId", reqVO == null ? null : reqVO.getBatchExecutionId());
 
         String reason = requireText(reqVO.getNonconformanceReason());
-        requireText(reqVO.getSignaturePassword());
+        String signaturePassword = requireSignatureCredential(reqVO.getSignaturePassword());
+        Long actorId = SecurityFrameworkUtils.getLoginUserId();
+        var signer = signatureService.authenticateNonconformance(actorId, signaturePassword,
+                JsonUtils.toJsonString(java.util.Arrays.asList("NCR_CREATE", TenantContextHolder.getRequiredTenantId(),
+                        actorId, reqVO.getActiveOrderId(), reqVO.getBatchExecutionId(), reqVO.getSourceType(),
+                        reqVO.getSourceId(), reqVO.getQaReviewerUserId(), reason, StrUtil.trim(reqVO.getRemark()))));
+        MesWorkflowDiagnostics.stage("SIGNATURE_LOCKS");
+        workflowSignatureLocks.acquire(actorId);
         if (reqVO.getActiveOrderId() != null) {
-            MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-            unifiedAudit.acquireLedgerLock();
-            return createFromActiveOrder(reqVO, reason);
+            return createFromActiveOrder(reqVO, reason, null, signer);
         }
         String sourceType = requireSourceType(reqVO.getSourceType());
-        String signaturePassword = requireText(reqVO.getSignaturePassword());
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        unifiedAudit.acquireLedgerLock();
         MesProEdhrBatchExecutionDO batch = null;
         MesProcessPoolActiveOrderReleaseApplicationDO application = null;
         MesProProcessPoolEventDO pqcSubmissionEvent = null;
@@ -318,10 +323,9 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         reviewMapper.insert(review);
         handoffService.qaReviewCreated(review, review.getQaReviewerUserId(), SecurityFrameworkUtils.getLoginUserId());
         handoffService.ncrFrozen(review, SecurityFrameworkUtils.getLoginUserId());
-        Long actorId = SecurityFrameworkUtils.getLoginUserId();
         String createAggregateHash = buildCreateAggregateHash(review, activeOrderId, actorId);
-        Long signatureId = signatureService.recordNonconformanceReviewCreateSignature(
-                actorId, review.getId(), signaturePassword, reason, createAggregateHash);
+        Long signatureId = signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(
+                actorId, review.getId(), signer, reason, createAggregateHash);
         if (batch != null) {
             batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                     .setId(batch.getId())
@@ -336,8 +340,64 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         return toResp(review);
     }
 
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY,
+            rollbackFor = Exception.class)
+    public MesProEdhrNonconformanceReviewRespVO createFromMarketReleaseRejection(
+            MesProEdhrNonconformanceReviewCreateReqVO reqVO, Long releaseTransactionId, Long signatureId) {
+        unifiedAudit.acquireLedgerLock();
+        String reason = requireText(reqVO.getNonconformanceReason());
+        Long actor = SecurityFrameworkUtils.getLoginUserId();
+        var transaction = releaseTransactionId == null ? null
+                : releaseTransactionMapper.selectByIdForUpdate(releaseTransactionId);
+        var application = transaction == null ? null
+                : releaseApplicationMapper.selectByReleaseTransactionIdForUpdate(releaseTransactionId);
+        if (transaction == null || application == null || actor == null
+                || !Objects.equals(transaction.getTenantId(), TenantContextHolder.getRequiredTenantId())
+                || !Objects.equals(application.getTenantId(), TenantContextHolder.getRequiredTenantId())
+                || !"REJECTED".equals(transaction.getReleaseStatus())
+                || !"MARKET_RELEASE_REJECTED".equals(application.getApplicationStatus())
+                || transaction.getReleaseDecisionId() == null || StrUtil.isBlank(transaction.getFinalizationPayloadHash())
+                || !Objects.equals(transaction.getRejectedBy(), actor)
+                || !Objects.equals(transaction.getRejectReason(), reason)
+                || !Objects.equals(application.getActiveOrderId(), reqVO.getActiveOrderId())
+                || !Objects.equals(application.getBatchExecutionId(), reqVO.getBatchExecutionId())
+                || !Objects.equals(transaction.getBatchExecutionId(), reqVO.getBatchExecutionId())
+                || !Objects.equals(transaction.getWorkOrderId(), application.getWorkOrderId())
+                || reqVO.getQaReviewerUserId() == null || reqVO.getQaReviewerUserId() <= 0
+                || reqVO.getSourceType() != null || reqVO.getSourceId() != null) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+        }
+        String action = "MARKET_RELEASE_REJECT";
+        String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(
+                transaction.getBatchExecutionId(), action, null, null, null, null, null, null, null,
+                "EDHR_BATCH", transaction.getBatchExecutionId(), "不予上市放行", action,
+                null, null, transaction.getFinalizationPayloadHash(), null);
+        var signature = signatureId == null ? null : signatureRecordMapper.selectById(signatureId);
+        if (signature == null || !Objects.equals(signature.getId(), signatureId)
+                || !Objects.equals(signature.getTenantId(), TenantContextHolder.getRequiredTenantId())
+                || !Objects.equals(signature.getActorId(), actor) || !"MES".equals(signature.getModuleCode())
+                || !action.equals(signature.getActionCode()) || !"MES_BATCH_RECORD".equals(signature.getSubjectType())
+                || !subject.equals(signature.getSubjectId())
+                || !Objects.equals(signature.getSubjectVersion(), MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject))
+                || !Objects.equals(signature.getReason(), reason)) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+        }
+        var content = verifiedContent(signatureId);
+        var expected = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
+                actor, "MES", action, "MES_BATCH_RECORD", subject, signature.getSubjectVersion(), reason));
+        if (!Objects.equals(JsonUtils.parseTree(content.businessContentJson()),
+                JsonUtils.parseTree(expected.canonicalContentJson()))
+                || !SignatureBusinessTime.matchesStored(content.signatureFact().businessOccurredAt())) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+        }
+        return createFromActiveOrder(reqVO, reason, signature, null);
+    }
+
     private MesProEdhrNonconformanceReviewRespVO createFromActiveOrder(
-            MesProEdhrNonconformanceReviewCreateReqVO reqVO, String reason) {
+            MesProEdhrNonconformanceReviewCreateReqVO reqVO, String reason,
+            ElectronicSignatureRecordDO marketRejectionSignature,
+            cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner signer) {
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(reqVO.getActiveOrderId());
         if (activeOrder == null || !"ACTIVE".equals(activeOrder.getActiveStatus())
                 || activeOrder.getWorkOrderId() == null) {
@@ -361,8 +421,12 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_PENDING_EXISTS);
         }
         MesProEdhrBatchExecutionDO batch = resolveUniqueActiveOrderBatchExecution(activeOrder);
+        if (marketRejectionSignature != null && (batch == null
+                || !Objects.equals(batch.getId(), reqVO.getBatchExecutionId()))) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+        }
         if (batch != null) {
-            validateBatchCanStartReview(batch);
+            validateBatchCanStartReview(batch, marketRejectionSignature != null);
         }
         MesProWorkOrderDO workOrder = lockWorkOrder(activeOrder.getWorkOrderId());
         Map<String, Object> beforeData = new TreeMap<>();
@@ -401,9 +465,13 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         requireWorkOrderUpdate(workOrder.getId(), true);
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
         String aggregateHash = buildCreateAggregateHash(review, activeOrder.getId(), actorId);
-        Long signatureId = signatureService.recordNonconformanceReviewCreateSignature(
-                actorId, review.getId(), requireText(reqVO.getSignaturePassword()), reason, aggregateHash);
-        ElectronicSignatureRecordDO signature = requireCreationSignature(review, signatureId, false, aggregateHash);
+        ElectronicSignatureRecordDO signature = marketRejectionSignature;
+        if (signature == null) {
+            Long createdSignatureId = signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(
+                    actorId, review.getId(), signer, reason, aggregateHash);
+            signature = requireCreationSignature(review, createdSignatureId, false, aggregateHash);
+        }
+        Long signatureId = signature.getId();
         recordReviewOperation("NONCONFORMANCE_REVIEW_CREATE", "创建不合格评审", review, activeOrder.getId(),
                 null, now, signatureId, null, null, null, null, "电子签名#" + signatureId, null);
         MesProEdhrNonconformanceReviewDO persisted = requireAuditRow(reviewMapper.selectByIdForUpdate(review.getId()));
@@ -488,12 +556,18 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         }
         String reason = requireText(reqVO.getNonconformanceReason());
-        String signaturePassword = requireText(reqVO.getSignaturePassword());
+        String signaturePassword = requireSignatureCredential(reqVO.getSignaturePassword());
         String idempotencyKey = requireText(reqVO.getIdempotencyKey());
         List<Long> deviationIds = normalizeDeviationIds(reqVO.getDeviationIds());
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        unifiedAudit.acquireLedgerLock();
         Long tenantId = TenantContextHolder.getRequiredTenantId();
+        // Discovery takes no row lock. Completed requests retain their original signed-receipt replay contract.
+        boolean existingRequest = reviewMapper.selectByTenantAndIdempotencyKey(tenantId, idempotencyKey) != null;
+        var signer = existingRequest ? null : signatureService.authenticateNonconformance(actorUserId, signaturePassword,
+                JsonUtils.toJsonString(java.util.Arrays.asList("NCR_FROM_DEVIATION", TenantContextHolder.getRequiredTenantId(),
+                        actorUserId, idempotencyKey, reqVO.getActiveOrderId(), reqVO.getBatchExecutionId(),
+                        deviationIds, reqVO.getQaReviewerUserId(), reason, StrUtil.trim(reqVO.getRemark()))));
+        MesWorkflowDiagnostics.stage("SIGNATURE_LOCKS");
+        workflowSignatureLocks.acquire(actorUserId);
         MesProcessPoolActiveOrderDO order = null;
         MesProEdhrBatchExecutionDO batch;
         if (reqVO.getActiveOrderId() != null) {
@@ -511,10 +585,27 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         MesProEdhrNonconformanceReviewDO replay = reviewMapper
                 .selectByTenantAndIdempotencyKeyForUpdate(tenantId, idempotencyKey);
         if (replay != null) {
-            if (!Objects.equals(replay.getPayloadHash(), payloadHash)) {
+            if (!Objects.equals(replay.getPayloadHash(), payloadHash)
+                    || replay.getQaCreateSignatureId() == null || replay.getQaCreateSignatureId() <= 0) {
+                throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_DEVIATION_IDEMPOTENCY_CONFLICT);
+            }
+            var content = verifiedContent(replay.getQaCreateSignatureId());
+            var fact = content.signatureFact();
+            String aggregateHash = buildDeviationTransferSignatureHash(replay, deviationIds, payloadHash);
+            String action = "NONCONFORMANCE_REVIEW_CREATE";
+            String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, action,
+                    null, null, null, null, null, null, null, "EDHR_NONCONFORMANCE_REVIEW", replay.getId(),
+                    "eDHR不合格评审创建", action, null, null, aggregateHash, null);
+            if (!Objects.equals(fact.actorId(), actorUserId) || !Objects.equals(fact.actionCode(), action)
+                    || !Objects.equals(fact.subjectId(), subject)
+                    || !Objects.equals(fact.reason(), reason)
+                    || !SignatureBusinessTime.matchesStored(fact.businessOccurredAt())) {
                 throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_DEVIATION_IDEMPOTENCY_CONFLICT);
             }
             return toResp(replay);
+        }
+        if (signer == null) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_DEVIATION_IDEMPOTENCY_CONFLICT);
         }
         if (order != null) {
             if (!"ACTIVE".equals(order.getActiveStatus())) throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
@@ -561,8 +652,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_NOT_EXISTS);
         }
         String signatureAggregateHash = buildDeviationTransferSignatureHash(review, deviationIds, payloadHash);
-        Long signatureId = signatureService.recordNonconformanceReviewCreateSignature(
-                actorUserId, review.getId(), signaturePassword, reason, signatureAggregateHash);
+        Long signatureId = signatureService.recordAuthenticatedNonconformanceReviewCreateSignature(
+                actorUserId, review.getId(), signer, reason, signatureAggregateHash);
         if (signatureId == null || reviewMapper.attachCreateSignature(tenantId, review.getId(), signatureId,
                 "QA电子签名#" + signatureId, actorUserId) != 1) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_REQUIRED);
@@ -655,7 +746,7 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         MesWorkflowDiagnostics.reference("batchExecutionId", reqVO == null ? null : reqVO.getBatchExecutionId());
 
         String reason = requireText(reqVO.getNonconformanceReason());
-        String signaturePassword = requireText(reqVO.getSignaturePassword());
+        String signaturePassword = requireSignatureCredential(reqVO.getSignaturePassword());
         MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         unifiedAudit.acquireLedgerLock();
         MesProEdhrBatchExecutionDO batch = requireBatchExecutionForUpdate(reqVO.getBatchExecutionId());
@@ -682,24 +773,57 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
 
         String disposition = requireDisposition(reqVO.getDisposition());
         String reviewOpinion = requireText(reqVO.getReviewOpinion());
-        String signaturePassword = requireText(reqVO.getSignaturePassword());
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        unifiedAudit.acquireLedgerLock();
+        String signaturePassword = requireSignatureCredential(reqVO.getSignaturePassword());
+        Long qaUserId = SecurityFrameworkUtils.getLoginUserId();
+        var signer = signatureService.authenticateNonconformance(qaUserId, signaturePassword,
+                "NCR_DISPOSE:" + reqVO.getId());
+        workflowSignatureLocks.acquire(qaUserId);
+        // Discover ownership without holding the review lock. All decisions use the locked row below.
+        MesProEdhrNonconformanceReviewDO discoveredReview = reviewMapper.selectById(reqVO.getId());
+        if (discoveredReview == null) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_NOT_EXISTS);
+        }
+        MesWorkflowDiagnostics.stage("VERIFY_DISPOSITION_MATERIALS");
+        ResolvedReviewMaterials reviewMaterials = resolveReviewMaterials(discoveredReview.getId(), reqVO.getReviewMaterials(),
+                reqVO.getReviewMaterialEvents());
+        String reviewMaterialUrl = reviewMaterials.summaryUrl();
+        Long reviewMaterialFileId = reviewMaterials.primaryFileId();
+        MesProEdhrBatchExecutionDO sourceBatch = discoveredReview.getActiveOrderId() == null
+                && discoveredReview.getBatchExecutionId() != null
+                ? requireAuditRow(batchExecutionMapper.selectById(discoveredReview.getBatchExecutionId())) : null;
+        MesProcessPoolActiveOrderReleaseApplicationDO sourceApplication = discoveredReview.getActiveOrderId() == null
+                && SOURCE_TYPE_PQC_RELEASE.equals(discoveredReview.getSourceType()) && discoveredReview.getSourceId() != null
+                ? releaseApplicationMapper.selectById(discoveredReview.getSourceId()) : null;
+        Long activeOrderId = requireActiveOrderId(discoveredReview.getActiveOrderId() != null
+                ? discoveredReview.getActiveOrderId() : resolveActiveOrderId(discoveredReview, sourceBatch, sourceApplication));
+        MesWorkflowDiagnostics.stage("LOCK_ACTIVE_ORDER");
+        MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
+        if (activeOrder == null || (DISPOSITION_REWORK.equals(disposition)
+                && !Objects.equals(activeOrder.getWorkOrderId(), discoveredReview.getWorkOrderId()))) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+        }
+        MesProWorkOrderDO workOrder = lockWorkOrder(discoveredReview.getWorkOrderId());
+        MesProEdhrBatchExecutionDO batch = discoveredReview.getBatchExecutionId() == null
+                ? null : requireAuditRow(batchExecutionMapper.selectByIdForUpdate(discoveredReview.getBatchExecutionId()));
         MesWorkflowDiagnostics.stage("LOCK_REVIEW");
         MesProEdhrNonconformanceReviewDO review = reviewMapper.selectByIdForUpdate(reqVO.getId());
         if (review == null) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_NOT_EXISTS);
+        }
+        if (!Objects.equals(review.getActiveOrderId(), discoveredReview.getActiveOrderId())
+                || !Objects.equals(review.getWorkOrderId(), discoveredReview.getWorkOrderId())
+                || !Objects.equals(review.getBatchExecutionId(), discoveredReview.getBatchExecutionId())
+                || !Objects.equals(review.getSourceType(), discoveredReview.getSourceType())
+                || !Objects.equals(review.getSourceId(), discoveredReview.getSourceId())
+                || (review.getActiveOrderId() == null && !Objects.equals(activeOrderId,
+                resolveActiveOrderId(review, batch, sourceApplication)))) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         }
         MesWorkflowDiagnostics.reference("activeOrderId", review.getActiveOrderId());
         MesWorkflowDiagnostics.reference("workOrderId", review.getWorkOrderId());
         MesWorkflowDiagnostics.reference("batchExecutionId", review.getBatchExecutionId());
         MesWorkflowDiagnostics.state("beforeReviewStatus", review.getReviewStatus());
         MesWorkflowDiagnostics.state("disposition", disposition);
-        MesWorkflowDiagnostics.stage("VERIFY_DISPOSITION_MATERIALS");
-        ResolvedReviewMaterials reviewMaterials = resolveReviewMaterials(review.getId(), reqVO.getReviewMaterials(),
-                reqVO.getReviewMaterialEvents());
-        String reviewMaterialUrl = reviewMaterials.summaryUrl();
-        Long reviewMaterialFileId = reviewMaterials.primaryFileId();
         if (STATUS_CLOSED.equals(review.getReviewStatus()) && DISPOSITION_REWORK.equals(disposition)) {
             verifyReworkReplay(review, disposition, reviewMaterials, reviewOpinion);
             return toResp(review);
@@ -707,21 +831,7 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         if (!STATUS_PENDING_REVIEW.equals(review.getReviewStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
-        MesProEdhrBatchExecutionDO batch = review.getBatchExecutionId() == null
-                ? null : requireAuditRow(batchExecutionMapper.selectByIdForUpdate(review.getBatchExecutionId()));
         validateBatchCanDisposeReview(batch, review);
-        MesProcessPoolActiveOrderReleaseApplicationDO sourceApplication = review.getActiveOrderId() == null
-                && SOURCE_TYPE_PQC_RELEASE.equals(review.getSourceType()) && review.getSourceId() != null
-                ? releaseApplicationMapper.selectById(review.getSourceId()) : null;
-        Long activeOrderId = requireActiveOrderId(review.getActiveOrderId() != null
-                ? review.getActiveOrderId() : resolveActiveOrderId(review, batch, sourceApplication));
-        // Completion, correction and rework take the active order lock before the work order lock.
-        MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
-        if (activeOrder == null || (DISPOSITION_REWORK.equals(disposition)
-                && !Objects.equals(activeOrder.getWorkOrderId(), review.getWorkOrderId()))) {
-            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
-        }
-        MesProWorkOrderDO workOrder = lockWorkOrder(review.getWorkOrderId());
         MesProcessPoolActiveOrderReleaseApplicationDO application = resolvePqcReleaseApplicationForReview(review);
         if (application != null && !Objects.equals(activeOrderId, application.getActiveOrderId())) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
@@ -734,7 +844,6 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 ? MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_VOIDED
                 : DISPOSITION_REWORK.equals(disposition)
                 ? MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REJECTED : review.getPreviousBatchStatus();
-        Long qaUserId = SecurityFrameworkUtils.getLoginUserId();
         handoffService.assertQaCanDispose(review.getId(), activeOrderId, qaUserId);
         DispositionAuditTargets auditTargets = resolveDispositionAuditTargets(application, review.getId(), disposition);
         GxpAuditStateEnvelope auditBefore = withAffectedState(dispositionAuditState(review,
@@ -744,8 +853,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         String qaDispositionAggregateHash = buildQaDispositionAggregateHash(review, disposition, reviewMaterialUrl,
                 reviewMaterialFileId, reviewMaterials.materialsJson(), reviewOpinion, qaUserId);
         MesWorkflowDiagnostics.stage("SIGN_QA_DISPOSITION");
-        Long qaDispositionSignatureId = recordQaDispositionSignature(qaUserId, review.getId(),
-                signaturePassword, reviewOpinion, qaDispositionAggregateHash);
+        Long qaDispositionSignatureId = signatureService.recordAuthenticatedQaDispositionSignature(qaUserId, review.getId(),
+                signer, reviewOpinion, qaDispositionAggregateHash);
         ElectronicSignatureRecordDO auditSignature = requireDispositionAuditSignature(
                 qaDispositionSignatureId, qaUserId, review.getId(), reviewOpinion, qaDispositionAggregateHash);
         String qaSignature = "电子签名#" + qaDispositionSignatureId;
@@ -1047,7 +1156,7 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 .sourceLocator(MesProEdhrNonconformanceReviewServiceImpl.class.getName() + "#create")
                 .signatureRecordId(auditId(signature.getId())).signatureContentHash(signature.getContentHash())
                 .links(links).evidences(List.of(new GxpAuditEvidence("SIGNATURE", auditId(signature.getId()),
-                        signature.getSubjectVersion(), signature.getContentHash(), "NONCONFORMANCE_REVIEW_CREATE"))).build());
+                        signature.getSubjectVersion(), signature.getContentHash(), signature.getActionCode()))).build());
     }
 
     private void appendDispositionAudit(GxpAuditStateEnvelope before, GxpAuditStateEnvelope after,
@@ -1490,6 +1599,11 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 || !Objects.equals(signature.getString("aggregateHash"), hash)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
+        ElectronicSignatureRecordDO storedSignature = requireDispositionAuditSignature(
+                signature.getLong("signatureId"), actor, review.getId(), opinion, hash);
+        if (!SignatureBusinessTime.matchesStored(storedSignature.getBusinessOccurredAt())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
         var cycle = activeOrderMapper.selectByReworkReviewId(review.getId());
         if (cycle == null || !Objects.equals(cycle.getWorkOrderId(), review.getWorkOrderId())
                 || !Objects.equals(cycle.getReworkSourceActiveOrderId(), review.getActiveOrderId())) {
@@ -1537,6 +1651,10 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     }
 
     private void validateBatchCanStartReview(MesProEdhrBatchExecutionDO batch) {
+        validateBatchCanStartReview(batch, false);
+    }
+
+    private void validateBatchCanStartReview(MesProEdhrBatchExecutionDO batch, boolean marketRejectionHandoff) {
         marketReleaseAccess.requireWritable(batch.getId());
         if (reviewMapper.selectPendingByBatchExecutionId(batch.getId()) != null) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_PENDING_EXISTS);
@@ -1544,7 +1662,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         if (Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_VOIDED)
                 || Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_ARCHIVED)
                 || Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REJECTED)
-                || Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
+                || (!marketRejectionHandoff
+                    && Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED))
                 || Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_FROZEN)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
@@ -1971,6 +2090,13 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         return disposition;
     }
 
+    private String requireSignatureCredential(String value) {
+        if (StrUtil.isBlank(value)) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_REQUIRED);
+        }
+        return value;
+    }
+
     private String requireText(String value) {
         String text = StrUtil.trim(value);
         if (StrUtil.isBlank(text)) {
@@ -2092,12 +2218,6 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 || !Objects.equals(contentLength, file.getSize())) {
             throw new IllegalStateException("文件服务返回的评审材料身份或目录不符合当前评审。");
         }
-    }
-
-    private Long recordQaDispositionSignature(Long qaUserId, Long reviewId, String signaturePassword,
-                                              String reviewOpinion, String qaDispositionAggregateHash) {
-        return signatureService.recordQaDispositionSignature(qaUserId, reviewId, signaturePassword, reviewOpinion,
-                qaDispositionAggregateHash);
     }
 
     private String buildQaDispositionAggregateHash(MesProEdhrNonconformanceReviewDO review,

@@ -30,7 +30,7 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     resetPqcBatchSignatureState: noop, pqcSignatureDialogVisible: ref(true),
     savePendingInspectionDrafts: payloads => payloads.map(() => []),
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false), payloadLoading: ref(false),
-    pqcFields: { capture: () => ({}) }, pqcSubmitResultUncertain: ref(false), pqcSignatureCredentialType: ref('PIN'), pqcSignaturePassword: ref('888888'),
+    pqcFields: { capture: () => ({}) }, pqcSubmitResultUncertain: ref(false), pqcSignaturePassword: ref('193742'),
     pqcActionInProgress: ref(false), pqcBatchSignedCount: ref(0), pqcPostSubmitSyncError: ref(''), initialHandoffEpoch: 0, frontlinePagePath: '/pqc',
     approvalInvalidation: { syncSession: () => ({ key: 's' }), isCurrent: key => key === d.approvalInvalidation.syncSession().key,
       captureHandoffSourceSuccess: () => ({ session: { key: 's' } }), publishEdhrSuccess: noop },
@@ -39,6 +39,7 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     pqcMethodKey: (_, p) => String(p.pqcTaskId), pqcMethodWrites: new Set(), pqcMethodReceipts: new Map(), pqcUncertainMethods: new Set(),
     deviceState: state, isFrontlinePqcProcess: p => !!p?.pqcTaskOptions, currentLoginUserId: ref(2), clearFrontlineError: noop,
     showFrontlineError: e => errors.push(String(e)), resolveErrorMessage: e => e.message,
+    clearInactivePqcOrder: () => false,
     message: { success: v => success.push(v) }, console: { info: noop, error: (...v) => logs.push(v) },
     ProFeedbackApi: {
       submitFrontlinePqcProcess: async payloads => payloads.map(p => {
@@ -244,7 +245,7 @@ test('a manually entered production total remains valid when its source is uncha
   h.deps.latestProcesses = async () => latest
   assert.equal(await h.deps.verifyPendingPqcSubmission([payload], () => true), true)
   latest[0].pqcTaskOptions[0].dailyProductionQuantity = 20
-  await assert.rejects(h.deps.verifyPendingPqcSubmission([payload], () => true), /核对生产数量/)
+  await assert.rejects(h.deps.verifyPendingPqcSubmission([payload], () => true), /当日报工已变化，请刷新订单并核对产量/)
 })
 
 for (const changed of [true, false]) test('a returned task requires its original revision, changed=' + changed, async () => {

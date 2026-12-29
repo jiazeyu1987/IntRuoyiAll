@@ -9,9 +9,9 @@ const api = fs.readFileSync(apiPath, 'utf8')
 
 for (const token of [
   'edhr-fill-workspace__submit-action',
-  "v-hasPermi=\"['mes:pro-batch-record-execution:update']\"",
+  "v-hasPermi=\"['mes:pro-batch-record-execution:update', 'mes:pro-batch-record-execution:golden-finger']\"",
   ':loading="submitLoading"',
-  ':disabled="hasSlotContextBlockers || hasPendingFieldChanges"',
+  ':disabled="hasSlotContextBlockers || hasPendingFieldAuditChanges"',
   '@click="openSubmitDialog"'
 ]) {
   assert.ok(source.includes(token), `填写工作区提交入口缺少契约片段：${token}`)
@@ -26,9 +26,9 @@ assert.ok(
 
 const submitDialogClassIndex = source.indexOf('class="edhr-fill-workspace__submit-sign-dialog"')
 assert.notEqual(submitDialogClassIndex, -1, '提交执行电子签名弹框必须使用专用精简弹框。')
-const submitDialogStart = source.lastIndexOf('<el-dialog', submitDialogClassIndex)
-assert.notEqual(submitDialogStart, -1, '提交执行电子签名弹框必须使用 el-dialog。')
-const submitDialogEnd = source.indexOf('</el-dialog>', submitDialogStart)
+const submitDialogStart = source.lastIndexOf('<ElectronicSignatureDialog', submitDialogClassIndex)
+assert.notEqual(submitDialogStart, -1, '提交执行电子签名弹框必须使用通用签名弹框。')
+const submitDialogEnd = source.indexOf('</ElectronicSignatureDialog>', submitDialogStart)
 assert.ok(submitDialogEnd > submitDialogStart, '提交执行电子签名弹框模板必须闭合。')
 const submitDialogTemplate = source.slice(submitDialogStart, submitDialogEnd)
 
@@ -36,9 +36,11 @@ for (const token of [
   'edhr-fill-workspace__submit-sign-row',
   'edhr-fill-workspace__submit-sign-label">姓名',
   'submitSignatureUserName',
-  'edhr-fill-workspace__submit-sign-label is-required">电子签名',
-  'v-model="submitForm.password"',
-  '@keyup.enter="handleSubmitExecution"',
+  'v-if="hasSubmitReviewAssigneeOptions"',
+  'v-model="submitReviewAssigneeSelections[option.signatureCellKey]"',
+  ':signature="submitFields"',
+  'v-model:credential="submitForm.password"',
+  ':confirm-action="handleSubmitExecution"',
   'edhr-fill-workspace__submit-sign-close',
   '@click="closeSubmitDialog"',
   'aria-label="关闭电子签名弹窗"',
@@ -52,7 +54,6 @@ for (const forbidden of [
   '提交 eDHR 执行',
   '普通工序提交',
   '金手指测试权限',
-  '审核/批准人',
   '提交备注',
   '签名显示时间',
   '签名时间',
@@ -69,7 +70,7 @@ assert.ok(
 )
 
 assert.ok(
-  /<el-dialog[\s\S]*class="edhr-fill-workspace__submit-sign-dialog"[\s\S]*:show-close="false"[\s\S]*:close-on-click-modal="false"[\s\S]*:close-on-press-escape="false"/.test(submitDialogTemplate),
+  /<ElectronicSignatureDialog[\s\S]*class="edhr-fill-workspace__submit-sign-dialog"[\s\S]*:show-close="false"[\s\S]*:close-on-click-modal="false"[\s\S]*:close-on-press-escape="false"/.test(submitDialogTemplate),
   '提交弹框必须禁用 Element Plus 默认关闭、点击遮罩关闭和 ESC 关闭，只保留受控关闭按钮。'
 )
 assert.ok(
@@ -77,7 +78,7 @@ assert.ok(
   '提交弹框右上角必须提供受控关闭按钮。'
 )
 assert.ok(
-  /<template #footer>[\s\S]*edhr-fill-workspace__submit-sign-confirm[\s\S]*确认[\s\S]*<\/template>/.test(submitDialogTemplate),
+  /<template #footer="\{ confirm \}">[\s\S]*edhr-fill-workspace__submit-sign-confirm[\s\S]*确认[\s\S]*<\/template>/.test(submitDialogTemplate),
   '提交弹框底部只能提供一个“确认”按钮。'
 )
 assert.ok(

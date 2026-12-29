@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
-import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.AllArgsConstructor;
@@ -14,8 +13,7 @@ import lombok.experimental.Accessors;
 
 import java.time.LocalDateTime;
 
-@TableName("mes_pro_batch_record_execution_signature")
-@KeySequence("mes_pro_batch_record_execution_signature_seq")
+@TableName("mes_batch_signature_fact")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @ToString(callSuper = true)
@@ -42,7 +40,6 @@ public class MesProBatchRecordExecutionSignatureDO extends BaseDO {
 
     private LocalDateTime signedAt;
 
-    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private LocalDateTime businessOccurredAt;
 
     private LocalDateTime selectedSignedAt;

@@ -200,7 +200,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                         && execution.getId().equals(command.getExecutionId())
                         && "mes:pro-batch-record-execution-archive:create"
                         .equals(command.getPermissionCode())));
-        verify(operationAuditService).record(argThat(audit ->
+        verify(operationAuditService).recordInCallerTransaction(argThat(audit ->
                 "ARCHIVE".equals(audit.getOperationType())
                         && "EXECUTION_ARCHIVE".equals(audit.getObjectType())
                         && String.valueOf(response.getId()).equals(audit.getObjectId())
@@ -234,46 +234,154 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         inOrder.verify(fileService).createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), eq(ARCHIVE_BYTES),
                 eq("edhr-execution-v1.pdf"), eq("mes/edhr/archive"), eq(CONTENT_TYPE),
                 argThat(this::matchesUploadStoragePolicy));
-        inOrder.verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
-        verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
+        inOrder.verify(signatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note"));
+        verify(signatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note"));
         verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
                 execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash());
     }
 
     @Test
-    void generateExecutionArchive_withSelectedSignatureTimePassesSealSignatureTimeCommand() throws Exception {
-        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+    void archiveRejectsSigningClockOverrideBeforeLoadingOrRendering() throws Exception {
+        var req = generateReq(99L, false);
+        req.setSignatureTime(new MesProBatchRecordExecutionSignatureTimeReqVO()
+                .setSelectedSignedAt(LocalDateTime.of(2026, 6, 15, 13, 40))
+                .setSelectedTimeZone("Asia/Shanghai").setSelectedTimeReason("人工指定签署时间"));
+        assertServiceException(() -> archiveService.generateExecutionArchive(req),
+                MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        assertEquals(0L, countArchives(99L));
+        verify(renderer, never()).render(any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void excelSealsTheRenderedWorkbookAndItsExactVersion(boolean regenerate) throws Exception {
+        var execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
         insertApprovalSnapshot(execution);
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
-        when(attachmentService.verifyAttachmentChain(execution.getId()))
-                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
-                        .valid(true)
-                        .checkedEventCount(0)
-                        .headHash(null)
-                        .build());
-        when(renderer.render(any())).thenReturn(renderResult());
-        when(signatureService.recordArchiveSealSignature(eq(execution.getId()), eq("seal-secret"), eq("seal note"),
-                any(MesProBatchRecordExecutionSignatureTimeCommand.class))).thenReturn(8803L);
-        mockArchiveStorageRetention(storageEvidence(5003L));
-        LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 13, 40);
-
-        MesProBatchRecordExecutionArchiveGenerateReqVO reqVO = generateReq(execution.getId(), false);
-        reqVO.setSignatureTime(new MesProBatchRecordExecutionSignatureTimeReqVO()
-                .setSelectedSignedAt(selectedSignedAt)
-                .setSelectedTimeZone("Asia/Shanghai")
-                .setSelectedTimeReason("封存按线下复核完成时间显示"));
-        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            archiveService.generateExecutionArchive(reqVO);
+        if (regenerate) {
+            var older = insertSealedArchive(execution.getId(), 1, SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
+            older.setArtifactType("EXCEL");
+            assertEquals(1, archiveMapper.updateById(older));
         }
+        var excel = new ExcelExecutionArchiveRenderer();
+        when(renderer.getArtifactType()).thenReturn(excel.getArtifactType());
+        when(renderer.render(any())).thenAnswer(call -> excel.render(call.getArgument(0)));
+        when(protectedStorage.getFileConfigId()).thenReturn(PROTECTED_FILE_CONFIG_ID);
+        when(protectedStorage.requireUploadPolicy(any())).thenReturn(uploadStoragePolicy());
+        var digest = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(fileService.createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), any(),
+                any(), eq("mes/edhr/archive"), any(), any())).thenAnswer(call -> {
+            byte[] bytes = call.getArgument(1);
+            digest.set(sha256(bytes));
+            assertTrue(call.<String>getArgument(2).endsWith(".xlsx"));
+            try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                    new java.io.ByteArrayInputStream(bytes))) {
+                var signatures = workbook.getSheet("Signatures");
+                assertEquals(2, signatures.getLastRowNum());
+                assertEquals("Signed At", signatures.getRow(0).getCell(6).getStringCellValue());
+                assertEquals("Business Occurred At", signatures.getRow(0).getCell(7).getStringCellValue());
+                assertFalse(signatures.getRow(1).getCell(6).getStringCellValue().isBlank());
+            }
+            return storageEvidence(5007L).setChecksumSha256(digest.get());
+        });
+        when(signatureService.recordExecutionSignature(any(MesExecutionSignatureSubject.class),
+                eq("seal-secret"), eq("seal note"))).thenReturn(8807L);
+        var req = generateReq(execution.getId(), regenerate);
+        req.setArtifactType("EXCEL");
+        try (var security = mockLoginUser()) {
+            var response = archiveService.generateExecutionArchive(req);
+            var sealed = archiveMapper.selectById(response.getId());
+            assertEquals("SEALED", sealed.getArchiveStatus());
+            assertEquals(regenerate ? 2 : 1, sealed.getArchiveVersion());
+            assertEquals(8807L, sealed.getSealSignatureId());
+            assertEquals(digest.get(), sealed.getSha256());
+            assertEquals(regenerate ? 2L : 1L, countSealedArchives(execution.getId()));
+            verify(signatureService).recordExecutionSignature(
+                    eq(MesExecutionSignatureSubject.archive(sealed, digest.get())), eq("seal-secret"), eq("seal note"));
+            assertEventTypes(sealed.getId(), "GENERATE_START", "GENERATE_SUCCESS", "ARCHIVE_SEAL");
+        }
+    }
 
-        ArgumentCaptor<MesProBatchRecordExecutionSignatureTimeCommand> timeCaptor =
-                ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureTimeCommand.class);
-        verify(signatureService).recordArchiveSealSignature(eq(execution.getId()), eq("seal-secret"),
-                eq("seal note"), timeCaptor.capture());
-        assertEquals(selectedSignedAt, timeCaptor.getValue().getSelectedSignedAt());
-        assertEquals("Asia/Shanghai", timeCaptor.getValue().getSelectedTimeZone());
-        assertEquals("封存按线下复核完成时间显示", timeCaptor.getValue().getSelectedTimeReason());
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"PDF,false", "PDF,true", "EXCEL,false", "EXCEL,true"})
+    void auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion(String type, boolean regenerate) throws Exception {
+        var execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        if (regenerate) {
+            var older = insertSealedArchive(execution.getId(), 1, SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
+            older.setArtifactType(type);
+            assertEquals(1, archiveMapper.updateById(older));
+        }
+        when(renderer.getArtifactType()).thenReturn(type);
+        when(renderer.render(any())).thenReturn(renderResult());
+        mockArchiveStorageRetention(storageEvidence(5003L));
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note")))
+                .thenAnswer(invocation -> insertSignature(execution.getId(), "ARCHIVE_SEAL", "rollback-probe").getId());
+        doThrow(new IllegalStateException("archive audit failed")).when(operationAuditService).recordInCallerTransaction(any());
+        var req = generateReq(execution.getId(), regenerate);
+        req.setArtifactType(type);
+        try (var security = mockLoginUser()) {
+            assertEquals("archive audit failed", assertThrows(IllegalStateException.class,
+                    () -> archiveService.generateExecutionArchive(req)).getMessage());
+        }
+        assertEquals(regenerate ? 1L : 0L, countSealedArchives(execution.getId()));
+        var latest = archiveMapper.selectLatestByExecutionAndType(execution.getId(), type);
+        assertEquals("FAILED", latest.getArchiveStatus());
+        assertEquals(regenerate ? 2 : 1, latest.getArchiveVersion());
+        assertNull(latest.getSealSignatureId());
+        assertNull(latest.getFileId());
+        assertEquals(0L, signatureMapper.selectCount(new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
+                .eq(MesProBatchRecordExecutionSignatureDO::getExecutionId, execution.getId())
+                .eq(MesProBatchRecordExecutionSignatureDO::getActionType, "ARCHIVE_SEAL")));
+        assertEventTypes(latest.getId(), "GENERATE_START", "GENERATE_FAILED");
+        verify(fileService).deleteFile(5003L);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"checksum", "revision", "receipt", "binding"})
+    void invalidEvidenceCannotSealOrLeaveSuccessEvents(String failure) throws Exception {
+        var execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        when(renderer.render(any())).thenAnswer(invocation -> {
+            if ("revision".equals(failure)) {
+                execution.setFieldAuditRevision(execution.getFieldAuditRevision() + 1);
+                assertEquals(1, executionMapper.updateById(execution));
+            }
+            return renderResult();
+        });
+        var retention = storageEvidence(5003L);
+        if ("checksum".equals(failure)) retention.setChecksumSha256(sha256("wrong-object"));
+        mockArchiveStorageRetention(retention);
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note")))
+                .thenReturn("receipt".equals(failure) ? 0L : 8803L);
+        if ("binding".equals(failure)) {
+            doThrow(new IllegalStateException("binding failed")).when(signatureService)
+                    .bindSignatureFieldAuditEvidence(eq(8803L), anyLong(), anyLong(), any(), any());
+        }
+        try (var security = mockLoginUser()) {
+            var ex = assertThrows(RuntimeException.class, () -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)));
+            if ("binding".equals(failure)) assertEquals("binding failed", ex.getMessage());
+            else assertEquals(switch (failure) {
+                case "checksum" -> PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED.getCode();
+                case "revision" -> PRO_BATCH_RECORD_ARCHIVE_SOURCE_CHANGED_REGENERATE_REQUIRED.getCode();
+                default -> PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED.getCode();
+            }, ((cn.iocoder.yudao.framework.common.exception.ServiceException) ex).getCode());
+        }
+        if ("revision".equals(failure) || "checksum".equals(failure)) {
+            verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
+        }
+        if (!"checksum".equals(failure)) verify(fileService).deleteFile(5003L);
+        assertEquals(0L, countSealedArchives(execution.getId()));
+        assertNoEventType(execution.getId(), "GENERATE_SUCCESS");
+        assertNoEventType(execution.getId(), "ARCHIVE_SEAL");
+        assertFailureEvent(execution.getId(), "checksum".equals(failure)
+                ? PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED : PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
     }
 
     @Test
@@ -439,7 +547,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 argThat(policy -> matchesStoragePolicy(policy, storageEvidence)));
         verify(renderer, never()).render(any());
         verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
-        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
     }
 
     @Test
@@ -462,7 +570,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         verify(fileService, never()).requireStorageRetentionEvidence(anyLong(), any(StorageRetentionPolicy.class));
         verify(renderer, never()).render(any());
         verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
-        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
     }
 
     @Test
@@ -484,7 +592,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         verify(domainTraceService, never()).verifyForArchive(anyLong(), any());
         verify(renderer, never()).render(any());
         verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
-        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
     }
 
     @Test
@@ -506,7 +614,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(0L, archiveEventMapper.selectCount());
         verify(renderer, never()).render(any());
         verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
-        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
     }
 
     @Test
@@ -685,6 +793,33 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         verify(fileService, never()).getFileContent(anyLong(), any());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void excelArchiveRequiresItsOwnRendererBeforeFirstSealOrRegeneration(boolean regenerate) {
+        var execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        if (regenerate) {
+            var previous = insertSealedArchive(execution.getId(), 1, SNAPSHOT_HASH, CELL_VALUES_HASH, SIGNATURE_HASH);
+            previous.setArtifactType("EXCEL");
+            previous.setFileName("edhr-execution-v1.xlsx");
+            previous.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            assertEquals(1, archiveMapper.updateById(previous));
+        }
+        var req = generateReq(execution.getId(), regenerate);
+        req.setArtifactType("EXCEL");
+        try (var security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.generateExecutionArchive(req),
+                    PRO_BATCH_RECORD_ARCHIVE_RENDERER_UNAVAILABLE);
+        }
+        assertEquals(regenerate ? 1L : 0L, countSealedArchives(execution.getId()));
+        assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_RENDERER_UNAVAILABLE);
+        verify(renderer, never()).render(any());
+        verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
+    }
+
     @Test
     @DisplayName("BDD: renderer unavailable fails fast and records failure event without placeholder success")
     void generateExecutionArchive_rendererUnavailable_failsFastAndRecordsFailureEvent() {
@@ -726,7 +861,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(0L, countSealedArchives(execution.getId()));
         assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
         assertNoEventType(execution.getId(), "GENERATE_SUCCESS");
-        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(fileService, never()).createFileAndReturnId(any(byte[].class), any(), any(), any());
     }
 
@@ -750,7 +885,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(0L, countSealedArchives(execution.getId()));
         assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED);
-        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
     }
 
     @Test
@@ -762,7 +897,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
         mockArchiveStorageRetention(storageEvidence(5003L));
-        when(signatureService.recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note"))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note")))
                 .thenThrow(new IllegalArgumentException("bad signature"));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
@@ -784,7 +919,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
         mockArchiveStorageRetention(storageEvidence(5004L));
-        when(signatureService.recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note"))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note")))
                 .thenThrow(new IllegalArgumentException("bad signature"));
         doThrow(new IllegalStateException("delete file failed")).when(fileService).deleteFile(5004L);
 
@@ -820,7 +955,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(0L, countArchives(execution.getId()));
         verify(renderer, never()).render(any());
         verify(fileService, never()).createFileWithStorageRetention(any(), any(), any(), any(), any());
-        verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
+        verify(signatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
     }
 
     @Test
@@ -829,7 +964,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionDO execution = insertFillCompletedOrdinaryExecution("snapshot-v1", "cell-values-v1");
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         when(renderer.render(any())).thenReturn(renderResult());
-        when(signatureService.recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note"))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note")))
                 .thenReturn(8805L);
         mockArchiveStorageRetention(storageEvidence(5005L));
 
@@ -845,12 +980,12 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         verify(renderer).render(any());
         verify(fileService).createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), eq(ARCHIVE_BYTES),
                 eq("edhr-execution-v1.pdf"), eq("mes/edhr/archive"), eq(CONTENT_TYPE), any());
-        verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
+        verify(signatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("seal-secret"), eq("seal note"));
     }
 
     private void mockSuccessfulRenderAndSeal(Long executionId, Long sealSignatureId) throws Exception {
         when(renderer.render(any())).thenReturn(renderResult());
-        when(signatureService.recordArchiveSealSignature(executionId, "seal-secret", "seal note"))
+        when(signatureService.recordExecutionSignature(matchesSubject(executionId), eq("seal-secret"), eq("seal note")))
                 .thenReturn(sealSignatureId);
     }
 
@@ -1206,7 +1341,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 + "|fieldAuditHeadHash=" + value(signature.getFieldAuditHeadHash())
                 + "|cellValuesHash=" + value(signature.getCellValuesHash())
                 + "|signedAt=" + value(signature.getSignedAt())
-                + "|selectedSignedAt=" + value(signature.getSelectedSignedAt())
+                + "|businessOccurredAt=" + value(signature.getBusinessOccurredAt())
                 + "|signatureDisplayAt=" + value(signature.getSignatureDisplayAt())
                 + "|signatureTimeMode=" + value(signature.getSignatureTimeMode())
                 + "|selectedTimeZone=" + value(signature.getSelectedTimeZone())
@@ -1249,5 +1384,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         } catch (Exception ex) {
             throw new IllegalStateException("SHA-256 calculation failed", ex);
         }
+    }
+
+    private static MesExecutionSignatureSubject matchesSubject(Long executionId) {
+        return argThat(subject -> subject != null && executionId.equals(subject.executionId())
+                && MesProBatchRecordExecutionSignatureService.ACTION_ARCHIVE_SEAL.equals(subject.action()));
     }
 }

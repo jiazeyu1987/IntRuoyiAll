@@ -1,0 +1,1394 @@
+[
+  {
+    "id": "batch-form-submit-formal-binding",
+    "name": "逐工序正式绑定批记录提交",
+    "role": "当前可填写任务的执行人，记录草稿有效，字段审计、必填项及业务来源验证通过",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "按执行记录与填写任务冻结字段版本签署，普通工序完成填写并流转下一填写任务。只使用逐工序正式批记录绑定，不能借表单槽位补齐。",
+    "tests": {
+      "R12": [
+        "MesProBatchRecordExecutionServiceImplTest#submitBatchRecordExecution_missingRequiredField_failsBeforeSignatureAndBpm",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R03": [
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R05": [
+        "tests/unit/field-change-signature.test.cjs",
+        "tests/e2e/edhr-ordinary-process-fill-only-static.spec.js"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "普通提交使用通用凭据和完成时间。页面方法测试校验路由绑定和无审核人选项时不发送审核选择。独立测试未代替真实工单办理。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-submit-slot",
+    "name": "表单槽位表单提交",
+    "role": "由 formBindings 创建的批次表单任务执行人，当前填写任务可写",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "完成槽位填写。即使槽位模板含复核签名单元格，也走普通填写完成分支，不创建复核任务或 BPM，不从工序正式批记录绑定推断槽位。",
+    "tests": {
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R03": [
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R05": [
+        "tests/unit/field-change-signature.test.cjs",
+        "tests/e2e/edhr-ordinary-process-fill-only-static.spec.js"
+      ],
+      "R12": [
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R07": [
+        "MesProBatchRecordExecutionServiceImplTest#submitBatchExecutionSlotFormWithReviewSignatureCompletesFillWithoutCreatingReviewOrBpm"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "普通提交使用通用凭据和完成时间。页面方法测试校验路由绑定和无审核人选项时不发送审核选择。独立测试未代替真实工单办理。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-submit-review-workflow",
+    "name": "需复核批记录首次提交",
+    "role": "当前填写人，非路线绑定普通表单，存在有效复核签名配置，明确选择合法复核人",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "冻结字段证据后签署，提交业务审批，绑定流程与审批快照并创建复核任务。缺少复核人、字段证据或流程启动失败时不推进。",
+    "tests": {
+      "R12": [
+        "MesProBatchRecordExecutionServiceImplTest#submitBatchRecordExecution_multiCandidateMissingSelectionFailsBeforeSignatureAndBpm",
+        "MesProBatchRecordExecutionServiceImplTest#submitBatchRecordExecution_afterBpmCreatedAttachSignatureFailure_cancelsBpmAndKeepsLocalDraft",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R03": [
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R05": [
+        "tests/unit/field-change-signature.test.cjs",
+        "tests/e2e/edhr-execution-submit-gate-static.spec.js"
+      ],
+      "R01": [
+        "tests/e2e/edhr-execution-fill-workspace-submit-static.spec.js"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "前端执行提交方法，核实逐格选择、候选变动、加载错误与提交回执。静态测试核对通用弹框绑定。后端另测缺少必选办理人时不签署。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-submit-reopened",
+    "name": "重开记录修改后重新提交",
+    "role": "原申请人的重开返工任务可写，记录处于已重开状态",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "先校验变更授权与返工任务，再按当前字段版本和填写任务签署并进入对应提交分支。重开状态不走金手指绕过分支。",
+    "tests": {
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-submit-supplement-revision",
+    "name": "补录修订填写后提交",
+    "role": "补录批准后新修订的返工填写任务执行人，新修订为活动草稿且字段审计与必填数据验证通过",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "签署补录新执行记录的字段证据与填写任务，按表单实际绑定进入普通填写完成或复核审批分支。补录批准时仅创建新修订和待办，本动作才提交填写内容，原记录与原签名保留。",
+    "tests": {
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-resubmit-before-release",
+    "name": "已完成普通表单修改后再次提交",
+    "role": "普通表单原可写填写人，填写已完成且仍在允许编辑阶段",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "以更新后的字段证据重新签署，更新提交证据，避免再次创建下一工序任务。",
+    "tests": {
+      "R09": [
+        "MesProBatchRecordExecutionServiceImplTest#submitOrdinaryProcessResubmitBeforeReleaseUpdatesSignatureWithoutCreatingNextTaskAgain"
+      ],
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-submit-golden-finger",
+    "name": "金手指填写提交",
+    "role": "具有金手指权限的系统用户，非重开记录，任务符合金手指可写校验",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "签署当前字段证据，直接完成填写并记录金手指绕过检查的操作审计，完成当前任务并流转下一任务。",
+    "tests": {
+      "R12": [
+        "MesProBatchRecordExecutionServiceImplTest#submitBatchRecordExecution_goldenFingerStillRejectsTerminalExecution"
+      ],
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-resubmit-golden-finger",
+    "name": "金手指已完成表单重新提交",
+    "role": "具有金手指权限的系统用户，已完成普通表单符合金手指编辑条件",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSubmitExecution"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#submit",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#submitBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SUBMIT",
+    "result": "重新签署更新后的字段版本，更新填写证据，不重复推进后续填写任务。",
+    "tests": {
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-cosign",
+    "name": "填写中表单复核签名",
+    "role": "当前有效填写任务的可签署人，记录有效且字段审计链完整",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleFormReviewSign"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#cosign",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#cosignBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FORM_REVIEW",
+    "result": "签署当前字段版本并返回签名与字段证据，记录状态保持原状。缺失或错误填写任务、已关闭记录均拒绝。",
+    "tests": {
+      "R12": [
+        "MesProBatchRecordExecutionServiceImplTest#cosignBatchRecordExecution_missingWorkTaskIdFailsFastWithoutSignature",
+        "MesProBatchRecordExecutionServiceImplTest#cosignBatchRecordExecution_closedExecutionFailsFastWithoutSignature",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "前端复核回执须匹配执行、版本、内容及签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-review-approve",
+    "name": "批记录复核通过",
+    "role": "当前 REVIEW 任务复核人，提交快照、业务来源、字段版本及 BPM 任务一致",
+    "ui": [
+      "views/mes/pro/edhr/ApprovalDetailPage.vue#submitAction"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#approve",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#approveBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REVIEW_APPROVE",
+    "result": "完成当前复核任务。其他复核尚未结束时继续等待，最后一位通过后创建最终批准任务，记录仍保持已提交。",
+    "tests": {
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "tests/e2e/edhr-latest-signature-selection-static.spec.js",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R03": [
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R08": [
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R12": [
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ]
+    },
+    "module": "MES",
+    "testScope": "前端验证相同动作不同格不互用，指向其他格的记录不显示为当前格签名。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。 审批候选人测试执行页面函数，核对所选时间、重复确认、切换会话和旧响应。"
+  },
+  {
+    "id": "batch-form-final-approve",
+    "name": "批记录最终批准",
+    "role": "当前 APPROVE 任务批准人，全部复核完成且快照和任务证据一致",
+    "ui": [
+      "views/mes/pro/edhr/ApprovalDetailPage.vue#submitAction"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#approve",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#approveBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "APPROVE",
+    "result": "核验实际签名回执后关闭审批快照与执行记录，释放活动上下文并推进下一任务，再完成 BPM。失败不留下已关闭状态。",
+    "tests": {
+      "R07": [
+        "MesProBatchRecordExecutionServiceImplTest#finalDomainWriterCompletesFormalBpmRequestAndDuplicateEventDoesNotRepeatWork"
+      ],
+      "R12": [
+        "MesProBatchRecordExecutionServiceImplTest#approveBatchRecordExecution_bpmApproveFailure_doesNotPersistLocalClosureFields"
+      ],
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "tests/e2e/edhr-latest-signature-selection-static.spec.js",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "前端验证相同动作不同格不互用，指向其他格的记录不显示为当前格签名。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-review-reject",
+    "name": "批记录复核人驳回",
+    "role": "当前REVIEW任务处理人，提交快照与当前 BPM 任务一致",
+    "ui": [
+      "views/mes/pro/edhr/ApprovalDetailPage.vue#submitAction"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#reject",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#rejectBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "保存驳回签名与原因，使用签名回执时间关闭原记录，创建新的受控修订和返工填写任务。事务失败时原记录、流程及新修订一起回滚。",
+    "tests": {
+      "R10": [
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-final-reject",
+    "name": "批记录最终批准人驳回",
+    "role": "当前APPROVE任务处理人，提交快照与当前 BPM 任务一致",
+    "ui": [
+      "views/mes/pro/edhr/ApprovalDetailPage.vue#submitAction"
+    ],
+    "api": "MesProBatchRecordExecutionController.java#reject",
+    "service": "MesProBatchRecordExecutionServiceImpl.java#rejectBatchRecordExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "保存驳回签名与原因，使用签名回执时间关闭原记录，创建新的受控修订和返工填写任务。事务失败时原记录、流程及新修订一起回滚。",
+    "tests": {
+      "R07": [
+        "MesProBatchRecordExecutionServiceImplTest#rejectReworkFailureAfterActualBpmRollsBackMesAndFlowable"
+      ],
+      "R10": [
+        "MesProBatchRecordExecutionServiceImplTest#rejectAcrossSecondRealWriterKeepsCenterTimelineHistory",
+        "SignatureGovernanceBatchRecordProjectionTest#executionCodeJoinKeepsEverySignatureAndNeverBorrowsAnotherTenantsOrDeletedCode",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-archive-pdf",
+    "name": "批记录PDF首次归档封存",
+    "role": "具有归档权限且记录满足关闭证据，归档源数据、附件链、存储留存证据均完整",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleGenerateArchive",
+      "views/mes/pro/edhr/ApprovalDetailPage.vue#handleGenerateArchive"
+    ],
+    "api": "MesProBatchRecordExecutionArchiveController.java#generate",
+    "service": "MesProBatchRecordExecutionArchiveServiceImpl.java#generateExecutionArchive",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "ARCHIVE_SEAL",
+    "result": "生成受保护的PDF文件后，签署归档 ID、版本、文件摘要及字段版本，封存后可查询和校验下载。同源且未要求重生成时返回既有归档，不新签署。签署失败标记归档失败并清理新文件。",
+    "tests": {
+      "R08": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#generateExecutionArchive_sameSourceAndRegenerateFalse_returnsExistingArchiveWithoutRendererOrFileCall"
+      ],
+      "R12": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#generateExecutionArchive_signatureFailure_failsFastAndRecordsFailureEvent",
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion",
+        "MesProBatchRecordExecutionArchiveServiceImplTest#invalidEvidenceCannotSealOrLeaveSuccessEvents",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R07": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion"
+      ],
+      "R05": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#generateExecutionArchive_approvedClosedExecution_createsSealedArchiveWithMetadataHashesSignatureAndEvents"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "H2 验证归档状态、事件、签名关联及审计失败事务回滚。用替身提供文件、签名和存储服务。批记录 PDF 归档与统一签名证明 PDF 分开验收。填写页单测另核对 PDF 首封及重封的封存回执。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-archive-pdf-regenerate",
+    "name": "批记录PDF重新生成并封存",
+    "role": "具有归档权限且记录满足关闭证据，要求重新生成已存在的PDF归档，源数据、附件链与存储留存证据完整",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleGenerateArchive"
+    ],
+    "api": "MesProBatchRecordExecutionArchiveController.java#generate",
+    "service": "MesProBatchRecordExecutionArchiveServiceImpl.java#generateExecutionArchive",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "ARCHIVE_SEAL",
+    "result": "以 regenerate=true 创建新的归档 ID 和递增版本，保留旧版文件和签名。新文件成功存储后再以归档版本及文件摘要独立签署并封存，失败不能将新版本标为已封存。",
+    "tests": {
+      "R09": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#generateExecutionArchive_regenerateTrue_createsNextVersionAndKeepsExistingArchive"
+      ],
+      "R07": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion"
+      ],
+      "R12": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "H2 验证归档状态、事件、签名关联及审计失败事务回滚。用替身提供文件、签名和存储服务。批记录 PDF 归档与统一签名证明 PDF 分开验收。填写页单测另核对 PDF 首封及重封的封存回执。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-archive-excel",
+    "name": "批记录Excel首次归档封存",
+    "role": "具有归档权限且记录满足关闭证据，归档源数据、附件链、存储留存证据均完整",
+    "ui": [],
+    "api": "MesProBatchRecordExecutionArchiveController.java#generate",
+    "service": "MesProBatchRecordExecutionArchiveServiceImpl.java#generateExecutionArchive",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "ARCHIVE_SEAL",
+    "result": "生成受保护的Excel文件后，签署归档 ID、版本、文件摘要及字段版本，封存后可查询和校验下载。同源且未要求重生成时返回既有归档，不新签署。签署失败标记归档失败并清理新文件。",
+    "tests": {
+      "R12": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#excelArchiveRequiresItsOwnRendererBeforeFirstSealOrRegeneration",
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion"
+      ],
+      "R07": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion"
+      ],
+      "R05": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#excelSealsTheRenderedWorkbookAndItsExactVersion"
+      ],
+      "R10": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#excelSealsTheRenderedWorkbookAndItsExactVersion",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "gap": "后端支持 EXCEL，但两个归档页面均固定 PDF，未确认可达的 Excel 正式封存界面。",
+    "module": "MES",
+    "testScope": "真实 Excel 渲染并读回签名列。H2 核对文件摘要、封存版本和签署对象，审计失败回滚签名及封存，缺少渲染器时停止。存储和签署服务用替身，未验证线上留存或页面。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-archive-excel-regenerate",
+    "name": "批记录Excel重新生成并封存",
+    "role": "具有归档权限且记录满足关闭证据，要求重新生成已存在的Excel归档，源数据、附件链与存储留存证据完整",
+    "ui": [],
+    "api": "MesProBatchRecordExecutionArchiveController.java#generate",
+    "service": "MesProBatchRecordExecutionArchiveServiceImpl.java#generateExecutionArchive",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "ARCHIVE_SEAL",
+    "result": "以 regenerate=true 创建新的归档 ID 和递增版本，保留旧版文件和签名。新文件成功存储后再以归档版本及文件摘要独立签署并封存，失败不能将新版本标为已封存。",
+    "tests": {
+      "R12": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#excelArchiveRequiresItsOwnRendererBeforeFirstSealOrRegeneration",
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion"
+      ],
+      "R07": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#auditFailureRollsBackTheSealAndSignatureAndKeepsPreviousVersion"
+      ],
+      "R05": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#excelSealsTheRenderedWorkbookAndItsExactVersion"
+      ],
+      "R10": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#excelSealsTheRenderedWorkbookAndItsExactVersion",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R09": [
+        "MesProBatchRecordExecutionArchiveServiceImplTest#excelSealsTheRenderedWorkbookAndItsExactVersion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "gap": "后端支持 EXCEL，但两个归档页面均固定 PDF，未确认可达的 Excel 正式封存界面。",
+    "module": "MES",
+    "testScope": "真实 Excel 渲染并读回签名列。H2 核对文件摘要、封存版本和签署对象，审计失败回滚签名及封存，缺少渲染器时停止。存储和签署服务用替身，未验证线上留存或页面。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-request-void-execution",
+    "name": "单条记录作废申请",
+    "role": "具有对应变更申请权限，有效执行记录，未存在未结束的同类申请，填写原因并选择明确审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#requestVoidExecution",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#requestVoidExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "先创建变更事件，再按事件身份、对象、原因、来源版本与指定审批人签署，保存申请签名并派发审批待办与通知。失败整体回滚。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#voidExecution_approvedExecution_createsSignedChangeEventAndMarksExecutionVoided"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#voidExecution_missingReasonOrSignature_failsFast",
+        "MesProEdhrRecordChangeServiceTest#voidExecution_duplicateEffectiveChange_rejected"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-approve-void-execution",
+    "name": "单条记录作废批准",
+    "role": "申请指定审批人，申请已提交且来源状态、字段摘要、归档版本保持一致",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#approveVoidExecution",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#approveVoidExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "APPROVE",
+    "result": "按 RECORD_CHANGE 事件签署批准，将执行记录置为作废并使其归档无效，保留原数据、文件与签名，将变更置为已生效并关闭审批待办、通知原申请人。冻结或放行锁阻止正式决定。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#voidExecution_archivedExecution_marksArchiveInvalidWithoutDeletingArchive"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-reject-void-execution",
+    "name": "单条记录作废驳回终止",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 REJECTED。结束申请并通知申请人。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-return-void-execution",
+    "name": "单条记录作废退回补正",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 RETURNED。保留当前申请并给原申请人派发补正待办。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-resubmit-void-execution",
+    "name": "单条记录作废退回后补正重提",
+    "role": "原申请人，上一轮状态 RETURNED，填写补正原因并重新选择审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#resubmit",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#resubmit",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "旧轮标记 RESUBMITTED，保留旧申请与决定，新建关联上一轮的变更事件并独立签署，创建新审批待办并关闭补正待办。同一旧轮不能重复重提。",
+    "tests": {
+      "R07": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R09": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-request-reopen-batch",
+    "name": "批次重开申请",
+    "role": "具有对应变更申请权限，批次处于可重开状态，未归档且没有并行未结束变更，填写原因并选择明确审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction",
+      "views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue#submitReopenBatch"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#requestReopenBatch",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#requestReopenBatch",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "先创建变更事件，再按事件身份、对象、原因、来源版本与指定审批人签署，保存申请签名并派发审批待办与通知。失败整体回滚。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#reopenBatch_closedBatch_createsChangeEventAndPreservesSealedArchive"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-approve-reopen-batch",
+    "name": "批次重开批准",
+    "role": "申请指定审批人，申请已提交且来源状态、字段摘要、归档版本保持一致",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#approveReopenBatch",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#approveReopenBatch",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "APPROVE",
+    "result": "按 RECORD_CHANGE 事件签署批准，批次置为已重开，既有归档标记 SUPERSEDED，保留拒收等原始证据，将变更置为已生效并关闭审批待办、通知原申请人。冻结或放行锁阻止正式决定。",
+    "tests": {
+      "R10": [
+        "MesProEdhrRecordChangeServiceTest#reopenBatch_qualityRejectedBatch_createsEffectiveReopenEventAndPreservesRejectEvidence",
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-reject-reopen-batch",
+    "name": "批次重开驳回终止",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 REJECTED。结束申请并通知申请人。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-return-reopen-batch",
+    "name": "批次重开退回补正",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 RETURNED。保留当前申请并给原申请人派发补正待办。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-resubmit-reopen-batch",
+    "name": "批次重开退回后补正重提",
+    "role": "原申请人，上一轮状态 RETURNED，填写补正原因并重新选择审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#resubmit",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#resubmit",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "旧轮标记 RESUBMITTED，保留旧申请与决定，新建关联上一轮的变更事件并独立签署，创建新审批待办并关闭补正待办。同一旧轮不能重复重提。",
+    "tests": {
+      "R07": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R09": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-request-reopen-execution",
+    "name": "单条记录重开申请",
+    "role": "具有对应变更申请权限，已批准且仍为活动修订的执行记录，填写原因并选择明确审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#requestReopenExecution",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#requestReopenExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "先创建变更事件，再按事件身份、对象、原因、来源版本与指定审批人签署，保存申请签名并派发审批待办与通知。失败整体回滚。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#reopenExecution_approvedExecution_marksExecutionReopenedAndArchiveSuperseded"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-approve-reopen-execution",
+    "name": "单条记录重开批准",
+    "role": "申请指定审批人，申请已提交且来源状态、字段摘要、归档版本保持一致",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#approveReopenExecution",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#approveReopenExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "APPROVE",
+    "result": "按 RECORD_CHANGE 事件签署批准，原记录置为已重开并生成返工待办，原封存归档标记 SUPERSEDED，将变更置为已生效并关闭审批待办、通知原申请人。冻结或放行锁阻止正式决定。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#reopenExecution_approvedExecution_marksExecutionReopenedAndArchiveSuperseded"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-reject-reopen-execution",
+    "name": "单条记录重开驳回终止",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 REJECTED。结束申请并通知申请人。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#rejection_keepsOriginalRecordAndArchiveValidAndPersistsSignedReason",
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-return-reopen-execution",
+    "name": "单条记录重开退回补正",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 RETURNED。保留当前申请并给原申请人派发补正待办。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R07": [
+        "MesProEdhrRecordChangeServiceTest#decision_rejectsStaleSourceVersionAndNotificationFailureRollsBack"
+      ],
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-resubmit-reopen-execution",
+    "name": "单条记录重开退回后补正重提",
+    "role": "原申请人，上一轮状态 RETURNED，填写补正原因并重新选择审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#resubmit",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#resubmit",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "旧轮标记 RESUBMITTED，保留旧申请与决定，新建关联上一轮的变更事件并独立签署，创建新审批待办并关闭补正待办。同一旧轮不能重复重提。",
+    "tests": {
+      "R07": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R09": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-request-supplement",
+    "name": "单条记录补录申请",
+    "role": "具有对应变更申请权限，已批准且仍为活动修订的执行记录，填写原因并选择明确审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#requestSupplement",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#requestSupplement",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "先创建变更事件，再按事件身份、对象、原因、来源版本与指定审批人签署，保存申请签名并派发审批待办与通知。失败整体回滚。",
+    "tests": {
+      "R07": [
+        "MesProEdhrRecordChangeServiceTest#failedSignatureRollsBackInsertedChangeBeforeAssignment"
+      ],
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#supplement_approvedExecution_createsSignedEffectiveEventWithoutChangingArchive"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-approve-supplement",
+    "name": "单条记录补录批准",
+    "role": "申请指定审批人，申请已提交且来源状态、字段摘要、归档版本保持一致",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#approveSupplement",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#approveSupplement",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "APPROVE",
+    "result": "按 RECORD_CHANGE 事件签署批准，创建新的补录修订与返工填写待办，原记录及原归档保留，将变更置为已生效并关闭审批待办、通知原申请人。冻结或放行锁阻止正式决定。",
+    "tests": {
+      "R09": [
+        "MesProEdhrRecordChangeServiceTest#supplement_approvedExecution_createsSignedEffectiveEventWithoutChangingArchive"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate",
+        "CrossModuleSignatureExportTest#systemReasonIsNotAnOpinion"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-reject-supplement",
+    "name": "单条记录补录驳回终止",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 REJECTED。结束申请并通知申请人。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-return-supplement",
+    "name": "单条记录补录退回补正",
+    "role": "申请指定审批人，申请已提交且来源快照未变化，填写决定原因",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#decide",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#decide",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "REJECT",
+    "result": "统一签名 action 为 REJECT，业务决定为 RETURNED。保留当前申请并给原申请人派发补正待办。原记录与归档不因该决定改变，签署或待办通知失败时不推进。",
+    "tests": {
+      "R09": [
+        "MesProEdhrRecordChangeServiceTest#returnedRequest_blocksParallelApplicationAndResubmitsAsNewSignedRound"
+      ],
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-resubmit-supplement",
+    "name": "单条记录补录退回后补正重提",
+    "role": "原申请人，上一轮状态 RETURNED，填写补正原因并重新选择审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#resubmit",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#resubmit",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "旧轮标记 RESUBMITTED，保留旧申请与决定，新建关联上一轮的变更事件并独立签署，创建新审批待办并关闭补正待办。同一旧轮不能重复重提。",
+    "tests": {
+      "R09": [
+        "MesProEdhrRecordChangeServiceTest#returnedRequest_blocksParallelApplicationAndResubmitsAsNewSignedRound",
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R07": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R12": [
+        "MesProEdhrRecordChangeServiceTest#negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "隔离数据库验证变更状态、原记录和封存有效性。签名服务和待办使用测试替身。签名编号无效时不推进决定或重提。退回补正后原申请、决定与新申请分别保留签名编号。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-change-submit-supplement-draft",
+    "name": "补录草稿正式提交",
+    "role": "草稿原申请人，已批准的活动执行记录仍可申请补录，选择明确审批人",
+    "ui": [
+      "views/mes/pro/edhr/RecordChangePage.vue#performAction"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#submitSupplement",
+    "service": "MesProEdhrRecordChangeServiceImpl.java#submitSupplement",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "RECORD_CHANGE_REQUEST",
+    "result": "草稿正式签署后变为 SUBMITTED，写入申请签名并向指定审批人派发任务与通知，随后沿补录批准、驳回或退回链路处理。",
+    "tests": {
+      "R05": [
+        "MesProEdhrRecordChangeServiceTest#supplementDraft_submit_approve_recordsDraftSubmittedEffectiveFlow"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#recordChangeKeepsExecutionAndWholeBatchSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-void-request-bpm",
+    "name": "整批作废申请需要审批流程",
+    "role": "拥有整批作废申请权限且生命周期允许独立作废，当前批次无未结束作废申请，审批策略选择需要审批流程",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionListPage.vue#submitVoidBatchExecution"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#requestVoidBatchExecution",
+    "service": "MesProEdhrBatchVoidEffectServiceImpl.java#requestPlatformVoidBatchExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "BATCH_VOID_REQUEST",
+    "result": "业务审批编排经 MesProEdhrBatchVoidFormEffectExecutor.markPending 签署批次聚合证据并创建待审批事件。审批通过后作废批次、使归档无效并取消活动任务。驳回或撤回只结束申请，不再创建此动作签名。",
+    "tests": {
+      "R12": [
+        "MesProEdhrBatchVoidEffectServiceImplTest#pendingNcrRejectsPrecheckRequestAndDirectVoidWithoutSignatures"
+      ],
+      "R10": [
+        "MesProEdhrBatchExecutionServiceTest#getReviewTimeline_returnsBatchTasksSignaturesAndArchives",
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ]
+    },
+    "gap": "批次列表存在作废弹框和提交方法，但未找到打开该弹框的操作。",
+    "module": "MES",
+    "testScope": "时间线用 H2 统一视图样本核对批次来源隔离、顺序、实际完成时间和真实签署时间。作废直接与审批共用同一查询，此测试不证明流程执行。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-void-request-direct",
+    "name": "整批作废申请直接生效",
+    "role": "拥有整批作废申请权限且生命周期允许独立作废，当前批次无未结束作废申请，审批策略选择直接生效",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionListPage.vue#submitVoidBatchExecution"
+    ],
+    "api": "MesProEdhrRecordChangeController.java#requestVoidBatchExecution",
+    "service": "MesProEdhrBatchVoidEffectServiceImpl.java#executeDirectPlatformVoidBatchExecution",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "BATCH_VOID_REQUEST",
+    "result": "业务审批编排经 MesProEdhrBatchVoidFormEffectExecutor.executeDirect 签署后直接将作废申请置为生效，作废批次、使归档无效并取消活动任务。",
+    "tests": {
+      "R12": [
+        "MesProEdhrBatchVoidEffectServiceImplTest#pendingNcrRejectsPrecheckRequestAndDirectVoidWithoutSignatures"
+      ],
+      "R10": [
+        "MesProEdhrBatchExecutionServiceTest#getReviewTimeline_returnsBatchTasksSignaturesAndArchives",
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ]
+    },
+    "gap": "批次列表存在作废弹框和提交方法，但未找到打开该弹框的操作。",
+    "module": "MES",
+    "testScope": "时间线用 H2 统一视图样本核对批次来源隔离、顺序、实际完成时间和真实签署时间。作废直接与审批共用同一查询，此测试不证明流程执行。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-skip-special-node",
+    "name": "特殊节点跳过",
+    "role": "允许跳过的特殊节点当前填写人，批次与任务可操作，填写原因",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue#submitSpecialNodeSkip"
+    ],
+    "api": "MesProEdhrBatchExecutionController.java#skipSpecialNode",
+    "service": "MesProEdhrBatchExecutionServiceImpl.java#skipSpecialNode",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "SPECIAL_NODE_SKIP",
+    "result": "保存附件与跳过签名，任务标记 SKIPPED，创建下一个填写任务并同步批次状态。同一接口按实际任务类型选择 action，生产放行报告节点禁止通过本接口跳过。",
+    "tests": {
+      "R02": [
+        "MesProEdhrBatchExecutionServiceTest#specialNodeSkip_requiresReasonAndPasswordAndRecordsSignature"
+      ],
+      "R05": [
+        "MesProEdhrBatchExecutionServiceTest#specialNodeSkip_requiresReasonAndPasswordAndRecordsSignature"
+      ],
+      "R07": [
+        "MesProEdhrBatchExecutionServiceTest#specialNodeSkip_zeroUpdatedRowsRollsBackAndDoesNotAdvance"
+      ],
+      "R12": [
+        "MesProEdhrBatchExecutionServiceTest#specialNodeSkip_requiresReasonAndPasswordAndRecordsSignature",
+        "MesProEdhrBatchExecutionServiceTest#specialNodeSkip_zeroUpdatedRowsRollsBackAndDoesNotAdvance"
+      ],
+      "R10": [
+        "MesProEdhrBatchExecutionServiceTest#getReviewTimeline_returnsBatchTasksSignaturesAndArchives",
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "H2 实测批次与任务变化，签名及待办服务用测试替身。验证凭据原文传递、签名编号及失败停止，未实际验证个人凭据。 同一原因、人员及附件的跳过摘要与凭据无关。更新零行时验证回滚。 时间线用 H2 统一视图样本核对批次来源隔离、顺序、实际完成时间和真实签署时间。作废直接与审批共用同一查询，此测试不证明流程执行。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-skip-optional-slot",
+    "name": "可选路线表单跳过",
+    "role": "可选路线表单的当前可写填写任务执行人，填写原因，必填表单不可跳过",
+    "ui": [
+      "views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue#submitSpecialNodeSkip"
+    ],
+    "api": "MesProEdhrBatchExecutionController.java#skipSpecialNode",
+    "service": "MesProEdhrBatchExecutionServiceImpl.java#skipSpecialNode",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "ROUTE_FORM_OPTIONAL_SKIP",
+    "result": "保存跳过签名并将可选表单任务和关联填写待办完成，同步批次状态。同一接口按实际任务类型选择 action，生产放行报告节点禁止通过本接口跳过。",
+    "tests": {
+      "R02": [
+        "MesProEdhrBatchExecutionServiceTest#optionalSharedRouteTask_skipMarksTaskDone"
+      ],
+      "R05": [
+        "MesProEdhrBatchExecutionServiceTest#optionalSharedRouteTask_skipMarksTaskDone"
+      ],
+      "R12": [
+        "MesProEdhrBatchExecutionServiceTest#optionalSharedRouteTask_skipMarksTaskDone"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "H2 实测批次与任务变化，签名及待办服务用测试替身。验证凭据原文传递、签名编号及失败停止，未实际验证个人凭据。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-quality-terminal-reject",
+    "name": "批次质量终态拒收",
+    "role": "拥有质量拒收权限，批次已关闭且尚未进入放行预检通过或审批阶段，原因必填",
+    "ui": [],
+    "api": "MesProEdhrBatchExecutionController.java#qualityReject",
+    "service": "MesProEdhrBatchExecutionServiceImpl.java#qualityReject",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "QUALITY_REJECT",
+    "result": "签署批次与拒收原因，将批次置为 REJECTED，保存拒收签名并取消活动任务。冻结、归档或密码错误时不推进。",
+    "tests": {
+      "R02": [
+        "MesProEdhrBatchExecutionServiceTest#qualityReject_disallowsSigningClockOverrideAndRequiresReceiptAndUpdatedBatch"
+      ],
+      "R04": [
+        "MesProEdhrBatchExecutionServiceTest#qualityReject_disallowsSigningClockOverrideAndRequiresReceiptAndUpdatedBatch"
+      ],
+      "R05": [
+        "MesProEdhrBatchExecutionServiceTest#qualityReject_unarchivedBatch_marksRejectedSignsAndCancelsActiveTasks"
+      ],
+      "R07": [
+        "MesProEdhrBatchExecutionServiceTest#qualityReject_disallowsSigningClockOverrideAndRequiresReceiptAndUpdatedBatch"
+      ],
+      "R12": [
+        "MesProEdhrBatchExecutionServiceTest#qualityReject_wrongSignaturePassword_rejectsWithoutSignatureOrStatusChange",
+        "MesProEdhrBatchExecutionServiceTest#qualityReject_disallowsSigningClockOverrideAndRequiresReceiptAndUpdatedBatch"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#batchActionDoesNotBorrowExecutionCode"
+      ]
+    },
+    "gap": "仅找到前端 API qualityRejectEdhrBatchExecution，无 Vue 调用。批次列表的不合格入口实际创建不合格评审，不能作为此动作入口。",
+    "module": "MES",
+    "testScope": "H2 实测批次与任务变化，签名及待办服务用测试替身。验证凭据原文传递、签名编号及失败停止，未实际验证个人凭据。 拒绝人工指定签署时间，批次更新零行时核对原状态及待办。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "batch-form-field-change-formal",
+    "name": "批记录字段变更正式签署",
+    "role": "字段审计更新权限或当前可写填写任务执行人，草稿、重开或允许编辑的普通已完成记录，提供正式签名凭据",
+    "ui": [
+      "views/mes/pro/edhr/ExecutionPage.vue#handleSignFieldChanges"
+    ],
+    "api": "MesProBatchRecordExecutionFieldAuditController.java#saveChanges",
+    "service": "MesProBatchRecordExecutionFieldAuditServiceImpl.java#saveChanges",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "按变更挑战摘要签署，再写字段审计批次、明细与字段值，并将签名关联审计版本。同一幂等键相同请求返回原批次，内容不同拒绝。未提供凭据分支仅写草稿会话活动，不算正式签名。",
+    "tests": {
+      "R02": [
+        "MesFormalFieldChangeSignatureTest#formalSaveUsesActualWriterAndBindsVerifiableFieldEvidence",
+        "MesFormalFieldChangeSignatureTest#explicitEmptyCredentialCannotBecomeDraftActivity",
+        "MesProBatchRecordExecutionFieldResponsibilityServiceTest#credentialModesAcceptOnlyTheOriginalCompletionTime",
+        "tests/unit/field-audit-signature-evidence.test.cjs",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R03": [
+        "MesFormalFieldChangeSignatureTest#previousDayCompletionSurvivesReplayAndRemainsDistinctFromServerTime",
+        "MesFormalFieldChangeSignatureTest#changedFormalRetryCannotReuseOrDuplicateReceipt",
+        "MesProBatchRecordExecutionFieldAuditQueryExportServiceTest#pageDetailVerifyAndExport_returnFieldPathOldNewReasonActorSignatureAndValidHash",
+        "tests/unit/field-audit-signature-evidence.test.cjs",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R04": [
+        "MesFormalFieldChangeSignatureTest#formalSaveUsesActualWriterAndBindsVerifiableFieldEvidence",
+        "MesFormalFieldChangeSignatureTest#previousDayCompletionSurvivesReplayAndRemainsDistinctFromServerTime",
+        "MesFormalFieldChangeSignatureTest#legacySelectedSigningTimeIsRejectedBeforeKernelAndFieldWrites",
+        "MesProBatchRecordExecutionFieldAuditQueryExportServiceTest#pageDetailVerifyAndExport_returnFieldPathOldNewReasonActorSignatureAndValidHash",
+        "tests/unit/field-audit-signature-evidence.test.cjs"
+      ],
+      "R05": [
+        "MesFormalFieldChangeSignatureTest#formalSaveUsesActualWriterAndBindsVerifiableFieldEvidence"
+      ],
+      "R06": [
+        "MesProBatchRecordExecutionFieldAuditServiceTest#saveChanges_withoutSignatureRecordsLoginSessionDraftSaveEvidence",
+        "MesProBatchRecordExecutionFieldAuditQueryExportServiceTest#draftExportIdentifiesActivityWithoutClaimingFormalSignature",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R07": [
+        "MesProBatchRecordExecutionFieldAuditServiceTest#saveChanges_rollsBackFieldAuditWhenUnifiedGxpAuditAppendFails"
+      ],
+      "R08": [
+        "MesFormalFieldChangeSignatureTest#identicalFormalRetryReturnsOriginalReceiptWithoutSigningAgain",
+        "MesFormalFieldChangeSignatureTest#previousDayCompletionSurvivesReplayAndRemainsDistinctFromServerTime",
+        "MesFormalFieldChangeSignatureTest#changedFormalRetryCannotReuseOrDuplicateReceipt",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R09": [
+        "MesProBatchRecordExecutionFieldAuditServiceTest#saveChanges_multiUserSameFormKeepsActualActorSignatureAndHashSeparated"
+      ],
+      "R10": [
+        "MesFormalFieldChangeSignatureTest#formalSaveUsesActualWriterAndBindsVerifiableFieldEvidence",
+        "MesFormalFieldChangeSignatureTest#previousDayCompletionSurvivesReplayAndRemainsDistinctFromServerTime",
+        "MesFormalFieldChangeSignatureTest#changedFieldEvidenceCannotVerifyAsOriginalFormalSignature",
+        "MesFormalFieldChangeSignatureTest#attachmentOnlySaveCannotVerifyWithoutItsOriginalSignature",
+        "MesProBatchRecordExecutionFieldAuditQueryExportServiceTest#pageDetailVerifyAndExport_returnFieldPathOldNewReasonActorSignatureAndValidHash",
+        "MesProBatchRecordExecutionFieldAuditQueryExportServiceTest#draftExportIdentifiesActivityWithoutClaimingFormalSignature",
+        "MesProBatchRecordExecutionFieldResponsibilityServiceTest#credentialModesAcceptOnlyTheOriginalCompletionTime",
+        "tests/unit/field-audit-signature-evidence.test.cjs",
+        "tests/e2e/edhr-latest-signature-selection-static.spec.js",
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ],
+      "R12": [
+        "MesFormalFieldChangeSignatureTest#changedFormalRetryCannotReuseOrDuplicateReceipt",
+        "MesFormalFieldChangeSignatureTest#kernelFailureLeavesFieldValuesAndAuditRowsUnchanged",
+        "MesFormalFieldChangeSignatureTest#disabledSignerCannotReachKernelOrAdvanceFields",
+        "MesFormalFieldChangeSignatureTest#unwritableFillTaskStopsBeforeFormalSignature",
+        "MesFormalFieldChangeSignatureTest#legacySelectedSigningTimeIsRejectedBeforeKernelAndFieldWrites",
+        "MesFormalFieldChangeSignatureTest#explicitEmptyCredentialCannotBecomeDraftActivity",
+        "MesProBatchRecordExecutionFieldAuditServiceTest#saveChanges_rollsBackFieldAuditWhenUnifiedGxpAuditAppendFails",
+        "MesProBatchRecordExecutionFieldAuditServiceTest#ordinaryDraftSaveUsesRealWritableTaskAndFormalFreezeGateBeforeAnyWrite",
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R01": [
+        "tests/unit/field-change-signature.test.cjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#formExecutionUsesTenantBoundCode"
+      ]
+    },
+    "module": "MES",
+    "testScope": "填写页提供独立的签署变更操作。脚本实测签名格、字段、仅附件、重试、凭据原文及时间。普通草稿不签署。后端测试覆盖正式签署调用、证据绑定、回滚、验链及字段审计 PDF。签名内核与权限使用替身，未在真实工单提交此动作。 另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

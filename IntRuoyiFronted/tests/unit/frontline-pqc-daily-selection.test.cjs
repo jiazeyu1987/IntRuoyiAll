@@ -89,7 +89,8 @@ function orderHarness(processes) {
   const deviceState = reactive({ processOptions: [] })
   const errors = [], clearedTaskIds = []
   const deps = {
-    ref, computed, deviceState, context: {}, initialHandoffEpoch: 1, activeOrderSelectionRequestId: 0,
+    ref, computed, deviceState, pqcRangePreferenceError: ref(''), selectedPqcRange: ref(0), ALL_PQC_RANGES: 0,
+    context: {}, initialHandoffEpoch: 1, activeOrderSelectionRequestId: 0,
     route: reactive({ path: '/pqc', query: {} }), frontlinePagePath: '/pqc',
     isPqcMode: ref(true), hasReturnNotification: ref(false), hasInitialHandoffQuery: ref(false),
     pqcActiveOrderRefreshPromise: undefined, pqcAutomaticOrderSelectionAttempted: false,
@@ -123,7 +124,8 @@ function orderHarness(processes) {
     'pqcTaskOptionIncludesItem', 'getBrowsablePqcTaskOptions', 'getPqcTaskOptionsForInspectionItem',
     'getPqcTaskOptionsByRule', 'hasBrowsablePqcTaskForRule', 'findFirstPqcInspectionRuleKey',
     'findFirstPqcProcessForInspectionRule', 'findInitialProcess', 'pqcRouteInspectionRows',
-    'handleSelectActiveOrder', 'refreshPqcActiveOrdersAndEnsureSelection', 'isPqcSpecificTaskEntry',
+    'handleSelectActiveOrder', 'syncPqcReportedProduction', 'refreshPqcActiveOrdersAndEnsureSelection',
+    'isPqcSpecificTaskEntry', 'canEditInspectionDay',
   ], deps)
   return { ...deps, ...handlers, order, errors, clearedTaskIds }
 }
@@ -250,20 +252,60 @@ test('three manual days appear under the same process, retain one order final an
   }
 })
 
-test('manual split collects both days once, then appends just one distinct day', async () => {
+test('same-day rework requires a new date selection even after production approval', async () => {
+  const date = '2026-12-27'
+  const original = { ...makeTask(1, date, 'FIRST'), dailyProductionQuantity: 7013, taskStatus: 'SUBMITTED' }
+  const processes = [{ ...makeProcess(1, [original]), activeOrderId: 50 }]
+  const h = orderHarness(processes)
+  const order = { ...h.order, workOrderId: 700 }
+  await h.handleSelectActiveOrder(order)
+  assert.equal(h.pqcRouteInspectionRows.value[0].inspectionDay, date)
+  assert.equal(h.pqcRouteInspectionRows.value[0].dailySource.dailyProductionQuantity, 7013)
+
+  const next = { ...order, activeOrderId: 51, reworkSourceActiveOrderId: order.activeOrderId }
+  const pending = { ...makeTask(1, date, 'FIRST'), pqcTaskId: 201, dailyProductionQuantity: null }
+  processes[0] = { ...makeProcess(1, [pending]), activeOrderId: 51, productionDays: [] }
+  await h.handleSelectActiveOrder(next)
+  assert.equal(h.pqcRouteInspectionRows.value[0].inspectionDay, undefined)
+  h.ProFeedbackApi.getPqcProcesses = async () => [{
+    ...processes[0], productionDays: [{ date, quantity: 7013 }]
+  }]
+  await h.refreshPqcActiveOrdersAndEnsureSelection()
+  assert.deepEqual(h.errors, [])
+  const [row] = h.pqcRouteInspectionRows.value
+  assert.equal(row.process.activeOrderId, 51)
+  assert.equal(row.dailySource.pqcTaskId, 201)
+  assert.equal(row.process.productionDays[0].quantity, 7013)
+  assert.equal(row.dailySource.dailyProductionQuantity, null)
+  assert.equal(row.inspectionDay, undefined)
+  assert.equal(h.canEditInspectionDay(row), true)
+})
+
+test('only approved production days can be selected, split once and extended by distinct days', async () => {
   const vue = fs.readFileSync(path.join(path.dirname(panelPath), 'PqcDailyInspectionDialog.vue'), 'utf8')
   const script = vue.slice(vue.indexOf('const props ='), vue.indexOf('</script>'))
   const code = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const saved = []
-  const dialog = new Function('ref', 'defineProps', 'defineExpose', code + '\nreturn {open,submit,days,error,visible}')(
+  const dialog = new Function('ref', 'defineProps', 'defineExpose', code + '\nreturn {open,submit,days,available,error,visible}')(
     ref, () => ({ save: async request => saved.push(request) }), () => {})
   const first = makeTask(1, '2026-12-19', 'FIRST')
   const process = makeProcess(1, [first])
   process.activeOrderId = 8
+  process.productionDays = [
+    { date: '2026-12-19', quantity: 5000 },
+    { date: '2026-12-20', quantity: 5000 },
+    { date: '2026-12-21', quantity: 1000 }
+  ]
   dialog.open(process, first, true)
   assert.equal(dialog.days.value.length, 2)
-  dialog.days.value[0].quantity = 5000
-  dialog.days.value[1] = { date: first.businessDate, quantity: 5000 }
+  assert.equal(dialog.days.value[0].date, first.businessDate)
+  assert.deepEqual(dialog.available.value.map(day => day.date), ['2026-12-19', '2026-12-20', '2026-12-21'])
+  dialog.days.value[1].date = '2026-12-22'
+  await dialog.submit()
+  assert.match(dialog.error.value, /请选择有有效报工的生产日期/)
+  assert.equal(dialog.visible.value, true)
+  assert.equal(saved.length, 0)
+  dialog.days.value[1].date = first.businessDate
   await dialog.submit()
   assert.match(dialog.error.value, /同一天/)
   assert.equal(saved.length, 0)
@@ -277,10 +319,11 @@ test('manual split collects both days once, then appends just one distinct day',
   process.pqcTaskOptions.push({ ...first, pqcTaskId: 102, businessDate: '2026-12-20' })
   dialog.open(process, first, true)
   assert.equal(dialog.days.value.length, 1)
-  dialog.days.value[0] = { date: '2026-12-21', quantity: 1000 }
+  dialog.days.value[0].date = '2026-12-21'
   await dialog.submit()
   assert.equal(saved[1].initialQuantity, undefined)
   assert.equal(saved[1].productionDate, '2026-12-21')
+  assert.equal(saved[1].quantity, 1000)
   assert.equal(dialog.visible.value, false)
   first.taskStatus = 'CONFIRMED'
   first.dailyProductionQuantity = null

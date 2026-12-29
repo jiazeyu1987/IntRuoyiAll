@@ -34,7 +34,9 @@ export const buildControlledDetailDistributionRows = (
         departmentId: distribution.departmentId as number | string,
         departmentName: receipt?.departmentName,
         userId: recipient?.userId as number | string | undefined,
-        userName: receipt?.signerNameSnapshot || receipt?.currentUserName,
+        userName: receipt?.signedAt == null ? receipt?.currentUserName : receipt.signerNameSnapshot,
+        signedAt: receipt?.signedAt,
+        businessOccurredAt: receipt?.businessOccurredAt,
         medium: distribution.distributionMedium,
         readAt: receipt?.readAt ?? recipient?.readAt,
         acknowledgedAt,
@@ -51,7 +53,8 @@ export const buildControlledDetailDistributionRows = (
     rows.push({
       key: `receipt:${receipt.distributionId}:${receipt.recipientId}`,
       departmentId: receipt.departmentId, departmentName: receipt.departmentName,
-      userId: receipt.userId, userName: receipt.signerNameSnapshot || receipt.currentUserName,
+      userId: receipt.userId, userName: receipt.signedAt == null ? receipt.currentUserName : receipt.signerNameSnapshot,
+      signedAt: receipt.signedAt, businessOccurredAt: receipt.businessOccurredAt,
       medium: distribution?.distributionMedium, readAt: receipt.readAt,
       acknowledgedAt: receipt.acknowledgedAt, status: receipt.acknowledgedAt ? 'ACKNOWLEDGED' : 'PENDING',
       recoveredAt: distribution?.recoveredAt, messageStatus: receipt.messageStatus, errorMessage: receipt.errorMessage

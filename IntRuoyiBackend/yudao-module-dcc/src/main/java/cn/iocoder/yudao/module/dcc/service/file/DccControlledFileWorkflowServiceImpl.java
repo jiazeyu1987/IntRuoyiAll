@@ -2402,6 +2402,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setEvidenceStatus(signature.getEvidenceStatus());
         respVO.setEvidenceHashShort(shortHash(signature.getEvidenceHash()));
         respVO.setSignedAt(signature.getSignedAt());
+        respVO.setBusinessOccurredAt(signature.getBusinessOccurredAt());
         respVO.setNextStatus(nextStatus);
         return respVO;
     }
@@ -2434,6 +2435,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         respVO.setEvidenceStatus(signature.getEvidenceStatus());
         respVO.setEvidenceHashShort(shortHash(signature.getEvidenceHash()));
         respVO.setSignedAt(signature.getSignedAt());
+        respVO.setBusinessOccurredAt(signature.getBusinessOccurredAt());
         respVO.setNextStatus(nextStatus);
         return respVO;
     }
@@ -2456,17 +2458,20 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey,
                 "RETURN");
         ValidatedReturnTarget target = validateReturnTarget(context, reqVO.getTargetTaskDefinitionKey());
-        signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                context.stageCode().getCode(), "RETURN", reqVO.getPassword(), reqVO.getReason());
+        signExternalRouting(userId, context, reqVO.getPassword(), reqVO.getReason(),
+                new DccWorkflowRoutingFacts("RETURN", target.taskDefinitionKey(), List.of(), null));
         bpmTaskService.returnTask(userId, new BpmTaskReturnReqVO()
                 .setId(reqVO.getTaskId())
                 .setTargetTaskDefinitionKey(target.taskDefinitionKey())
                 .setReason(reqVO.getReason()));
-        controlledFileMapper.updateById(DccControlledFileDO.builder()
+        int changed = controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(id)
                 .status(target.pendingStatus())
                 .rejectReason("有流程回退，需处理：" + reqVO.getReason())
                 .build());
+        if (changed != 1) {
+            throw exception(CONTROLLED_FILE_ROUTE_RUNTIME_MISMATCH);
+        }
     }
 
     @Override
@@ -2481,8 +2486,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 "TRANSFER");
         requireExistingUsers(List.of(reqVO.getAssigneeUserId()));
         routeReadinessService.requireReadyParticipants(context.stageCode().getCode(), List.of(reqVO.getAssigneeUserId()));
-        signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                context.stageCode().getCode(), "TRANSFER", reqVO.getPassword(), reqVO.getReason());
+        signExternalRouting(userId, context, reqVO.getPassword(), reqVO.getReason(),
+                new DccWorkflowRoutingFacts("TRANSFER", null, List.of(reqVO.getAssigneeUserId()), null));
         bpmTaskService.transferTask(userId, new BpmTaskTransferReqVO()
                 .setId(reqVO.getTaskId())
                 .setAssigneeUserId(reqVO.getAssigneeUserId())
@@ -2511,8 +2516,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
         requireExistingUsers(reqVO.getUserIds());
         routeReadinessService.requireReadyParticipants(context.stageCode().getCode(), new ArrayList<>(reqVO.getUserIds()));
-        signatureVerificationService.verifyPasswordAndCreateSignature(userId, id, reqVO.getTaskId(),
-                context.stageCode().getCode(), "ADD_SIGN", reqVO.getPassword(), reqVO.getReason());
+        signExternalRouting(userId, context, reqVO.getPassword(), reqVO.getReason(),
+                new DccWorkflowRoutingFacts("ADD_SIGN", null, List.copyOf(reqVO.getUserIds()), reqVO.getType()));
         bpmTaskService.createSignTask(userId, new BpmTaskSignCreateReqVO()
                 .setId(reqVO.getTaskId())
                 .setUserIds(reqVO.getUserIds())
@@ -2521,6 +2526,17 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         LinkedHashSet<Long> resolvedUserIds = parseResolvedUserIdsInOrder(context.stageSnapshot());
         resolvedUserIds.addAll(reqVO.getUserIds());
         updateStageResolvedUsers(context.stageSnapshot(), resolvedUserIds);
+    }
+
+    private void signExternalRouting(Long userId, ValidatedTaskActionContext context, String password, String reason,
+                                     DccWorkflowRoutingFacts routing) {
+        DccControlledFileDO file = context.file();
+        if (!DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode().equals(file.getProcessType())
+                || !requiresWorkflowActionSignature(file)) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        signatureVerificationService.signWorkflowRouting(userId, file.getId(), context.taskId(),
+                file.getProcessInstanceId(), context.stageCode().getCode(), password, reason, routing);
     }
 
     private DocControlApprovalReadinessEvaluation evaluateDocControlApprovalReadiness(
@@ -2763,10 +2779,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     private void updateStageResolvedUsers(DccControlledFileRouteSnapshotDO snapshot, LinkedHashSet<Long> resolvedUserIds) {
-        routeSnapshotMapper.updateById(DccControlledFileRouteSnapshotDO.builder()
+        int changed = routeSnapshotMapper.updateById(DccControlledFileRouteSnapshotDO.builder()
                 .id(snapshot.getId())
                 .resolvedUserIds(joinIds(new ArrayList<>(resolvedUserIds)))
                 .build());
+        if (changed != 1) {
+            throw exception(CONTROLLED_FILE_ROUTE_RUNTIME_MISMATCH);
+        }
     }
 
     private void validateSubmitRequest(DccControlledFileSubmitReqVO reqVO, boolean requireUploadTickets) {

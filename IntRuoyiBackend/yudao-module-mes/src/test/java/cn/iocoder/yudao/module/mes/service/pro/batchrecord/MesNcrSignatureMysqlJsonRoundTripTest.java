@@ -242,7 +242,7 @@ class MesNcrSignatureMysqlJsonRoundTripTest {
         @Bean DataSourceTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
         @Bean AdminUserApi adminUserApi() { return mock(AdminUserApi.class); }
         @Bean ElectronicSignatureSubjectAdapter subjectAdapter() { return new MesBatchRecordSignatureSubjectAdapter(); }
-        @Bean ElectronicSignatureService signatureService() { return new ElectronicSignatureServiceImpl(); }
+        @Bean ElectronicSignatureService signatureService() { return new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC()); }
         @Bean ElectronicSignatureQueryService signatureQueryService() { return new ElectronicSignatureQueryServiceImpl(); }
         @Bean GxpAuditService gxpAuditService() { return new GxpAuditServiceImpl(); }
         @Bean SqlSessionFactory sqlSessionFactory(DataSource ds) throws Exception {

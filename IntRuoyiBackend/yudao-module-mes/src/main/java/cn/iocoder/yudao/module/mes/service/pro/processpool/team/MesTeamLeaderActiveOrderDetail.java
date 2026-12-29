@@ -39,6 +39,12 @@ public class MesTeamLeaderActiveOrderDetail {
     private List<ProcessDetail> processes = List.of();
     private List<PqcSubmissionDetail> pqcSubmissions = List.of();
     private MesFormalProductionLossSummary formalLossSummary;
+    private MaterialLossUnitSource materialLossUnitSource;
+
+    /** Read-only loss units expose no additional pick document, line, batch or quantity. */
+    public record MaterialLossUnit(String materialCode, String unitName, boolean unitConflict) {}
+    public record MaterialLossUnitSource(String source, String status, String message, List<MaterialLossUnit> units) {}
+
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
@@ -84,10 +90,16 @@ public class MesTeamLeaderActiveOrderDetail {
     @Data
     @Accessors(chain = true)
     public static class InputMaterialDetail {
+        private String balanceClass;
+        private String balanceUnit;
+        private BigDecimal bomQuantity;
         private Long materialId;
         private String materialCode;
         private String materialName;
         private String materialSpecification;
+        /** 正式领料冻结来源的单位，不使用当前主数据推断历史单位。 */
+        private String unitName;
+        private Boolean unitConflict;
         private List<String> batchCodes = List.of();
         private BigDecimal requestedQuantity;
         private BigDecimal actualQuantity;
@@ -98,6 +110,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private List<SourcePickListDocument> sourcePickListDocuments = List.of();
         private String sourceSnapshotHash;
         private String sourceMatchWarning;
+        private List<String> routeOutputProcessNames = List.of();
     }
 
     @Data
@@ -133,6 +146,8 @@ public class MesTeamLeaderActiveOrderDetail {
     @Data
     @Accessors(chain = true)
     public static class SubmissionDetail {
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss> inputLosses;
+        private List<cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.Reason> inputLossReasons;
         private List<LossDetail> lossDetails = List.of();
         private Long eventId;
         /** Original business event fields, independent of signature content. */
@@ -144,6 +159,8 @@ public class MesTeamLeaderActiveOrderDetail {
         private String reviewStatus;
         /** 正式事件原始损耗量，非物料明细推算或订单分配量。 */
         private BigDecimal originalLossQuantity;
+        /** 已签结构明确为无输出物料的产品损耗时，按产品计量契约返回支。 */
+        private String productLossQuantityUnit;
         private String submitterName;
         private String reviewerName;
         private LocalDateTime submittedAt;
@@ -183,6 +200,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private String materialSpecification;
         private BigDecimal outputQuantity;
         private BigDecimal lossQuantity;
+        private List<LossDetail> lossDetails = List.of();
         private List<SubmissionDeviceDetail> devices = List.of();
         private List<SubmissionDeviceParameterDetail> deviceParameters = List.of();
         private List<ClearanceConfirmationDetail> clearanceConfirmations = List.of();

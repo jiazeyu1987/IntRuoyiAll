@@ -37,6 +37,7 @@ const context = {
   normalizePositiveNumber: (value) => Number(value) > 0 ? Number(value) : undefined,
   refreshPqcPersonnel: async () => { personnelReads++ },
   getSubmissionList: async () => { submissionReads++ },
+  handleDisplayedSubmissionFailure: assert.fail,
   clearInitialSubmissionVisibleDefaultFilter: () => {},
   onMounted: (callback) => callback()
 }

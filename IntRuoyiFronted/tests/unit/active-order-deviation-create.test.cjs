@@ -7,6 +7,7 @@ const { parse } = require('vue/compiler-sfc')
 const { ref, reactive } = require('vue')
 const { webcrypto } = require('node:crypto')
 const loadUuid = require('../helpers/load-secure-uuid.cjs')
+const bindSignature = require('../helpers/load-signature-session.cjs')
 const httpCrypto = { getRandomValues: bytes => webcrypto.getRandomValues(bytes) }
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/processpool/components/ActiveOrderDeviationDialog.vue'), 'utf8')
 const ast = ts.createSourceFile('dialog.ts', parse(source).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
@@ -23,7 +24,7 @@ function setup(crypto = httpCrypto, calls = []) {
   form.signaturePassword = 'test-only'
   const context = {
     props, loading: ref(false), submitting: ref(false), error: ref(''),
-    batchesLoaded: ref(false), batches: ref([]), form,
+    batchesLoaded: ref(false), batches: ref([]), form, signatureFields: bindSignature({}),
     formRef: ref({ validate: async () => true }), captureContext: () => () => true,
     getActiveOrderDeviationCreationBatches: async id => { calls.push(['options', id]); return [{ batchExecutionId: 41 }] },
     createActiveOrderDeviation: async (id, data) => { calls.push(['create', id, data]); return { id: 100, deviationCode: 'PC-100', activeOrderId: 991, batchExecutionId: 41 } },
@@ -47,6 +48,7 @@ test('empty successful source read permits order deviation; failed read blocks s
   await production('submit', context)()
   assert.equal(calls[0][0], 'create')
   assert.equal(calls[0][2].batchExecutionId, undefined)
+  assert.equal(Object.hasOwn(calls[0][2], 'signatureBusinessOccurredAt'), false)
   calls.length = 0
   context.getActiveOrderDeviationCreationBatches = async () => { throw new Error('source unavailable') }
   await production('loadBatches', context)()
@@ -58,11 +60,13 @@ test('empty successful source read permits order deviation; failed read blocks s
 })
 test('submit binds the order and batch and clears signature credentials', async () => {
   const { context, calls } = setup()
+  context.signatureFields = bindSignature({ signatureBusinessOccurredAt: '2026-12-24T11:22:33' })
   await production('loadBatches', context)()
   await production('submit', context)()
   assert.equal(calls[1][0], 'create')
   assert.equal(calls[1][1], 991)
   assert.equal(calls[1][2].batchExecutionId, 41)
+  assert.equal(calls[1][2].signatureBusinessOccurredAt, '2026-12-24T11:22:33')
   assert.equal(context.form.signaturePassword, '')
   assert.equal(context.submitting.value, false)
   assert.deepEqual(calls.at(-1), ['emit', 'close'])

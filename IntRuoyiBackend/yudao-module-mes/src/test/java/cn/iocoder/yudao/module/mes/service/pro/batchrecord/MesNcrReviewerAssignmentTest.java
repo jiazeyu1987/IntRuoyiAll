@@ -33,15 +33,15 @@ class MesNcrReviewerAssignmentTest {
         disabled.setTenantId(1L);
         when(users.selectListByStatus(0)).thenReturn(java.util.List.of(qa, ordinary, otherTenant, disabled));
         String permission = "mes:pro-edhr-nonconformance-review:dispose";
-        when(permissions.hasAnyPermissions(40L, permission)).thenReturn(true);
+        var enabledCandidates = java.util.List.of(40L, 41L);
+        when(permissions.getUserIdsWithAllPermissions(enabledCandidates, permission))
+                .thenReturn(java.util.Set.of(40L), java.util.Set.of(40L, 41L), java.util.Set.of(41L));
         assertEquals(java.util.List.of(40L), candidates.list().stream().map(row -> row.getId()).toList());
-        verify(permissions, never()).hasAnyPermissions(eq(42L), anyString());
-        verify(permissions, never()).hasAnyPermissions(eq(43L), anyString());
         // Grant/revoke becomes visible on the next picker load; no frozen role-name list.
-        when(permissions.hasAnyPermissions(41L, permission)).thenReturn(true);
-        assertEquals(2, candidates.list().size());
-        when(permissions.hasAnyPermissions(40L, permission)).thenReturn(false);
+        assertEquals(enabledCandidates, candidates.list().stream().map(row -> row.getId()).toList());
         assertEquals(java.util.List.of(41L), candidates.list().stream().map(row -> row.getId()).toList());
+        verify(permissions, times(3)).getUserIdsWithAllPermissions(enabledCandidates, permission);
+        verifyNoMoreInteractions(permissions);
         when(users.selectListByStatus(0)).thenThrow(new IllegalStateException("user query failed"));
         assertThrows(IllegalStateException.class, candidates::list);
     }

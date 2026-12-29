@@ -49,6 +49,7 @@ class ErpKingdeeBomClientImplTest {
         assertEquals(1, lines.size());
         assertEquals("310119", lines.get(0).getFid());
         assertEquals("YXN.069.001.1012_V1", lines.get(0).getBomVersion());
+        assertEquals("标准BOM", lines.get(0).getBomType());
         assertEquals("MAT-001", lines.get(0).getParentMaterialNumber());
         assertEquals("A001.02.070.105", lines.get(0).getChildMaterialNumber());
         assertEquals(new BigDecimal("2"), lines.get(0).getNumerator());
@@ -104,7 +105,7 @@ class ErpKingdeeBomClientImplTest {
                 .andExpect(content().string(containsString("FDocumentStatus+%3D+%27C%27")))
                 .andExpect(content().string(containsString("FTreeEntity_FEntryID+ASC")))
                 .andRespond(withSuccess("""
-[[310119, "YXN.069.001.1012_V1", "C", "MAT-001", "Parent Product", "Spec P", "A001.02.070.105", "Lace Wire", "0.66", "2", "1", "Pcs", "1", "100", 1, 1, "2026-06-12T08:30:00"]]
+[[310119, "YXN.069.001.1012_V1", "C", "MAT-001", "Parent Product", "Spec P", "A001.02.070.105", "Lace Wire", "0.66", "2", "1", "Pcs", "2", "100", 1, 1, "2026-06-12T08:30:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc")).andRespond(withSuccess("[[310119, \"2026-06-12T08:30:00\"]]", MediaType.APPLICATION_JSON));
@@ -115,6 +116,7 @@ class ErpKingdeeBomClientImplTest {
 
         assertEquals(1, lines.size());
         assertEquals("YXN.069.001.1012_V1", lines.get(0).getBomVersion());
+        assertEquals("配置BOM", lines.get(0).getBomType());
         assertEquals(LocalDateTime.of(2026, 6, 12, 8, 30), lines.get(0).getSourceModifyTime());
         server.verify();
     }

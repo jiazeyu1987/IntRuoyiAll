@@ -28,12 +28,27 @@ public class ElectronicSignatureQueryServiceImpl implements ElectronicSignatureQ
     @Resource private ElectronicSignatureRecordMapper signatureRecordMapper;
     @Resource private SignatureCreationVerificationService signatureCreationVerificationService;
 
+    private ElectronicSignatureRecordDO load(Long id) {
+        positiveId(id);
+        var record = signatureRecordMapper.selectById(id);
+        return record != null && Objects.equals(record.getId(), id)
+                && Objects.equals(record.getTenantId(), TenantContextHolder.getRequiredTenantId()) ? record : null;
+    }
+
+    @Override
+    public Inspection inspect(Long signatureId) {
+        var record = load(signatureId);
+        if (record == null) throw exception(ESIGN_COMMAND_INVALID, "签名记录不存在");
+        var evidence = toEvidence(record);
+        var verification = new ElectronicSignatureVerifiedFactService(signatureRecordMapper, signatureCreationVerificationService)
+                .verifyRecord(record);
+        return new Inspection(evidence, verification);
+    }
+
     @Override
     public ElectronicSignatureEvidenceDTO getById(Long signatureId) {
-        positiveId(signatureId);
-        var record = signatureRecordMapper.selectById(signatureId);
-        return record == null || !Objects.equals(record.getTenantId(), TenantContextHolder.getRequiredTenantId())
-                ? null : toEvidence(record);
+        var record = load(signatureId);
+        return record == null ? null : toEvidence(record);
     }
 
     @Override
@@ -79,7 +94,8 @@ public class ElectronicSignatureQueryServiceImpl implements ElectronicSignatureQ
                 r.getSignedAt(), r.getTimeEvidenceId(), r.getAuthenticationMethod(), r.getContentHash(), r.getEvidenceHash(),
                 r.getAlgorithm(), r.getKeyVersion(), r.getPolicyVersion(), r.getVerificationStatus(), r.getProcessInstanceId(),
                 r.getTaskId(), r.getNodeCode(), r.getNodeOrder(), r.getCanonicalContentJson(), r.getBeforeContentJson(),
-                r.getAfterContentJson(), r.getFieldDiffJson(), frozenName(readFact(r.getCanonicalContentJson())), "Asia/Shanghai");
+                r.getAfterContentJson(), r.getFieldDiffJson(), frozenName(readFact(r.getCanonicalContentJson())), "Asia/Shanghai",
+                r.getBusinessOccurredAt(), r.getEvidenceFormatVersion() == null ? "V1" : r.getEvidenceFormatVersion());
     }
 
 }

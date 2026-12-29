@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const workspaceRoot = path.resolve(__dirname, '../../..')
-const backendRoot = path.join(workspaceRoot, 'ruoyi-vue-pro')
+const backendRoot = path.join(workspaceRoot, 'IntRuoyiBackend')
 const migrationPath = path.join(
   backendRoot,
   'sql/mysql/20260611_mes_scheduler_workbench_smart_scheduling_tab.sql'
@@ -31,7 +31,6 @@ const expectedMenus = [
   { id: 5550, name: '报工', sort: 3, path: '/mes/pro/feedback', permission: 'mes:pro-feedback:query' },
   { id: 5262, name: '排程日历', sort: 4, path: '/mes/pro/schedule-calendar', permission: 'mes:pro-task:query' },
   { id: 5540, name: '生产排产', sort: 5, path: '/mes/pro/task', permission: 'mes:pro-task:query' },
-  { id: 900104, name: '璞慧排产', sort: 6, path: '/mes/pro/puhui-schedule', permission: 'mes:pro-puhui-schedule:query' }
 ]
 
 for (const menu of expectedMenus) {

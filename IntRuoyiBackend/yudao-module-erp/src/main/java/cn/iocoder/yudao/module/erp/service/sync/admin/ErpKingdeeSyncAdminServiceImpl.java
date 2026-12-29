@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.erp.service.sync.admin;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities;
+
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -68,15 +70,17 @@ public class ErpKingdeeSyncAdminServiceImpl implements ErpKingdeeSyncAdminServic
     public ErpKingdeeSyncRunRespVO enrichResumeInfo(ErpKingdeeSyncRunRespVO run) {
         if (run == null) return null;
         run.setResumeAvailable(false);
+        run.setPauseAvailable(false);
         run.setResumeCount(0);
-        if (!cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities.supportsType(run.getSyncType()) || !"FULL".equals(run.getTriggerType())
+        if (!ErpKingdeeResumeCapabilities.supportsRun(run.getSyncType(), run.getTriggerType())
                 || run.getTargetCode() != null) {
             run.setResumeUnavailableReason("此类型或触发方式不支持断点续传");
             return run;
         }
         var checkpoint = checkpointService.get(run.getId());
-        if (checkpoint == null || !run.getSyncType().equals(checkpoint.getSyncType()) || !cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities.supportsMode(run.getSyncType(), checkpoint.getMode())) {
-            run.setResumeUnavailableReason("该历史任务没有保存断点，请重新提交全量同步");
+        if (checkpoint == null || !run.getSyncType().equals(checkpoint.getSyncType()) || !ErpKingdeeResumeCapabilities.matches(
+                run.getSyncType(), run.getTriggerType(), checkpoint.getMode())) {
+            run.setResumeUnavailableReason("该历史任务没有匹配的断点，无法续传");
             return run;
         }
         run.setResumeCount(checkpoint.getResumeCount());

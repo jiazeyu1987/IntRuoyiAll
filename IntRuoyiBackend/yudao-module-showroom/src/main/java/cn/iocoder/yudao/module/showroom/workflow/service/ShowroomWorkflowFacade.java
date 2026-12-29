@@ -122,10 +122,10 @@ public class ShowroomWorkflowFacade {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomChangeRequest supervisorApprove(Long changeRequestId, Long reviewerUserId,
                                                    String password, String comment) {
-        approvalSignatureService.recordSignedDecision(changeRequestId,
+        if (approvalSignatureService.recordSignedDecision(changeRequestId,
                 ShowroomApprovalSignatureService.APPROVAL_STAGE_SUPERVISOR,
                 ShowroomApprovalSignatureService.ACTION_APPROVE,
-                reviewerUserId, password, comment);
+                reviewerUserId, password, comment)) return workflowService.getChangeRequest(changeRequestId);
         ShowroomChangeRequest approved = workflowService.supervisorApprove(changeRequestId, reviewerUserId);
         workflowNotifyService.notifyPendingApproval(approved);
         return approved;
@@ -134,10 +134,10 @@ public class ShowroomWorkflowFacade {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomChangeRequest supervisorReject(Long changeRequestId, Long reviewerUserId,
                                                   String password, String reason) {
-        approvalSignatureService.recordSignedDecision(changeRequestId,
+        if (approvalSignatureService.recordSignedDecision(changeRequestId,
                 ShowroomApprovalSignatureService.APPROVAL_STAGE_SUPERVISOR,
                 ShowroomApprovalSignatureService.ACTION_REJECT,
-                reviewerUserId, password, reason);
+                reviewerUserId, password, reason)) return workflowService.getChangeRequest(changeRequestId);
         ShowroomChangeRequest rejected = workflowService.supervisorReject(changeRequestId, reviewerUserId, reason);
         assignmentService.reopenWholeProductAssignmentForRejectedChangeRequest(changeRequestId);
         workflowNotifyService.notifyRejected(rejected, "主管审核");
@@ -147,10 +147,10 @@ public class ShowroomWorkflowFacade {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomChangeRequest gaoxinApproveAndPublish(Long changeRequestId, Long reviewerUserId,
                                                          String password, String comment) {
-        approvalSignatureService.recordSignedDecision(changeRequestId,
+        if (approvalSignatureService.recordSignedDecision(changeRequestId,
                 ShowroomApprovalSignatureService.APPROVAL_STAGE_PUBLICITY,
                 ShowroomApprovalSignatureService.ACTION_APPROVE,
-                reviewerUserId, password, comment);
+                reviewerUserId, password, comment)) return workflowService.getChangeRequest(changeRequestId);
         ShowroomChangeRequest approved = workflowService.gaoxinApprove(changeRequestId, reviewerUserId);
         if (TARGET_COMPANY.equals(approved.targetType())) {
             contentService.publishCompanyRevision(approved.targetRevisionId(), reviewerUserId);
@@ -170,10 +170,10 @@ public class ShowroomWorkflowFacade {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomChangeRequest gaoxinReject(Long changeRequestId, Long reviewerUserId,
                                               String password, String reason) {
-        approvalSignatureService.recordSignedDecision(changeRequestId,
+        if (approvalSignatureService.recordSignedDecision(changeRequestId,
                 ShowroomApprovalSignatureService.APPROVAL_STAGE_PUBLICITY,
                 ShowroomApprovalSignatureService.ACTION_REJECT,
-                reviewerUserId, password, reason);
+                reviewerUserId, password, reason)) return workflowService.getChangeRequest(changeRequestId);
         ShowroomChangeRequest rejected = workflowService.gaoxinReject(changeRequestId, reviewerUserId, reason);
         assignmentService.reopenWholeProductAssignmentForRejectedChangeRequest(changeRequestId);
         workflowNotifyService.notifyRejected(rejected, "企宣审批");

@@ -126,3 +126,10 @@ export const getProcessPoolProductionReportRevisionLogs = async (eventId: number
     params: { eventId }
   })
 }
+
+export const getProductionReportCorrectionSignatureSettings = async (eventId: number) => {
+  return await request.get<{ credentialType: 'PIN' | 'PASSWORD' }>({
+    url: '/mes/pro/process-pool/event-revision/production-report-correction-signature-settings',
+    params: { eventId }
+  })
+}

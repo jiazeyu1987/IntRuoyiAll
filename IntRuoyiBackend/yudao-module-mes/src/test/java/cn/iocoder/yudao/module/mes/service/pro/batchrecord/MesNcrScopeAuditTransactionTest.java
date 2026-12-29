@@ -205,9 +205,18 @@ public class MesNcrScopeAuditTransactionTest {
         inject(signatureQuery, "signatureCreationVerificationService", creationVerifier);
         verifiedFacts = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService(signatures, creationVerifier);
         signer = mock(MesProBatchRecordExecutionSignatureService.class);
-        when(signer.recordQaDispositionSignature(any(), any(), any(), any(), any())).thenAnswer(call ->
-                insertSignature(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3), call.getArgument(4)));
+        var authentication = new MesSystemSignatureAuthenticator();
+        inject(authentication, "authentication", tx(new cn.iocoder.yudao.module.signature.service.ElectronicSignatureAuthenticationFacade(
+                List.of(signatureAuthentication))));
+        var requestAuthentication = (MesSystemSignatureAuthenticator) tx(authentication);
+        when(signer.authenticateNonconformance(any(), any(), any())).thenAnswer(call ->
+                requestAuthentication.authenticate(call.getArgument(0), call.getArgument(1), call.getArgument(2)));
+        when(signer.recordAuthenticatedQaDispositionSignature(any(), any(), any(), any(), any())).thenAnswer(call ->
+                insertSignature(call.getArgument(0), call.getArgument(1), SIGNATURE_PIN, call.getArgument(3), call.getArgument(4)));
         var target = new MesProEdhrNonconformanceReviewServiceImpl();
+        var signingLocks = mock(cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService.class);
+        doAnswer(call -> { actualAudit.acquireLedgerLock(); return null; }).when(signingLocks).acquire(any());
+        inject(target, "workflowSignatureLocks", signingLocks);
         inject(target, "marketReleaseAccess", mock(MesMarketReleaseAccess.class));
         inject(target, "deviationReviewTaskService", mock(MesProEdhrDeviationReviewTaskService.class));
         { org.springframework.test.util.ReflectionTestUtils.setField(target, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
@@ -355,7 +364,7 @@ public class MesNcrScopeAuditTransactionTest {
             voided.setBillNo("VOIDED");voided.setDocumentStatus("Z");
             when(client.fetchProductionOrdersByBillNos(any(),any())).thenReturn(List.of(voided));
             var records=mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper.class);
-            when(records.selectList()).thenReturn(List.of(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO()
+            when(records.selectHistoryPage(isNull(), anyInt())).thenReturn(List.of(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO()
                     .setId(900L).setSourceBillNo("VOIDED").setWorkOrderId(3001L)));
             var items=mock(cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper.class);
             when(items.selectByCode("MAT")).thenReturn(new cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO()
@@ -411,21 +420,21 @@ public class MesNcrScopeAuditTransactionTest {
         jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_origin(id,tenant_id,batch_execution_id,"
                 + "active_order_id,work_order_id,entry_type) VALUES(9101,1,9001,8101,3001,'ACTIVE_ORDER_COMPLETION')");
         Map<String, List<Map<String, Object>>> before = snapshot();
-        when(signer.recordNonconformanceReviewCreateSignature(any(),any(),any(),any(),any())).thenAnswer(call -> {
+        when(signer.recordAuthenticatedNonconformanceReviewCreateSignature(any(),any(),any(),any(),any())).thenAnswer(call -> {
             String action = "NONCONFORMANCE_REVIEW_CREATE";
             String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, action,
                     null,null,null,null,null,null,null,"EDHR_NONCONFORMANCE_REVIEW",call.getArgument(1),
                     "eDHR不合格评审创建",action,null,null,call.getArgument(4),null);
             return insertFormalSignature(9501L, call.getArgument(0), action, subject,
-                    MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject), call.getArgument(3), call.getArgument(2));
+                    MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject), call.getArgument(3), SIGNATURE_PIN);
         });
         installFailureTrigger();
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
         assertThrows(RuntimeException.class, () -> service.create(new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
                 .setActiveOrderId(8101L).setSignaturePassword(SIGNATURE_PIN).setNonconformanceReason("Observed nonconformance")));
         assertTrue(FAILURE_SAW_WRITES.get(), "Failure must observe real review/counter/freeze/specialized/event/relation writes");
-        assertRestored(before);
-        verify(signer).recordNonconformanceReviewCreateSignature(any(),any(),any(),any(),any());
+        assertCreationRolledBack(before, "SUCCESS");
+        verify(signer).recordAuthenticatedNonconformanceReviewCreateSignature(any(),any(),any(),any(),any());
     }
 
     @ParameterizedTest
@@ -442,7 +451,7 @@ public class MesNcrScopeAuditTransactionTest {
                 .setReviewMaterials(List.of(new MesProEdhrNonconformanceReviewDisposeReqVO.ReviewMaterialReqVO()
                         .setFileId(9102L).setUrl("https://fixture.invalid/review.pdf").setFileName("review.pdf").setSortNo(1)))));
         assertTrue(FAILURE_SAW_WRITES.get(), "Failure must follow actual downstream and audit writes, never setup failure");
-        assertRestored(before);
+        assertCreationRolledBack(before, "SUCCESS");
         verify(permissionBoundary).revokeEntitlementSource(any());
     }
 
@@ -473,9 +482,12 @@ public class MesNcrScopeAuditTransactionTest {
                     + "route_process_id,production_config_snapshot_json) VALUES(?,1,8101,3001,4001,4002,?,?)",
                     4100 + i, 5100 + i, "{\"frozen\":" + i + "}");
             jdbc.update("INSERT INTO " + PQC + "(id,tenant_id,active_order_id,work_order_id,route_id,route_version_id,"
-                    + "route_process_id,business_date,round_no,inspection_group_no,task_status,actual_inspection_quantity,submitted_event_id,submitted_content_hash)"
-                    + " VALUES(?,1,8101,3001,4001,4002,?,'2026-09-29',1,1,'CONFIRMED',10,?,'prior-inspection')",
-                    6100 + i, 5100 + i, 7100 + i);
+                    + "route_process_id,regulation_version_id,qa_process_id,qa_item_code,inspection_rule_key,inspection_type,"
+                    + "planned_inspection_quantity,inspection_item_plan_json,business_date,round_no,inspection_group_no,"
+                    + "task_status,actual_inspection_quantity,submitted_event_id,submitted_content_hash)"
+                    + " VALUES(?,1,8101,3001,4001,4002,?,5001,?,?,'FIRST','FIRST',10,?,'2026-09-29',1,1,'CONFIRMED',10,?,'prior-inspection')",
+                    6100 + i, 5100 + i, 5100 + i, "QA-" + i,
+                    JsonUtils.toJsonString(Map.of("QA-" + i, 10)), 7100 + i);
         }
     }
 
@@ -806,7 +818,7 @@ public class MesNcrScopeAuditTransactionTest {
             record.setId(signatureId);
             return signatures.insert(record);
         }).when(records).insert(any(ElectronicSignatureRecordDO.class));
-        var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
+        var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         inject(kernel, "signatureRecordMapper", records);
         inject(kernel, "adminUserApi", signatureUsers);
         cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(kernel);
@@ -837,7 +849,7 @@ public class MesNcrScopeAuditTransactionTest {
         var rejected = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.dispose(dispositionRequest("rework").setSignaturePassword("000000")));
         assertEquals(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.ESIGN_IDENTITY_BAD_CREDENTIALS.getCode(), rejected.getCode());
-        assertRestored(before);
+        assertCreationRolledBack(before, "BAD_CREDENTIALS");
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + SIGNATURE, Integer.class));
     }
 
@@ -854,8 +866,12 @@ public class MesNcrScopeAuditTransactionTest {
         inject(business, "adminUserApi", signatureUsers);
         inject(business, "gxpAuditService", actualAudit);
         inject(business, "subjectAdapter", new MesBatchRecordSignatureSubjectAdapter());
-        inject(business, "signatureWriter", tx(new cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor(
-                signatures, actualAudit, List.of(signatureAuthentication), clock)));
+        var writer = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(clock);
+        inject(writer, "signatureRecordMapper", signatures);
+        inject(writer, "gxpAuditService", actualAudit);
+        inject(writer, "authenticationProviders", List.of(signatureAuthentication));
+        inject(writer, "subjectAdapters", List.of(new MesBatchRecordSignatureSubjectAdapter()));
+        inject(business, "electronicSignatureService", tx(writer));
         inject(business, "signatureVerifier", verifiedFacts);
         // Use the real provider, PIN, ledger and evidence verification with a fixed authorized image.
         inject(business, "authorizationService", mock(cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService.class));
@@ -934,7 +950,17 @@ public class MesNcrScopeAuditTransactionTest {
         var events = jdbc.queryForList("SELECT * FROM " + table);
         assertEquals(1, events.size());
         assertEquals(outcome, events.get(0).get("outcome"));
+        assertEquals(1L, ((Number) events.get(0).get("tenant_id")).longValue());
         assertEquals(21L, ((Number) events.get(0).get("actor_id")).longValue());
+        assertEquals(21L, ((Number) events.get(0).get("operator_id")).longValue());
+        assertEquals("SYSTEM_USER", events.get(0).get("identity_domain"));
+        assertEquals("AUTHENTICATE_PIN", events.get(0).get("operation_type"));
+        assertTrue(events.get(0).get("request_id").toString().matches("[0-9a-f]{64}"));
+        assertNotNull(events.get(0).get("occurred_at"));
+        var user = jdbc.queryForMap("SELECT signature_credential_generation,signature_credential_version FROM system_users WHERE id=21");
+        assertEquals(user.get("signature_credential_generation"), events.get(0).get("credential_generation"));
+        assertEquals(((Number) user.get("signature_credential_version")).longValue(),
+                ((Number) events.get(0).get("credential_version")).longValue());
         before.put(table, events);
         assertRestored(before);
     }

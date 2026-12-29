@@ -300,6 +300,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `dcc_project_code_id` BIGINT NULL,
   `file_type_taxonomy_leaf_id` BIGINT NULL,
   `normalized_file_number` VARCHAR(128) NULL,
+  `import_variant` CHAR(64) NOT NULL DEFAULT '',
   `current_active_controlled_file_id` BIGINT NULL,
   `latest_controlled_file_id` BIGINT NULL,
   `status` VARCHAR(32) NOT NULL,
@@ -871,8 +872,11 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `meaning_label` VARCHAR(128) NULL,
   `signature_mode` VARCHAR(32) NOT NULL,
   `password_verified` TINYINT NOT NULL DEFAULT 0,
-  `comment` VARCHAR(500) NULL,
+  `comment` VARCHAR(4000) NULL,
   `signed_at` TIMESTAMP(6) NULL,
+  business_occurred_at TIMESTAMP NULL,
+  assignment_payload_hash VARCHAR(64) NULL,
+  relation_payload_hash VARCHAR(64) NULL,
   `selected_effective_time` TIMESTAMP(6) NULL,
   `attribute_round` INT NULL,
   `source_file_id` BIGINT NULL,
@@ -905,6 +909,9 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 );
+
+-- H2 fixtures populate the backing table. Production reads these facts from the unified signature view.
+CREATE VIEW IF NOT EXISTS dcc_file_signature_fact AS SELECT * FROM dcc_controlled_file_signature;
 
 CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_failure_audit` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
@@ -2709,7 +2716,7 @@ CREATE TABLE IF NOT EXISTS `dcc_registration_certificate_access_request` (
   `completed_at` DATETIME NULL,
   `withdrawn_at` DATETIME NULL,
   `withdraw_reason` VARCHAR(512) NULL,
-  `reject_reason` VARCHAR(512) NULL,
+  `reject_reason` VARCHAR(1000) NULL,
   `detail_json` VARCHAR(8000) NOT NULL,
   `creator` VARCHAR(64) DEFAULT '',
   `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -3004,6 +3011,15 @@ CREATE TABLE IF NOT EXISTS dcc_project_product_identity_claim (
     PRIMARY KEY (id)
 );
 
+CREATE TABLE IF NOT EXISTS dcc_registration_folder (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
+ depth INT NOT NULL, name VARCHAR(512) NOT NULL, product_sequence VARCHAR(64), sort_order BIGINT NOT NULL,
+ creator VARCHAR(64), updater VARCHAR(64)
+);
+CREATE TABLE IF NOT EXISTS dcc_registration_folder_code (
+ id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL, directory_node_id BIGINT NOT NULL, product_code VARCHAR(128)
+);
+
 CREATE TABLE IF NOT EXISTS dcc_product_catalog_node (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
   depth INT NOT NULL, name VARCHAR(512) NOT NULL, product_sequence VARCHAR(64), source_key VARCHAR(64),
@@ -3114,6 +3130,7 @@ CREATE TABLE IF NOT EXISTS dcc_distribution_dispatch_attempt (
 CREATE TABLE IF NOT EXISTS dcc_controlled_file_name_claim (
  id BIGINT AUTO_INCREMENT PRIMARY KEY,
  tenant_id BIGINT NOT NULL, master_id BIGINT NOT NULL,
+ import_master_id BIGINT NOT NULL DEFAULT 0,
  normalized_name VARCHAR(256) NOT NULL, source_original_file_name VARCHAR(256),
  source_name_key VARBINARY(1024) AS (CAST(source_original_file_name AS VARBINARY)),
  dcc_project_code_id BIGINT, file_type_taxonomy_leaf_id BIGINT, normalized_file_number VARCHAR(128),
@@ -3121,8 +3138,8 @@ CREATE TABLE IF NOT EXISTS dcc_controlled_file_name_claim (
  obsolete_time DATETIME, retain_until DATETIME,
  create_time DATETIME, update_time DATETIME, creator VARCHAR(64), updater VARCHAR(64), deleted TINYINT DEFAULT 0 NOT NULL,
  active_unique_flag BIGINT AS (CASE WHEN deleted=0 THEN 1 ELSE NULL END),
- UNIQUE KEY uk_dcc_c_source_name (tenant_id, source_name_key, active_unique_flag),
- UNIQUE KEY uk_dcc_c_number (tenant_id, dcc_project_code_id, file_type_taxonomy_leaf_id, number_key, active_unique_flag)
+ UNIQUE KEY uk_dcc_c_source_name (tenant_id, source_name_key, active_unique_flag, import_master_id),
+ UNIQUE KEY uk_dcc_c_number (tenant_id, dcc_project_code_id, file_type_taxonomy_leaf_id, number_key, active_unique_flag, import_master_id)
 );
 
 CREATE TABLE IF NOT EXISTS dcc_project_file_placement (

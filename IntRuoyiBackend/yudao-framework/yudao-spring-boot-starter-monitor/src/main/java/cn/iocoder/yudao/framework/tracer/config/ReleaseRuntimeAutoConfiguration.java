@@ -8,10 +8,44 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
+import cn.iocoder.yudao.framework.common.release.CheckpointGate;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.core.Ordered;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.HttpServletRequest;
 
 /** Read-only evidence for the release executor; no startup dependency on release metadata. */
 @AutoConfiguration
 public class ReleaseRuntimeAutoConfiguration {
+    @Bean
+    @ConditionalOnProperty(name = "intruoyi.release.checkpoint-target", havingValue = "test58")
+    public static CheckpointGate checkpointGate(Environment environment) {
+        if (!environment.getProperty("intruoyi.release.maintenance", Boolean.class, false)) {
+            throw new IllegalStateException("TEST checkpoint requires controlled startup");
+        }
+        return new CheckpointGate();
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "intruoyi.release.checkpoint-target", havingValue = "test58")
+    public FilterRegistrationBean<Filter> checkpointRequests(CheckpointGate gate) {
+        FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
+        registration.setName("testCheckpointRequests");
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.setFilter((req, resp, chain) -> {
+            String method = ((HttpServletRequest) req).getMethod();
+            if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS")) {
+                chain.doFilter(req, resp);
+            } else {
+                try (var scope = gate.enter()) {
+                    chain.doFilter(req, resp);
+                }
+            }
+        });
+        return registration;
+    }
+
     @Bean
     public static ReleaseGate releaseGate(Environment environment) {
         return new ReleaseGate(environment.getProperty("intruoyi.release.maintenance", Boolean.class, false));

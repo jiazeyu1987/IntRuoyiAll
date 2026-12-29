@@ -20,6 +20,9 @@ public class MesProRouteProductSaveReqVO {
     @Schema(description = "路线版本编号；传入 DRAFT 候选版本时仅写候选快照", example = "100")
     private Long routeVersionId;
 
+    @Schema(description = "页面已加载的候选版本快照指纹")
+    private String expectedRouteSnapshotSha256;
+
     @Schema(description = "产品物料编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "产品物料编号不能为空")
     private Long itemId;

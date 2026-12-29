@@ -143,7 +143,8 @@ public class MesEdhrExecutionFinalOutcomeReader {
                 signature.subjectId(), action, signature.reason()) : signature.reason();
         return new MesEdhrApprovalOutcome("COMPLETED", approve ? ApprovalTaskReviewResult.APPROVE : ApprovalTaskReviewResult.REJECT,
                 businessStatus, task.getStatus(), action, snapshot.getApprovalStatus(), opinion,
-                opinion == null && signature.reason() != null ? signature.reason() : task.getReason(), null,
+                "SYSTEM".equals(expectedContent.path("opinionSource").asText()) ? null
+                        : opinion == null && signature.reason() != null ? signature.reason() : task.getReason(), null,
                 actor, actedAt, "EXISTING_EXECUTION_FINAL_SNAPSHOT", snapshot.getId().toString(), actor);
     }
 

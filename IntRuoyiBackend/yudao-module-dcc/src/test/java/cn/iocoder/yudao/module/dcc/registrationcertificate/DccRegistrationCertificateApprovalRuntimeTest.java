@@ -103,6 +103,15 @@ class DccRegistrationCertificateApprovalRuntimeTest {
                 businessClock, renewalService, uploadService, changeService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "registrationHandlingTasks", registrationHandlingTasks);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "productBindings", productBindings);
+        RoleRespDTO manager = new RoleRespDTO();
+        manager.setId(8L);
+        manager.setCode(APPROVER_ROLE_CODE);
+        manager.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        lenient().when(roleApi.getRoleByCode(APPROVER_ROLE_CODE)).thenReturn(manager);
+        lenient().when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(java.util.Set.of(200L));
+        lenient().when(permissionApi.getRegistrationScopes()).thenReturn(java.util.Map.of(
+                200L, java.util.Set.of("CE", "FDA"), 201L, java.util.Set.of("DOMESTIC")));
+        lenient().when(requestMapper.currentCertificateType(TENANT_ID, 2001L)).thenReturn("CE");
         lenient().when(businessClock.now()).thenReturn(LocalDateTime.of(2026, 10, 30, 12, 0));
         lenient().when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
         lenient().when(bindingMapper.updateById(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
@@ -264,6 +273,21 @@ class DccRegistrationCertificateApprovalRuntimeTest {
 
         assertEquals(REGISTRATION_CERTIFICATE_ACCESS_APPROVAL_REJECT_REASON_REQUIRED.getCode(), error.getCode());
         verify(grantService, never()).createGrantsForApprovedRequest(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectPreservesThousandCharacterReasonInRequestAndReviewDetail() {
+        var request = request("BPM_BOUND");
+        var binding = binding("RUNNING");
+        when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
+        String reason = "验".repeat(999) + "尾";
+        var result = service.reject(TENANT_ID, 200L,
+                new DccRegistrationCertificateApprovalCallbackCommand("proc-1", "approval-1", reason, null));
+        assertEquals("REJECTED", result.status());
+        assertEquals(reason, request.getRejectReason());
+        assertEquals(reason, cn.iocoder.yudao.framework.common.util.json.JsonUtils
+                .parseTree(binding.getDetailJson()).path("reviewComment").asText());
     }
 
     @Test
@@ -504,7 +528,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
     private static DccRegistrationCertificateBpmBindingDO binding(String status) {
         DccRegistrationCertificateBpmBindingDO binding = DccRegistrationCertificateBpmBindingDO.builder()
                 .id(9001L).requestId(1001L).businessKey("DCC_REG_CERT_ACCESS:1001")
-                .bpmProcessInstanceId("proc-1").status(status).build();
+                .bpmProcessInstanceId("proc-1").detailJson("{\"candidateUserIds\":[200]}").status(status).build();
         binding.setTenantId(TENANT_ID);
         return binding;
     }

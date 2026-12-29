@@ -23,7 +23,7 @@ import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProduct
 import cn.iocoder.yudao.module.signature.api.dto.*;
 import cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
-import cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureV2Protocol;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi;
@@ -62,6 +62,10 @@ public class MesReleaseRehearsalService {
         final String label;
         Stage(String role, String label) { this.role = role; this.label = label; }
         String action() { return name() + "_RELEASE_REHEARSAL"; }
+        public SignatureActionDefinition signatureAction() {
+            return new SignatureActionDefinition("MES", action(), SUBJECT, action(),
+                    label + "，仅供测试，不构成产品放行", "rehearsal-v1");
+        }
     }
 
     public record Item(Long applicationId, String pqcReleaseWorkTaskId, String batchExecutionId,
@@ -84,7 +88,7 @@ public class MesReleaseRehearsalService {
     private final AdminUserApi users;
     private final DccElectronicSignatureAuthorizationService authorization;
     private final ElectronicSignatureRecordMapper signatures;
-    private final ElectronicSignatureTransactionExecutor writer;
+    private final ElectronicSignatureService writer;
     private final ElectronicSignatureVerifiedFactService verifier;
     private final PlatformTransactionManager transactionManager;
 
@@ -325,10 +329,9 @@ public class MesReleaseRehearsalService {
     private Long record(AuthenticatedSigner signer, Stage stage, MesProcessPoolActiveOrderReleaseApplicationDO app, Item item, String opinion) {
         authorization.validateElectronicSignatureEnabledLocked(signer.actorId());
         var user = users.getUser(signer.actorId());
-        String reason = stage.label + "，仅供测试，不构成产品放行";
-        var action = new SignatureActionDefinition("MES", stage.action(), SUBJECT, stage.action(), reason, "rehearsal-v1");
+        var action = stage.signatureAction();
         var cmd = new ElectronicSignatureCommand("MES", stage.action(), SUBJECT, app.getId().toString(),
-                app.getVersion().toString(), null, reason, key(app, stage), null, null);
+                app.getVersion().toString(), null, action.meaningLabel(), key(app, stage), null, null);
         var content = Map.of("rehearsalOnly", true, "stage", stage.name(), "application", item,
                 "batchExecutionId", app.getBatchExecutionId().toString(), "inspectionRequired", false,
                 "settingKey", ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED, "approvalOpinion", Objects.toString(opinion, ""));

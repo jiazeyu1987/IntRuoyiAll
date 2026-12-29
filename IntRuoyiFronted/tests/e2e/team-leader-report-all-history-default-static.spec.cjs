@@ -34,15 +34,15 @@ assert.doesNotMatch(
   'Default production report list loading must not inject a hidden submitDate.'
 )
 
-assert.match(
-  resetQueryBlock,
-  /queryParams\.submitDate\s*=\s*undefined/,
-  'Resetting production report filters should clear submitDate so the default request is all dates.'
+assert.deepEqual(
+  resetQueryBlock.match(/queryParams\.submitDate\s*=[^\n]*/g),
+  ['queryParams.submitDate = getInitialSubmissionDate(leaderType)'],
+  'Reset must use the all-date initial value once, without a later override.'
 )
 
 assert.doesNotMatch(
   resetQueryBlock,
-  /getInitialSubmissionDate\(leaderType\)|getDefaultSubmissionDate\(\)/,
+  /getDefaultSubmissionDate\(\)/,
   'Resetting production report filters must not restore today as an internal date filter.'
 )
 
@@ -72,7 +72,7 @@ assert.doesNotMatch(
 
 assert.match(
   page,
-  /const\s+getInitialSubmissionDate\s*=\s*\(_leaderType:\s*TeamLeaderType\)\s*=>\s*undefined/,
+  /^const\s+getInitialSubmissionDate\s*=\s*\(_leaderType:\s*TeamLeaderType\)\s*=>\s*undefined\s*$/m,
   'Initial query state must default to no submitDate for production report and history.'
 )
 

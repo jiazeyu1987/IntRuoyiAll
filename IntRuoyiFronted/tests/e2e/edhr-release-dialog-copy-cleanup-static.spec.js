@@ -67,11 +67,21 @@ for (const helperName of [
 ]) {
   assert(presentation.includes(`export const ${helperName}`), `共享展示层必须导出 ${helperName}`)
   assert(releaseEventListPane.includes(helperName), `放行事件组件必须使用 ${helperName}`)
+  if (helperName === 'resolveReleaseEventLabel') {
+    // 放行管理和表单追溯只展示放行状态。
+    for (const page of [releasePage, formTraceReleaseTab]) assert.doesNotMatch(page, /\beventType\b/)
+    continue
+  }
   assert(releasePage.includes(helperName), `放行管理必须使用 ${helperName}`)
   assert(formTraceReleaseTab.includes(helperName), `表单追溯放行页签必须使用 ${helperName}`)
 }
 
-assert(batchDetail.includes('ReleaseEventListPane'), '批次详情追溯记录必须复用放行事件组件展示事件')
+assert.match(batchDetail, /reviewTimeline\.batchEvents[\s\S]*resolveBatchStatusLabel\(event\.status\)/)
+assert.doesNotMatch(batchDetail, /\beventType\b/)
+assert.match(releaseEventListPane, /resolveReleaseEventLabel\(row\.eventType\)/)
+for (const field of ['fromStatus', 'toStatus']) {
+  assert(releaseEventListPane.includes('resolveReleaseStatusLabel(row.' + field + ')'))
+}
 assert(!releaseEventListPane.includes('|| eventType'), '放行事件组件不得在未知事件时直出 eventType 枚举')
 assert(!releaseEventListPane.includes('|| status'), '放行事件组件不得在未知状态时直出状态枚举')
 

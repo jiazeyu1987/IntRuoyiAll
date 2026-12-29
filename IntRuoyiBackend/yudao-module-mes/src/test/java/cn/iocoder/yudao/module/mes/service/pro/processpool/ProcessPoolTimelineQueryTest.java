@@ -104,6 +104,10 @@ class ProcessPoolTimelineQueryTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
             "MES_QA_COMMON, 初包装过程检验规程, 小包装",
+            "MES_QA_COMMON, 美联初包装过程检验规程, 小包装",
+            "MES_QA_COMMON, 美联初包装, 小包装",
+            "MES_QA_COMMON, 美联初包装过程检验规程复查, 美联初包装过程检验规程复查",
+            "MES_QA, 美联初包装过程检验规程, 美联初包装过程检验规程",
             "MES_QA_COMMON, 大中包装过程检验规程, 中大包装",
             "MES_QA_COMMON, 初包装, 小包装",
             "MES_QA_COMMON, 大中包装, 中大包装",

@@ -21,6 +21,7 @@ import java.util.Objects;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
@@ -184,8 +185,9 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
                 .setVersion(application.getVersion() + 1);
     }
 
+    // 完工已按活跃订单加行锁。同一事务随后插入放行申请，检验汇总查询不能锁住其他订单待插入的索引间隙。
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     @MesWorkflowOperation("RELEASE_APPLY")
     public MesTeamLeaderActiveOrderReleaseApplicationResult apply(
             Long leaderUserId, MesTeamLeaderActiveOrderReleaseApplyCommand command) {

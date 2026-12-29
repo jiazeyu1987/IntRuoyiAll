@@ -100,8 +100,13 @@ assert.match(
 )
 assert.match(
   detailService,
-  /Objects\.equals\(activeOrder\.getQaRegulationVersionId\(\), task\.getRegulationVersionId\(\)\)/,
+  /Objects\.equals\(activeOrder\.getQaRegulationVersionId\(\), task\.currentRegulationVersionId\(\)\)/,
   '详情服务必须使用活跃订单产品 QA 版本识别一线 PQC 产品工序。'
+)
+assert.match(
+  detailService,
+  /packagingOrder = \(a, b\) -> QaProcessDisplayName\.compareCommon\([\s\S]*commonPackagingProcesses\.sort\(packagingOrder[\s\S]*\.thenComparing\(PqcSubmissionAccumulator::firstTaskId/,
+  '归档记录须按填报页通用包装次序排列，同一工序内部沿用任务次序。'
 )
 assert.match(
   detailService,

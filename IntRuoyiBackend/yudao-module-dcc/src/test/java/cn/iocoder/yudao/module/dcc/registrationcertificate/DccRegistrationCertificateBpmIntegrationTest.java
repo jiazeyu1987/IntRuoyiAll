@@ -106,6 +106,10 @@ class DccRegistrationCertificateBpmIntegrationTest {
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(TENANT_ID);
+        lenient().when(requestMapper.currentCertificateType(TENANT_ID, 2001L)).thenReturn("DOMESTIC");
+        lenient().when(permissionApi.getRegistrationScopes()).thenReturn(java.util.Map.of(
+                1L, Set.of("DOMESTIC"), 110L, Set.of("DOMESTIC"), 120L, Set.of("DOMESTIC", "FDA"),
+                121L, Set.of("DOMESTIC"), 1490L, Set.of("DOMESTIC"), 130L, Set.of("CE")));
         lenient().when(businessClock.now()).thenReturn(java.time.LocalDateTime.of(2026,10,30,10,0));
         service = new DccRegistrationCertificateApprovalService(
                 requestMapper, bindingMapper, grantMapper, grantService,
@@ -130,6 +134,14 @@ class DccRegistrationCertificateBpmIntegrationTest {
         var denied = assertThrows(ServiceException.class, () ->
                 service.requireApprovalDetailRequest(TENANT_ID, 1L, REQUEST_ID, "DCC-LOCAL:1001"));
         assertEquals(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode(), denied.getCode());
+    }
+
+    @Test
+    void onlyManagersOfThisTypeAreFrozenAndRevocationBlocksReview() {
+        startAndRead(submittedDownloadRequest(), List.of(110L, 120L, 130L, 140L), List.of(110L, 120L));
+        when(permissionApi.getRegistrationScopes()).thenReturn(java.util.Map.of(110L, Set.of("CE")));
+        assertThrows(ServiceException.class, () ->
+                service.requireApprovalDetailRequest(TENANT_ID, 110L, REQUEST_ID, "DCC-LOCAL:1001"));
     }
 
     @Test

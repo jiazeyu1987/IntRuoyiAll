@@ -54,6 +54,7 @@ function harness(storage = new Map(), materials = [{ key: '101' }, { key: '102' 
     isFrontlineProductionProcess: process => Boolean(process?.routeProcessId),
     configuredProductionMaterials: ref(materials),
     configuredDefectReasons: ref([{ key: 'loss' }]),
+    productionMaterialScopeConfirmed: ref(false),
     selectedProductionMaterialKey: ref(), selectedProductionDeviceKey: ref(), selectedProductionDeviceKeys: ref([]),
     submittedProductionQuantity: ref(), productionDefectDraft: {}, deviceParameterDraft: {}, deviceMeteringValidityDraft: {},
     visibleDeviceCards: ref(['first', 'second'].map(key => ({ key, parameters: [{ parameterCode: 'temperature', defaultValue: 25 }] }))),
@@ -381,8 +382,9 @@ test('six output rows accept independent quantities, including zero, and keep lo
     assert.equal(input.props.type, 'number')
     assert.equal(input.props.value, '')
     assert.equal(input.props.placeholder, '0')
-    row.props.onFocusin()
+    assert.equal(row.props.onFocusin, undefined)
     input.props.onInput({ target: { value: String(values[i]), valueAsNumber: values[i] } })
+    r.switchProductionMaterial(materials[i].key)
     r.productionDefectDraft.loss = i
   }
   assert.deepEqual(rows().map(row => controls(row)[1].props.value), values)

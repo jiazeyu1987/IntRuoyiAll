@@ -1,5 +1,11 @@
 <template>
-  <el-dialog :model-value="true" title="发起订单偏差" width="680px" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" @close="emit('close')">
+  <ElectronicSignatureDialog :model-value="true" title="发起订单偏差" width="680px" :close-on-click-modal="false" :close-on-press-escape="!submitting" :show-close="!submitting" @close="emit('close')"
+    v-model:credential="form.signaturePassword"
+    :signature="signatureFields"
+    :confirm-action="submit"
+    :loading="submitting"
+    :blocked="loading || !batchesLoaded"
+  >
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="mb-12px" />
     <el-skeleton v-if="loading" :rows="4" animated />
     <el-form v-else ref="formRef" :model="form" :rules="rules" :disabled="submitting || !batchesLoaded" label-width="110px">
@@ -16,21 +22,20 @@
         <el-form-item label="发现位置"><el-input v-model="form.discoveryLocation" maxlength="255" /></el-form-item>
         <el-form-item label="紧急措施"><el-input v-model="form.emergencyAction" type="textarea" :rows="2" maxlength="4000" /></el-form-item>
         <el-form-item label="接收调查人员" prop="receiverId"><DeviationReceiverSelect v-model="form.receiverId" @change="value => form.receiverName = value?.nickname || ''" /></el-form-item>
-        <el-form-item label="签名凭据" prop="signaturePassword"><SignatureCredentialInput :signature="signatureFields" v-model="form.signaturePassword" /></el-form-item>
 
     </el-form>
-    <template #footer>
+    <template #footer="{ confirm }">
       <el-button :disabled="submitting" @click="emit('close')">取消</el-button>
       <el-button v-if="!loading && !batchesLoaded" @click="loadBatches">重新加载</el-button>
-      <el-button type="primary" :loading="submitting" :disabled="loading || !batchesLoaded" @click="submit">签名并发起</el-button>
+      <el-button type="primary" :loading="submitting" :disabled="loading || !batchesLoaded" @click="confirm">签名并发起</el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 </template>
 
 <script setup lang="ts">
 import type { FormInstance, FormRules } from 'element-plus'
 import { createSecureUuid } from '@/utils/uuid'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import DeviationReceiverSelect from '@/views/mes/pro/edhr-deviation/components/DeviationReceiverSelect.vue'
 import { createActiveOrderDeviation, getActiveOrderDeviationCreationBatches, type DeviationBatchOptionRespVO, type DeviationCreateReqVO } from '@/api/mes/pro/edhr/deviation'

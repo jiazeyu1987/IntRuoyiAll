@@ -10,7 +10,9 @@ const root = path.resolve(__dirname, '../..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 function moduleFrom(source, dependencies = {}) {
   const context = { exports: {}, Error, String, JSON, Array, Object, Set,
-    require: name => name === '@/store/modules/user' ? { useUserStore: () => ({ getUser: { id: '99' } }) } : name === 'vue' ? vue : dependencies[name] || (name.endsWith('.vue') ? {} : (() => { throw Error(name) })()) }
+    require: name => name === '@/components/SignatureCredentialInput/signatureTime'
+      ? moduleFrom(read('src/components/SignatureCredentialInput/signatureTime.ts'))
+      : name === '@/store/modules/user' ? { useUserStore: () => ({ getUser: { id: '99' } }) } : name === 'vue' ? vue : dependencies[name] || (name.endsWith('.vue') ? {} : (() => { throw Error(name) })()) }
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context)
   return context.exports
 }
@@ -36,6 +38,7 @@ function assignment() {
     loadAllUsers: async () => { externalLoads.push(true); return [{ id: '200', name: 'B部门成员', departmentName: 'B部门' }] },
     save: async request => { writes.push(request); return true }
   }, { './workflow-actions': actions })
+  panel.state.signatureFields.bind(() => ({}))
   panel.state.password = 'unit-only'; panel.state.reason = '本部门指派'
   return { ...panel, writes, externalLoads }
 }
@@ -177,14 +180,17 @@ test(`actual ${processDefinitionKey} detail save refuses an injected user outsid
 
 }
 
-test('signature opinion and password start locked and task changes erase entered content', async () => {
+test('task changes close the signing dialog and erase the assignment opinion and credential', async () => {
   const panel=assignment()
   try {
-    assert.equal(panel.state.reasonFocused,false);assert.equal(panel.state.passwordFocused,false)
-    panel.state.reasonFocused=true;panel.state.passwordFocused=true
+    assert.equal(panel.state.reasonFocused, false)
+    assert.equal(panel.state.signatureOpen, false)
+    panel.state.reasonFocused = true
+    panel.state.signatureOpen = true
     panel.props.taskId='task-b';await vue.nextTick()
     assert.equal(panel.state.reason,'');assert.equal(panel.state.password,'')
-    assert.equal(panel.state.reasonFocused,false);assert.equal(panel.state.passwordFocused,false)
+    assert.equal(panel.state.reasonFocused, false)
+    assert.equal(panel.state.signatureOpen, false)
   } finally {panel.app.unmount()}
 })
 
@@ -223,7 +229,9 @@ test('assignment card contains flow notes and persistent clear control while act
   const { descriptor } = parse(read('src/views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue'))
   const template = descriptor.template.content
   assert.doesNotMatch(template, /label="提交后流转"|\{\{ departmentId \}\}/)
-  assert.match(template, /class="signature-area"[\s\S]*下一节点：实际会签人会签。指派本人时同样进入该环节。[\s\S]*本次关联文件的增减及整改安排随指派签名提交。/)
+  assert.match(template, /class="signature-flow-note"[\s\S]*下一节点：实际会签人会签。指派本人时同样进入该环节。[\s\S]*本次关联文件的增减及整改安排随指派签名提交。/)
+  assert.match(template, /<ElectronicSignatureDialog[\s\S]*:signature="signatureFields"/)
+  assert.match(template, /v-model="reason"[^>]+:maxlength="1000"\s+show-word-limit/)
   assert.match(template, /class="assignee-clear"[\s\S]*aria-label="清空会签人"/)
   assert.ok(template.indexOf("确认指派并签名") < template.indexOf('slot name="actions"'))
 })

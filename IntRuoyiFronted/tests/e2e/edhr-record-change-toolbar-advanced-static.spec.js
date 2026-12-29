@@ -41,10 +41,10 @@ for (const removedToken of [
 assert.ok(!toolbarSource.includes('<el-collapse'), '变更记录工具栏不应保留高级筛选折叠面板。')
 
 for (const queryKey of [
-  'batchExecutionId: parsePositiveNumber(route.query.batchExecutionId)',
-  'executionId: parsePositiveNumber(route.query.executionId)',
-  'queryParams.executionId = parsePositiveNumber(queryParams.executionId)',
-  'queryParams.batchExecutionId = parsePositiveNumber(queryParams.batchExecutionId)'
+  'batchExecutionId: parsePositiveRouteQueryId(route.query.batchExecutionId)',
+  'executionId: parsePositiveRouteQueryId(route.query.executionId)',
+  'queryParams.executionId = parsePositiveRouteQueryId(queryParams.executionId)',
+  'queryParams.batchExecutionId = parsePositiveRouteQueryId(queryParams.batchExecutionId)'
 ]) {
   assertIncludes(queryKey, `高级筛选布局不得移除原查询参数：${queryKey}`)
 }

@@ -121,7 +121,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         account.setTenantId(1L);
         when(directory.selectGxpAuditActor(1L, 7L)).thenReturn(account);
         ReflectionTestUtils.setField(auditWriter, "adminUserMapper", directory);
-        writer = new ElectronicSignatureServiceImpl();
+        writer = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         var images = mock(cn.iocoder.yudao.module.signature.api.SignatureImageProvider.class);
         when(images.capture(anyLong())).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree("{\"state\":\"CAPTURED\",\"snapshot\":{\"imageId\":\"1\",\"versionNo\":\"1\",\"fileId\":\"3\",\"fileUrl\":\"signed.png\",\"contentType\":\"image/png\",\"fileSize\":\"120\",\"imageStatus\":\"ACTIVE\",\"verifiedStatus\":\"VALID\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"));
         when(users.getUser(anyLong())).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(7L).setNickname("签署时姓名"));
@@ -302,6 +302,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @ValueSource(strings = {"absent", "null", "missingName"})
     void originalOptionalIdentityAndMissingNameRemainLegalV1(String identity) {
         sign("missingName".equals(identity) ? "SYSTEM_USER" : "ordinary", "批准");
+        asV1(record, audit);
         ObjectNode body = (ObjectNode) JsonUtils.parseTree(record.getCanonicalContentJson());
         switch (identity) {
             case "absent" -> body.remove("signatureIdentity");
@@ -322,7 +323,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         sign("ordinary", "批准");
         var first = service.requireVerifiedFact(10L);
         clearInvocations(records, audits);
-        record.setCanonicalContentJson("{\"value\":\"tampered\"}");
+        record.setCanonicalContentJson(record.getCanonicalContentJson().replace("中文事实", "tampered"));
         if ("diagnostic".equals(entry)) assertEquals("MISMATCH", service.verifyEvidence(10L).verificationStatus());
         else assertThrows(ServiceException.class, () -> service.requireVerifiedFact(10L));
         assertValid(first.verification(), List.of());
@@ -336,6 +337,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
             "contentHash", "evidenceHash", "timeValue", "storedStatus", "blankReason", "unknownKeyVersion"})
     void contradictionsAndMissingAuditNeverYieldToken(String mutation) {
         sign("ordinary", "批准");
+        asV1(record, audit);
         switch (mutation) {
             case "missingAudit" -> when(audits.selectSignatureCreationEvents(1L, "10")).thenReturn(List.of());
             case "duplicateAudit" -> when(audits.selectSignatureCreationEvents(1L, "10")).thenReturn(List.of(audit, audit));
@@ -361,6 +363,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @ValueSource(strings = {"missingBody", "malformedBody", "identityMismatch"})
     void unsupportedOrUnboundContentKeepsOriginalZeroAuditBranch(String mutation) {
         sign("SYSTEM_USER", "批准");
+        asV1(record, audit);
         switch (mutation) {
             case "missingBody" -> record.setCanonicalContentJson(null);
             case "malformedBody" -> record.setCanonicalContentJson("{");
@@ -444,6 +447,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @ValueSource(strings = {"missing", "invalid", "unsupported"})
     void independentV1OracleIsolatesIncompleteTimeWithoutChangingDigestOrAudit(String time) {
         sign("ordinary", "批准");
+        asV1(record, audit);
         record.setTimeEvidenceId(switch (time) {
             case "missing" -> null;
             case "invalid" -> "SERVER_CLOCK:not-a-time";
@@ -466,6 +470,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @ValueSource(strings = {"2026-10-06T10:00", "2026-10-06T10:00:00"})
     void originalMinuteAndSecondEvidenceBytesRemainDistinctAndValid(String text) {
         sign("ordinary", "批准");
+        asV1(record, audit);
         record.setSignedAt(LocalDateTime.of(2026, 10, 6, 10, 0));
         record.setTimeEvidenceId("SERVER_CLOCK:" + text);
         repairSyntheticFactAndAudit();
@@ -483,6 +488,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @ValueSource(strings = {"wrongId", "nullId"})
     void mismatchedMapperFactIdCannotYieldTokenWithoutChangingDiagnosticContract(String mutation) {
         sign("ordinary", "批准");
+        asV1(record, audit);
         if ("wrongId".equals(mutation)) {
             record.setId(99L);
             audit.setSignatureRecordId("99");
@@ -526,6 +532,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @Test
     void originalReasonOrderingDeduplicationAndShanghaiTimestampArePreserved() {
         sign("ordinary", "批准");
+        asV1(record, audit);
         record.setEvidenceHash("0".repeat(64));
         record.setTimeEvidenceId("SERVER_CLOCK:not-a-time");
         LocalDateTime start = shanghaiNow();
@@ -543,6 +550,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @Test
     void v1TextualLargeIdentityIsRejectedWithoutFixingNumericProtocol() {
         sign("SYSTEM_USER", "批准");
+        asV1(record, audit);
         ObjectNode body = (ObjectNode) JsonUtils.parseTree(record.getCanonicalContentJson());
         ((ObjectNode) body.get("signatureIdentity")).put("signerId", "9223372036854775807");
         record.setActorId(Long.MAX_VALUE); record.setCanonicalContentJson(body.toString());
@@ -557,9 +565,12 @@ class ElectronicSignatureVerifiedFactServiceTest {
 
     @Test
     void nestedBusinessVersionKeysNeverSelectV2InCurrentV1Storage() {
-        snapshot("{\"evidenceFormatVersion\":\"business-V2\",\"commandHashVersion\":{\"x\":1}}",
-                null, null, null);
         sign("ordinary", "批准");
+        asV1(record, audit);
+        var body = (ObjectNode) JsonUtils.parseTree(record.getCanonicalContentJson());
+        body.put("evidenceFormatVersion", "business-V2").putObject("commandHashVersion").put("x", 1);
+        record.setCanonicalContentJson(body.toString());
+        repairSyntheticFactAndAudit();
         var token = service.requireVerifiedFact(10L);
         assertEquals("V1", token.verification().evidenceFormatVersion());
         assertTrue(token.canonicalContentJson().contains("business-V2"));
@@ -571,6 +582,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         snapshot("{\"z\":\" x \",\"a\":[2,1],\"n\":null}",
                 "{\"old\":1}", "{\"new\":2}", "{\"field\":\"x\"}");
         sign("SYSTEM_USER", "批准");
+        asV1(record, audit);
         JsonNode written = JsonUtils.parseTree(record.getCanonicalContentJson());
         assertTrue(written.path("n").isNull()); // Both signers preserve explicit nulls.
         String originalCanonical = canonicalOracle(record.getCanonicalContentJson());
@@ -598,6 +610,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
 
         // Ordinary writer preserves the explicit null without the selected identity Map conversion.
         sign("ordinary", "批准");
+        asV1(record, audit);
         JsonNode ordinary = JsonUtils.parseTree(record.getCanonicalContentJson());
         assertTrue(ordinary.has("n"));
         assertTrue(ordinary.get("n").isNull());
@@ -652,7 +665,8 @@ class ElectronicSignatureVerifiedFactServiceTest {
         }
     }
 
-    private static void assertValid(ElectronicSignatureVerificationDTO result, List<String> reasons) {
+    private void assertValid(ElectronicSignatureVerificationDTO result, List<String> reasons) {
+        boolean v1 = record.getEvidenceFormatVersion() == null;
         assertEquals(10L, result.signatureId());
         assertEquals("VALID", result.verificationStatus());
         assertEquals("CONSISTENT", result.digestStatus());
@@ -661,11 +675,11 @@ class ElectronicSignatureVerifiedFactServiceTest {
         assertEquals(result.storedContentHash(), result.calculatedContentHash());
         assertEquals(result.storedEvidenceHash(), result.calculatedEvidenceHash());
         assertEquals("SHA-256", result.algorithm());
-        assertEquals("system-local-v1", result.keyVersion());
+        assertEquals(v1 ? "system-local-v1" : "digest-format-v2", result.keyVersion());
         assertEquals("LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", result.verificationScope());
         assertEquals("SERVER_CLOCK", result.timeSource());
         assertEquals("NOT_BOUND", result.timeTrustStatus());
-        assertEquals("V1", result.evidenceFormatVersion());
+        assertEquals(v1 ? "V1" : "V2", result.evidenceFormatVersion());
         assertEquals(reasons, result.reasonCodes());
     }
 
@@ -729,16 +743,38 @@ class ElectronicSignatureVerifiedFactServiceTest {
         return state;
     }
 
-    private void repairSyntheticFactAndAudit() {
+    // Explicit fixture for the persisted V1 reader. Production writers only issue V2.
+    static void asV1(ElectronicSignatureRecordDO record, GxpAuditEventDO audit) {
+        ObjectNode content = (ObjectNode) JsonUtils.parseTree(record.getCanonicalContentJson());
+        content.remove(List.of("evidenceFormatVersion", "commandHashVersion", "signatureTime", "nodePosition"));
+        ObjectNode identity = (ObjectNode) content.get("signatureIdentity");
+        for (String key : List.of("tenantId", "signerId", "operatorId")) {
+            identity.put(key, Long.parseLong(identity.get(key).textValue()));
+        }
+        record.setCanonicalContentJson(canonicalOracle(content.toString()));
+        record.setKeyVersion("system-local-v1");
+        record.setEvidenceFormatVersion(null);
+        record.setCommandHashVersion(null);
+        audit.setSourceLocator("ElectronicSignatureServiceImpl.sign");
+        hashV1(record, audit);
+    }
+
+    private static void hashV1(ElectronicSignatureRecordDO record, GxpAuditEventDO audit) {
         record.setContentHash(DigestUtil.sha256Hex(canonicalOracle(record.getCanonicalContentJson())));
         record.setEvidenceHash(DigestUtil.sha256Hex(v1EvidenceOracle(record)));
         audit.setAfterStateJson(JsonUtils.toJsonString(afterStateOracle(record)));
         audit.setSignatureContentHash(record.getContentHash());
-        rehashSyntheticAudit();
+        rehashSyntheticAudit(audit);
+    }
+
+    private void repairSyntheticFactAndAudit() {
+        hashV1(record, audit);
         clearInvocations(records, audits, adapter, users);
     }
 
-    private void rehashSyntheticAudit() {
+    private void rehashSyntheticAudit() { rehashSyntheticAudit(audit); }
+
+    private static void rehashSyntheticAudit(GxpAuditEventDO audit) {
         audit.setStatePayloadHash(DigestUtil.sha256Hex(
                 audit.getBeforeStateJson() + "\u001f" + audit.getAfterStateJson()));
         ObjectNode original = (ObjectNode) JsonUtils.parseTree(audit.getCanonicalEventJson());

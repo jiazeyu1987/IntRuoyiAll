@@ -1,6 +1,6 @@
 import request from '@/config/axios'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { downloadByData } from '@/utils/filt'
-import type { EdhrSignatureTimeReqVO } from './batchExecution'
 
 export const EDHR_EXECUTION_ARCHIVE_ARTIFACT_PDF = 'PDF'
 export const EDHR_EXECUTION_ARCHIVE_ARTIFACT_EXCEL = 'EXCEL'
@@ -11,12 +11,11 @@ export const EDHR_EXECUTION_ARCHIVE_STATUS_FAILED = 'FAILED'
 
 export const EDHR_EXECUTION_ARCHIVE_NOT_EXISTS_MESSAGE = '批记录执行归档不存在'
 
-export interface ProFeedbackEdhrArchiveGenerateReqVO {
+export interface ProFeedbackEdhrArchiveGenerateReqVO extends SignatureFields {
   executionId: number
   artifactType: string
   sealPassword: string
   comment?: string
-  signatureTime?: EdhrSignatureTimeReqVO
   regenerate?: boolean
 }
 

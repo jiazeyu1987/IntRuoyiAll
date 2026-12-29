@@ -419,6 +419,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     : normalizeRouteProcessMaterialIds(config.getOutputMaterialIds()));
             vo.setOutputMaterialQuantityFactors(config == null
                     ? Collections.emptyMap() : config.getOutputMaterialQuantityFactors());
+            vo.setInputBalanceClasses(InputBalanceClasses.resolve(vo.getInputMaterialIds(),
+                    config == null ? null : config.getInputBalanceClasses()));
             vo.setInputMaterialGroups(config == null ? null : config.getInputMaterialGroups());
             vo.setOutputMaterialGroups(config == null ? null : config.getOutputMaterialGroups());
             vo.setOutputCompletionMode(config == null ? MesOutputCompletionRule.ALL
@@ -536,6 +538,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         copy.setExecutionMode(source.getExecutionMode());
         copy.setProductionQuantityFactor(source.getProductionQuantityFactor());
         copy.setInputMaterialIds(source.getInputMaterialIds());
+        copy.setInputBalanceClasses(source.getInputBalanceClasses());
         copy.setOutputMaterialIds(source.getOutputMaterialIds());
         copy.setInputMaterialGroups(source.getInputMaterialGroups());
         copy.setOutputMaterialGroups(source.getOutputMaterialGroups());
@@ -788,6 +791,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setInputMaterialIds(parseCandidateSourceIds(config.get("inputMaterialIds")));
         reqVO.setOutputMaterialIds(parseCandidateSourceIds(config.get("outputMaterialIds")));
         MesRouteMaterialGroups.validateRoute(config);
+        reqVO.setInputBalanceClasses(InputBalanceClasses.read(config, reqVO.getInputMaterialIds()));
         reqVO.setInputMaterialGroups(MesRouteMaterialGroups.read(config, MesRouteMaterialGroups.INPUT));
         reqVO.setOutputMaterialGroups(MesRouteMaterialGroups.read(config, MesRouteMaterialGroups.OUTPUT));
         reqVO.setOutputCompletionMode(MesOutputCompletionRule.mode(config));
@@ -1676,7 +1680,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             if (original != null && Boolean.TRUE.equals(saveReqVO.getMaterialsAndBindingsOnly())) {
                 if (submitted.contains(id)) {
                     JSONObject changes = JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(saved));
-                    for (String field : List.of("inputMaterialIds", "outputMaterialIds", "inputMaterialGroups",
+                    for (String field : List.of("inputMaterialIds", "inputBalanceClasses", "outputMaterialIds", "inputMaterialGroups",
                             "outputMaterialGroups", "outputCompletionMode", "outputMaterialQuantityFactors",
                             "batchRecordReports", "batchRecordBindingSnapshotExplicit", "formBindings")) {
                         if (changes.containsKey(field)) original.put(field, changes.get(field));
@@ -1736,6 +1740,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     processConfig.getOutputMaterialIds()));
             processConfig.setOutputCompletionMode(MesOutputCompletionRule.mode(
                     processConfig.getOutputCompletionMode(), processConfig.getOutputMaterialIds().size()));
+            processConfig.setInputBalanceClasses(InputBalanceClasses.resolve(
+                    processConfig.getInputMaterialIds(), processConfig.getInputBalanceClasses()));
             processConfig.setOutputMaterialQuantityFactors(normalizeOutputMaterialQuantityFactors(
                     processConfig.getOutputMaterialIds(), processConfig.getOutputMaterialQuantityFactors()));
             processConfig.setBatchRecordReports(normalizeBatchRecordReports(processConfig));
@@ -1745,6 +1751,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             processConfig.setInputMaterialIds(Collections.emptyList());
             processConfig.setOutputMaterialIds(Collections.emptyList());
             processConfig.setInputMaterialGroups(null);
+            processConfig.setInputBalanceClasses(null);
             processConfig.setOutputMaterialGroups(null);
             processConfig.setOutputCompletionMode(null);
             processConfig.setOutputMaterialQuantityFactors(Collections.emptyMap());
@@ -2199,6 +2206,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         List<Long> inputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getInputMaterialIds());
         List<Long> outputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getOutputMaterialIds());
         saveConfig.setInputMaterialIds(inputMaterialIds);
+        saveConfig.setInputBalanceClasses(InputBalanceClasses.resolve(inputMaterialIds, saveConfig.getInputBalanceClasses()));
         saveConfig.setOutputMaterialIds(outputMaterialIds);
         saveConfig.setOutputCompletionMode(MesOutputCompletionRule.mode(
                 saveConfig.getOutputCompletionMode(), outputMaterialIds.size()));

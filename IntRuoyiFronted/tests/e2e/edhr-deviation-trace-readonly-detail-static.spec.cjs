@@ -30,7 +30,7 @@ const inspectBatchSource = runner.match(/async function inspectBatch\(page, reco
 
 assert.match(trace, /import DeviationDetail from '@\/views\/mes\/pro\/edhr-deviation\/DeviationDetail\.vue'/)
 assert.match(trace, /查看发起与处理/)
-assert.match(trace, /<el-drawer[\s\S]*?DeviationDetail[\s\S]*?:readonly="true"/)
+assert.match(trace, /<el-dialog[\s\S]*?DeviationDetail[\s\S]*?:readonly="true"/)
 assert.match(trace, /selectedDeviationId/)
 const detailsDeclaration = inspectBatchSource.indexOf('const details = []')
 const linkedBatchBranch = inspectBatchSource.indexOf('if (record.deviations.length)')
@@ -51,18 +51,20 @@ for (const label of [
   '调查开始', '计划完成', '实际完成', '调查成员', '根因分析', '影响范围', '风险评估',
   '产品处置', '整改责任人', '整改期限', 'CAPA', '验证内容'
 ]) {
-  assert.ok(detail.includes(`label="${label}"`), `read-only handling detail must show ${label}`)
+  assert.ok(detail.includes(`<dt>${label}</dt>`), `read-only handling detail must show ${label}`)
 }
 
 assert.match(detail, /readonly\?: boolean/)
 assert.match(detail, /readonly: false/)
-assert.match(detail, /v-if="props\.readonly"[\s\S]*?label="根因分析"[\s\S]*?label="影响范围"[\s\S]*?label="风险评估"[\s\S]*?label="产品处置"[\s\S]*?label="验证内容"/)
+assert.match(detail, /v-if="props\.readonly \|\| !canEditHandling[\s\S]*?<dt>根因分析[\s\S]*?<dt>影响范围[\s\S]*?<dt>风险评估[\s\S]*?<dt>产品处置[\s\S]*?<dt>验证内容/)
 assert.match(detail, /handling\.signatureEvidence/)
 assert.match(detail, /当前版本电子签名证据/)
-assert.match(detail, /verificationStatus/)
+assert.match(api, /verificationStatus\?: string/)
+assert.equal((detail.match(/v-if="row\.businessOccurredAt != null"/g) || []).length, 2)
 assert.match(detail, /handling\.signatureHistory/)
 assert.match(detail, /detail\.initiatorSignatureId/)
-assert.match(detail, /detail\.initiatorContentHash/)
+assert.match(api, /initiatorContentHash\?: string/)
+assert.doesNotMatch(detail, /\{\{[^}]*\.initiatorContentHash/)
 assert.match(detail, /detail\.value\?\.closeReason === 'TRANSFERRED_TO_NCR'/)
 assert.match(detail, /detail\.value\?\.closeReason === 'NORMAL_COMPLETED'/)
 assert.match(detail, /getNonconformanceReview/)
@@ -73,9 +75,12 @@ assert.match(detail, /ncrReviewDetail\?\.reviewStatus === 'pending_review'/)
 assert.match(detail, /ncrReviewDetail\.reviewOpinion/)
 assert.match(detail, /ncrReviewDetail\.disposition/)
 assert.match(detail, /ncrReviewDetail\.qaUserId/)
-assert.match(detail, /ncrSignatureEvidence\.signatureId/)
+assert.match(detail, /!Number\.isSafeInteger\(evidence\.signatureId\)/)
+assert.match(detail, /signatureId: evidence\.signatureId/)
 assert.match(detail, /ncrSignatureEvidence\.signedAt/)
-assert.match(detail, /ncrSignatureEvidence\.aggregateHash/)
+assert.match(detail, /!evidence\.aggregateHash/)
+assert.match(detail, /aggregateHash: evidence\.aggregateHash/)
+assert.doesNotMatch(detail, /\{\{[^}]*\.aggregateHash/)
 assert.match(detail, /traceSnapshotJson/)
 assert.match(detail, /ncrReviewError/)
 assert.match(detail, /ncrSignatureEvidenceError/)
@@ -91,9 +96,10 @@ assert.doesNotMatch(
 )
 assert.match(detail, /!props\.readonly/)
 assert.match(detail, /detail\.status === 'OPEN' && detail\.level === 'CRITICAL' && !props\.readonly/)
-assert.match(detail, /<el-button v-if="!props\.readonly"[^>]*>开始处理<\/el-button>/)
-assert.match(detail, /v-if="detail\.status === 'OPEN' && !props\.readonly" class="handling-card__actions"/)
-assert.match(detail, /<el-form v-if="detail\.status === 'OPEN' && !props\.readonly"/)
+assert.match(detail, /const canEditHandling = computed\(\(\) => !props\.readonly/)
+assert.match(detail, /<el-button[^>]*v-if="canEditHandling"[^>]*>开始处理<\/el-button>/)
+assert.match(detail, /v-if="detailTab === 'disposition' && handling && detail\.status === 'OPEN' && !props\.readonly" class="handling-card__actions"/)
+assert.match(detail, /<el-form v-if="detail\.status === 'OPEN' && !props\.readonly && canEditHandling"/)
 for (const handler of ['submitNcrCreate', 'saveHandling', 'openSignDialog', 'startHandling', 'signHandling', 'closeHandling']) {
   const start = detail.indexOf(`const ${handler} =`)
   const next = detail.indexOf('\nconst ', start + 1)
@@ -110,7 +116,7 @@ for (const field of [
   assert.match(responseService, new RegExp(`set${field[0].toUpperCase()}${field.slice(1)}\\(deviation\\.get${field[0].toUpperCase()}${field.slice(1)}\\(\\)\\)`), `detail response must map ${field}`)
 }
 for (const label of ['发现部门', '发现人', '发现时间', '发现地点', '产品名称', '产品规格', '设备或系统', '报告时间', '接收人', '偏差类别', '紧急措施', '等级依据']) {
-  assert.ok(detail.includes(`label="${label}"`), `read-only initiation detail must show ${label}`)
+  assert.ok(detail.includes(`<dt>${label}</dt>`), `read-only initiation detail must show ${label}`)
 }
 assert.match(detail, /formatTime\(detail\.discoveredAt\)/)
 assert.match(detail, /formatTime\(detail\.reportedAt\)/)

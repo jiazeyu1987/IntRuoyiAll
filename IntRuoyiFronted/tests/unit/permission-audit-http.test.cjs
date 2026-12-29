@@ -56,7 +56,9 @@ function component(filename, crypto, options) {
     '@/utils/tree': { defaultProps: {}, handleTree: x => x },
     '@/utils/constants': { SystemDataScopeEnum: { DEPT_CUSTOM: 2 } },
     '@/utils/dict': { DICT_TYPE: {}, getIntDictOptions: () => [] },
+    '../role/RegistrationTypes.vue': {},
     '@/api/system/permission': {
+      registrationManagerCode: 'dcc_registration_certificate_approver', getRegistrationScopes: async () => ({}),
       getUserRoleList: async () => [], getRoleMenuList: async () => [],
       assignUserRole: save, assignRoleMenu: save, assignRoleDataScope: save
     },

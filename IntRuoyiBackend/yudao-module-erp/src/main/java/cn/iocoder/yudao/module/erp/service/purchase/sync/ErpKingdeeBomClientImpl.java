@@ -289,8 +289,8 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         line.setChildMaterialSpecification(optionalText(row, 8));
         line.setChildUnitName(requiredText(row, 11, "FChildUnitId.FName"));
         line.setBomType(switch (requiredText(row, 12, "FBOMCATEGORY")) {
-            case "1" -> "鏍囧噯BOM";
-            case "2" -> "閰嶇疆BOM";
+            case "1" -> "标准BOM";
+            case "2" -> "配置BOM";
             default -> throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "unsupported BOM category");
         });
         line.setEntryId(requiredText(row, 13, "FTreeEntity_FEntryID"));

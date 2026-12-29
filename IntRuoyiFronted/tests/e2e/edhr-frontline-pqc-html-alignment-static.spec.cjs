@@ -29,7 +29,7 @@ assert.ok(inspectionTable.includes('label="检验方式"') &&
   inspectionTable.includes('<span>{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</span>') &&
   !inspectionTable.includes('data-pqc-row-activate') &&
   !inspectionTable.includes('@click="activatePqcInspectionRow(row)"'))
-assert.match(inspectionTable, /pqcSignatureGroups.get\(row.rowKey\)\?\.signers[\s\S]*data-pqc-row-signed>\{\{ signer.name \}\}[\s\S]*formatDateTimeValue\(signer.at\)[\s\S]*data-pqc-row-signature/)
+assert.match(inspectionTable, /pqcSignatureGroups.get\(row.rowKey\)\?\.signers[\s\S]*data-pqc-row-signed :class="\{ 'pqc-time-warning': signer\.timeWarning \}">\{\{ signer.name \}\}[\s\S]*formatDateTimeValue\(signer.at\)[\s\S]*data-pqc-row-signature/)
 assert.match(inspectionTable, /data-pqc-row-inspection-quantity[\s\S]*updatePqcRouteRowInspectionQuantity/)
 assert.match(source, /row\.ruleKey === 'FIRST' && row\.item\.firstInspectionQuantity/)
 const resultStart = source.indexOf('<el-table-column label="检验结果"')

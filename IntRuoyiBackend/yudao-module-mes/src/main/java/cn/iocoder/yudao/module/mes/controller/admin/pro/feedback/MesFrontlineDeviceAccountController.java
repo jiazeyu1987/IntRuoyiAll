@@ -289,6 +289,7 @@ public class MesFrontlineDeviceAccountController {
 
     @PostMapping("/pqc/patrol-round/correct")
     @Operation(summary = "签名更正已提交巡检的所属轮次")
+    @cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog(requestEnable = false, sanitizeKeys = {"signaturePassword"})
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<Long> correctPatrolRound(@Valid @RequestBody
             cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcCorrectRoundReqVO req) {
@@ -351,6 +352,8 @@ public class MesFrontlineDeviceAccountController {
                 .shiftCode(reqVO.getShiftCode())
                 .roundNo(reqVO.getRoundNo())
                 .inspectionTotal(reqVO.getInspectionTotal())
+                .reportedDailyQuantity(reqVO.getReportedDailyQuantity())
+                .productionEvidence(reqVO.getProductionEvidence())
                 .quantitySourceEventId(reqVO.getQuantitySourceEventId())
                 .actualInspectionQuantity(reqVO.getActualInspectionQuantity())
                 .actualEmployeeId(reqVO.getActualEmployeeId())
@@ -582,6 +585,8 @@ public class MesFrontlineDeviceAccountController {
             item.setMaterialName(material.materialName());
             item.setMaterialSpecification(material.materialSpecification());
             item.setBomQuantity(material.bomQuantity());
+            item.setUnitName(material.unitName());
+            item.setBalanceClass(material.balanceClass());
             item.setBatchCodes(material.batchCodes());
             item.setMaterialRole(material.materialRole());
             item.setQuantityFactor(material.quantityFactor());
@@ -601,6 +606,8 @@ public class MesFrontlineDeviceAccountController {
             item.setMaterialName(material.materialName());
             item.setMaterialSpecification(material.materialSpecification());
             item.setBomQuantity(material.bomQuantity());
+            item.setUnitName(material.inputUnitName());
+            item.setBalanceClass(material.balanceClass());
             item.setBatchCodes(material.batchCodes());
             item.setMaterialRole(material.materialRole());
             item.setRequestedQuantity(material.requestedQuantity());

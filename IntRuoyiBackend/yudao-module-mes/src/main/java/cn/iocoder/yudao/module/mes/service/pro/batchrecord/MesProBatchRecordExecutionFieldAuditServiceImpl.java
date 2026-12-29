@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -234,7 +236,6 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             }
         }
         validateBaselineAvailable(execution);
-        validateBaselineMatches(command, execution);
         if (isRecordbookUnrestrictedMode(command)) {
             if (!Boolean.TRUE.equals(execution.getRecordbookEnabled())) {
                 throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
@@ -246,12 +247,22 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         Long tenantId = currentTenantId();
         MesProBatchRecordExecutionFieldAuditBatchDO existingBatch =
                 batchMapper.selectByIdempotencyKey(tenantId, execution.getId(), command.getIdempotencyKey());
+        boolean formal = command.getSignature() != null;
         if (existingBatch != null) {
-            if (!Objects.equals(existingBatch.getRequestHash(), requestHash)) {
+            // 首次保存已改变版本。重发先核对原请求、办理人及签名，不用新基线覆盖旧回执。
+            if (!Objects.equals(existingBatch.getRequestHash(), requestHash)
+                    || !Objects.equals(existingBatch.getActorId(), currentUserId)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_IDEMPOTENCY_CONFLICT);
+            }
+            MesProBatchRecordExecutionSignatureDO evidence = signatureMapper.selectFieldEvidence(existingBatch.getSignatureId());
+            if (!signatureBindingMatchesBatch(existingBatch, evidence)
+                    || formal != Boolean.TRUE.equals(evidence.getPasswordVerified())
+                    || (formal && !SignatureBusinessTime.matchesStored(evidence.getBusinessOccurredAt()))) {
                 throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_IDEMPOTENCY_CONFLICT);
             }
             return existingResult(execution.getId(), existingBatch);
         }
+        validateBaselineMatches(command, execution);
 
         Map<String, SnapshotField> fields = snapshotFields(execution.getExecutionSnapshotJson());
         Map<String, ObjectNode> currentCells = parseCellValues(execution.getCellValuesJson());
@@ -267,11 +278,11 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 command, SecurityFrameworkUtils.getLoginUserId());
         MesProBatchRecordExecutionFieldAuditSignatureResult signature =
                 recordFieldAuditSaveEvidence(execution.getId(), command, signatureChallengeHash);
-        if (signature == null || signature.getPasswordVerified() == null
-                || !(MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_PASSWORD.equals(signature.getSignatureMode())
-                && Boolean.TRUE.equals(signature.getPasswordVerified())
-                || MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_DRAFT_SESSION.equals(signature.getSignatureMode())
-                && Boolean.FALSE.equals(signature.getPasswordVerified()))) {
+        if (signature == null || signature.getSignatureId() == null || signature.getSignatureId() <= 0
+                || !Objects.equals(currentUserId, signature.getActorId())
+                || !Objects.equals(formal, signature.getPasswordVerified())
+                || (formal ? !SignatureCredentialPolicy.isSupportedType(signature.getSignatureMode())
+                    : !MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_DRAFT_SESSION.equals(signature.getSignatureMode()))) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_BIND_FAILED);
         }
 
@@ -290,6 +301,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                         .setSignatureMode(signature.getSignatureMode())
                         .setPasswordVerified(signature.getPasswordVerified())
                         .setSignedAt(signature.getSignedAt())
+                        .setBusinessOccurredAt(signature.getBusinessOccurredAt())
                         .setSelectedSignedAt(signature.getSelectedSignedAt())
                         .setSignatureDisplayAt(signature.getSignatureDisplayAt())
                         .setSignatureTimeMode(signature.getSignatureTimeMode())
@@ -478,6 +490,15 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         }
         List<MesProBatchRecordExecutionFieldAuditBatchDO> batches = batchMapper.selectListByExecutionId(executionId);
         List<MesProBatchRecordExecutionFieldAuditItemDO> items = itemMapper.selectListByExecutionId(executionId);
+        // 纯附件批次没有字段明细，也必须逐笔核对保存凭据。
+        for (var batch : batches) {
+            if (Integer.valueOf(0).equals(batch.getFieldCount()) && !signatureBindingMatchesBatch(batch)) {
+                return withAttachmentChain(executionId, MesProBatchRecordExecutionFieldAuditHashVerification.failed(
+                        MesProBatchRecordExecutionFieldAuditHashVerificationStatus.SIGNATURE_MISMATCH,
+                        null, execution.getFieldAuditHeadHash(), batches.size(), 0L,
+                        batch.getId(), null, "attachment-only signature binding mismatch"));
+            }
+        }
         if (items.isEmpty()) {
             if (Objects.equals(0L, execution.getFieldAuditRevision())
                     && Objects.equals(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
@@ -632,7 +653,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .map(item -> toItemResp(item, verificationResp))
                 .toList();
         MesProBatchRecordExecutionSignatureDO signature = batch.getSignatureId() == null
-                ? null : signatureMapper.selectById(batch.getSignatureId());
+                ? null : signatureMapper.selectFieldEvidence(batch.getSignatureId());
         MesProBatchRecordExecutionFieldAuditDetailRespVO result = new MesProBatchRecordExecutionFieldAuditDetailRespVO()
                 .setExecutionId(execution.getId())
                 .setExecutionCode(execution.getExecutionCode())
@@ -907,6 +928,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .setActorId(signature.getActorId())
                 .setActorName(signature.getActorName())
                 .setSignedAt(signature.getSignedAt())
+                .setBusinessOccurredAt(signature.getBusinessOccurredAt())
                 .setPasswordVerified(signature.getPasswordVerified())
                 .setSignatureChallengeHash(signature.getSignatureChallengeHash())
                 .setFieldAuditRevision(signature.getFieldAuditRevision())
@@ -1073,7 +1095,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             for (int index = 0; index < items.size(); index++) {
                 MesProBatchRecordExecutionFieldAuditItemRespVO item = items.get(index);
                 MesProBatchRecordExecutionSignatureDO signature = item.getSignatureId() == null
-                        ? null : signatureMapper.selectById(item.getSignatureId());
+                        ? null : signatureMapper.selectFieldEvidence(item.getSignatureId());
                 writer.section("Field Audit Item " + (index + 1));
                 writer.line("字段路径: " + pdfValue(item.getFieldPath()));
                 writer.line("字段标签: " + pdfValue(item.getFieldLabel()));
@@ -1087,14 +1109,26 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 writer.line("变更原因分类: " + pdfValue(item.getReasonCategory()));
                 writer.line("变更原因: " + pdfValue(item.getReasonText()));
                 writer.line("操作人: " + pdfValue(item.getActorName()));
-                writer.line("签名 ID: " + pdfValue(item.getSignatureId()));
-                writer.line("签名挑战哈希: " + pdfValue(signature == null ? null : signature.getSignatureChallengeHash()));
-                writer.line("签名时间模式: " + pdfValue(signature == null ? null : signature.getSignatureTimeMode()));
-                writer.line("签名时间: " + pdfValue(signature == null ? null : signature.getSignatureDisplayAt()));
-                writer.line("签名动作: " + pdfValue(signature == null ? null : signature.getActionType()));
-                writer.line("认证方式: " + pdfValue(signature == null ? null : signature.getAuthenticationMethod()));
-                writer.line("客户端 IP: " + pdfValue(signature == null ? null : signature.getClientIpSnapshot()));
-                writer.line("User-Agent: " + pdfValue(signature == null ? null : signature.getUserAgentSnapshot()));
+                if (signature == null) {
+                    throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
+                }
+                if (MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_DRAFT_SESSION.equals(signature.getSignatureMode())) {
+                    writer.line("保存方式: 草稿会话保存（未电子签名）");
+                    writer.line("活动 ID: " + pdfValue(signature.getId()));
+                    writer.line("保存时间: " + pdfValue(signature.getSignedAt()));
+                    writer.line("活动挑战哈希: " + pdfValue(signature.getSignatureChallengeHash()));
+                } else {
+                    writer.line("签名 ID: " + pdfValue(signature.getId()));
+                    writer.line("签名挑战哈希: " + pdfValue(signature.getSignatureChallengeHash()));
+                    writer.line("签名时间: " + pdfValue(signature.getSignedAt()));
+                    if (signature.getBusinessOccurredAt() != null) {
+                        writer.line("实际完成时间: " + pdfValue(signature.getBusinessOccurredAt()));
+                    }
+                    writer.line("签名动作: " + pdfValue(signature.getActionType()));
+                    writer.line("认证方式: " + pdfValue(signature.getSignatureMode()));
+                }
+                writer.line("客户端 IP: " + pdfValue(signature.getClientIpSnapshot()));
+                writer.line("User-Agent: " + pdfValue(signature.getUserAgentSnapshot()));
                 writer.line("上一节点 Hash: " + pdfValue(item.getPreviousHash()));
                 writer.line("审计 Hash: " + pdfValue(item.getAuditHash()));
                 writer.line("校验状态: " + pdfValue(verification.getStatus()));
@@ -1109,6 +1143,9 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     }
 
     private static String pdfValue(Object value) {
+        if (value instanceof LocalDateTime time) {
+            return DEFAULT_DATETIME_FORMATTER.format(time);
+        }
         String text = Objects.toString(value, "");
         return StrUtil.isBlank(text) ? "-" : text;
     }
@@ -1268,6 +1305,13 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 && (command.getAttachmentChanges() == null || command.getAttachmentChanges().isEmpty()))) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
         }
+        if (command.getSignature() != null) {
+            if (StrUtil.isBlank(command.getSignature().getPassword())) {
+                throw exception(MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID);
+            }
+            MesProBatchRecordExecutionSignatureService.rejectUserSelectedSignatureTime(
+                    command.getSignature().getSignatureTimeCommand());
+        }
         if (command.getChanges() == null) {
             command.setChanges(java.util.List.of());
         }
@@ -1316,7 +1360,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                         .setReasonCategory(command.getReasonCategory())
                         .setReasonText(command.getReasonText())
                         .setSignatureChallengeHash(signatureChallengeHash);
-        if (signature != null && StrUtil.isNotBlank(signature.getPassword())) {
+        if (signature != null) {
             return signatureService.recordFieldChangeSignature(signatureCommand
                     .setPassword(signature.getPassword())
                     .setSignatureTimeCommand(signature.getSignatureTimeCommand()));
@@ -2142,8 +2186,13 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         if (batch == null || batch.getSignatureId() == null) {
             return false;
         }
-        MesProBatchRecordExecutionSignatureDO signature = signatureMapper.selectById(batch.getSignatureId());
+        return signatureBindingMatchesBatch(batch, signatureMapper.selectFieldEvidence(batch.getSignatureId()));
+    }
+
+    private boolean signatureBindingMatchesBatch(MesProBatchRecordExecutionFieldAuditBatchDO batch,
+                                                  MesProBatchRecordExecutionSignatureDO signature) {
         return signature != null
+                && Objects.equals(batch.getChangedAt(), signature.getSignedAt())
                 && Objects.equals(signature.getId(), batch.getSignatureId())
                 && Objects.equals(signature.getExecutionId(), batch.getExecutionId())
                 && Objects.equals(signature.getActionType(), ACTION_FIELD_CHANGE)
@@ -2156,30 +2205,13 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 && Objects.equals(signature.getActorName(), batch.getActorName())
                 && Objects.equals(signature.getReasonCategory(), batch.getReasonCategory())
                 && Objects.equals(signature.getReason(), batch.getReasonText())
-                && ((MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_PASSWORD.equals(signature.getSignatureMode())
+                && ((SignatureCredentialPolicy.isSupportedType(signature.getSignatureMode())
                         && Boolean.TRUE.equals(signature.getPasswordVerified()))
                     || (MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_DRAFT_SESSION.equals(signature.getSignatureMode())
                         && Boolean.FALSE.equals(signature.getPasswordVerified())))
                 && Objects.equals(batch.getSignatureProjectionHash(),
                         MesProBatchRecordExecutionFieldAuditHasher.hashSignatureProjection(
-                                signatureProjection(signature)));
-    }
-
-    private MesProBatchRecordExecutionFieldAuditSignatureProjection signatureProjection(
-            MesProBatchRecordExecutionSignatureDO signature) {
-        return new MesProBatchRecordExecutionFieldAuditSignatureProjection()
-                .setId(signature.getId()).setExecutionId(signature.getExecutionId())
-                .setActionType(signature.getActionType()).setActorId(signature.getActorId())
-                .setActorName(signature.getActorName()).setSignatureMode(signature.getSignatureMode())
-                .setPasswordVerified(signature.getPasswordVerified()).setSignedAt(signature.getSignedAt())
-                .setSelectedSignedAt(signature.getSelectedSignedAt()).setSignatureDisplayAt(signature.getSignatureDisplayAt())
-                .setSignatureTimeMode(signature.getSignatureTimeMode()).setSelectedTimeZone(signature.getSelectedTimeZone())
-                .setSelectedTimeReason(signature.getSelectedTimeReason())
-                .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
-                .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash())
-                .setReasonCategory(signature.getReasonCategory()).setReasonText(signature.getReason())
-                .setAuditBatchId(signature.getAuditBatchId()).setSignatureChallengeHash(signature.getSignatureChallengeHash())
-                .setFieldAuditRevision(signature.getFieldAuditRevision()).setCellValuesHash(signature.getCellValuesHash());
+                                MesProBatchRecordExecutionFieldAuditSignatureProjection.fromEvidence(signature)));
     }
 
     private MesProBatchRecordExecutionFieldAuditItemHashInput toHashInput(

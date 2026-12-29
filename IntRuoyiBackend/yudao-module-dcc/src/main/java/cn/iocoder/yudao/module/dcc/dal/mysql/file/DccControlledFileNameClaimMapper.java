@@ -37,7 +37,7 @@ public interface DccControlledFileNameClaimMapper extends BaseMapperX<DccControl
             SELECT *
             FROM dcc_controlled_file_name_claim
             WHERE tenant_id = #{tenantId}
-              AND source_name_key = #{sourceNameKey}
+              AND source_name_key = #{sourceNameKey} AND import_master_id=0
               AND deleted = 0
             LIMIT 1
             """)
@@ -48,12 +48,27 @@ public interface DccControlledFileNameClaimMapper extends BaseMapperX<DccControl
         return selectActiveBySourceNameKey(tenantId, sourceName.getBytes(StandardCharsets.UTF_8));
     }
 
+    // Ordinary NEW applications still require a free basename, even when several imports share it.
+    @Select("""
+            SELECT id FROM dcc_controlled_file_name_claim
+            WHERE tenant_id=#{tenant} AND source_name_key=#{nameKey} AND deleted=0 AND import_master_id<>0
+            LIMIT 1 FOR UPDATE
+            """)
+    java.util.List<Long> lockImportedName(@Param("tenant") Long tenant, @Param("nameKey") byte[] nameKey);
+
     @Select(DccLegacySourceNameSql.COUNT_UNRESOLVED)
     long countUnresolvedNames(@Param("tenantId") Long tenantId);
 
-    @Select("SELECT * FROM dcc_controlled_file_name_claim WHERE tenant_id=#{tenantId} AND dcc_project_code_id=#{projectId} AND file_type_taxonomy_leaf_id=#{leafId} AND number_key=#{numberKey} AND deleted=0")
+    @Select("SELECT * FROM dcc_controlled_file_name_claim WHERE tenant_id=#{tenantId} AND dcc_project_code_id=#{projectId} AND file_type_taxonomy_leaf_id=#{leafId} AND number_key=#{numberKey} AND import_master_id=0 AND deleted=0")
     DccControlledFileNameClaimDO selectActiveByNumber(@Param("tenantId") Long tenantId, @Param("projectId") Long projectId,
             @Param("leafId") Long leafId, @Param("numberKey") byte[] numberKey);
+
+    @Select("""
+            SELECT * FROM dcc_controlled_file_name_claim
+            WHERE tenant_id=#{tenant} AND master_id=#{master} AND import_master_id=#{master}
+              AND deleted=0 FOR UPDATE
+            """)
+    DccControlledFileNameClaimDO lockImportClaim(@Param("tenant") Long tenant, @Param("master") Long master);
 
     // Retained identifiers remain occupied until explicit release; project/type changes cannot bypass them.
     @Select("SELECT id FROM dcc_controlled_file_name_claim WHERE tenant_id=#{tenantId} AND number_key=#{numberKey} AND master_id<>#{masterId} AND obsolete_time IS NOT NULL AND deleted=0 ORDER BY id FOR UPDATE")

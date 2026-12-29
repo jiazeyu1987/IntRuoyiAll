@@ -1,0 +1,344 @@
+[
+  {
+    "id": "frontline-production-system-user-submit",
+    "name": "一线生产报工签名提交（系统员工）",
+    "role": "设备账号或有填写资格的登录用户，选择当前活跃订单、工序和 SYSTEM_USER 员工，使用该员工的签名凭据",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handleProductionFormalSubmit",
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#confirmProductionFormalSubmitConfirmation"
+    ],
+    "api": "MesProFeedbackController.java#frontlineSubmit",
+    "service": "MesProFrontlineFeedbackSubmitFacade.java#submit",
+    "writer": "MesProductionAuthenticatedSignatureService.java#record",
+    "action": "PRODUCTION_SUBMIT",
+    "result": "认证后由 submitAuthenticated 在同一业务事务写签名、报工、工序池事件和审计，再推动交接。原请求重试先走 findVerifiedReplay，核对原签名和提交事实后返回原回执，内容冲突不得产生第二笔报工。",
+    "tests": {
+      "R05": [
+        "MesProFrontlineFeedbackSubmitServiceTest#shouldSignAsSelectedEmployeeWhenDeviceAccountIsLoggedIn"
+      ],
+      "R08": [
+        "MesProFrontlineFeedbackSubmitServiceTest#shouldReturnExistingSubmitResultBeforeWritingDuplicateFeedback"
+      ],
+      "R12": [
+        "MesProFrontlineFeedbackSubmitServiceTest#shouldRejectSignatureEmployeeMismatchBeforeWritingAnyRecord"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#productionKeepsEmployeeAndAccountDistinct"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#productionKeepsEmployeeAndAccountDistinct"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "frontline-production-employee-profile-submit",
+    "name": "一线生产报工签名提交（员工档案）",
+    "role": "设备账号选择已启用、未绑定系统用户且具备当前工序资格的 MES_EMPLOYEE_PROFILE 员工，使用该员工的签名凭据",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handleProductionFormalSubmit",
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#confirmProductionFormalSubmitConfirmation"
+    ],
+    "api": "MesProFeedbackController.java#frontlineSubmit",
+    "service": "MesProFrontlineFeedbackSubmitFacade.java#submit",
+    "writer": "MesProductionAuthenticatedSignatureService.java#record",
+    "action": "PRODUCTION_SUBMIT",
+    "result": "按员工档案身份认证并冻结姓名，executeAuthenticated 创建统一签名，报工保留实际员工和设备账号两个身份。身份域参与重试核对，不能把同号系统用户的记录当成本次报工。",
+    "tests": {
+      "R08": [
+        "MesProFrontlineFeedbackSubmitServiceTest#shouldRejectExistingSubmitFromDifferentIdentityDomainBeforeWriting"
+      ],
+      "R12": [
+        "MesProFrontlineFeedbackSubmitServiceTest#shouldRejectUnauthorizedDeviceEmployeeContextBeforeWritingAnyRecord"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#productionKeepsEmployeeAndAccountDistinct"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#productionKeepsEmployeeAndAccountDistinct"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "frontline-pqc-first-single-submit",
+    "name": "一线PQC首检单任务签名提交",
+    "role": "具备 pqc_permission 的登录本人，当前活跃订单的 FIRST 待检任务，样本、设备和数量来源齐全",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handleConfirmPqcSubmit"
+    ],
+    "api": "MesFrontlineDeviceAccountController.java#submitPqcInspection",
+    "service": "MesFrontlinePqcContextServiceImpl.java#submitPqcInspection",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "PQC_SUBMIT",
+    "result": "persistInspection 写任务、逐件结果、PQC事件、正式记录、签名关联和审计后交接。已提交任务仅在内容、已验证签名、签署范围和选填完成时间一致时返回原回执，补填、改时间或清空均冲突。",
+    "tests": {
+      "R03": [
+        "MesFrontlinePqcSubmissionConcurrencyTest#replayRequiresTheOriginalCompletionTimeForSingleTaskAndWholeProcess",
+        "MesFrontlinePqcSubmissionConcurrencyTest#replayRejectsChangedOrClearedCompletionTimeForSingleTaskAndWholeProcess",
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R08": [
+        "MesFrontlinePqcSubmissionConcurrencyTest#sameContentConcurrentTransactionsReturnOneReceiptAndOneFormalWriteSet",
+        "tests/unit/frontline-pqc-group-http-uuid.test.cjs"
+      ],
+      "R10": [
+        "MesFrontlinePqcSubmissionConcurrencyTest#replayRejectsUnrelatedOrUnverifiedStoredSignatureForSingleTaskAndWholeProcess",
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R12": [
+        "MesFrontlinePqcContextServiceTest#submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType",
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R02": [
+        "tests/unit/frontline-pqc-signature-credential.test.cjs"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。 PQC 本人签署共用一个弹框。用隔离设置测试 PIN 与密码双向切换、清空旧输入、拒绝无效设置。 单任务提交处理方法覆盖所选时间传递与页面切换，未逐检验类型操作实机。"
+  },
+  {
+    "id": "frontline-pqc-patrol-single-submit",
+    "name": "一线PQC巡检单任务签名提交",
+    "role": "具备 pqc_permission 的登录本人，当前活跃订单的 PATROL 待检任务，明确业务日期和当前巡检轮次",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handleConfirmPqcSubmit"
+    ],
+    "api": "MesFrontlineDeviceAccountController.java#submitPqcInspection",
+    "service": "MesFrontlinePqcContextServiceImpl.java#submitPqcInspection",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "PQC_SUBMIT",
+    "result": "按具体 pqcTaskId 固定巡检轮次，逐件结果、事件和统一签名关联均属于该任务。共用单任务提交及重试实现，不同轮次拥有不同任务身份。",
+    "tests": {
+      "R09": [
+        "tests/unit/frontline-pqc-patrol-rounds.test.cjs"
+      ],
+      "R12": [
+        "MesFrontlinePqcContextServiceTest#submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType",
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R02": [
+        "tests/unit/frontline-pqc-signature-credential.test.cjs"
+      ],
+      "R03": [
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R08": [
+        "tests/unit/frontline-pqc-group-http-uuid.test.cjs"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。 PQC 本人签署共用一个弹框。用隔离设置测试 PIN 与密码双向切换、清空旧输入、拒绝无效设置。 单任务提交处理方法覆盖所选时间传递与页面切换，未逐检验类型操作实机。"
+  },
+  {
+    "id": "frontline-pqc-final-single-submit",
+    "name": "一线PQC末检单任务签名提交",
+    "role": "具备 pqc_permission 的登录本人，当前活跃订单的 FINAL 待检任务，样本、设备和数量来源齐全",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handleConfirmPqcSubmit"
+    ],
+    "api": "MesFrontlineDeviceAccountController.java#submitPqcInspection",
+    "service": "MesFrontlinePqcContextServiceImpl.java#submitPqcInspection",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "PQC_SUBMIT",
+    "result": "共用单任务提交实现，正式结果绑定 FINAL 任务。签名和落库成功后产生待复核记录，尚不代表PQC组长已复核或生产放行。",
+    "tests": {
+      "R12": [
+        "MesFrontlinePqcContextServiceTest#submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType",
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R10": [
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R02": [
+        "tests/unit/frontline-pqc-signature-credential.test.cjs"
+      ],
+      "R03": [
+        "tests/approval-center-ac07-frontline-candidate-round2.test.mjs"
+      ],
+      "R08": [
+        "tests/unit/frontline-pqc-group-http-uuid.test.cjs"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。 PQC 本人签署共用一个弹框。用隔离设置测试 PIN 与密码双向切换、清空旧输入、拒绝无效设置。 单任务提交处理方法覆盖所选时间传递与页面切换，未逐检验类型操作实机。"
+  },
+  {
+    "id": "frontline-pqc-process-submit",
+    "name": "一线PQC整工序多任务签名提交",
+    "role": "具备 pqc_permission 的登录本人，同一活跃订单、规程版本、QA工序和数量来源的至少两个待检任务",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#signPqcInspectionRow",
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handlePqcBatchSignatureAction",
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handleConfirmPqcSubmit"
+    ],
+    "api": "MesFrontlineDeviceAccountController.java#submitPqcProcess",
+    "service": "MesFrontlinePqcContextServiceImpl.java#submitPqcProcess",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "PQC_SUBMIT",
+    "result": "MesPqcProcessSignatureContext 冻结完整任务清单和各任务内容摘要，所有任务共用一个统一签名且仍独立复核。任一写入失败整组回滚，原样重试返回整组原回执，改完成时间、清空或补填均冲突。跨工序勾选由页面按QA工序分别执行签名。",
+    "tests": {
+      "R03": [
+        "MesFrontlinePqcSubmissionConcurrencyTest#replayRequiresTheOriginalCompletionTimeForSingleTaskAndWholeProcess",
+        "MesFrontlinePqcSubmissionConcurrencyTest#replayRejectsChangedOrClearedCompletionTimeForSingleTaskAndWholeProcess",
+        "MesFrontlinePqcContextServiceTest#submitProcessSignsOnceAndPersistsSeparateEventsAndAudits"
+      ],
+      "R07": [
+        "MesFrontlinePqcSubmissionConcurrencyTest#secondEventWriteFailureRollsBackEntireProcessAndSignature"
+      ],
+      "R08": [
+        "MesFrontlinePqcSubmissionConcurrencyTest#processReplayReturnsBothOriginalReceiptsAndOnlyOneSignature",
+        "tests/unit/frontline-pqc-group-http-uuid.test.cjs",
+        "tests/unit/frontline-pqc-post-submit-refresh.test.cjs"
+      ],
+      "R10": [
+        "MesFrontlinePqcSubmissionConcurrencyTest#replayRejectsUnrelatedOrUnverifiedStoredSignatureForSingleTaskAndWholeProcess",
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#pqcTaskAndProcessHaveIndependentSubjects"
+      ],
+      "R04": [
+        "MesFrontlinePqcContextServiceTest#submitProcessSignsOnceAndPersistsSeparateEventsAndAudits"
+      ],
+      "R02": [
+        "tests/unit/frontline-pqc-signature-credential.test.cjs"
+      ],
+      "R01": [
+        "tests/unit/frontline-pqc-process-signature.test.cjs"
+      ],
+      "R12": [
+        "tests/unit/frontline-pqc-post-submit-refresh.test.cjs",
+        "tests/unit/frontline-pqc-group-http-uuid.test.cjs",
+        "tests/unit/frontline-pqc-process-signature.test.cjs"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。 PQC 本人签署共用一个弹框。用隔离设置测试 PIN 与密码双向切换、清空旧输入、拒绝无效设置。 另检查整工序选择任务、重试、返回不完整的回执和刷新结果。"
+  },
+  {
+    "id": "frontline-production-own-return-correction",
+    "name": "一线生产本人退回记录更正并重新签名",
+    "role": "SYSTEM_USER 原签署本人，当前活跃订单的最新生产复核为退回，并持有匹配的本人更正待办和修订版本。档案员工由责任班长另行办理。",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineReturnCorrectionPanel.vue#resubmit"
+    ],
+    "api": "MesProFrontlineReturnCorrectionController.java#productionResubmit",
+    "service": "MesProcessPoolProductionReportCorrectionService.java#correctOwnReturned",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "核对原始已存签名、最新退回轮次和当前修订，签新更正签名并保存正式修订、同步报工和审计，再完成本人待办并送回复核。V3更正挑战含当前修订ID，正文循环回到旧值也生成新签署身份。",
+    "tests": {
+      "R09": [
+        "MesFrontlineReturnCorrectionServiceTest#ownSystemSignerCanCorrectExactRejectedRound",
+        "MesFrontlineReturnCorrectionServiceTest#invalidOwnershipOrRoundIsRejectedBeforeHandoffCompletion"
+      ],
+      "R10": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#ownReturnAcceptsEquivalentPersistedJsonAndKeepsCanonicalSignedChallenge",
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R12": [
+        "MesProcessPoolProductionReportCorrectionServiceTest#ownReturnRejectsPersistedJsonFactChangesBeforeAuditAndTaskCompletion"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R03": [
+        "MesProBatchRecordExecutionSignatureServiceTest#productionReturnSignsAsOriginalEmployeeAndKeepsLoginOperatorSeparate"
+      ],
+      "R04": [
+        "MesProBatchRecordExecutionSignatureServiceTest#productionReturnSignsAsOriginalEmployeeAndKeepsLoginOperatorSeparate"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  },
+  {
+    "id": "frontline-pqc-own-return-correction",
+    "name": "一线PQC本人退回记录更正并重新签名",
+    "role": "具备PQC角色的原签署本人，当前订单最新PQC复核为退回，持有原任务、本人更正待办和当前修订版本",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineReturnCorrectionPanel.vue#resubmit",
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#handleConfirmPqcSubmit"
+    ],
+    "api": "MesProFrontlineReturnCorrectionController.java#pqcResubmit",
+    "service": "MesProcessPoolPqcInspectionCorrectionService.java#correctOwnReturned",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "FIELD_CHANGE",
+    "result": "原填写页通过 submitReturnedPqcInspection 转到本人更正接口，逐任务签新的更正证据，不与新检验任务共用原签名。核对当前退回和修订后保存测量值、设备、正式修订及审计，送回复核。相同数值可按新的退回轮次重新确认。",
+    "tests": {
+      "R09": [
+        "MesProcessPoolPqcInspectionCorrectionServiceTest#ownReturnedPqcCanResignUnchangedValuesForEachRejectedRound"
+      ],
+      "R10": [
+        "MesFrontlineReturnCorrectionServiceTest#pqcOwnReturnRequiresTheFormalBoundTaskAndPqcSourceSignature",
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R12": [
+        "MesProcessPoolPqcInspectionCorrectionServiceTest#ownReturnedPqcRejectsMismatchedSampleQuantityEquipmentOrAnAlreadyApprovedRound",
+        "tests/unit/frontline-pqc-return-original-form.test.cjs"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R02": [
+        "tests/unit/frontline-pqc-signature-credential.test.cjs"
+      ]
+    },
+    "module": "MES",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。 PQC 本人签署共用一个弹框。用隔离设置测试 PIN 与密码双向切换、清空旧输入、拒绝无效设置。"
+  },
+  {
+    "id": "frontline-pqc-own-patrol-round-correction",
+    "name": "一线PQC本人已提交巡检更正所属轮次",
+    "role": "具备PQC填写权限的原提交本人，原巡检尚无复核，当前活跃订单未锁定放行，目标为同工序同项目同抽样方案的空白待检巡检轮次",
+    "ui": [
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#openPqcSubmittedRoundCorrection",
+      "views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue#executePqcRoundOperation"
+    ],
+    "api": "MesFrontlineDeviceAccountController.java#correctPatrolRound",
+    "service": "MesProcessPoolPqcInspectionCorrectionService.java#correctPatrolRound",
+    "writer": "MesProBatchRecordExecutionSignatureService.java#signFrozenSubject",
+    "action": "PQC_PATROL_ROUND_CORRECTION",
+    "result": "保留原提交证据，签名修订轮次及任务归属后迁移正式检验和逐件结果，原任务回到待检。原提交版本或目标状态变化时停止。已有复核或他人记录须PQC组长处理。",
+    "tests": {
+      "R09": [
+        "MesProcessPoolPqcInspectionCorrectionServiceTest#movesSubmittedRoundWithSignatureAndRetainsOriginalEvidence",
+        "MesProcessPoolPqcInspectionCorrectionServiceTest#roundCorrectionRejectsOccupiedTargetAndStaleSourceBeforeSigning"
+      ],
+      "R10": [
+        "MesCorrectionSignatureEvidenceReaderTest#patrolSignatureEvidenceRemainsReadableAndRejectsQualityFieldChanges",
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R12": [
+        "MesProcessPoolPqcInspectionCorrectionServiceTest#reviewedRoundRequiresLeaderEvenForOriginalSubmitter"
+      ],
+      "R11": [
+        "CrossModuleSignatureExportTest#correctionDoesNotExposeEncodedSubjectAsAnOrder"
+      ],
+      "R03": [
+        "MesProBatchRecordExecutionSignatureServiceTest#submittedPatrolRoundNeedsCurrentUsersCredentialAndBindsTheOriginalChallenge"
+      ],
+      "R04": [
+        "MesProBatchRecordExecutionSignatureServiceTest#submittedPatrolRoundNeedsCurrentUsersCredentialAndBindsTheOriginalChallenge"
+      ]
+    },
+    "module": "MES",
+    "gap": "在填写页仅发现 openPqcSubmittedRoundCorrection 的定义，未找到发起更正的页面操作。已保留提交及弹框实现，未开放多轮巡检。",
+    "testScope": "另按本分支使用的签名格式，从授权后的写入开始，在 H2 核对列表、详情、创建审计、核验及 PDF。共用格式的测试不证明本分支已实际办理。"
+  }
+]

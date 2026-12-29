@@ -22,7 +22,7 @@ const controller = readUtf8(
 )
 
 const reviewDialogMarker = page.indexOf('data-team-leader-review-dialog')
-const reviewDialogStart = page.lastIndexOf('<el-dialog', reviewDialogMarker)
+const reviewDialogStart = page.lastIndexOf('<ElectronicSignatureDialog', reviewDialogMarker)
 assert.ok(reviewDialogStart >= 0, '组长复核弹框必须存在')
 const correctionDialogStart = page.indexOf('data-production-report-correction-dialog', reviewDialogStart)
 assert.ok(correctionDialogStart > reviewDialogStart, '必须能定位组长复核弹框结束边界')
@@ -30,7 +30,7 @@ const reviewDialog = page.slice(reviewDialogStart, correctionDialogStart)
 
 assert.match(
   reviewDialog,
-  /label="电子签名"[\s\S]*data-team-leader-review-signature[\s\S]*SignatureCredentialInput[\s\S]*v-model="reviewForm\.reviewSignaturePassword"/,
+  /v-model:credential="reviewForm\.reviewSignaturePassword"[\s\S]*:signature="reviewFields"[\s\S]*data-team-leader-review-signature/,
   '复核和批准弹框必须展示签名凭据输入，并绑定 reviewForm.reviewSignaturePassword'
 )
 assert.doesNotMatch(
@@ -47,13 +47,13 @@ assert.match(
 )
 assert.match(
   page,
-  /const signaturePassword = reviewForm\.reviewSignaturePassword\.trim\(\)[\s\S]*if \(!signaturePassword\)[\s\S]*请输入所选签名方式的六位 PIN 码或密码/,
+  /const signaturePassword = reviewForm\.reviewSignaturePassword(?![\w.])[\s\S]*if \(!signaturePassword\.trim\(\)\)[\s\S]*请输入所选签名方式的六位 PIN 码或密码/,
   '提交复核前必须校验电子签名凭据不能为空'
 )
 assert.match(
   page,
-  /const signaturePassword = reviewForm\.reviewSignaturePassword\.trim\(\)[\s\S]*return \{\s*signaturePassword\s*\}/,
-  '复核提交载荷必须携带签名密码，由后端生成正式签名记录'
+  /const signaturePassword = reviewForm\.reviewSignaturePassword(?![\w.])[\s\S]*return \{\s*\.\.\.reviewFields\.capture\(\), signaturePassword\s*\}/,
+  '复核提交载荷必须原样携带签名密码，由后端生成正式签名记录'
 )
 
 assert.match(

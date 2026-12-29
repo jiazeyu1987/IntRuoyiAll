@@ -17,6 +17,7 @@ public class BpmTaskRejectReqVO {
 
     @Schema(description = "审批意见", requiredMode = Schema.RequiredMode.REQUIRED, example = "不错不错！")
     @NotBlank(message = "驳回原因不能为空")
+    @jakarta.validation.constraints.Size(max = 1000, message = "审批意见不能超过1000字")
     @Pattern(regexp = "(?s).*[^\\p{javaWhitespace}\\p{javaSpaceChar}\\x00-\\x20\\uFEFF].*", message = "驳回原因不能为空")
     private String reason;
 

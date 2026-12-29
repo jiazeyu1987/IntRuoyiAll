@@ -259,7 +259,10 @@ public class MesCompletionAggregationAuditTransactionTest {
         inject(review, "activeOrderMapper", sessions.getMapper(MesProcessPoolActiveOrderMapper.class));
         inject(review, "releaseStateService", mock(MesReportAllocationReleaseStateService.class));
         inject(review, "gxpAuditService", audit);
-        org.springframework.test.util.ReflectionTestUtils.setField(review, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
+        inject(review, "workflowSignatureLockService",
+                new cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowSignatureLockService(audit,
+                        mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class),
+                        mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class)));
         inject(review, "affectedStateCollector", new MesReleaseAffectedStateCollector(source));
         reviewService = (MesTeamLeaderSubmissionReviewService) transactional(review, tx);
         jdbc.update("INSERT INTO gxp_audit_ledger_sequence(tenant_id,next_ledger_sequence) VALUES(1,1)");

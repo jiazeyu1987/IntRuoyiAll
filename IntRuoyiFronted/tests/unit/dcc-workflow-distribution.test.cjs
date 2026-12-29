@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
+const browserEnvironment = require('../helpers/signature-browser-environment.cjs')()
 const root = path.resolve(__dirname, '../../..')
 const frontend = path.join(root, 'IntRuoyiFronted')
 const vue = require(path.join(frontend, 'node_modules/vue'))
@@ -17,7 +18,10 @@ function component(name) {
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const context = { exports: {}, require: name => {
     if (name === 'vue') return vue
-    if (name === '@/components/SignatureCredentialInput/SignatureCredentialInput.vue') {
+    if (name === '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue') {
+      return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue')) }
+    }
+    if (name === './SignatureCredentialInput.vue') {
       return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/SignatureCredentialInput.vue')) }
     }
     if (name === './signatureTime' || name === '@/components/SignatureCredentialInput/signatureTime') {
@@ -37,13 +41,16 @@ function component(name) {
       const unexpectedScope = () => { throw new Error('Distribution receipt must use the current user signature settings') }
       return { getEmployeeSignatureQualification: unexpectedScope, getFrontlineSignatureSettings: unexpectedScope }
     }
-    if (name === '@/utils/errorMessage') {
+    if (name === '@/utils/errorMessage' || name === '@/views/signature-governance/components/signatureRecordEvidence') {
       const readModule = (file, resolve) => {
         const output = ts.transpileModule(fs.readFileSync(path.join(frontend, file), 'utf8'),
           { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
         const value = { exports: {}, require: resolve }
         vm.runInNewContext(output, value)
         return value.exports
+      }
+      if (name === '@/views/signature-governance/components/signatureRecordEvidence') {
+        return readModule('src/views/signature-governance/components/signatureRecordEvidence.ts', id => { throw new Error(id) })
       }
       const codes = readModule('src/config/axios/errorCode.ts', id => { throw new Error(id) })
       return readModule('src/utils/errorMessage.ts', id => {
@@ -65,7 +72,7 @@ function component(name) {
       vm.runInNewContext(compiled,actual);return actual.exports
     }
     throw new Error('Unexpected runtime dependency ' + name)
-  }, Error, Date, BigInt, window: { addEventListener() {}, removeEventListener() {} } }
+  }, Error, Date, BigInt, ...browserEnvironment }
   vm.runInNewContext(compiled, context)
   return context.exports.default
 }
@@ -79,6 +86,8 @@ function mount(name, input) {
   const props = vue.reactive(input)
   const target = component(name)
   const app = renderer.createApp({ render: () => vue.h(target, props) })
+  app.component('ElDialog', { props: ['modelValue'], setup: (props, { slots }) =>
+    () => props.modelValue ? vue.h('dialog', [slots.default?.(), slots.footer?.()]) : null })
   for (const tag of ['el-button', 'el-checkbox', 'el-select', 'el-option', 'el-alert', 'el-input'])
     app.component(tag, { inheritAttrs: false, setup: (_, ctx) => () => vue.h(tag, ctx.attrs, [ctx.attrs.title || '', ctx.slots.default?.()]) })
   app.component('el-table', { props: ['data'], setup: (props, ctx) => { vue.provide('rows', vue.toRef(props, 'data')); return () => vue.h('el-table', ctx.attrs, ctx.slots.default?.()) } })
@@ -117,20 +126,37 @@ test('pending effective panel states zero receipt tasks and exposes no manual au
   let calls = 0
   const view = mount('WorkflowDistributionPanel.vue', { fileId: '42', processInstanceId: 'round-42', versionNo: 'B/1',
     facts: { controlledTime: '2026-10-11 09:00', status: 'CONTROLLED_PENDING_EFFECTIVE', effectiveDate: '2026-10-12' },
-    canDistribute: true, departments: [], save: async () => { calls++; return true }, loadRecipients: async () => [] })
+    automaticResult: { controlledFileId: '42', versionNo: 'B/1', approvalProcessInstanceId: 'round-42', status: 'NOT_CREATED' },
+    receipts: [], canDistribute: true, departments: [], save: async () => { calls++; return true }, loadRecipients: async () => [] })
   try {
-    assert.match(text(view.rootNode), /受控且生效之后/)
-    assert.match(text(view.rootNode), /不创建签收任务/)
+    assert.match(text(view.rootNode), /尚未建立自动下发批次/)
+    assert.match(text(view.rootNode), /实际生效时间：尚未记录/)
+    assert.doesNotMatch(text(view.rootNode), /已受控并生效|下发义务已建立|通知已全部送达/)
+    const table = all(view.rootNode).find(n => n.type === 'el-table')
+    assert.equal(table.props['empty-text'], '当前没有下发签收义务')
+    assert.equal(text(table).trim(), '')
     assert.equal(all(view.rootNode).some(n => n.type === 'el-select'), false)
     assert.equal(all(view.rootNode).some(n => text(n).includes('核对并下发')), false)
     assert.equal(calls, 0)
   } finally { view.app.unmount() }
 })
-test('effective panel distinguishes obligation creation from delivery and fails visibly', () => {
+test('effective panel distinguishes obligation creation from delivery and fails visibly', async () => {
   const view = mount('WorkflowDistributionPanel.vue', { fileId: '42', processInstanceId: 'round-42', versionNo: 'B/1',
     facts: { controlledTime: '2026-10-11 09:00', activatedTime: '2026-10-11 09:00', distributedTime: '2026-10-11 09:01', status: 'ACTIVE', effectiveDate: '2026-10-11' },
+    automaticResult: { controlledFileId: '42', versionNo: 'B/1', approvalProcessInstanceId: 'round-42', status: 'DISPATCH_READY' },
     receipts: [], receiptError: '平台通知写入失败' })
-  try { assert.match(text(view.rootNode), /义务已建立/); assert.match(text(view.rootNode), /平台通知写入失败/); assert.match(text(view.rootNode), /发送、打开和电子签名/); }
+  try {
+    assert.match(text(view.rootNode), /义务已建立/)
+    assert.match(text(view.rootNode), /平台通知写入失败/)
+    assert.match(text(view.rootNode), /通知尚未全部送达/)
+    assert.doesNotMatch(text(view.rootNode), /通知已全部送达/)
+    assert.equal(all(view.rootNode).some(n => n.type === 'el-table'), false)
+    view.props.receiptError = ''
+    await vue.nextTick()
+    assert.doesNotMatch(text(view.rootNode), /平台通知写入失败/)
+    const labels = all(view.rootNode).filter(n => n.type === 'el-table-column').map(n => n.props.label)
+    for (const label of ['实际发送时间', '打开时间', '签收时间']) assert.ok(labels.includes(label), label)
+  }
   finally { view.app.unmount() }
 })
 test('pending work list never offers acknowledgement handling for pre-effective versions', async () => {
@@ -145,6 +171,7 @@ test('receipt fact projection refuses unsigned fake times and retains failed sen
   const row = { controlledFileId: '42', versionNo: 'B/1', distributionId: '51', recipientId: '71', userId: '99', departmentId: '61', messageStatus: 'FAILED', errorMessage: '写入失败' }
   assert.equal(facts.validateDistributionFacts([row], '42', 'B/1').length, 1)
   assert.throws(() => facts.validateDistributionFacts([{ ...row, signedAt: '2026-10-11 09:00' }], '42', 'B/1'))
+  assert.throws(() => facts.validateDistributionFacts([{ ...row, businessOccurredAt: '2026-10-10 09:00:00' }], '42', 'B/1'))
   assert.throws(() => facts.validateDistributionFacts([{ ...row, controlledFileId: '43' }], '42', 'B/1'))
   assert.throws(() => facts.validateDistributionFacts([{ ...row, messageStatus: 'SENT' }], '42', 'B/1'))
 })
@@ -159,16 +186,21 @@ test('receipt command preserves exact Long identity and false response cannot be
   assert.equal(emptyComment, undefined)
 })
 function input(view, type, value) { all(view.rootNode).find(n => n.type === 'el-input' && n.props.type === type).props['onUpdate:modelValue'](value) }
+const buttonByLabel = (view, label) => all(view.rootNode).find(n => n.type === 'el-button' && text(n).trim() === label)
+async function openReceipt(view) {
+  buttonByLabel(view, '电子签名确认收到').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+}
 test('signed receipt component invokes exact version once and rejects late old-context completion', async () => {
   let finish, calls = 0; const saved = []
   const view = mount('DistributionReceiptConfirm.vue', { controlledFileId: '42', distributionId: '51', recipientId: '71', versionNo: 'B/1',
     contextKey: 'tenant1-user99', canAcknowledge: true, onSaved: value => saved.push(value),
     save: request => { assert.equal(request.controlledFileId, '42'); calls++; return new Promise(resolve => { finish = resolve }) } })
   try {
-    await new Promise(resolve => setImmediate(resolve))
+    await openReceipt(view)
     input(view, 'password', 'test-value'); input(view, 'textarea', '收到此版本'); await vue.nextTick()
-    const button = all(view.rootNode).find(n => n.type === 'el-button')
-    const first = button.props.onClick(); await button.props.onClick(); assert.equal(calls, 1)
+    const button = buttonByLabel(view, '确认签名')
+    const first = button.props.onClick(); await button.props.onClick(); await vue.nextTick(); assert.equal(calls, 1)
     view.props.controlledFileId = '43'; await vue.nextTick(); finish(true); await first
     assert.equal(saved.length, 0); assert.equal(text(view.rootNode).includes('电子签名已保存'), false)
   } finally { view.app.unmount() }
@@ -177,9 +209,9 @@ test('receipt component false response is visible and never claims a signed time
   const view = mount('DistributionReceiptConfirm.vue', { controlledFileId: '42', distributionId: '51', recipientId: '71', versionNo: 'B/1',
     contextKey: 'tenant1-user99', canAcknowledge: true, save: async () => false })
   try {
-    await new Promise(resolve => setImmediate(resolve))
+    await openReceipt(view)
     input(view, 'password', 'test-value'); input(view, 'textarea', '收到此版本'); await vue.nextTick()
-    await all(view.rootNode).find(n => n.type === 'el-button').props.onClick(); await vue.nextTick()
+    await buttonByLabel(view, '确认签名').props.onClick(); await vue.nextTick()
     assert.match(text(view.rootNode), /未返回正式保存成功/); assert.equal(text(view.rootNode).includes('电子签名已保存'), false)
   } finally { view.app.unmount() }
 })

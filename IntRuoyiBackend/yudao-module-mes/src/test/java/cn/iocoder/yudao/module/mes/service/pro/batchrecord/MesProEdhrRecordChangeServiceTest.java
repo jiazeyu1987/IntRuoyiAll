@@ -61,6 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -129,12 +130,12 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void voidExecution_approvedExecution_createsSignedChangeEventAndMarksExecutionVoided() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
-        when(signatureService.recordSubmitSignature(eq(execution.getId()), eq("request-pass"), eq("request comment")))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("request-pass"), eq("request comment")))
                 .thenReturn(9001L);
 
         EdhrRecordChangeRespVO response;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            response = changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO()
+            response = changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setExecutionId(execution.getId())
                     .setReasonCategory("DATA_ERROR")
                     .setReasonText("原始记录确认存在错误，需要受控作废。")
@@ -159,14 +160,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void voidExecution_archivedExecution_marksArchiveInvalidWithoutDeletingArchive() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId());
-        when(signatureService.recordSubmitSignature(eq(execution.getId()), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("request-pass"), any()))
                 .thenReturn(9001L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(9002L);
 
         EdhrRecordChangeRespVO request;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            request = changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO()
+            request = changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setExecutionId(execution.getId())
                     .setReasonCategory("DATA_ERROR")
                     .setReasonText("归档记录存在确认错误，需要受控作废。")
@@ -175,6 +176,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                     .setChangeEventId(request.getId())
                     .setPassword("approve-pass")
                     .setComment("approve comment"));
+            var approval = ArgumentCaptor.forClass(MesProBatchRecordExecutionApprovalSignatureCommand.class);
+            verify(signatureService).recordApprovalSignature(approval.capture());
+            assertNull(approval.getValue().getReason());
+            assertEquals("approve comment", approval.getValue().getComment());
+            var saved = changeEventMapper.selectById(request.getId());
+            assertEquals("approve comment", saved.getApprovalComment());
+            assertEquals(request.getRemark(), saved.getRemark());
+            assertEquals(request.getReasonText(), saved.getReasonText());
         }
 
         MesProBatchRecordExecutionDO updatedExecution = executionMapper.selectById(execution.getId());
@@ -197,7 +206,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void voidExecution_missingReasonOrSignature_failsFast() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
 
-        assertServiceException(() -> changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO()
+        assertServiceException(() -> changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                         .setExecutionId(execution.getId())
                         .setReasonCategory("DATA_ERROR")
                         .setReasonText(" ")
@@ -208,13 +217,13 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void voidExecution_duplicateEffectiveChange_rejected() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
-        when(signatureService.recordSubmitSignature(eq(execution.getId()), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("request-pass"), any()))
                 .thenReturn(9001L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(9002L);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            EdhrRecordChangeRespVO request = changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO()
+            EdhrRecordChangeRespVO request = changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setExecutionId(execution.getId())
                     .setReasonCategory("DATA_ERROR")
                     .setReasonText("第一次受控作废申请。")
@@ -223,7 +232,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                     .setChangeEventId(request.getId())
                     .setPassword("approve-pass"));
 
-            assertServiceException(() -> changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO()
+            assertServiceException(() -> changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                             .setExecutionId(execution.getId())
                             .setReasonCategory("DATA_ERROR")
                             .setReasonText("重复作废申请。")
@@ -235,11 +244,11 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void getPage_returnsChangeEvents() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
-        when(signatureService.recordSubmitSignature(eq(execution.getId()), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("request-pass"), any()))
                 .thenReturn(9001L);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO()
+            changeService.requestVoidExecution(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setExecutionId(execution.getId())
                     .setReasonCategory("DATA_ERROR")
                     .setReasonText("查询用作废申请。")
@@ -256,14 +265,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void reopenBatch_closedBatch_createsChangeEventAndPreservesSealedArchive() {
         MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
         MesProEdhrBatchExecutionArchiveDO archive = insertSealedBatchArchive(batch.getId());
-        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(0L), eq("request-pass"), any()))
                 .thenReturn(9101L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(9102L);
 
         EdhrRecordChangeRespVO request;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            request = changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO()
+            request = changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setBatchExecutionId(batch.getId())
                     .setReasonCategory("PROCESS_DEVIATION")
                     .setReasonText("已关闭未归档批次需要按受控流程重开。")
@@ -272,6 +281,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                     .setChangeEventId(request.getId())
                     .setPassword("approve-pass")
                     .setComment("approve reopen"));
+            var approval = ArgumentCaptor.forClass(MesProBatchRecordExecutionApprovalSignatureCommand.class);
+            verify(signatureService).recordApprovalSignature(approval.capture());
+            assertNull(approval.getValue().getReason());
+            assertEquals("approve reopen", approval.getValue().getComment());
+            var saved = changeEventMapper.selectById(request.getId());
+            assertEquals("approve reopen", saved.getApprovalComment());
+            assertEquals(request.getRemark(), saved.getRemark());
+            assertEquals(request.getReasonText(), saved.getReasonText());
         }
 
         MesProEdhrBatchExecutionDO updatedBatch = batchExecutionMapper.selectById(batch.getId());
@@ -294,14 +311,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void reopenBatch_qualityRejectedBatch_createsEffectiveReopenEventAndPreservesRejectEvidence() {
         MesProEdhrBatchExecutionDO batch = insertRejectedBatchExecution();
         MesProEdhrBatchExecutionArchiveDO archive = insertSealedBatchArchive(batch.getId());
-        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(0L), eq("request-pass"), any()))
                 .thenReturn(9201L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(9202L);
 
         EdhrRecordChangeRespVO request;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            request = changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO()
+            request = changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setBatchExecutionId(batch.getId())
                     .setReasonCategory("QUALITY_MISJUDGEMENT")
                     .setReasonText("质量终态拒收经复核属于误拒收，需要按受控流程重开原记录。")
@@ -309,7 +326,8 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
             changeService.approveReopenBatch(new EdhrRecordChangeApproveReqVO()
                     .setChangeEventId(request.getId())
                     .setPassword("approve-pass")
-                    .setComment("approve quality terminal reopen"));
+                    .setComment("  "));
+            assertNull(changeEventMapper.selectById(request.getId()).getApprovalComment());
         }
 
         MesProEdhrBatchExecutionDO updatedBatch = batchExecutionMapper.selectById(batch.getId());
@@ -336,7 +354,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void reopenBatch_archivedBatch_rejected() {
         MesProEdhrBatchExecutionDO batch = insertArchivedBatchExecution();
 
-        assertServiceException(() -> changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO()
+        assertServiceException(() -> changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                         .setBatchExecutionId(batch.getId())
                         .setReasonCategory("PROCESS_DEVIATION")
                         .setReasonText("已归档批次不得重开。")
@@ -377,7 +395,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
         assertEquals(ACTOR_ID, event.getRequestedBy());
         verify(signatureService).recordBatchVoidRequestSignature(ACTOR_ID, batch.getId(), "request-pass",
                 "void comment", batch.getAggregateHash());
-        verify(signatureService, never()).recordSubmitSignature(eq(0L), eq("request-pass"), any());
+        verify(signatureService, never()).recordExecutionSignature(matchesSubject(0L), eq("request-pass"), any());
 
         ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor =
                 ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
@@ -459,7 +477,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void voidBatchExecution_approvedBpmCallbackMarksBatchVoidedAndArchiveInvalid() {
         MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
         MesProEdhrBatchExecutionArchiveDO archive = insertSealedBatchArchive(batch.getId());
-        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(0L), eq("request-pass"), any()))
                 .thenReturn(9351L);
         when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("void-process-2");
@@ -491,7 +509,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void voidBatchExecution_approvedBpmCallbackCancelsActiveWorkTasks() {
         MesProEdhrBatchExecutionDO batch = insertClosedBatchExecution();
-        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(0L), eq("request-pass"), any()))
                 .thenReturn(9352L);
         when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("void-process-cancel-work-tasks");
@@ -683,13 +701,13 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                             .setReasonText("放行审批中不得再提交作废申请。")
                             .setPassword("request-pass")),
                     PRO_EDHR_RELEASE_STATUS_INVALID);
-            assertServiceException(() -> changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO()
+            assertServiceException(() -> changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                             .setBatchExecutionId(closedBatch.getId())
                             .setReasonCategory("PROCESS_DEVIATION")
                             .setReasonText("放行审批中不得再提交重开申请。")
                             .setPassword("request-pass")),
                     PRO_EDHR_RELEASE_STATUS_INVALID);
-            assertServiceException(() -> changeService.requestSupplement(new EdhrRecordChangeRequestReqVO()
+            assertServiceException(() -> changeService.requestSupplement(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                             .setBatchExecutionId(execution.getBatchExecutionId())
                             .setExecutionId(execution.getId())
                             .setReasonCategory("MISSING_NOTE")
@@ -729,7 +747,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void voidBatchExecution_bpmProcessNotStartedFailsWithoutPersistingEvent() {
         MesProEdhrBatchExecutionDO batch = insertActiveBatchExecution();
-        when(signatureService.recordSubmitSignature(eq(0L), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(0L), eq("request-pass"), any()))
                 .thenReturn(9401L);
         when(processInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn(" ");
@@ -755,14 +773,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void reopenExecution_approvedExecution_marksExecutionReopenedAndArchiveSuperseded() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId());
-        when(signatureService.recordSubmitSignature(eq(execution.getId()), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("request-pass"), any()))
                 .thenReturn(9151L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(9152L);
 
         EdhrRecordChangeRespVO request;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            request = changeService.requestReopenExecution(new EdhrRecordChangeRequestReqVO()
+            request = changeService.requestReopenExecution(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setExecutionId(execution.getId())
                     .setReasonCategory("PROCESS_DEVIATION")
                     .setReasonText("已批准执行记录需要按受控流程重开。")
@@ -772,6 +790,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                     .setChangeEventId(request.getId())
                     .setPassword("approve-pass")
                     .setComment("approve reopen execution"));
+            var approval = ArgumentCaptor.forClass(MesProBatchRecordExecutionApprovalSignatureCommand.class);
+            verify(signatureService).recordApprovalSignature(approval.capture());
+            assertNull(approval.getValue().getReason());
+            assertEquals("approve reopen execution", approval.getValue().getComment());
+            var saved = changeEventMapper.selectById(request.getId());
+            assertEquals("approve reopen execution", saved.getApprovalComment());
+            assertEquals(request.getRemark(), saved.getRemark());
+            assertEquals(request.getReasonText(), saved.getReasonText());
         }
 
         MesProBatchRecordExecutionDO updatedExecution = executionMapper.selectById(execution.getId());
@@ -797,14 +823,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void supplement_approvedExecution_createsSignedEffectiveEventWithoutChangingArchive() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId());
-        when(signatureService.recordSubmitSignature(eq(execution.getId()), eq("request-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("request-pass"), any()))
                 .thenReturn(9201L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(9202L);
 
         EdhrRecordChangeRespVO request;
         try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
-            request = changeService.requestSupplement(new EdhrRecordChangeRequestReqVO()
+            request = changeService.requestSupplement(new EdhrRecordChangeRequestReqVO().setApproverUserId(202L)
                     .setExecutionId(execution.getId())
                     .setReasonCategory("MISSING_NOTE")
                     .setReasonText("批准后发现需要追加补录说明。")
@@ -814,6 +840,14 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                     .setChangeEventId(request.getId())
                     .setPassword("approve-pass")
                     .setComment("approve supplement"));
+            var approval = ArgumentCaptor.forClass(MesProBatchRecordExecutionApprovalSignatureCommand.class);
+            verify(signatureService).recordApprovalSignature(approval.capture());
+            assertNull(approval.getValue().getReason());
+            assertEquals("approve supplement", approval.getValue().getComment());
+            var saved = changeEventMapper.selectById(request.getId());
+            assertEquals("approve supplement", saved.getApprovalComment());
+            assertEquals(request.getRemark(), saved.getRemark());
+            assertEquals(request.getReasonText(), saved.getReasonText());
         }
 
         MesProBatchRecordExecutionDO updatedExecution = executionMapper.selectById(execution.getId());
@@ -846,7 +880,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     void supplementDraft_submit_approve_recordsDraftSubmittedEffectiveFlow() {
         MesProBatchRecordExecutionDO execution = insertApprovedExecution();
         MesProBatchRecordExecutionArchiveDO archive = insertSealedArchive(execution.getId());
-        when(signatureService.recordSubmitSignature(eq(execution.getId()), eq("submit-pass"), any()))
+        when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("submit-pass"), any()))
                 .thenReturn(9251L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(9252L);
@@ -858,7 +892,10 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                     .setReasonCategory("MISSING_NOTE")
                     .setReasonText("批准后发现需要先保存补录草稿。")
                     .setComment("draft supplement"));
-            EdhrRecordChangeRespVO submitted = changeService.submitSupplement(new EdhrRecordChangeApproveReqVO()
+            assertEquals("DRAFT", draft.getChangeStatus());
+            assertNull(draft.getRequestSignatureId());
+            verify(signatureService, never()).recordExecutionSignature(any(), any(), any());
+            EdhrRecordChangeRespVO submitted = changeService.submitSupplement(new EdhrRecordChangeApproveReqVO().setApproverUserId(202L)
                     .setChangeEventId(draft.getId())
                     .setPassword("submit-pass")
                     .setComment("submit supplement"));
@@ -1083,10 +1120,98 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
                 .setComment((String) context.getVariables().get("comment"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "VOID_EXECUTION,REJECTED", "VOID_EXECUTION,RETURNED",
+            "REOPEN_BATCH,REJECTED", "REOPEN_BATCH,RETURNED",
+            "REOPEN_EXECUTION,REJECTED", "REOPEN_EXECUTION,RETURNED",
+            "SUPPLEMENT,REJECTED", "SUPPLEMENT,RETURNED"
+    })
+    void negativeDecisionRequiresOwnSignatureAndOnlyReturnAllowsNewSignedRound(String type, String decision) {
+        boolean batch = "REOPEN_BATCH".equals(type);
+        Long source = batch ? insertClosedBatchExecution().getId() : insertApprovedExecution().getId();
+        Long archive = batch ? insertSealedBatchArchive(source).getId() : insertSealedArchive(source).getId();
+        var request = new EdhrRecordChangeRequestReqVO().setReasonCategory("DATA_ERROR")
+                .setReasonText("原申请").setApproverUserId(202L).setPassword("request-pass");
+        if (batch) request.setBatchExecutionId(source);
+        else request.setExecutionId(source);
+        when(signatureService.recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any()))
+                .thenReturn(9701L, 0L, 9703L);
+        when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
+                .thenReturn(0L, 9702L);
+        try (var security = mockLoginUser()) {
+            var submitted = switch (type) {
+                case "VOID_EXECUTION" -> changeService.requestVoidExecution(request);
+                case "REOPEN_EXECUTION" -> changeService.requestReopenExecution(request);
+                case "REOPEN_BATCH" -> changeService.requestReopenBatch(request);
+                case "SUPPLEMENT" -> changeService.requestSupplement(request);
+                default -> throw new IllegalArgumentException(type);
+            };
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(202L);
+            var review = new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeDecideReqVO()
+                    .setChangeEventId(submitted.getId()).setDecision(decision).setReason("保留本次决定").setComment("另附审批备注")
+                    .setPassword("review-pass");
+            assertThrows(IllegalStateException.class, () -> changeService.decide(review));
+            var unchanged = changeEventMapper.selectById(submitted.getId());
+            assertEquals("SUBMITTED", unchanged.getChangeStatus());
+            assertNull(unchanged.getApprovalSignatureId());
+            verify(recordChangeTaskService, never()).completeNegativeDecision(any());
+            var decided = changeService.decide(review);
+            assertEquals(decision, decided.getChangeStatus());
+            assertEquals("保留本次决定", decided.getDecisionReason());
+            assertEquals("另附审批备注", decided.getApprovalComment());
+            assertEquals("另附审批备注", changeEventMapper.selectById(submitted.getId()).getApprovalComment());
+            assertEquals(202L, decided.getApprovedBy());
+            assertEquals(9702L, decided.getApprovalSignatureId());
+            verify(recordChangeTaskService).completeNegativeDecision(any());
+            var signature = ArgumentCaptor.forClass(MesProBatchRecordExecutionApprovalSignatureCommand.class);
+            verify(signatureService, org.mockito.Mockito.times(2)).recordApprovalSignature(signature.capture());
+            assertEquals(submitted.getId(), signature.getValue().getReviewSourceId());
+            assertEquals("RECORD_CHANGE", signature.getValue().getReviewSourceType());
+            assertEquals(batch ? 0L : source, signature.getValue().getExecutionId());
+            assertEquals("REJECT", signature.getValue().getApprovalResult());
+            assertEquals(decision + "：保留本次决定", signature.getValue().getComment());
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(ACTOR_ID);
+            var nextRequest = new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeResubmitReqVO();
+            nextRequest.setChangeEventId(submitted.getId());
+            nextRequest.setReasonCategory("DATA_ERROR").setReasonText("补正另签")
+                    .setApproverUserId(203L).setPassword("request-pass");
+            if ("RETURNED".equals(decision)) {
+                assertServiceException(() -> changeService.resubmit(nextRequest),
+                        MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+                assertEquals("RETURNED", changeEventMapper.selectById(submitted.getId()).getChangeStatus());
+                verify(recordChangeTaskService, never()).completeCorrection(any());
+                var next = changeService.resubmit(nextRequest);
+                assertEquals("SUBMITTED", next.getChangeStatus());
+                assertEquals(submitted.getId(), next.getPreviousChangeEventId());
+                assertEquals(9703L, next.getRequestSignatureId());
+                assertEquals("补正另签", next.getReasonText());
+                verify(recordChangeTaskService).completeCorrection(any());
+            } else {
+                verify(recordChangeTaskService, never()).completeCorrection(any());
+            }
+            assertServiceException(() -> changeService.resubmit(nextRequest),
+                    MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
+            var old = changeEventMapper.selectById(submitted.getId());
+            assertEquals("RETURNED".equals(decision) ? "RESUBMITTED" : "REJECTED", old.getChangeStatus());
+            assertEquals(9701L, old.getRequestSignatureId());
+            assertEquals(9702L, old.getApprovalSignatureId());
+            assertEquals("原申请", old.getReasonText());
+            assertEquals("保留本次决定", old.getDecisionReason());
+            if (batch) {
+                assertEquals(30, batchExecutionMapper.selectById(source).getStatus());
+                assertEquals(Boolean.TRUE, batchArchiveMapper.selectById(archive).getArchiveValidFlag());
+            } else {
+                assertEquals(3, executionMapper.selectById(source).getStatus());
+                assertEquals(Boolean.TRUE, archiveMapper.selectById(archive).getArchiveValidFlag());
+            }
+        }
+    }
+
     @Test
     void rejection_keepsOriginalRecordAndArchiveValidAndPersistsSignedReason() {
         var execution = insertApprovedExecution();
-        when(signatureService.recordSubmitSignature(any(), any(), any())).thenReturn(9301L);
+        when(signatureService.recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any())).thenReturn(9301L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class))).thenReturn(9302L);
         try (var security = mockLoginUser()) {
             var submitted = changeService.requestReopenExecution(new EdhrRecordChangeRequestReqVO()
@@ -1108,7 +1233,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void returnedRequest_blocksParallelApplicationAndResubmitsAsNewSignedRound() {
         var execution = insertApprovedExecution();
-        when(signatureService.recordSubmitSignature(any(), any(), any())).thenReturn(9401L, 9403L);
+        when(signatureService.recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any())).thenReturn(9401L, 9403L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class))).thenReturn(9402L);
         try (var security = mockLoginUser()) {
             var req = new EdhrRecordChangeRequestReqVO().setExecutionId(execution.getId())
@@ -1139,7 +1264,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void decision_rejectsStaleSourceVersionAndNotificationFailureRollsBack() {
         var execution = insertApprovedExecution();
-        when(signatureService.recordSubmitSignature(any(), any(), any())).thenReturn(9501L);
+        when(signatureService.recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any())).thenReturn(9501L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class))).thenReturn(9502L);
         try (var security = mockLoginUser()) {
             var event = changeService.requestReopenExecution(new EdhrRecordChangeRequestReqVO().setExecutionId(execution.getId())
@@ -1159,7 +1284,7 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
     @Test
     void selectedBatchReopenReviewerIsIndependentOfMarketHandoverOwnership() {
         var batch = insertClosedBatchExecution();
-        when(signatureService.recordSubmitSignature(any(), any(), any())).thenReturn(9601L);
+        when(signatureService.recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any())).thenReturn(9601L);
         when(signatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class))).thenReturn(9602L);
         try (var security = mockLoginUser()) {
             var event = changeService.requestReopenBatch(new EdhrRecordChangeRequestReqVO().setBatchExecutionId(batch.getId())
@@ -1180,5 +1305,27 @@ class MesProEdhrRecordChangeServiceTest extends BaseDbUnitTest {
         MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class);
         security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(ACTOR_ID);
         return security;
+    }
+
+    @Test
+    void failedSignatureRollsBackInsertedChangeBeforeAssignment() {
+        var execution = insertApprovedExecution();
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            var request = new EdhrRecordChangeRequestReqVO().setExecutionId(execution.getId())
+                    .setReasonCategory("DATA_ERROR").setReasonText("验证签署失败的事务回滚")
+                    .setApproverUserId(202L).setPassword(java.util.UUID.randomUUID().toString());
+            when(signatureService.recordExecutionSignature(matchesSubject(execution.getId()), any(), any()))
+                    .thenThrow(new IllegalStateException("签署失败"));
+            var failure = assertThrows(IllegalStateException.class, () -> changeService.requestSupplement(request));
+            assertEquals("签署失败", failure.getMessage());
+            assertEquals(0L, changeEventMapper.selectCount(new LambdaQueryWrapperX<MesProEdhrRecordChangeEventDO>()
+                    .eq(MesProEdhrRecordChangeEventDO::getExecutionId, execution.getId())));
+            verify(recordChangeTaskService, never()).assign(any(), any());
+        }
+    }
+
+    private static MesExecutionSignatureSubject matchesSubject(Long executionId) {
+        return argThat(subject -> subject != null && executionId.equals(subject.executionId())
+                && MesProBatchRecordExecutionSignatureService.ACTION_RECORD_CHANGE_REQUEST.equals(subject.action()));
     }
 }
