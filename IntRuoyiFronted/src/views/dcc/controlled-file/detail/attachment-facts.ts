@@ -4,6 +4,7 @@ const storedText = (value?: string | null): string =>
   typeof value === 'string' && value.trim() ? value : '未记录'
 
 export const attachmentPurposeText = (attachment: ControlledFileAttachmentVO): string => {
+  if (attachment.attachmentPurpose === 'CHANGE_FORM') return '文件变更单'
   if (attachment.attachmentPurpose === 'TRAINING_RECORD') return '培训记录单'
   if (attachment.attachmentPurpose === 'ATTACHMENT') return '普通附件'
   return attachment.attachmentPurpose?.trim() || '用途未记录'

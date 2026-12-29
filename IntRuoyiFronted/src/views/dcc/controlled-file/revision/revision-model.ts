@@ -55,6 +55,7 @@ export const pendingRevisionApplications = <T extends {
 
 export const revisionChangeLabel = (type?: string | null): string => {
   switch (type) {
+    case 'OFFLINE': return '线下升版提交'
     case 'INITIAL': return '初始上传'
     case 'PARTIAL': return '局部变更'
     case 'REPLACEMENT': return '换版变更'

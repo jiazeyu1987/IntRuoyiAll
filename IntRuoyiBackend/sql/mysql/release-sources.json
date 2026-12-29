@@ -1362,7 +1362,8 @@
     "20261227_dcc_controlled_import_identity.sql",
     "20261229_dcc_registration_initial_expiry.sql",
     "20261229_dcc_registration_certificate_holder_names.sql",
-    "20261229_dcc_folder_archive.sql"
+    "20261229_dcc_folder_archive.sql",
+    "20261229_dcc_offline_revision.sql"
   ],
   "migrationScopes": [
     {

@@ -4669,6 +4669,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setRevisionBaseActiveControlledFileId(file.getRevisionBaseActiveControlledFileId());
         respVO.setSourceSha256(file.getSourceSha256());
         respVO.setPreviousSourceSha256(file.getPreviousSourceSha256());
+        respVO.setChangeFormIncluded(file.getChangeFormIncluded());
         respVO.setChangeDescription(file.getChangeDescription());
         respVO.setEffectiveDate(file.getEffectiveDate());
         fillApplicationSelectionProjection(respVO, file);

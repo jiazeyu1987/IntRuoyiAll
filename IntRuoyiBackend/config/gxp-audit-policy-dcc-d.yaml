@@ -50,6 +50,14 @@ operations:
     statePolicy: ABSENT_TO_PRESENT
     owner: dcc-d
     testIds: [DccControlledImportRelationsDatabaseTest, DccControlledFileHistoricalImportTransactionTest]
+  - operationId: dcc.file.offline-revision
+    sourceLocator: cn.iocoder.yudao.module.dcc.service.file.DccOfflineRevisionService#retire
+    actionType: UPDATE
+    reasonPolicy: REQUIRED_CATEGORY_AND_TEXT
+    signaturePolicy: REQUIRED
+    statePolicy: PRESENT_TO_PRESENT
+    owner: dcc-d
+    testIds: [DccControlledFileHistoricalImportTransactionTest]
   - operationId: dcc.relation.notification.retry
     sourceLocator: cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationNotificationRecoveryService#requestRetry
     actionType: RETRY

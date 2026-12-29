@@ -600,7 +600,7 @@ export interface ControlledFileVersionHistoryVO extends ControlledFileOwnerFacts
   title: string
   fileNumber: string
   versionNo?: string
-  revisionChangeType?: 'INITIAL' | 'PARTIAL' | 'REPLACEMENT' | null
+  revisionChangeType?: 'INITIAL' | 'PARTIAL' | 'REPLACEMENT' | 'OFFLINE' | null
   revisionAttemptNo?: number | null
   reworkPredecessorControlledFileId?: number | string | null
   processInstanceId?: string | null
@@ -917,7 +917,8 @@ export interface ControlledFileVO extends ControlledFileOwnerFacts {
   trainingRecordFileName?: string | null
   distributionCompleted?: boolean
   versionNo: string
-  revisionChangeType?: 'INITIAL' | 'PARTIAL' | 'REPLACEMENT' | null
+  changeFormIncluded?: boolean | null
+  revisionChangeType?: 'INITIAL' | 'PARTIAL' | 'REPLACEMENT' | 'OFFLINE' | null
   revisionAttemptNo?: number | null
   reworkPredecessorControlledFileId?: number | string | null
   revisionSourceControlledFileId?: number | string | null
