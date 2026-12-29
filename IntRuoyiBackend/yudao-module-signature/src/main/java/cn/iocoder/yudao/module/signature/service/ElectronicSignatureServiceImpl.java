@@ -250,9 +250,6 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
         if (command.reason() != null && command.reason().length() > 1000) {
             throw exception(ESIGN_COMMAND_INVALID, "签名理由不能超过1000个字符");
         }
-        if (command.businessOccurredAt() != null && StrUtil.isBlank(command.businessTimeZone())) {
-            throw exception(ESIGN_COMMAND_INVALID, "业务发生时间存在时业务时区不能为空");
-        }
     }
 
     private ElectronicSignatureRecordDO selectExisting(String idempotencyKey) {

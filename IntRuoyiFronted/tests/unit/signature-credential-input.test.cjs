@@ -201,7 +201,7 @@ for (const credentialType of ['PIN', 'PASSWORD']) test(credentialType + ' 签名
   reopened.close()
 })
 
-test('生产报工留空时取提交时的北京时间，手选时间优先，非法时间不能提交', async t => {
+test('生产报工留空时取提交时的北京时间，允许手选晚于当前的时间', async t => {
   t.mock.method(Date, 'now', () => Date.parse('2026-01-01T15:59:00Z'))
   const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
     { modelValue: '', credentialType: 'PIN', defaultCompletionTimeNow: true }, modules())
@@ -214,16 +214,16 @@ test('生产报工留空时取提交时的北京时间，手选时间优先，�
   select('2026-01-01T23:30')
   assert.equal(capture(), '2026-01-01T23:30:00')
   select('2026-01-02T00:02')
-  assert.throws(capture, /不能晚于当前北京时间/)
+  assert.equal(capture(), '2026-01-02T00:02:00')
   select('')
   assert.equal(capture(), '2026-01-02T00:01:02')
 })
 
-test('未来或不完整时间阻止 PIN 自动提交，清空后正常签名', async () => {
+test('无效或不完整时间阻止 PIN 自动提交，清空后正常签名', async () => {
   const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
     { modelValue: '', credentialType: 'PIN' }, modules())
   await settle()
-  for (const target of [{ value: '2999-12-23T10:00', validity: { valid: false } }, { value: '', validity: { badInput: true } }]) {
+  for (const target of [{ value: '2026-02-30T10:00', validity: { valid: false } }, { value: '', validity: { badInput: true } }]) {
     h.state.selectTime({ target })
     h.state.update('012345')
     assert.ok(h.state.timeError.value)
@@ -306,7 +306,7 @@ test('统一签名弹框校验失败时阻止提交，切换业务对象会清�
     confirmAction() { submissions++ }
   }, { './SignatureCredentialInput.vue': {} })
   try {
-    h.state.input.value = { validate() { throw new Error('实际完成时间不能晚于当前北京时间') } }
+    h.state.input.value = { validate() { throw new Error('实际完成时间格式无效') } }
     await h.state.confirm()
     assert.equal(submissions, 0)
     assert.match(h.state.error.value, /实际完成时间/)

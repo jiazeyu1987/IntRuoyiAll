@@ -22,9 +22,7 @@
             type="datetime-local"
             min="1000-01-01T00:00"
             step="1"
-            :max="latest"
             :disabled="disabled"
-            @focus="latest = beijingNow()"
             @input="selectTime"
             @keydown.enter.stop
             @keyup.enter.stop
@@ -71,7 +69,6 @@ const props = defineProps<{ modelValue: string; disabled?: boolean; credentialTy
 const emit = defineEmits<{ 'update:modelValue': [value: string]; 'pin-complete': [] }>()
 const timeLabel = '实际完成时间（北京时间，选填）'
 const timeExpanded = ref(false)
-const latest = ref(beijingNow())
 const timeError = ref('')
 const selected = ref<SignatureFields>({})
 if (!props.credentialOnly && !props.signature) throw new Error('签名输入框未绑定本次电子签名')
@@ -85,10 +82,9 @@ const unbind = props.signature?.bind(() => {
 })
 const selectTime = (event: Event) => {
   const input = event.target as HTMLInputElement
-  input.max = latest.value = beijingNow()
   timeError.value = ''
   try {
-    selected.value = signatureTimeFields(input, latest.value)
+    selected.value = signatureTimeFields(input)
   } catch (error) {
     timeError.value = error instanceof Error ? error.message : String(error)
     selected.value = {}
