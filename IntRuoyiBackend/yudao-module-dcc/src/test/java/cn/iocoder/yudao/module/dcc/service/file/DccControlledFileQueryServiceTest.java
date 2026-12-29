@@ -449,6 +449,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 directoryAccessPermissionService);
         ReflectionTestUtils.setField(detailAuthorizationGuard, "permissionSupport", permissionSupport);
         ReflectionTestUtils.setField(detailAuthorizationGuard,"archiveAccess",archiveAccess);
+        lenient().when(archiveAccess.includes(any())).thenAnswer(call -> DccArchiveAccessService.isArchived(call.getArgument(0)));
         lenient().when(archiveAccess.canRead(eq(99L),any())).thenReturn(true);
         ReflectionTestUtils.setField(detailAuthorizationGuard, "viewMatrixAccessService", viewMatrixAccessService);
         ReflectionTestUtils.setField(detailAuthorizationGuard, "distributionRecipientMapper",
@@ -3138,6 +3139,12 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void readPreviewFile_activeAndSupersededUseProtectedPublishedBinary() throws Exception {
+        var source=new java.io.ByteArrayOutputStream();
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(source);
+        }
+        ReflectionTestUtils.setField(queryService,"archiveStamp",new DccPdfStampService());
         stubFilePermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW, true, 991L);
         when(fileMapper.selectById(501L)).thenReturn(FileDO.builder()
                 .id(501L)
@@ -3145,8 +3152,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .path("dcc/published/sample.pdf")
                 .name("sample.pdf")
                 .type("application/pdf")
-                .size((long)"pdf".getBytes(StandardCharsets.UTF_8).length).build());
-        when(fileService.getFileContent(1L, "dcc/published/sample.pdf")).thenReturn("pdf".getBytes());
+                .size((long)source.size()).build());
+        when(fileService.getFileContent(1L, "dcc/published/sample.pdf")).thenReturn(source.toByteArray());
         when(watermarkService.build(99L, "preview", "sample.pdf"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
                         .label("受控预览")
@@ -3184,7 +3191,10 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
             assertEquals("sample.pdf", binary.fileName());
             assertEquals("application/pdf", binary.contentType());
-            assertArrayEquals("pdf".getBytes(), binary.bytes());
+            if ("ACTIVE".equals(status)) assertArrayEquals(source.toByteArray(), binary.bytes());
+            else try (var pdf=org.apache.pdfbox.pdmodel.PDDocument.load(binary.bytes())) {
+                assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf).contains("作废"));
+            }
             assertEquals("preview", binary.watermark().getPurpose());
         }
     }
@@ -4156,11 +4166,20 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(archiveAccess.canDownload(99L,file,null)).thenReturn(true);
         when(fileMapper.selectById(502L)).thenReturn(FileDO.builder().id(502L).configId(1L)
                 .path("dcc/published/archived.pdf").name("archived.pdf").type("application/pdf").build());
-        byte[] signedBytes="%PDF original stamp".getBytes(StandardCharsets.UTF_8);
+        var original=new java.io.ByteArrayOutputStream();
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(original);
+        }
+        byte[] signedBytes=original.toByteArray();
+        ReflectionTestUtils.setField(queryService,"archiveStamp",new DccPdfStampService());
         when(fileService.getFileContent(1L,"dcc/published/archived.pdf")).thenReturn(signedBytes);
         stubDownloadAccessEventInsert(88018L);stubDownloadRecordInsert(98018L);
         var result=queryService.readDownloadFile(99L,901L,true,DOWNLOAD_REQUEST_ID,auditContext(DOWNLOAD_REQUEST_ID));
-        assertArrayEquals(signedBytes,result.bytes());verify(fileMapper,never()).selectById(503L);
+        try(var pdf=org.apache.pdfbox.pdmodel.PDDocument.load(result.bytes())) {
+            assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf).contains("作废"));
+        }
+        verify(fileMapper,never()).selectById(503L);
         verify(archiveAccess).canDownload(99L,file,null);
     }
 

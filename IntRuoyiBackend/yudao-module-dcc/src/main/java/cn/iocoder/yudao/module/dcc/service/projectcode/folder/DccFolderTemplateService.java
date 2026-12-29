@@ -167,7 +167,7 @@ public class DccFolderTemplateService {
     public DccProjectFolderDO requireProjectFolder(Long projectId, Long folderId) {
         var folder = folderId == null ? null : folderMapper.selectById(folderId);
         if (folder == null || !Objects.equals(folder.getTenantId(), TenantContextHolder.getRequiredTenantId()) || !Objects.equals(folder.getProjectCodeId(), projectId)
-                || !Boolean.TRUE.equals(folder.getActive())) throw fail(FOLDER_INVALID);
+                || Boolean.TRUE.equals(folder.getInArchive()) || !Boolean.TRUE.equals(folder.getActive())) throw fail(FOLDER_INVALID);
         return folder;
     }
     /** For mutation callers holding the project lock; never validate a stale folder snapshot. */
@@ -175,7 +175,7 @@ public class DccFolderTemplateService {
     public DccProjectFolderDO requireProjectFolderForUpdate(Long projectId, Long folderId) {
         var folder = projectId == null || folderId == null ? null : folderMapper.selectByIdForUpdate(projectId, folderId);
         if (folder == null || !Objects.equals(folder.getTenantId(), TenantContextHolder.getRequiredTenantId())
-                || !Objects.equals(folder.getProjectCodeId(), projectId) || !Boolean.TRUE.equals(folder.getActive())) throw fail(FOLDER_INVALID);
+                || !Objects.equals(folder.getProjectCodeId(), projectId) || Boolean.TRUE.equals(folder.getInArchive()) || !Boolean.TRUE.equals(folder.getActive())) throw fail(FOLDER_INVALID);
         return folder;
     }
     private void assertEditor(Long userId) {

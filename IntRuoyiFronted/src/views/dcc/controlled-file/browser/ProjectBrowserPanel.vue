@@ -75,10 +75,12 @@
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('delete')">删除文件夹</el-button>
       </div>
-      <div v-if="state.project && libraryScope && libraryCanEdit" class="project-browser__folder-actions" data-testid="dcc-library-folder-maintenance">
+      <div v-if="state.project && libraryScope && libraryCanEdit && canDeleteControlledFiles" class="project-browser__folder-actions library-actions" data-testid="dcc-library-folder-maintenance">
         <el-button :disabled="state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('create')">新增文件夹</el-button>
-        <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
-        <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('delete')">删除文件夹</el-button>
+        <el-button :disabled="!editableFolder" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
+        <el-button :disabled="!editableFolder" @click="libraryDialog?.open('MOVE', editableFolder)">移动文件夹</el-button>
+        <el-button :disabled="!editableFolder" @click="libraryDialog?.open('DELETE', editableFolder)">删除文件夹</el-button>
+        <LibraryFolderDialog ref="libraryDialog" @saved="handleFolderMaintenanceSaved(state.project!.id)" />
       </div>
       <el-button
         v-if="canGrantQmsFolder && state.project"
@@ -302,6 +304,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
 import { useUserStore } from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
+import LibraryFolderDialog from './LibraryFolderDialog.vue'
 import ProjectFolderEditor from '../basic-data/components/ProjectFolderEditor.vue'
 import QmsFolderDownloadGrants from './QmsFolderDownloadGrants.vue'
 import LibraryRoleAccessHint from './LibraryRoleAccessHint.vue'
@@ -425,6 +428,13 @@ const canModifyIdentity = (file: FileCandidate) =>
   user.getRoles.includes('doc_control') &&
   file.status === 'ACTIVE' &&
   file.currentActiveControlledFileId === file.controlledFileId
+const libraryDialog = ref<InstanceType<typeof LibraryFolderDialog>>()
+const editableFolder = computed(() => {
+  const folder = state.folder
+  if (state.scope !== 'directory' || !folder || state.folderLoading || state.folderError) return
+  if (folder.name === state.project?.projectName && state.directories.some(node => node.key === folder.key)) return
+  return folder.folderId
+})
 const folderEditor = ref<InstanceType<typeof ProjectFolderEditor>>()
 const canMaintainProjectFolders = computed(() => state.canMaintainFolders || checkPermi(['dcc:project-code:update']))
 const openFolderMaintenance = async (mode: 'create' | 'update' | 'delete') => {
@@ -692,6 +702,7 @@ h4 { margin:4px 0 12px; font-size:16px; }
 .project-browser__folder-actions { display:flex; gap:4px; margin-bottom:12px; }
 .project-browser__grant { width: 100%; margin-bottom: 12px; }
 .project-browser__folder-actions .el-button { flex:1; min-width:0; margin:0; padding:8px 4px; font-size:12px; }
+.project-browser__folder-actions.library-actions { display:grid; grid-template-columns:1fr 1fr; }
 aside > .el-tree { flex:none; min-height:100px; }
 aside :deep(.el-tree-node__content) { height:34px; border-radius:4px; }
 aside :deep(.el-tree-node.is-current > .el-tree-node__content) { background:var(--el-color-primary-light-9); color:var(--el-color-primary); }

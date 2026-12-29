@@ -256,7 +256,19 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     @Resource private DccArchiveAccessService archiveAccess;
-    @Override public boolean isArchivedFile(Long id) { return DccArchiveAccessService.isArchived(controlledFileMapper.selectById(id)); }
+    @Resource private DccPdfStampService archiveStamp;
+    @Resource private DccDocumentPdfConversionService archiveConverter;
+
+    private static String archiveName(String name) {
+        return cn.hutool.core.io.FileUtil.mainName(name)+".pdf";
+    }
+
+    private byte[] stampCopy(FileDO source, byte[] content) throws java.io.IOException {
+        byte[] pdf=DccControlledFileUploadTypePolicy.isRealPdfFile(source.getName(),content)
+                ? content : archiveConverter.convertToPdf(source).content();
+        return archiveStamp.obsolete(pdf);
+    }
+    @Override public boolean isArchivedFile(Long id) { return archiveAccess.includes(controlledFileMapper.selectById(id)); }
     private final ThreadLocal<DccDistributionPreviewContext> distributionPreviewContext = new ThreadLocal<>();
     private final ThreadLocal<DccControlledFileBodyReadContext> bodyReadContext = new ThreadLocal<>();
     private final ThreadLocal<DccControlledFileBodyReadContext> attachmentReadContext = new ThreadLocal<>();
@@ -574,7 +586,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override public List<Map<String,Object>> getArchiveProjects(Long actor) {
         if (!archiveAccess.canQuery(actor)) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         return controlledFileMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<DccControlledFileDO>()
-            .in(DccControlledFileDO::getStatus,List.of("OBSOLETE","SUPERSEDED"))).stream()
+            .and(w -> w.in(DccControlledFileDO::getStatus,List.of("OBSOLETE","SUPERSEDED")).or()
+                    .inSql(DccControlledFileDO::getId,DccArchiveAccessService.ARCHIVE_FILES+TenantContextHolder.getRequiredTenantId()))).stream()
             .map(DccControlledFileDO::getDccProjectCodeId).filter(Objects::nonNull).distinct().map(id->{
                 var project=projectCodeMapper.selectById(id);
                 if(project==null) throw new IllegalStateException("归档原项目身份缺失");
@@ -587,15 +600,21 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (!archiveAccess.canQuery(userId)) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         var query = new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<DccControlledFileDO>()
                 .eq(DccControlledFileDO::getTenantId, TenantContextHolder.getRequiredTenantId())
-                .in(DccControlledFileDO::getStatus, List.of("SUPERSEDED", "OBSOLETE"))
                 .eqIfPresent(DccControlledFileDO::getDccProjectCodeId, request.getDccProjectCodeId());
+        String located=DccArchiveAccessService.ARCHIVE_FILES+TenantContextHolder.getRequiredTenantId();
+        if (request.getProjectFolderId()!=null) {
+            query.inSql(DccControlledFileDO::getId,located+" AND d.id="+request.getProjectFolderId());
+        } else {
+            query.and(w -> w.in(DccControlledFileDO::getStatus,List.of("SUPERSEDED","OBSOLETE"))
+                    .or().inSql(DccControlledFileDO::getId,located));
+        }
         if (StrUtil.isNotBlank(request.getKeyword())) query.and(q -> q.like(DccControlledFileDO::getFileName, request.getKeyword())
                 .or().like(DccControlledFileDO::getFileNumber, request.getKeyword()));
         query.orderByDesc(DccControlledFileDO::getObsoletedTime).orderByDesc(DccControlledFileDO::getId);
         var page = controlledFileMapper.selectPage(request, query);
         var directories = buildEnabledDirectoryMap();
         return new PageResult<>(page.getList().stream().map(file -> {
-            if (!DccArchiveAccessService.isArchived(file) || Boolean.TRUE.equals(file.getDeleted())
+            if ((!DccArchiveAccessService.isArchived(file) && !archiveAccess.includes(file)) || Boolean.TRUE.equals(file.getDeleted())
                     || file.getId() == null || !Objects.equals(file.getTenantId(), TenantContextHolder.getRequiredTenantId()))
                 throw exception(CONTROLLED_FILE_ACCESS_DENIED);
             // Archive rows need saved identity and location, not the full workflow/detail projection.
@@ -952,7 +971,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                         TenantContextHolder.getRequiredTenantId(), userId), "activeElectronicRecipientFileIds"))
                 : null;
         List<DccControlledFileDO> visibleFiles = candidates.stream()
-                .filter(file -> !browserSummaryQuery || !DccArchiveAccessService.isArchived(file))
+                .filter(file -> !browserSummaryQuery || !archiveAccess.includes(file))
                 .filter(file -> !browserSummaryQuery || isBrowserSummaryVersion(file))
                 .filter(file -> !browserSummaryQuery || workingView || isStoredControlledVersion(file))
                 .filter(file -> !workingView || !DccControlledFileStatusEnum.REJECTED.getStatus().equals(file.getStatus())
@@ -2527,6 +2546,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         FileDO binaryFile = previewProjection.file();
         String previewFileName = resolvePreviewFileName(file, binaryFile);
         String previewContentType = binaryFile == null ? PREVIEW_UNAVAILABLE_CONTENT_TYPE : binaryFile.getType();
+        if (binaryFile!=null && archiveAccess.includes(file)) {
+            previewFileName=archiveName(previewFileName);
+            previewContentType="application/pdf";
+        }
         DccControlledFilePreviewMetadataRespVO respVO = new DccControlledFilePreviewMetadataRespVO();
         DccControlledFilePreviewKindEnum previewKind =
                 DccControlledFilePreviewKindEnum.resolve(previewFileName, previewContentType);
@@ -2804,6 +2827,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 userId, id, binaryFile.getId(), BusinessFileAccessOperation.PREVIEW, requiredAuditContext);
         String previewFileName = StrUtil.blankToDefault(attachment.fileName(), binaryFile.getName());
         String previewContentType = StrUtil.blankToDefault(attachment.contentType(), binaryFile.getType());
+        if (binaryFile!=null && archiveAccess.includes(file)) {
+            previewFileName=archiveName(previewFileName);
+            previewContentType="application/pdf";
+        }
         DccControlledFilePreviewMetadataRespVO respVO = new DccControlledFilePreviewMetadataRespVO();
         DccControlledFilePreviewKindEnum previewKind =
                 DccControlledFilePreviewKindEnum.resolve(previewFileName, previewContentType);
@@ -2938,7 +2965,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             recordAccess(id,userId,DccAccessTypeEnum.DOWNLOAD,false,"WARNING_UNCONFIRMED",audit);
             throw exception(CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
         }
-        var policy = DccArchiveAccessService.isArchived(file) && archiveAccess.canRead(userId, file)
+        var policy = archiveAccess.includes(file) && archiveAccess.canRead(userId, file)
                 ? (archiveAccess.canDownload(userId, file, attachmentId) ? DccDownloadPolicyDecision.allow()
                     : DccDownloadPolicyDecision.deny("ARCHIVE_DOWNLOAD_DENIED"))
                 : decideAttachmentDownload(userId,file);
@@ -3069,6 +3096,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         byte[] content;
         try {
             content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
+            if (archiveAccess.includes(file)) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
             recordOnlyOfficeReadAccess(file, tokenPayload.getUserId(), accessEvent, watermarkTrace, true,
                     "OK", officeAuditContext);
         } catch (Exception ex) {
@@ -3174,7 +3202,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     ? libraryOriginalRead.get().matches(userId, file)
                         && decideLibraryOriginalDownload(userId, file).allowed()
                     : attachmentBusinessRead.get() == null ? decideDownloadBinary(userId, file).allowed()
-                    : matchesAttachmentBusinessRead(userId, file, operation) && (DccArchiveAccessService.isArchived(file)
+                    : matchesAttachmentBusinessRead(userId, file, operation) && (archiveAccess.includes(file)
                         ? attachmentService.listAttachments(file.getId()).stream().anyMatch(a ->
                             Objects.equals(attachmentService.getAttachment(file.getId(),a.getAttachmentId()).storageFileId(), attachmentBusinessRead.get().storageFileId())
                             && (archiveAccess.canDownload(userId, file, a.getAttachmentId())
@@ -3359,6 +3387,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         try {
             content = fileService.getFileContent(source == null ? binaryFile.getConfigId() : source.configId(),
                     source == null ? binaryFile.getPath() : source.path());
+            if (archiveAccess.includes(file)) content=stampCopy(binaryFile,content);
             recordPreviewAccess(file, userId, accessEvent, watermarkTrace, true,
                     "OK", auditContext.withRequestId(auditContext.requestIdOr(accessEventCode)));
         } catch (Exception ex) {
@@ -3371,6 +3400,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
         recordDistributionBodyOpenedIfScoped(userId, file);
         String fileName = source == null ? binaryFile.getName() : source.name();
+        if (archiveAccess.includes(file)) return new DccControlledFileBinary(archiveName(fileName),"application/pdf",
+                content,watermarkService.build(userId,"preview",archiveName(fileName)));
         return new DccControlledFileBinary(fileName, source == null ? binaryFile.getType() : source.contentType(), content,
                 watermarkService.build(userId, "preview", fileName));
     }
@@ -3462,12 +3493,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             byte[] content = Objects.requireNonNull(
                     fileService.getFileContent(sourceFile.getConfigId(), sourceFile.getPath()),
                     "download file content");
+            boolean stamped=archiveAccess.includes(file);
+            if (stamped) content=stampCopy(sourceFile,content);
             String plainSha256 = sha256Hex(content);
             LocalDateTime returnedAt = LocalDateTime.now(ZoneOffset.UTC);
             recordSuccessfulDownloadAudit(downloadRecord, plainSha256, returnedAt, file, userId, accessEvent);
             return new DccDownloadFileBinary(
-                    sourceFile.getName(),
-                    sourceFile.getType(),
+                    stamped ? archiveName(sourceFile.getName()) : sourceFile.getName(),
+                    stamped ? "application/pdf" : sourceFile.getType(),
                     content,
                     downloadRequestId,
                     accessEvent.getAccessEventCode(),
@@ -3672,7 +3705,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                                    Map<Long, Boolean> currentViewMatrixAccessByCategory,
                                    Map<DccAccessTypeEnum, Set<Long>> directoryAccessByType,
                                    Set<Long> activeElectronicRecipientFileIds, Boolean assignedScopeAllowed) {
-        if (DccArchiveAccessService.isArchived(file)) return archiveAccess.canRead(userId, file);
+        if (archiveAccess.includes(file)) return archiveAccess.canRead(userId, file);
         if (DccOfflineTrainingRecordService.isNativeWaitingFile(file) && offlineTraining.canUpload(userId, file)) {
             return true;
         }
@@ -3748,7 +3781,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private DccDownloadPolicyDecision decideAttachmentDownload(Long userId, DccControlledFileDO file, Boolean directoryManager) {
         if (isCheckoutDownload(userId, file)) return DccDownloadPolicyDecision.allow();
-        if (DccArchiveAccessService.isArchived(file) && archiveAccess.canRead(userId, file))
+        if (archiveAccess.includes(file) && archiveAccess.canRead(userId, file))
             return DccDownloadPolicyDecision.allow();
         if (file == null || file.getStatus() == null || !Set.of("ACTIVE", "SUPERSEDED", "OBSOLETE").contains(file.getStatus()))
             return DccDownloadPolicyDecision.deny("STATUS_NOT_CONTROLLED");
@@ -3788,7 +3821,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private boolean canReadBinary(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType,
                                   boolean hasDirectoryManagementPermission,
                                   Map<Long, Boolean> currentViewMatrixAccessByCategory) {
-        if (DccArchiveAccessService.isArchived(file)) return archiveAccess.canRead(userId, file);
+        if (archiveAccess.includes(file)) return archiveAccess.canRead(userId, file);
         var context = bodyReadContext.get();
         if (context != null && accessType == DccAccessTypeEnum.PREVIEW) {
             detailAuthorizationGuard.requireBodyRead(userId, file, context);
@@ -3986,7 +4019,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                                                            Long artifactFileId,
                                                            boolean hasDirectoryManagementPermission) {
         if (isCheckoutDownload(userId, file)) return DccDownloadPolicyDecision.allow();
-        if (DccArchiveAccessService.isArchived(file)) return artifactFileId != null && archiveAccess.canDownload(userId, file, null)
+        if (archiveAccess.includes(file)) return artifactFileId != null && archiveAccess.canDownload(userId, file, null)
                 ? DccDownloadPolicyDecision.allow() : DccDownloadPolicyDecision.deny("ARCHIVE_ACCESS_DENIED");
         if (!isWithinAssignedFileScope(userId, file) || !hasReadableProjectScope(userId, file)) {
             return downloadPolicyService.decide(new DccDownloadPolicyContext(
@@ -4484,9 +4517,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
         try {
             byte[] content = fileService.getFileContent(binaryFile.getConfigId(), binaryFile.getPath());
+            if (archiveAccess.includes(file)) content=stampCopy(binaryFile,content);
             recordPreviewAccess(file, userId, accessEvent, watermarkTrace, true,
                     "ATTACHMENT_OK", auditContext.withRequestId(auditContext.requestIdOr(accessEventCode)));
             String fileName = StrUtil.blankToDefault(attachment.fileName(), binaryFile.getName());
+            if (archiveAccess.includes(file)) return new DccControlledFileBinary(archiveName(fileName),"application/pdf",
+                    content,watermarkService.build(userId,"preview",archiveName(fileName)));
             return new DccControlledFileBinary(fileName,
                     StrUtil.blankToDefault(attachment.contentType(), binaryFile.getType()), content,
                     watermarkService.build(userId, "preview", fileName));
@@ -4580,7 +4616,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setDirectoryPath(resolveDirectoryPath(file.getDirectoryId(), directoryMap));
         respVO.setTitle(file.getTitle());
         respVO.setFileName(file.getFileName());
-        boolean archivedBodyDenied = DccArchiveAccessService.isArchived(file) && !archiveAccess.canRead(userId, file);
+        boolean archivedBodyDenied = archiveAccess.includes(file) && !archiveAccess.canRead(userId, file);
         PreviewArtifactProjection previewProjection = authorizedRootContext == null || archivedBodyDenied
                 ? resolvePreviewArtifactProjection(file)
                 : withBodyReadContext(userId, file.getId(), authorizedRootContext, () -> resolvePreviewArtifactProjection(file));
@@ -4726,7 +4762,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setRouteSnapshots(routeSnapshotDOs.stream()
                 .map(snapshot -> toSnapshotRespVO(snapshot, taskAssigneeSnapshotDOs))
                 .toList());
-        if (DccArchiveAccessService.isArchived(file)) {
+        if (archiveAccess.includes(file)) {
             respVO.setCanEditFile(false);respVO.setCanObsolete(false);respVO.setCanPublish(false);
             respVO.setCanManualRelease(false);respVO.setCanPrint(false);
         }

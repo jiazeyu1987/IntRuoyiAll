@@ -1355,7 +1355,8 @@
     "20261228_dcc_registration_folders.sql",
     "20261228_dcc_registration_correction_optional_project.sql",
     "20261228_system_registration_approval_types.sql",
-    "20261229_dcc_registration_certificate_holder_names.sql"
+    "20261229_dcc_registration_certificate_holder_names.sql",
+    "20261229_dcc_folder_archive.sql"
   ],
   "migrationScopes": [
     {

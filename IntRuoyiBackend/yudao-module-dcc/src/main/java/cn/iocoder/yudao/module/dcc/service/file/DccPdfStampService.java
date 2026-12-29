@@ -17,6 +17,36 @@ public class DccPdfStampService {
 
     private static final String DEFAULT_STAMP_RESOURCE = "dcc/stamp/controlled-stamp.png";
 
+    public byte[] obsolete(byte[] source) throws IOException {
+        try (var document=PDDocument.load(source);
+             var fontStream=new ClassPathResource("fonts/LXGWWenKai-Regular.ttf").getInputStream();
+             var output=new ByteArrayOutputStream()) {
+            if (document.getNumberOfPages()==0) throw new IOException("PDF 没有页面");
+            var font=org.apache.pdfbox.pdmodel.font.PDType0Font.load(document,fontStream);
+            for (var page:document.getPages()) {
+                var box=page.getCropBox();
+                float scale=Math.min(1f,Math.min(box.getWidth()/120,box.getHeight()/70));
+                try (var stream=new org.apache.pdfbox.pdmodel.PDPageContentStream(document,page,
+                        org.apache.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,true,true)) {
+                    stream.transform(new org.apache.pdfbox.util.Matrix(scale,0,0,scale,
+                            box.getLowerLeftX()+10*scale,box.getUpperRightY()-58*scale));
+                    stream.setStrokingColor(java.awt.Color.RED);
+                    stream.setNonStrokingColor(java.awt.Color.RED);
+                    stream.setLineWidth(2);
+                    stream.addRect(0,0,96,44);
+                    stream.stroke();
+                    stream.beginText();
+                    stream.setFont(font,32);
+                    stream.newLineAtOffset(16,10);
+                    stream.showText("作废");
+                    stream.endText();
+                }
+            }
+            document.save(output);
+            return output.toByteArray();
+        }
+    }
+
     public byte[] stamp(byte[] source) throws IOException {
         Resource stampResource = new ClassPathResource(DEFAULT_STAMP_RESOURCE);
         if (!stampResource.exists()) {

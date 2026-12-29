@@ -6,7 +6,7 @@
   </div>
   <ProjectBrowserPanel v-if="browserMode === 'project' || browserMode === 'QMS' || browserMode === 'GENERAL'" :key="browserMode" :library-scope="browserMode === 'project' ? undefined : browserMode" />
   <ArchiveBrowserPanel v-if="browserMode === 'archive' && canAccessArchive" />
-  <el-alert v-else-if="browserMode === 'archive'" title="作废归档仅限文控人员查询及下载" type="error" :closable="false" />
+  <el-alert v-else-if="browserMode === 'archive'" title="作废归档仅限有权限的文控人员或管理员访问" type="error" :closable="false" />
   <el-row v-show="browserMode === 'storage' || browserMode === 'working'" :gutter="8" class="browser-page-layout">
     <el-col :span="6">
       <ContentWrap class="browser-directory-wrap">
@@ -1144,7 +1144,7 @@ import { checkPermi } from '@/utils/permission'
 import { resolveWorkingBrowserSelection, workingBrowserIdentityQuery } from '../shared/working-browser-navigation'
 
 const route = useRoute()
-const canAccessArchive = computed(() => userStore.getRoles.includes('doc_control') && checkPermi(['dcc:controlled-file:archive:query']))
+const canAccessArchive = computed(() => userStore.getRoles.some(role => ['super_admin', 'tenant_admin'].includes(role)) || (userStore.getRoles.includes('doc_control') && checkPermi(['dcc:controlled-file:archive:query'])))
 const browserMode = ref<'project' | 'storage' | 'working' | 'QMS' | 'GENERAL' | 'archive'>(route.query.browserMode === 'QMS' ? 'QMS' : route.query.browserMode === 'GENERAL' ? 'GENERAL' : route.query.browserMode === 'archive' ? 'archive' : route.query.browserMode === 'working' && (route.query.workingFileId !== undefined || route.query.workingMasterId !== undefined)
   ? 'working' : route.query.directoryId || ['storage', 'working'].includes(String(route.query.browserMode)) ? 'storage' : 'project')
 const router = useRouter()

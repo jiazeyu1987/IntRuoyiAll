@@ -11,6 +11,7 @@ public class DccProjectFolderDO extends TenantBaseDO {
     private String name;
     private Integer sortOrder;
     private Boolean active;
+    private Boolean inArchive;
     private Long sourceTemplateId;
     private String sourceNodeKey;
 }

@@ -23,6 +23,7 @@ public interface DccProjectBrowserMapper {
           AND folder.project_code_id=f.dcc_project_code_id AND folder.tenant_id=f.tenant_id
           AND folder.deleted=0 AND folder.active=1
         WHERE f.tenant_id=#{tenant} AND f.deleted=0
+          AND (folder.id IS NULL OR folder.in_archive=0)
           AND f.status != 'REJECTED'
           AND NOT (f.status='WITHDRAWN' AND f.controlled_time IS NULL)
           AND (f.status != 'WORKING' OR EXISTS (
