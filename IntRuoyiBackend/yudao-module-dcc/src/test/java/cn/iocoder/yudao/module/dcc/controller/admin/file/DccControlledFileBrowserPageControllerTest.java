@@ -48,11 +48,11 @@ class DccControlledFileBrowserPageControllerTest extends BaseMockitoUnitTest {
     private DccControlledFileController controller;
 
     @Test
-    void deleteFromBrowser_requiresAnAdministratorRole() throws Exception {
+    void deleteFromBrowser_allowsAdministratorsAndDocumentControl() throws Exception {
         Method method = DccControlledFileController.class.getDeclaredMethod("deleteControlledFileFromBrowser", Long.class);
         PreAuthorize authorization = method.getAnnotation(PreAuthorize.class);
         assertNotNull(authorization);
-        assertEquals("@ss.hasAnyRoles('super_admin', 'tenant_admin')", authorization.value());
+        assertEquals("@ss.hasAnyRoles('super_admin', 'tenant_admin', 'doc_control')", authorization.value());
     }
 
     @Test

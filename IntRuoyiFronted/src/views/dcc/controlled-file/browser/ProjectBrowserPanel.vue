@@ -347,7 +347,7 @@ const route = useRoute(), router = useRouter(), user = useUserStore()
 const downloadGrants = ref<InstanceType<typeof QmsFolderDownloadGrants>>()
 const message = useMessage()
 const grantAllowed = ref(false)
-const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin'].includes(role)))
+const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin', 'doc_control'].includes(role)))
 const canGrantQmsFolder = computed(() => props.libraryScope === 'QMS' && grantAllowed.value)
 const openDownloadGrants = async () => {
   const folder = state.folder
