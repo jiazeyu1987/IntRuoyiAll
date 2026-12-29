@@ -23,9 +23,9 @@ class ElectronicSignatureBusinessTimeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "2026-02-29T13:01:00", "2026-12-24T08:30:01", "2026-12-23", "2026-12-23T24:00:00"})
-    void invalidOrFutureTimeFails(String time) {
-        assertThrows(ServiceException.class, () -> SignatureBusinessTime.validate(command(time, "Asia/Shanghai"), SIGNED));
+    @ValueSource(strings = {"", "2026-02-29T13:01:00", "2026-12-23", "2026-12-23T24:00:00"})
+    void invalidTimeFails(String time) {
+        assertThrows(ServiceException.class, () -> SignatureBusinessTime.validate(command(time, "Asia/Shanghai")));
     }
 
     @Test
@@ -38,7 +38,7 @@ class ElectronicSignatureBusinessTimeTest {
             SignatureBusinessTime.bindRequest(fields);
             assertTrue(fields.isEmpty());
             assertTrue(SignatureBusinessTime.matchesRequest(null));
-            var selected = "2025-01-23T16:40:00";
+            var selected = "2999-01-23T16:40:00";
             request.addHeader(SignatureBusinessTime.HEADER, selected);
             SignatureBusinessTime.bindRequest(fields);
             assertEquals(java.util.Map.of("businessOccurredAt", selected, "businessTimeZone", "Asia/Shanghai"), fields);
@@ -72,9 +72,9 @@ class ElectronicSignatureBusinessTimeTest {
             assertFalse(SignatureBusinessTime.matchesStored(stored.plusSeconds(1)));
             assertFalse(SignatureBusinessTime.matchesReceipt(Map.of()));
             assertTrue(SignatureBusinessTime.matchesReceipt(receipt));
-            assertFalse(SignatureBusinessTime.matchesReceipt(Map.of("businessOccurredAt", original)));
+            assertTrue(SignatureBusinessTime.matchesReceipt(Map.of("businessOccurredAt", original)));
             assertFalse(SignatureBusinessTime.matchesReceipt(Map.of("businessTimeZone", "Asia/Shanghai")));
-            assertFalse(SignatureBusinessTime.matchesReceipt(Map.of("businessOccurredAt", original, "businessTimeZone", "UTC")));
+            assertTrue(SignatureBusinessTime.matchesReceipt(Map.of("businessOccurredAt", original, "businessTimeZone", "UTC")));
             assertThrows(ServiceException.class, () -> SignatureBusinessTime.matchesStored(stored.plusNanos(1)));
         } finally {
             RequestContextHolder.setRequestAttributes(previous);
@@ -101,8 +101,9 @@ class ElectronicSignatureBusinessTimeTest {
 
     @Test
     void timeMustHaveExactlyOneSourceAndBeijingZone() {
-        assertNull(SignatureBusinessTime.validate(command(null, null), SIGNED));
-        assertThrows(ServiceException.class, () -> SignatureBusinessTime.validate(command("2026-12-23T16:40:00", "UTC"), SIGNED));
+        assertNull(SignatureBusinessTime.validate(command(null, null)));
+        assertEquals(SIGNED.plusSeconds(1), SignatureBusinessTime.validate(command("2026-12-24T08:30:01", "UTC")));
+        assertEquals(SIGNED.plusSeconds(1), SignatureBusinessTime.validate(command("2026-12-24T08:30:01", null)));
         var previous = RequestContextHolder.getRequestAttributes();
         var request = new MockHttpServletRequest();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));

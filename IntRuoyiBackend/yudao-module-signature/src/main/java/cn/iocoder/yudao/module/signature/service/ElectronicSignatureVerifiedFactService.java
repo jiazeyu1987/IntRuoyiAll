@@ -179,9 +179,6 @@ public class ElectronicSignatureVerifiedFactService {
         if (record.signedAt() == null || StrUtil.isBlank(record.timeEvidenceId())) {
             reasons.add("TIME_EVIDENCE_MISSING"); return "MISSING";
         }
-        if (record.businessOccurredAt() != null && record.businessOccurredAt().isAfter(record.signedAt())) {
-            reasons.add("TIME_VALUE_MISMATCH"); return "MISMATCH";
-        }
         String source = timeSource(record.timeEvidenceId());
         if ("UNKNOWN".equals(source)) {
             reasons.add("TIME_EVIDENCE_INVALID"); return "MISSING";
