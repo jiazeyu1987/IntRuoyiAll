@@ -317,9 +317,10 @@ public class DccRegistrationCertificateChangeService {
                 ? state.snapshot().factsJson() : normalizedChangeFacts(state.snapshot().factsJson(), submitted));
         boolean instructionsOnly = instructionsOnly(command);
         validateInstructionFiles(command, targetFacts, retained);
-        var selectedProjects = current.boundProjectCodeIds();
-        if (selectedProjects.isEmpty()) throw invalidParamException("请选择系统项目代码");
-        for (Long projectId : selectedProjects) projectPrerequisites.validateSelectedProjectCode(command.tenantId(), command.actorId(), projectId);
+        // 变更沿用原证的项目关联，未关联项目的注册证也可提交。
+        for (Long projectId : current.boundProjectCodeIds()) {
+            projectPrerequisites.validateSelectedProjectCode(command.tenantId(), command.actorId(), projectId);
+        }
         if (current.isFiling() != targetFacts.isFiling())
             throw invalidParamException("备案凭证与注册证不能通过变更互转");
         if (current.isFiling()) {
