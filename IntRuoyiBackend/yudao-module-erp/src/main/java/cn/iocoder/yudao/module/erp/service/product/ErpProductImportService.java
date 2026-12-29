@@ -40,6 +40,7 @@ public class ErpProductImportService {
             product.setCreateTime(null);
             product.setCategoryId(categories.get(0).getId());
             product.setUnitId(units.get(0).getId());
+            product.setManualCreated(true);
             productMapper.insert(product);
         }
         return rows.size();

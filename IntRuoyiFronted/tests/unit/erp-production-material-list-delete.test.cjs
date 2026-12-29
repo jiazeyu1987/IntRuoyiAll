@@ -8,7 +8,7 @@ const backend = path.resolve(__dirname, '../../../IntRuoyiBackend/yudao-module-m
 const mapper = fs.readFileSync(path.join(backend, 'resources/mapper/pro/workorder/MesKingdeeProductionMaterialListMapper.xml'), 'utf8')
 const handler = page.match(/const handleDeleted = async \(\) => \{([\s\S]*?)\n\}/)[1]
 test('删除入口按整单调用、复用写权限且位于历史按钮后', () => {
-  assert.match(page, /label="操作" fixed="right" width="230"/)
+  assert.match(page, /label="操作" fixed="right" width="170"/)
   assert.match(page, /<DataSyncDelete permission="erp:data-material:operate"/)
   assert.match(page, /:remove="\(\) => ErpProductionMaterialListApi.delete\(row.sourceBillNo\)" @success="handleDeleted"/)
   assert.ok(page.indexOf('<DataSyncDelete') > page.indexOf('<DataSyncEditHistory'))

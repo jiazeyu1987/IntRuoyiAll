@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.dal.mysql.stock;
 
+import cn.iocoder.yudao.module.erp.enums.stock.ErpStockRecordBizTypeEnum;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.map.MapUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -26,6 +27,34 @@ import java.util.Map;
  */
 @Mapper
 public interface ErpStockMapper extends BaseMapperX<ErpStockDO> {
+
+    default boolean hasDeletedStock(Long productId, Long warehouseId) {
+        return existsDeletedStock(TenantContextHolder.getRequiredTenantId(), productId, warehouseId);
+    }
+
+    @Select("""
+            SELECT EXISTS(SELECT 1 FROM erp_stock WHERE tenant_id = #{tenantId} AND deleted = 1
+                AND product_id = #{productId} AND warehouse_id = #{warehouseId})
+            """)
+    boolean existsDeletedStock(@Param("tenantId") Long tenantId, @Param("productId") Long productId,
+                               @Param("warehouseId") Long warehouseId);
+
+    // 本地新建库存时，同一事务写入以库存 ID 为业务编号的初始化流水。
+    default java.util.Set<Long> manualStockIds(Long stockId) {
+        return selectInitialStockIds(TenantContextHolder.getRequiredTenantId(),
+                ErpStockRecordBizTypeEnum.INITIAL_STOCK.getType(), stockId);
+    }
+
+    @Select("""
+            <script>
+            SELECT biz_id FROM erp_stock_record WHERE tenant_id = #{tenantId} AND deleted = 0
+                AND biz_type = #{bizType} AND biz_id = biz_item_id
+                <if test="stockId != null">AND biz_id = #{stockId}</if>
+            </script>
+            """)
+    java.util.Set<Long> selectInitialStockIds(@Param("tenantId") Long tenantId, @Param("bizType") Integer bizType,
+                                              @Param("stockId") Long stockId);
+
 
     // 锁住已有产品，使同一产品的初始化请求依次执行。租户条件由租户拦截器添加。
     @Select("SELECT id FROM erp_product WHERE id = #{productId} AND deleted = 0 FOR UPDATE")

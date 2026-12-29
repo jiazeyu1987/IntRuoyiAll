@@ -49,7 +49,7 @@ public class ErpStockServiceImpl implements ErpStockService {
     private static final ErrorCode STOCK_EDIT_IDENTITY = new ErrorCode(1_030_404_005, "库存的产品或仓库与选中记录不一致，请刷新列表");
     private static final ErrorCode STOCK_EDIT_UNCHANGED = new ErrorCode(1_030_404_006, "库存数量没有变化，无需保存");
 
-    private static final ErrorCode STOCK_DELETE_NONZERO = new ErrorCode(1_030_404_007, "库存数量不为零，请先通过修改归零并保留调整记录后再删除");
+    private static final ErrorCode STOCK_DELETE_NONZERO = new ErrorCode(1_030_404_007, "库存数量不为零，不能删除");
 
     @Resource
     private ErpProductService productService;

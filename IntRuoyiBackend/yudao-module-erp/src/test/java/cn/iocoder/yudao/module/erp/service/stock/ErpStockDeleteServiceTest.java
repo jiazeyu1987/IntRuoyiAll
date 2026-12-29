@@ -48,7 +48,7 @@ class ErpStockDeleteServiceTest {
         stock.setCount(new BigDecimal("0.000001"));
         var error = assertThrows(ServiceException.class, () -> service.deleteStock(34L));
         assertEquals(1_030_404_007, error.getCode());
-        assertTrue(error.getMessage().contains("归零"));
+        assertTrue(error.getMessage().contains("库存数量不为零，不能删除"));
         verify(stockMapper, never()).deleteZeroStock(anyLong());
         verifyNoInteractions(recordMapper, historyService);
     }

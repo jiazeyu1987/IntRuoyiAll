@@ -35,7 +35,7 @@ test('nonempty current page remains unchanged after deletion', async () => {
 })
 
 test('delete action passes selected row id and existing delete permission to shared confirmation', () => {
-  assert.match(source, /label="操作" fixed="right" width="230"/)
+  assert.match(source, /label="操作" fixed="right" width="170"/)
   assert.match(source, /<DataSyncDelete[\s\S]*?permission="erp:product:delete"[\s\S]*?:remove="\(\) => ProductApi.deleteProduct\(row.id\)"[\s\S]*?@success="handleDeleted"/)
   assert.match(source, /:label="`物料 \$\{row.barCode\} \$\{row.name\}`"/)
 })

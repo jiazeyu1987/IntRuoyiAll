@@ -37,6 +37,9 @@ public class ErpProductDO extends BaseDO {
      * 产品条码
      */
     private String barCode;
+
+    /** 由本地手工新建或导入，不允许 ERP 同步接管。 */
+    private Boolean manualCreated;
     /**
      * 产品分类编号
      *

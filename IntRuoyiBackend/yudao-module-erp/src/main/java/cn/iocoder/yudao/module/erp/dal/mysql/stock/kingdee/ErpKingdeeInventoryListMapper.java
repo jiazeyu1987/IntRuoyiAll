@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.erp.dal.mysql.stock.kingdee;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Param;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -12,6 +15,22 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.
 
 @Mapper
 public interface ErpKingdeeInventoryListMapper extends BaseMapperX<ErpKingdeeInventoryListDO> {
+
+    // 删除时释放了 source_line_key，按保留的组织、仓库、物料和批号识别原记录。
+    default boolean hasDeletedLot(String org, String warehouse, String material, String lot) {
+        return existsDeletedLot(TenantContextHolder.getRequiredTenantId(), org, warehouse, material, lot);
+    }
+
+    @Select("""
+            SELECT EXISTS(SELECT 1 FROM erp_kingdee_inventory_list
+                WHERE tenant_id = #{tenantId} AND deleted = 1 AND stock_org_number = #{org}
+                  AND warehouse_number = #{warehouse} AND material_number = #{material}
+                  AND (lot_number = #{lot} OR (lot_number IS NULL AND #{lot} IS NULL)))
+            """)
+    boolean existsDeletedLot(@Param("tenantId") Long tenantId, @Param("org") String org,
+                             @Param("warehouse") String warehouse, @Param("material") String material,
+                             @Param("lot") String lot);
+
 
     default ErpKingdeeInventoryListDO selectForEdit(Long id, Long tenantId, boolean lock) {
         var query = new LambdaQueryWrapperX<ErpKingdeeInventoryListDO>()

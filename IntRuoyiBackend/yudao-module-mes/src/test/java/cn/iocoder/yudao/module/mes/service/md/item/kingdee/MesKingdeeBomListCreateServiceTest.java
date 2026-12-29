@@ -40,6 +40,7 @@ class MesKingdeeBomListCreateServiceTest {
         assertNull(first.getSourceModifyTime());
         assertNull(first.getLastSyncTime());
         assertNull(first.getRawPayload());
+        verify(mapper).selectCount(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.toolkit.support.SFunction.class), eq("B1"));
         verifyNoMoreInteractions(mapper);
     }
 

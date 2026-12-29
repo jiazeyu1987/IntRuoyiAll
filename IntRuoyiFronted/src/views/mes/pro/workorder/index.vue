@@ -359,13 +359,13 @@
               </el-button>
             </template>
           </el-table-column>
-          <el-table-column label="操作" fixed="right" width="230" align="center">
+          <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
-              <el-button link type="primary" v-hasPermi="['mes:pro-work-order:update']" @click="openForm('update', row.id)">修改</el-button>
               <DataSyncEditHistory resource="workorder" :record-id="row.id" />
               <DataSyncDelete
                 permission="mes:pro-work-order:delete"
                 :label="`生产订单 ${row.code}`"
+                description="只在本系统删除，金蝶数据不变。后续同步会跳过这张生产订单。"
                 :remove="() => ProWorkOrderApi.deleteWorkOrder(row.id)"
                 @success="handleDeleted"
               />

@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.erp.dal.mysql.product;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Param;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
@@ -18,6 +21,14 @@ import java.util.List;
  */
 @Mapper
 public interface ErpProductMapper extends BaseMapperX<ErpProductDO> {
+
+    default boolean hasDeletedBarCode(String code) {
+        return existsDeletedProduct(TenantContextHolder.getRequiredTenantId(), code);
+    }
+
+    @Select("SELECT EXISTS(SELECT 1 FROM erp_product WHERE tenant_id = #{tenantId} AND bar_code = #{code} AND deleted = 1)")
+    boolean existsDeletedProduct(@Param("tenantId") Long tenantId, @Param("code") String code);
+
 
     @org.apache.ibatis.annotations.Select("""
             SELECT
@@ -71,6 +82,7 @@ public interface ErpProductMapper extends BaseMapperX<ErpProductDO> {
     default int updateErpMaterialSnapshot(ErpProductDO row) {
         return update(new ErpProductDO(), new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ErpProductDO>()
                 .eq(ErpProductDO::getId, row.getId())
+                .eq(ErpProductDO::getManualCreated, false)
                 .set(ErpProductDO::getName, row.getName())
                 .set(ErpProductDO::getCategoryId, row.getCategoryId())
                 .set(ErpProductDO::getUnitId, row.getUnitId())

@@ -11,6 +11,12 @@ public class ErpKingdeeProductSyncResult {
     private final List<String> createdProductCodes = new ArrayList<>();
     private final List<String> updatedProductCodes = new ArrayList<>();
     private final List<String> skippedProductCodes = new ArrayList<>();
+    private final List<String> deletedProductCodes = new ArrayList<>();
+
+    public void addDeleted(String productCode) {
+        deletedProductCodes.add(productCode);
+        addSkipped(productCode);
+    }
 
     public Integer getCreatedCount() {
         return createdProductCodes.size();

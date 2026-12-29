@@ -212,4 +212,23 @@ class ErpKingdeeInventoryListServiceImplTest {
         assertEquals(1, result.getCreatedCount());
         assertEquals(0, result.getUpdatedCount());
     }
+
+    @Test void checkpointSkipsOnlyDeletedLotAndKeepsTheOtherLot() {
+        var mapper = mock(ErpKingdeeInventoryListMapper.class);
+        var service = new ErpKingdeeInventoryListServiceImpl();
+        ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
+        var deleted = row("P", "4");
+        var other = row("P", "5");
+        other.setLotNumber("OTHER");
+        when(mapper.hasDeletedLot("O", "W", "P", "L")).thenReturn(true);
+        when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
+
+        var result = service.insertMissingLots(List.of(deleted, other));
+
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(1, result.getSkippedCount());
+        var saved = org.mockito.ArgumentCaptor.forClass(ErpKingdeeInventoryListDO.class);
+        verify(mapper).insert(saved.capture());
+        assertEquals("OTHER", saved.getValue().getLotNumber());
+    }
 }

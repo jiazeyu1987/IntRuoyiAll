@@ -37,18 +37,20 @@ const pages = {
 }
 const backend = read('../IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/datasync/DataSyncEditHistoryService.java')
 for (const [resource, [name, key, action]] of Object.entries(pages)) {
-  test(name + ' 的最后一列固定在右侧，按当前行打开修改和历史，前后端权限相同', () => {
+  test(name + ' 的最后一列固定在右侧，隐藏修改，保留删除和当前行的修改记录', () => {
     const { template } = compile(name + '/index')
     const index = template.indexOf('<DataSyncEditHistory')
     assert.ok(index > 0)
     const lastColumn = template.slice(template.lastIndexOf('<el-table-column', index), template.indexOf('</el-table>', index))
     assert.match(lastColumn, /^<el-table-column label="操作" fixed="right"/)
     assert.equal(lastColumn.match(/<el-table-column/g).length, 1)
-    assert.match(lastColumn, />\s*修改\s*<\/el-button/)
-    assert.ok(lastColumn.includes('@click="' + action + '"'))
+    assert.doesNotMatch(template, />\s*修改\s*<\/el-button/)
+    assert.ok(!template.includes('@click="' + action + '"'))
     assert.ok(lastColumn.includes('resource="' + resource + '" :record-id="' + key + '"'))
     const permission = api.editPermissions[resource]
-    assert.ok(lastColumn.includes("'" + permission + "'"))
+    assert.match(lastColumn, /<DataSyncDelete\b/)
+    assert.match(lastColumn, /description="只在本系统删除，金蝶数据不变。[^"]*后续同步会跳过/)
+    assert.match(read('src/views/erp/components/DataSyncEditHistory.vue'), /editPermissions\[/)
     assert.ok(backend.includes('case "' + resource + '" -> "' + permission + '"'))
   })
 }

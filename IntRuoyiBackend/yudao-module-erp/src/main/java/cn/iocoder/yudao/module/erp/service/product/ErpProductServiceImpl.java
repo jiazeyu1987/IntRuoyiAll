@@ -46,9 +46,16 @@ public class ErpProductServiceImpl implements ErpProductService {
 
     @Override
     public Long createProduct(ProductSaveReqVO createReqVO) {
-        // TODO 芋艿：校验分类
-        // 插入
+        String code = createReqVO.getBarCode();
+        if (code == null || code.isBlank()) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("物料编号不能为空");
+        }
+        if (productMapper.selectByBarCode(code.trim()) != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("该物料编号已存在");
+        }
         ErpProductDO product = BeanUtils.toBean(createReqVO, ErpProductDO.class);
+        product.setBarCode(code.trim());
+        product.setManualCreated(true);
         productMapper.insert(product);
         // 返回
         return product.getId();

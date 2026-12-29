@@ -243,14 +243,13 @@
           >
             <template #default="{ row }">{{ formatDate(row.lastSyncTime) || '-' }}</template>
           </el-table-column>
-          <el-table-column label="操作" fixed="right" width="230" align="center">
+          <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
-              <el-button v-hasPermi="['erp:data-replenishment:operate']" type="primary" link @click="openEdit(row.id)">修改</el-button>
               <DataSyncEditHistory resource="replenish" :record-id="row.id" />
               <DataSyncDelete
                 permission="erp:data-replenishment:operate"
                 :label="`生产补料单 ${row.sourceBillNo}`"
-                description="将同时删除该单的全部明细。"
+                description="只在本系统删除，金蝶数据不变。将同时删除该单的全部明细。后续同步会跳过这张单据。"
                 :remove="() => ErpProductionReplenishmentListApi.delete(row.id)"
                 @success="handleDeleted"
               />
@@ -518,9 +517,6 @@ onMounted(() => {
 const createFormRef = ref<InstanceType<typeof ProductionMaterialDocumentForm>>()
 const openCreate = () => {
   createFormRef.value?.open()
-}
-const openEdit = (id: number) => {
-  createFormRef.value?.open(id)
 }
 const handleDeleted = async () => {
   if (list.value.length === 1 && queryParams.pageNo > 1) queryParams.pageNo--

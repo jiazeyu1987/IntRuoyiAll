@@ -214,14 +214,17 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
             var outcome = itemExecutor.execute(entry.getKey(), entry.getKey(), "INVENTORY_LIST", () -> {
                 var aggregate = aggregateLot(entry.getValue());
                 var existing = inventoryListMapper.selectBySourceLine(entry.getKey());
-                upsert(aggregate, now, skipExisting, existing);
-                return existing != null;
-            }, exists -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null,
-                    exists ? 0 : 1, exists && !skipExisting ? 1 : 0, exists && skipExisting ? 1 : 0, 0));
+                if (!upsert(aggregate, now, skipExisting, existing)) return LotOutcome.SKIPPED;
+                return existing == null ? LotOutcome.CREATED : LotOutcome.UPDATED;
+            }, action -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null,
+                    action == LotOutcome.CREATED ? 1 : 0, action == LotOutcome.UPDATED ? 1 : 0,
+                    action == LotOutcome.SKIPPED ? 1 : 0, 0));
             if (outcome.succeeded()) {
-                if (outcome.value()) {
-                    if (skipExisting) result.addSkipped(); else result.addUpdated();
-                } else result.addCreated();
+                switch (outcome.value()) {
+                    case CREATED -> result.addCreated();
+                    case UPDATED -> result.addUpdated();
+                    case SKIPPED -> result.addSkipped();
+                }
             }
         }
         if (!cleanup || itemExecutor.hasFailures() || rows.stream().anyMatch(row -> row.getSourceReadFailure() != null)) return result;
@@ -271,6 +274,8 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
         return aggregate;
     }
 
+    private enum LotOutcome { CREATED, UPDATED, SKIPPED }
+
     private boolean upsert(ErpKingdeeInventoryRow row, LocalDateTime now, boolean skipExisting,
                            ErpKingdeeInventoryListDO existing) {
         if (row.getSourceReadFailure() != null || row.getQuantity() == null)
@@ -278,6 +283,10 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
         if (existing != null && MANUAL_SOURCE.equals(existing.getSourceFormId()))
             throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(
                     "ERP库存与手工库存维度冲突，拒绝覆盖手工记录: " + existing.getId());
+        if (existing == null && inventoryListMapper.hasDeletedLot(row.getStockOrgNumber(), row.getWarehouseNumber(),
+                row.getMaterialNumber(), row.getLotNumber())) {
+            return false;
+        }
         String sourceLineKey = sourceLineKey(row);
         ErpKingdeeInventoryListDO record = ErpKingdeeInventoryListDO.builder()
                 .sourceFormId(ErpKingdeeInventoryRow.FORM_ID)
@@ -314,7 +323,8 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
     @Override
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
-        return syncRows(inventoryClient.fetchInventoryRowsByCode(properties, code), false);
+        var result = syncGrouped(inventoryClient.fetchInventoryRowsByCode(properties, code), false, false);
+        return result.getCreatedCount() + result.getUpdatedCount();
     }
 
 }

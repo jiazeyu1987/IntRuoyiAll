@@ -250,20 +250,13 @@
           >
             <template #default="{ row }">{{ formatDate(row.lastSyncTime) || '-' }}</template>
           </el-table-column>
-          <el-table-column label="操作" fixed="right" width="230" align="center">
+          <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
-              <el-button
-                v-hasPermi="['erp:data-pick:operate']"
-                type="primary"
-                link
-                @click="createFormRef?.open(row.id)"
-                >修改</el-button
-              >
               <DataSyncEditHistory resource="pick" :record-id="row.id" />
               <DataSyncDelete
                 permission="erp:data-pick:operate"
                 :label="`生产领料单 ${row.sourceBillNo}`"
-                description="将同时删除该单的全部明细。"
+                description="只在本系统删除，金蝶数据不变。将同时删除该单的全部明细。后续同步会跳过这张单据。"
                 :remove="() => ErpProductionPickListApi.delete(row.id)"
                 @success="handleDeleted"
               />

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.md.item.kingdee;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -118,22 +119,9 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
         var result = new MesKingdeeBomListSyncResult();
         if (Boolean.TRUE.equals(checkpoint.getExhausted())) return result;
         bomClient.streamCompleteBoms(properties, start, end, checkpoint.getCursorJson(), (fid, lines) -> {
-            var outcome = syncItemExecutor.executeAndAdvance(fid, lines.get(0).getBomVersion(), "persist", () -> {
-                boolean exists = bomListMapper.countBySourceFid(fid) > 0;
-                if (!(skip && exists)) {
-                    bomListMapper.deleteBySourceFid(fid);
-                    LocalDateTime now = LocalDateTime.now();
-                    for (var line : lines) insertRow(line, now);
-                }
-                return exists ? (skip ? 2 : 1) : 0;
-            }, kind -> ErpKingdeeSyncRunResult.success(null, kind == 0 ? lines.size() : 0,
-                    kind == 1 ? lines.size() : 0, kind == 2 ? lines.size() : 0, 0));
-            if (!outcome.succeeded()) return;
-            for (var line : lines) {
-                if (outcome.value() == 0) result.addCreated();
-                else if (outcome.value() == 1) result.addUpdated();
-                else result.addSkipped();
-            }
+            var outcome = syncItemExecutor.executeAndAdvance(fid, lines.get(0).getBomVersion(), "persist",
+                    () -> persistGroup(fid, lines, skip), this::counts);
+            if (outcome.succeeded()) result.merge(outcome.value());
         });
         checkpoints.finish(runId);
         return result;
@@ -150,22 +138,41 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
         for (ErpKingdeeBomLine line : lines) groups.computeIfAbsent(line.getFid(), key -> new ArrayList<>()).add(line);
         MesKingdeeBomListSyncResult result = new MesKingdeeBomListSyncResult();
         for (var group : groups.entrySet()) {
-            var outcome = syncItemExecutor.execute(group.getKey(), group.getValue().get(0).getBomVersion(), "persist", () -> {
-                boolean exists = bomListMapper.countBySourceFid(group.getKey()) > 0;
-                if (exists && skipExisting) return 2;
-                bomListMapper.deleteBySourceFid(group.getKey());
-                LocalDateTime now = LocalDateTime.now();
-                for (ErpKingdeeBomLine line : group.getValue()) insertRow(line, now);
-                return exists ? 1 : 0;
-            }, kind -> ErpKingdeeSyncRunResult.success(null,
-                    kind == 0 ? group.getValue().size() : 0,
-                    kind == 1 ? group.getValue().size() : 0,
-                    kind == 2 ? group.getValue().size() : 0, 0));
-            if (outcome.succeeded()) for (ErpKingdeeBomLine ignored : group.getValue()) {
-                if (outcome.value() == 0) result.addCreated();
-                else if (outcome.value() == 1) result.addUpdated();
-                else result.addSkipped();
+            var outcome = syncItemExecutor.execute(group.getKey(), group.getValue().get(0).getBomVersion(), "persist",
+                    () -> persistGroup(group.getKey(), group.getValue(), skipExisting), this::counts);
+            if (outcome.succeeded()) result.merge(outcome.value());
+        }
+        return result;
+    }
+
+    private ErpKingdeeSyncRunResult counts(MesKingdeeBomListSyncResult result) {
+        return ErpKingdeeSyncRunResult.success(null, result.getCreatedCount(), result.getUpdatedCount(),
+                result.getSkippedCount(), 0);
+    }
+
+    private MesKingdeeBomListSyncResult persistGroup(String fid, List<ErpKingdeeBomLine> lines, boolean skipExisting) {
+        var result = new MesKingdeeBomListSyncResult();
+        boolean exists = bomListMapper.countBySourceFid(fid) > 0;
+        if (exists && skipExisting) {
+            lines.forEach(ignored -> result.addSkipped());
+            return result;
+        }
+        String version = lines.get(0).getBomVersion();
+        if (bomListMapper.hasLocalVersion(version)) {
+            throw new ErpKingdeeSyncDataException("与本地物料清单编号重复，已保留本地清单：" + version);
+        }
+        // 只替换同步来源的有效行。已删除行保留原分录编号，重拉同一张表时仍逐行跳过。
+        bomListMapper.deleteBySourceFid(fid);
+        var deleted = bomListMapper.deletedLineKeys(fid);
+        LocalDateTime now = LocalDateTime.now();
+        for (var line : lines) {
+            if (deleted.contains(line.getEntryId())) {
+                result.addSkipped();
+                continue;
             }
+            insertRow(line, now);
+            if (exists) result.addUpdated();
+            else result.addCreated();
         }
         return result;
     }

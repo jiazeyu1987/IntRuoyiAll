@@ -46,6 +46,22 @@ public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesK
     java.util.Set<String> selectDeletedSourceBills(@Param("tenantId") Long tenantId,
                                                   @Param("billNos") Collection<String> billNos);
 
+    default java.util.Set<String> localSourceBills(Collection<String> billNos) {
+        if (billNos.isEmpty()) return java.util.Set.of();
+        return selectLocalSourceBills(
+                cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(), billNos);
+    }
+
+    @org.apache.ibatis.annotations.Select("""
+            <script>
+            SELECT DISTINCT source_bill_no FROM mes_kingdee_production_material_list
+            WHERE tenant_id = #{tenantId} AND deleted = 0 AND source_form_id = 'LOCAL_MANUAL' AND source_bill_no IN
+            <foreach collection="billNos" item="billNo" open="(" separator="," close=")">#{billNo}</foreach>
+            </script>
+            """)
+    java.util.Set<String> selectLocalSourceBills(@Param("tenantId") Long tenantId,
+                                                @Param("billNos") Collection<String> billNos);
+
     default int softDeleteBill(Long tenantId, String sourceBillNo) {
         return delete(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<MesKingdeeProductionMaterialListDO>()
                 .eq("tenant_id", tenantId).eq("source_bill_no", sourceBillNo));

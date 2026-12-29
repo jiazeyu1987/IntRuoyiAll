@@ -132,20 +132,13 @@
             :formatter="dateFormatter"
             :width="getColumnWidthString('createTime', 180)"
           />
-          <el-table-column label="操作" fixed="right" width="230" align="center">
+          <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
-              <el-button
-                link
-                type="primary"
-                @click="openForm('update', row.id)"
-                v-hasPermi="['erp:product:update']"
-              >
-                修改
-              </el-button>
               <DataSyncEditHistory resource="product" :record-id="row.id" />
               <DataSyncDelete
                 permission="erp:product:delete"
                 :label="`物料 ${row.barCode} ${row.name}`"
+                description="只在本系统删除，金蝶数据不变。后续同步会跳过这个物料编号。"
                 :remove="() => ProductApi.deleteProduct(row.id)"
                 @success="handleDeleted"
               />

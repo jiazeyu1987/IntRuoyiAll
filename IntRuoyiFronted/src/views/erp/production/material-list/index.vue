@@ -112,13 +112,12 @@
             :formatter="dateFormatter"
             :width="getColumnWidthString('lastSyncTime', 180)"
           />
-          <el-table-column label="操作" fixed="right" width="230" align="center">
+          <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
-              <el-button v-hasPermi="['erp:data-material:operate']" link type="primary" @click="editFormRef?.open(row.sourceBillNo)">修改</el-button>
               <DataSyncEditHistory resource="material" :record-id="row.sourceBillNo" />
               <DataSyncDelete permission="erp:data-material:operate"
                 :label="`生产用料清单 ${row.sourceBillNo}`"
-                description="将同时删除该单的全部明细。后续 ERP 同步会跳过本租户下的同号用料清单。"
+                description="只在本系统删除，金蝶数据不变。将同时删除该单的全部明细。后续同步会跳过同号用料清单。"
                 :remove="() => ErpProductionMaterialListApi.delete(row.sourceBillNo)" @success="handleDeleted" />
             </template>
           </el-table-column>
@@ -128,7 +127,6 @@
   </ContentWrap>
 
   <MaterialListCreateForm ref="createFormRef" @success="handleCreated" />
-  <MaterialListEditForm ref="editFormRef" @success="getList" />
 
   <el-dialog
     v-model="detailDialogVisible"
@@ -281,7 +279,6 @@
 </template>
 <script setup lang="ts">
 import MaterialListCreateForm from './MaterialListCreateForm.vue'
-import MaterialListEditForm from './MaterialListEditForm.vue'
 import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
 import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 import KingdeeValueLabel from '@/views/erp/components/KingdeeValueLabel.vue'
@@ -632,7 +629,6 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 ])
 
 const createFormRef = ref<InstanceType<typeof MaterialListCreateForm>>()
-const editFormRef = ref<InstanceType<typeof MaterialListEditForm>>()
 const handleDeleted = async () => {
   if (list.value.length === 1 && queryParams.pageNo > 1) queryParams.pageNo -= 1
   await getList()

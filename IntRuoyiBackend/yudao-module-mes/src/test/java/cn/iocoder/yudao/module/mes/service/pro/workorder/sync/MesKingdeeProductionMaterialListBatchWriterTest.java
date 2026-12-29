@@ -232,6 +232,17 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
     }
 
     @Test
+    void localBillConflictsEvenWhenTheIncomingLineUsesAnotherMaterial() {
+        writer.writePage(91L, List.of(row(1)));
+        jdbc.update("UPDATE mes_kingdee_production_material_list SET source_form_id='LOCAL_MANUAL' WHERE tenant_id=165");
+        var anotherLine = row(1);
+        anotherLine.setChildMaterialCode("OTHER");
+        assertThrows(IllegalArgumentException.class, () -> writer.writeRefreshPage(91L, List.of(anotherLine)));
+        assertEquals(1, materials.selectBillForEdit(165L, "B1", false).size());
+        TenantUtils.execute(166L, () -> assertTrue(materials.localSourceBills(List.of("B1")).isEmpty()));
+    }
+
+    @Test
     void refreshCountsDeletedBillsAsSkippedAndStillImportsOtherBills() {
         assertEquals(1, writer.writePage(91L, List.of(row(1))).getCreatedCount());
         assertEquals(1, materials.softDeleteBill(165L, "B1"));

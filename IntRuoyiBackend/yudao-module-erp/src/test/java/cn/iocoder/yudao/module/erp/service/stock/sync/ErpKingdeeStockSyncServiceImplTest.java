@@ -213,4 +213,29 @@ class ErpKingdeeStockSyncServiceImplTest {
         assertEquals(new BigDecimal("10"), row.getValue().getCount());
         verify(inventoryClient).fetchChangedInventorySnapshot(kingdeeProperties, start, end);
     }
+
+    @Test
+    void deletedWarehouseProductIsNotReinserted() {
+        when(inventoryClient.fetchInventoryRows(kingdeeProperties))
+                .thenReturn(List.of(buildInventoryRow("LOT1", BigDecimal.TEN)));
+        when(productMapper.selectListByBarCodes(any(Collection.class)))
+                .thenReturn(List.of(new ErpProductDO().setId(20L).setBarCode("MAT-001")));
+        when(warehouseSyncRecordMapper.selectBySourceKey("892", "CK001"))
+                .thenReturn(new ErpKingdeeWarehouseSyncRecordDO().setWarehouseId(30L));
+        when(stockMapper.hasDeletedStock(20L, 30L)).thenReturn(true);
+        assertEquals(1, syncService.syncStocks().getSkippedCount());
+        verify(stockMapper, never()).insertBatch(any(Collection.class));
+    }
+
+    @Test
+    void completeSnapshotNeverClearsManualOpeningStock() {
+        when(inventoryClient.fetchInventoryRows(kingdeeProperties)).thenReturn(List.of());
+        when(warehouseSyncRecordMapper.selectList()).thenReturn(List.of(new ErpKingdeeWarehouseSyncRecordDO()
+                .setWarehouseId(30L).setSourceStockOrgNumber("O").setSourceWarehouseNumber("W")));
+        when(stockMapper.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(new ErpStockDO().setId(99L).setProductId(20L).setWarehouseId(30L).setCount(BigDecimal.TEN)));
+        when(stockMapper.manualStockIds(null)).thenReturn(java.util.Set.of(99L));
+        assertEquals(0, syncService.syncStocks().getUpdatedCount());
+        verify(stockMapper, never()).updateById(any(ErpStockDO.class));
+    }
 }

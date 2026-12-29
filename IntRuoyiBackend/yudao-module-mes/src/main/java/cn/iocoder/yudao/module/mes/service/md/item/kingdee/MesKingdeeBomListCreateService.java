@@ -20,11 +20,16 @@ public class MesKingdeeBomListCreateService {
     /** 本地录入使用独立来源，既不生成 ERP 身份，也不替换同步数据。 */
     @Transactional(rollbackFor = Exception.class)
     public Long create(@Valid MesKingdeeBomListCreateReqVO request) {
+        String number = request.getBomNumber().trim();
+        if (bomListMapper.selectCount(MesKingdeeBomListDO::getBomNumber, number) > 0) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("该物料清单编号已存在");
+        }
         String sourceFid = "LOCAL:" + UUID.randomUUID();
         Long firstId = null;
         for (int index = 0; index < request.getDetails().size(); index++) {
             MesKingdeeBomListDO row = BeanUtils.toBean(request, MesKingdeeBomListDO.class);
             BeanUtils.copyProperties(request.getDetails().get(index), row);
+            row.setBomNumber(number);
             row.setSourceFormId("LOCAL_MANUAL");
             row.setSourceFid(sourceFid);
             row.setSourceLineKey(Integer.toString(index + 1));

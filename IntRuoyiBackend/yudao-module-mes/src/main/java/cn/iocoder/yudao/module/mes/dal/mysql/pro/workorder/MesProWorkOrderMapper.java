@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Param;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
@@ -24,6 +27,23 @@ import java.util.Map;
  */
 @Mapper
 public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
+
+    default boolean hasDeletedOrder(Long id, String code) {
+        return existsDeletedOrder(TenantContextHolder.getRequiredTenantId(), id, code);
+    }
+
+    // 有 ERP 关联时只认原工单 ID，避免同号的另一张工单影响判定。
+    @Select("""
+            <script>
+            SELECT EXISTS(SELECT 1 FROM mes_pro_work_order WHERE tenant_id = #{tenantId} AND deleted = 1
+                <choose>
+                    <when test="id != null">AND id = #{id}</when>
+                    <otherwise>AND code = #{code}</otherwise>
+                </choose>)
+            </script>
+            """)
+    boolean existsDeletedOrder(@Param("tenantId") Long tenantId, @Param("id") Long id, @Param("code") String code);
+
 
     java.util.Map<String, ListFilterQueryUtils.Field> LIST_FILTER_FIELDS = java.util.Map.ofEntries(
             java.util.Map.entry("id", ListFilterQueryUtils.number("id")),

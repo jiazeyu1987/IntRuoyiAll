@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
@@ -219,14 +220,25 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 continue;
             }
             MesKingdeeProductionOrderSyncRecordDO syncRecord = selectSyncRecord(productionOrder);
+            if (syncRecord != null && syncRecord.getWorkOrderId() != null
+                    && workOrderMapper.hasDeletedOrder(syncRecord.getWorkOrderId(), null)) {
+                result.addSkipped(sourceKey);
+                continue;
+            }
             MesProWorkOrderDO existingWorkOrder = resolveExistingWorkOrder(syncRecord, sourceKey, workOrderCode);
+            if (syncRecord == null && existingWorkOrder == null && workOrderMapper.hasDeletedOrder(null, workOrderCode)) {
+                result.addSkipped(sourceKey);
+                continue;
+            }
             if (syncRecord == null && existingWorkOrder != null) {
                 // ERP may correct a material on the same source document. Retain its one-to-one
                 // work-order link and rekey that record, rather than inserting a second link.
                 syncRecord = syncRecordMapper.selectByWorkOrderId(existingWorkOrder.getId());
-                if (syncRecord != null
-                        && (!Objects.equals(syncRecord.getSourceFid(), productionOrder.getFid())
-                        || !Objects.equals(syncRecord.getSourceBillNo(), productionOrder.getBillNo()))) {
+                if (syncRecord == null) {
+                    throw new ErpKingdeeSyncDataException("同号工单未关联 ERP，已保留本地工单：" + workOrderCode);
+                }
+                if (!Objects.equals(syncRecord.getSourceFid(), productionOrder.getFid())
+                        || !Objects.equals(syncRecord.getSourceBillNo(), productionOrder.getBillNo())) {
                     throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
                             "生产工单已绑定不同ERP来源，不能重新绑定: workOrderId=" + existingWorkOrder.getId()
                                     + ", existingSourceFid=" + syncRecord.getSourceFid()
@@ -805,6 +817,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         for (var record : candidates) {
             MesProWorkOrderDO order = orders.get(record.getWorkOrderId());
             if (order == null) {
+                if (workOrderMapper.hasDeletedOrder(record.getWorkOrderId(), null)) continue;
                 throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
                         "production order sync record points to missing work order: " + record.getId());
             }
@@ -821,6 +834,10 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                                        MesKingdeeProductionOrderSyncResult result) {
         MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(syncRecord.getWorkOrderId());
         if (workOrder == null) {
+            if (workOrderMapper.hasDeletedOrder(syncRecord.getWorkOrderId(), null)) {
+                result.addSkipped(syncRecord.getSourceFid() + ":" + syncRecord.getSourceMaterialNumber());
+                return;
+            }
             throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
                     "production order sync record points to missing work order: " + syncRecord.getId());
         }
@@ -937,7 +954,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         var result = sourceLock.withProductionWrite(() -> syncProductionOrders(properties, orders, false));
         if (result.getCreatedCount() + result.getUpdatedCount() == 0) {
             throw ServiceExceptionUtil.exception0(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID.getCode(),
-                    "ERP生产订单 " + code + " 不可同步，请检查订单是否已作废");
+                    "ERP生产订单 " + code + " 不可同步，请检查订单是否已作废或已在本地删除");
         }
         return ErpKingdeeSyncRunResult.success(null, result.getCreatedCount(), result.getUpdatedCount(),
                 result.getSkippedCount(), 0);

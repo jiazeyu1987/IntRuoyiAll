@@ -28,7 +28,7 @@ test('删除后保留筛选，末页最后一行退页，其余页码不变', as
   }
 })
 test('最右侧复用删除组件、既有权限和当前行编号，模板可编译', () => {
-  assert.match(page, /label="操作" fixed="right" width="230" align="center"/)
+  assert.match(page, /label="操作" fixed="right" width="170" align="center"/)
   assert.match(page, /import DataSyncDelete from '@\/views\/erp\/components\/DataSyncDelete.vue'/)
   assert.match(page, /permission="mes:pro-work-order:delete"/)
   assert.match(page, /:remove="\(\) => ProWorkOrderApi.deleteWorkOrder\(row.id\)"/)

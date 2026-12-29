@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.production.kingdee;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -252,6 +253,13 @@ public class ErpKingdeeProductionPickListServiceImpl
         ErpKingdeeProductionPickListDO existing =
                 productionPickListMapper.selectBySource(
                         ErpKingdeeProductionPickList.FORM_ID, pickList.getFid());
+        if (existing == null && productionPickListMapper.hasDeletedSource(ErpKingdeeProductionPickList.FORM_ID, pickList.getFid())) {
+            single.addSkipped(pickList.getFid());
+            return single;
+        }
+        if (productionPickListMapper.hasLocalBill(pickList.getBillNo())) {
+            throw new ErpKingdeeSyncDataException("与本地新建领料单单号重复，已保留本地单据：" + pickList.getBillNo());
+        }
         ErpKingdeeProductionPickListDO record = buildRecord(pickList, now);
         if (skipExisting && existing != null) {
             single.addSkipped(pickList.getFid());
@@ -278,8 +286,12 @@ public class ErpKingdeeProductionPickListServiceImpl
         // Use the completion transaction: subsequent source reads see our writes even at REPEATABLE READ.
         // Any import failure aborts completion, rather than skipping a failed bill.
         LocalDateTime now = LocalDateTime.now();
-        for (var bill : bills) savePickList(bill, now, false);
-        return bills.size();
+        int written = 0;
+        for (var bill : bills) {
+            var result = savePickList(bill, now, false);
+            written += result.getCreatedCount() + result.getUpdatedCount();
+        }
+        return written;
     }
 
     private ErpKingdeeProductionPickListDO buildRecord(

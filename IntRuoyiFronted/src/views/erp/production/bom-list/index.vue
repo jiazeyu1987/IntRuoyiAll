@@ -161,19 +161,13 @@
                     :formatter="dateFormatter"
                     :width="getColumnWidthString('lastSyncTime', 180)"
                   />
-                  <el-table-column label="操作" fixed="right" width="230" align="center">
+                  <el-table-column label="操作" fixed="right" width="170" align="center">
                     <template #default="{ row }">
-                      <el-button
-                        v-hasPermi="['erp:data-bom:operate']"
-                        type="primary"
-                        link
-                        @click="editFormRef?.open(row.id)"
-                        >修改</el-button
-                      >
                       <DataSyncEditHistory resource="bom" :record-id="row.historyKey" :label="row.bomNumber" />
                       <DataSyncDelete
                         permission="erp:data-bom:operate"
                         :label="`物料清单 ${row.bomNumber} 的子项 ${row.childMaterialCode}（行 ${row.lineNo}）`"
+                        description="只在本系统删除，金蝶数据不变。只删除这一行。后续同步会跳过这一行，其他行照常同步。"
                         :remove="() => ErpBomListApi.delete(row.id)"
                         @success="handleDeleted"
                       />
@@ -212,13 +206,11 @@
       </template>
     </UnifiedListTemplate>
     <BomListForm ref="formRef" @success="handleCreated" />
-    <BomListEditForm ref="editFormRef" @success="getList" />
   </ContentWrap>
 </template>
 <script setup lang="ts">
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import BomListForm from './BomListForm.vue'
-import BomListEditForm from './BomListEditForm.vue'
 import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
 import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 import '@/views/erp/components/viewport-list.css'
@@ -454,7 +446,6 @@ onMounted(() => {
 })
 
 const formRef = ref<InstanceType<typeof BomListForm>>()
-const editFormRef = ref<InstanceType<typeof BomListEditForm>>()
 const handleCreated = () => {
   queryParams.pageNo = 1
   getList()

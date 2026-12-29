@@ -54,6 +54,14 @@ class ErpProductMapperTest extends BaseDbUnitTest {
     }
 
     @Test
+    void erpSnapshotCannotOverwriteManualProduct() {
+        var local = buildProduct("本地物料", "LOCAL").setManualCreated(true);
+        productMapper.insert(local);
+        assertEquals(0, productMapper.updateErpMaterialSnapshot(buildProduct("ERP", "LOCAL").setId(local.getId())));
+        assertEquals("本地物料", productMapper.selectById(local.getId()).getName());
+    }
+
+    @Test
     void selectPage_filtersByBarCode() {
         productMapper.insert(buildProduct("PTCA球囊扩张导管A", "YXN.037.011.1004"));
         productMapper.insert(buildProduct("PTCA球囊扩张导管B", "YXN.037.011.1005"));

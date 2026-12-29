@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeSourceLock;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionMaterialList;
@@ -195,8 +196,10 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
     private MesKingdeeProductionMaterialListSyncResult syncRows(
             List<ErpKingdeeProductionMaterialList> rows, boolean skipExisting) {
         MesKingdeeProductionMaterialListSyncResult result = new MesKingdeeProductionMaterialListSyncResult();
-        var deletedBills = materialListMapper.deletedSourceBills(rows.stream()
-                .map(ErpKingdeeProductionMaterialList::getBillNo).collect(java.util.stream.Collectors.toSet()));
+        var billNos = rows.stream()
+                .map(ErpKingdeeProductionMaterialList::getBillNo).collect(java.util.stream.Collectors.toSet());
+        var deletedBills = materialListMapper.deletedSourceBills(billNos);
+        var localBills = materialListMapper.localSourceBills(billNos);
         java.util.Map<String, List<ErpKingdeeProductionMaterialList>> keys = new java.util.LinkedHashMap<>();
         for (ErpKingdeeProductionMaterialList row : rows) {
             String key = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
@@ -212,6 +215,9 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
             var saved = itemExecutor.execute(null, entry.getKey(), "生产用料清单写入", () -> {
                 MesKingdeeProductionMaterialListSyncResult local = new MesKingdeeProductionMaterialListSyncResult();
                 for (ErpKingdeeProductionMaterialList row : entry.getValue()) {
+                    if (localBills.contains(row.getBillNo())) {
+                        throw new ErpKingdeeSyncDataException("与本地新建用料清单单号重复，已保留本地清单：" + row.getBillNo());
+                    }
                     List<MesProWorkOrderDO> orders = workOrderMapper.selectListByCodes(
                             Collections.singleton(row.getProductionOrderNo()));
                     if (orders.isEmpty()) upsertRow(row, null, local, skipExisting);

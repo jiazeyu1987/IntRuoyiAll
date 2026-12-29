@@ -43,11 +43,27 @@ public interface MesKingdeeBomListMapper extends BaseMapperX<MesKingdeeBomListDO
                 .set(MesKingdeeBomListDO::getDenominator, request.getDenominator()));
     }
 
+    default java.util.Set<String> deletedLineKeys(String fid) {
+        return selectDeletedLineKeys(TenantContextHolder.getRequiredTenantId(), fid);
+    }
+
+    @Select("""
+            SELECT source_line_key FROM mes_kingdee_bom_list WHERE tenant_id = #{tenantId}
+              AND source_form_id = 'ENG_BOM' AND source_fid = #{fid} AND deleted = 1
+            """)
+    java.util.Set<String> selectDeletedLineKeys(@Param("tenantId") Long tenantId, @Param("fid") String fid);
+
+    default boolean hasLocalVersion(String number) {
+        return selectCount(new LambdaQueryWrapperX<MesKingdeeBomListDO>()
+                .eq(MesKingdeeBomListDO::getSourceFormId, "LOCAL_MANUAL")
+                .eq(MesKingdeeBomListDO::getBomNumber, number)) > 0;
+    }
+
     default Long countBySourceFid(String fid) {
         return selectCount(MesKingdeeBomListDO::getSourceFid, fid);
     }
 
-    @org.apache.ibatis.annotations.Delete("DELETE FROM mes_kingdee_bom_list WHERE source_fid = #{fid}")
+    @org.apache.ibatis.annotations.Delete("DELETE FROM mes_kingdee_bom_list WHERE source_fid = #{fid} AND deleted = 0 AND source_form_id = 'ENG_BOM'")
     int deleteBySourceFid(@org.apache.ibatis.annotations.Param("fid") String fid);
 
     static LambdaQueryWrapper<MesKingdeeBomListDO> filteredLines(MesKingdeeBomListPageReqVO reqVO) {

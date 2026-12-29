@@ -182,4 +182,16 @@ class ErpKingdeeProductionReplenishmentListServiceImplTest {
         return replenishmentList;
     }
 
+    @Test
+    void deletedDocumentIsSkippedWithoutRecreatingItsLines() {
+        var bill = buildReplenishmentList();
+        var start = LocalDateTime.of(2025, 8, 22, 0, 0);
+        var end = LocalDateTime.of(2026, 8, 22, 13, 0);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(properties);
+        when(productionReplenishmentListClient.fetchProductionReplenishmentLists(properties, start, end)).thenReturn(List.of(bill));
+        when(productionReplenishmentListMapper.hasDeletedSource(ErpKingdeeProductionReplenishmentList.FORM_ID, bill.getFid())).thenReturn(true);
+        assertEquals(1, service.syncAll(start, end).getSkippedCount());
+        verify(productionReplenishmentListMapper, org.mockito.Mockito.never()).insert(any(ErpKingdeeProductionReplenishmentListDO.class));
+        org.mockito.Mockito.verifyNoInteractions(productionReplenishmentListItemMapper);
+    }
 }

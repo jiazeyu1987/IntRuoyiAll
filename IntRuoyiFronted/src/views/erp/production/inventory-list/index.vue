@@ -127,14 +127,13 @@
             :formatter="dateFormatter"
             :width="getColumnWidthString('lastSyncTime', 180)"
           />
-          <el-table-column label="操作" fixed="right" width="230" align="center">
+          <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
-              <el-button v-hasPermi="['erp:data-inventory:operate']" type="primary" link @click="formRef?.open(row.id)">修改</el-button>
               <DataSyncEditHistory resource="inventory" :record-id="row.id" />
               <DataSyncDelete
                 permission="erp:data-inventory:operate"
                 :label="`即时库存 ${row.materialNumber}（仓库 ${row.warehouseNumber}，批号 ${row.lotNumber}，编号 ${row.id}）`"
-                description="仅删除选中库存，保留修改记录。ERP同步来源的库存可能在后续同步时重新出现。"
+                description="只在本系统删除，金蝶数据不变。只删除选中的库存明细，保留修改记录。后续同步会跳过这条明细。"
                 :remove="() => ErpInventoryListApi.delete(row.id)"
                 @success="handleDeleted"
               />

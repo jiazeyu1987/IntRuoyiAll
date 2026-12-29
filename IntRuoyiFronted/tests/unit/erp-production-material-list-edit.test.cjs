@@ -96,10 +96,10 @@ test('读取失败关闭弹窗、清除旧明细且不允许保存', async () =>
   await page.submit()
   assert.deepEqual(page.writes, [])
 })
-test('列表最右列包含修改和留痕入口，修改后保持页码和筛选', () => {
+test('用料清单隐藏修改入口，保留整单修改记录', () => {
   const pageSource = fs.readFileSync(path.resolve(__dirname, '../../src/views/erp/production/material-list/index.vue'), 'utf8')
-  assert.match(pageSource, /<el-table-column label="操作" fixed="right" width="230" align="center">/)
-  assert.match(pageSource, /v-hasPermi="\['erp:data-material:operate'\]" link type="primary" @click="editFormRef\?\.open\(row.sourceBillNo\)"/)
+  assert.match(pageSource, /<el-table-column label="操作" fixed="right" width="170" align="center">/)
+  assert.doesNotMatch(pageSource, /v-hasPermi="\['erp:data-material:operate'\]" link type="primary" @click="editFormRef\?\.open\(row.sourceBillNo\)"/)
   assert.match(pageSource, /<DataSyncEditHistory resource="material" :record-id="row.sourceBillNo" \/>/)
-  assert.match(pageSource, /<MaterialListEditForm ref="editFormRef" @success="getList" \/>/)
+  assert.doesNotMatch(pageSource, /<MaterialListEditForm ref="editFormRef" @success="getList" \/>/)
 })

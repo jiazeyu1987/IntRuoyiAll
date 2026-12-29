@@ -100,14 +100,13 @@
             prop="warehouseName"
             :min-width="getColumnWidthString('warehouseName', 140)"
           />
-          <el-table-column label="操作" fixed="right" width="230" align="center">
+          <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
-              <el-button type="primary" link v-hasPermi="['erp:data-stock:operate']" @click="openEditForm(row)">修改</el-button>
               <DataSyncEditHistory resource="stock" :record-id="row.id" />
               <DataSyncDelete
                 permission="erp:data-stock:operate"
                 :label="`库存 ${row.productBarCode} / ${row.warehouseName}（${row.id}）`"
-                description="仅可删除数量为零的库存。调整流水和修改记录会保留。后续 ERP 同步可能重新生成该库存。"
+                description="只在本系统删除，金蝶数据不变。只能删除数量为零的库存。调整流水和修改记录会保留。后续同步会跳过该物料在此仓库的库存。"
                 :remove="() => StockApi.deleteStock(row.id)"
                 @success="handleDeleted"
               />
@@ -118,12 +117,10 @@
     </UnifiedListTemplate>
   </ContentWrap>
   <StockCreateForm ref="formRef" @success="handleCreated" />
-  <StockEditForm ref="editFormRef" @success="getList" />
 </template>
 <script setup lang="ts">
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import StockCreateForm from './StockCreateForm.vue'
-import StockEditForm from './StockEditForm.vue'
 import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
 import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
@@ -187,12 +184,8 @@ const handleDeleted = async () => {
 
 /** 重置按钮操作 */
 
-/** 添加/修改操作 */
+/** 新建库存 */
 const formRef = ref<InstanceType<typeof StockCreateForm>>()
-const editFormRef = ref<InstanceType<typeof StockEditForm>>()
-const openEditForm = (row: StockVO) => {
-  editFormRef.value!.open(row)
-}
 const openForm = () => {
   formRef.value!.open()
 }

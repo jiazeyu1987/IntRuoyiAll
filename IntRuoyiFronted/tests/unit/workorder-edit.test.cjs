@@ -109,9 +109,9 @@ test('修改 API 保留显式清空并排除保护字段', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(requests[0].data)), { id: '9007199254740993', remark: null })
 })
 
-test('列表最右侧提供修改和历史入口，更新界面不挂载BOM编辑', () => {
-  assert.match(page, /<el-table-column label="操作" fixed="right" width="230" align="center">/)
-  assert.match(page, /v-hasPermi="\['mes:pro-work-order:update'\]" @click="openForm\('update', row.id\)"/)
+test('工单隐藏修改入口并保留历史，更新界面不挂载BOM编辑', () => {
+  assert.match(page, /<el-table-column label="操作" fixed="right" width="170" align="center">/)
+  assert.doesNotMatch(page, /v-hasPermi="\['mes:pro-work-order:update'\]" @click="openForm\('update', row.id\)"/)
   assert.match(page, /<DataSyncEditHistory resource="workorder" :record-id="row.id" \/>/)
   assert.match(form, /v-if="formData.id && formType !== 'update'"/)
   for (const source of [form, page]) {

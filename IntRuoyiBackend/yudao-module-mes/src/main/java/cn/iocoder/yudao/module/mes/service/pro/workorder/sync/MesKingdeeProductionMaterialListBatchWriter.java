@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionMaterialList;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
@@ -57,8 +58,10 @@ public class MesKingdeeProductionMaterialListBatchWriter {
             throw new IllegalArgumentException("生产用料清单批次不能为空");
         }
         Long requestingTenant = TenantContextHolder.getRequiredTenantId();
-        Set<String> deletedBills = materialListMapper.deletedSourceBills(rows.stream()
-                .map(ErpKingdeeProductionMaterialList::getBillNo).collect(Collectors.toSet()));
+        var billNos = rows.stream()
+                .map(ErpKingdeeProductionMaterialList::getBillNo).collect(Collectors.toSet());
+        var deletedBills = materialListMapper.deletedSourceBills(billNos);
+        var localBills = materialListMapper.localSourceBills(billNos);
         Set<String> orderNos = rows.stream().map(ErpKingdeeProductionMaterialList::getProductionOrderNo)
                 .collect(Collectors.toSet());
         // Explicit tenant refresh must never fan out into other tenants' work orders.
@@ -74,6 +77,9 @@ public class MesKingdeeProductionMaterialListBatchWriter {
             if (deletedBills.contains(row.getBillNo())) {
                 deletedRows++;
                 continue;
+            }
+            if (localBills.contains(row.getBillNo())) {
+                throw new ErpKingdeeSyncDataException("与本地新建用料清单单号重复，已保留本地清单：" + row.getBillNo());
             }
             List<MesProWorkOrderDO> matches = orders.get(row.getProductionOrderNo());
             if (matches == null) {

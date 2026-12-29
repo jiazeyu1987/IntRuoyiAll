@@ -130,6 +130,22 @@ class ErpProductEditHistoryServiceTest {
         when(productUnitService.getProductUnit(3L)).thenReturn(new ErpProductUnitDO());
     }
 
+    @Test
+    void localCreateMarksSourceAndRejectsDuplicateCodeBeforeInsert() {
+        var request = request();
+        request.setId(null);
+        request.setBarCode(" LOCAL-001 ");
+        service.createProduct(request);
+        var saved = ArgumentCaptor.forClass(ErpProductDO.class);
+        verify(productMapper).insert(saved.capture());
+        assertEquals("LOCAL-001", saved.getValue().getBarCode());
+        assertEquals(Boolean.TRUE, saved.getValue().getManualCreated());
+        when(productMapper.selectByBarCode("LOCAL-001")).thenReturn(saved.getValue());
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.createProduct(request));
+        verify(productMapper, times(1)).insert(any(ErpProductDO.class));
+    }
+
     private ProductSaveReqVO request() {
         ProductSaveReqVO request = new ProductSaveReqVO();
         request.setId(7L);

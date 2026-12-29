@@ -1370,7 +1370,8 @@
     "20261228_dcc_registration_correction_optional_project.sql",
     "20261228_system_registration_approval_types.sql",
     "20261229_erp_data_manual_create.sql",
-    "20261229_erp_data_manual_edit_history.sql"
+    "20261229_erp_data_manual_edit_history.sql",
+    "20261229_erp_product_manual_created.sql"
   ],
   "migrationScopes": [
     {
