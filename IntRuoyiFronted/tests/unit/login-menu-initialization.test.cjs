@@ -68,6 +68,11 @@ function setup() {
   const relogin = { show: false }
   loadSource('src/permission.ts', {
     './router': { default: router },
+    '@/utils/sessionExit': loadSource('src/utils/sessionExit.ts', { vue: require('vue') }),
+    '@/store/modules/tagsView': { useTagsViewStore: () => ({ delAllViews() {} }) },
+    '@/store/modules/lock': { useLockStore: () => ({ resetLockInfo() {} }) },
+    'element-plus': { ElMessage: { error: message => notices.push(message) } },
+    '@/hooks/web/useOperationPreferences': { async loadOperationPreferences() {} },
     '@/utils/serviceAvailability': availability,
     '@/utils/operationLogNavigation': loadSource('src/utils/operationLogNavigation.ts', {}),
     '@/config/axios/service': { isRelogin: relogin },

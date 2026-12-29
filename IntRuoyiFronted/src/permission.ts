@@ -95,10 +95,8 @@ router.beforeEach(async (to, from, next) => {
             next(false)
             return
           }
-          ElMessage.error(permissionStore.initializationError)
-          done()
-          loadDone()
-          next(false)
+          userStore.clearSession()
+          next({ path: '/login', query: { redirect: safeReturnPath(to.fullPath) }, replace: true })
           return
         } finally {
           isRelogin.show = false

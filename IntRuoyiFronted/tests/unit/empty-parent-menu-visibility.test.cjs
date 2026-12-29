@@ -21,7 +21,7 @@ function loadSource(file, imports = {}) {
   return exports
 }
 
-function setup(routers, enabled = true, roles = [], permissions = new Set()) {
+function setup(routers, enabled = true, roles = [], permissions = new Set(), currentTenantName = '') {
   const pinia = { defineStore: (_id, options) => options }
   const testMode = loadSource('src/store/modules/testMode.ts', {
     vue: require('vue'), pinia, '@/api/infra/config': {}
@@ -39,11 +39,24 @@ function setup(routers, enabled = true, roles = [], permissions = new Set()) {
     '@/utils/operationLogAccess': loadSource('src/utils/operationLogAccess.ts'),
     './user': { useUserStore: () => ({ getRoles: roles, getPermissions: permissions }) }
   }).usePermissionStore
-  const state = { routers, menuTabRouters: routers }
+  const state = { routers, menuTabRouters: routers, currentTenantName }
   return getter => store.getters[getter].call(state)
 }
 
 for (const getter of ['getRouters', 'getMenuTabRouters']) {
+  test(`${getter}: only 12月测试 shows authorized report entries`, () => {
+    const report = { path: '/report', children: [{ path: 'jimu-bi' }] }
+    const routes = [report, { path: '/infra' }]
+    const menu = (name, authorized) => setup(authorized, false, ['tenant_admin'], new Set(), name)(getter)
+    const result = menu('12月测试', routes)
+    assert.equal(result.map(r => r.path).join(), '/report')
+    assert.equal(result[0].children.map(r => r.path).join(), 'jimu-bi')
+    assert.equal(menu('12月测试', []).length, 0)
+    for (const name of ['', '12月测试副本', '其他租户']) {
+      assert.equal(menu(name, routes).length, 0)
+    }
+  })
+
   test(`${getter}: role menus remain additive for PQC, production and administrators`, () => {
     const routes = [{ path: '/mes/edhr-batch-processing', children: [
       { path: '/mes/edhr-production-execution', children: [
