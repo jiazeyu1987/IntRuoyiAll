@@ -27,7 +27,6 @@ function mount(api = {}) {
   const exports = {}, calls = [], navigation = []
   let uuid = 0
   new Function('exports', 'require', ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(exports, id => {
-    if (id === './qms-folder-options') return folderOptions
     if (id === 'vue') return vue
     if (id === './qms-folder-options') return qmsFolderOptions
     if (id === 'vue-router') return { useRouter: () => ({ push: value => navigation.push(value) }) }

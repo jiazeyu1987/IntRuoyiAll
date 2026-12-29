@@ -87,7 +87,6 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
   const notice = message => prompts.push({ message })
   const modules = new Map()
   const sourceFiles = {
-    '@/utils/sessionExit': 'src/utils/sessionExit.ts',
     '@/utils/errorMessage': 'src/utils/errorMessage.ts',
     '../config/axios/errorCode': 'src/config/axios/errorCode.ts',
     '@/utils/serviceAvailability': 'src/utils/serviceAvailability.ts',
@@ -173,12 +172,6 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
   mutations.length = 0
   const api = load('src/config/axios/service.ts')
 
-  const { sessionExit } = load('src/utils/sessionExit.ts')
-  sessionExit.finish = async (reason) => {
-    assert.equal(reason, 'expired')
-    auth.removeToken()
-    location.href = '/login?redirect=' + encodeURIComponent(location.pathname + location.search)
-  }
   return {
     ...api, sessionExit: load('src/utils/sessionExit.ts').sessionExit, auth, cache, keys, protectedKeys, before, mutations, businessCalls, refreshCalls,
     prompts, location, refreshStarted, refreshGate,
@@ -328,7 +321,6 @@ test('late 401 after logout on the login page neither opens a modal nor redirect
   assert.equal(h.prompts.length, 0)
   assert.equal(h.location.href, loginUrl)
   assert.equal(h.auth.getAccessToken(), undefined)
-  assert.equal(h.location.href, '/login?redirect=' + encodeURIComponent(h.location.pathname + h.location.search))
 })
 
 test('a write that needs renewal is not automatically repeated', async () => {
