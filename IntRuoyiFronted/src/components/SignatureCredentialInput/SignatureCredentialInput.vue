@@ -3,12 +3,22 @@
     <span v-if="error" role="alert" class="signature-credential-error">{{ error }}</span>
     <template v-else-if="resolvedType">
       <div v-if="!credentialOnly" class="signature-business-time">
-        <div class="signature-time-control">
+        <button
+          v-if="defaultCompletionTimeNow"
+          type="button"
+          class="signature-time-toggle"
+          :aria-expanded="timeExpanded"
+          :disabled="disabled"
+          @click="timeExpanded = !timeExpanded"
+        >
+          <span aria-hidden="true">{{ timeExpanded ? '▾' : '▸' }}</span>
+          修改签名时间{{ selected.signatureBusinessOccurredAt ? '（已修改）' : '' }}
+        </button>
+        <div v-show="!defaultCompletionTimeNow || timeExpanded" class="signature-time-control">
           <span>{{ timeLabel }}</span>
           <input
             :key="generation"
             :aria-label="timeLabel"
-            :required="requireCompletionTime"
             type="datetime-local"
             min="1000-01-01T00:00"
             step="1"
@@ -21,6 +31,7 @@
           />
         </div>
         <span v-if="timeError" class="signature-credential-error" role="alert">{{ timeError }}</span>
+        <span v-else-if="defaultCompletionTimeNow" v-show="timeExpanded">留空时使用提交时的北京时间。系统会另行记录实际签署时间。</span>
         <span v-else>补签时请先选完成时间，再输入 PIN 码或密码。系统会另行记录签署时间。</span>
       </div>
       <div class="signature-credential-method" :data-signature-method="resolvedType">{{ resolvedType === 'PIN' ? '签名PIN码（6位）' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
@@ -50,34 +61,37 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch, watchPostEffect, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, watchPostEffect, onMounted, onBeforeUnmount } from 'vue'
 import { beijingNow, signatureTimeFields, type SignatureFields, type SignatureSession } from './signatureTime'
 import PinCodeInput from './PinCodeInput.vue'
 import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getEmployeeSignatureQualification, getFrontlineSignatureSettings, type EmployeeSignatureScope, type FrontlineSignatureScope } from '@/api/mes/pro/employeeSignatureCredential'
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean; autofocus?: boolean; credentialOnly?: boolean; requireCompletionTime?: boolean; signature?: SignatureSession }>()
+const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean; autofocus?: boolean; credentialOnly?: boolean; defaultCompletionTimeNow?: boolean; signature?: SignatureSession }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; 'pin-complete': [] }>()
-const timeLabel = computed(() => props.requireCompletionTime ? '实际完成时间（北京时间，必填）' : '实际完成时间（北京时间，选填）')
+const timeLabel = '实际完成时间（北京时间，选填）'
+const timeExpanded = ref(false)
 const latest = ref(beijingNow())
 const timeError = ref('')
-let selected: SignatureFields = {}
+const selected = ref<SignatureFields>({})
 if (!props.credentialOnly && !props.signature) throw new Error('签名输入框未绑定本次电子签名')
 const unbind = props.signature?.bind(() => {
   if (error.value || !resolvedType.value) throw new Error(error.value || '签名方式尚未就绪')
   if (timeError.value) throw new Error(timeError.value)
-  if (props.requireCompletionTime && !selected.signatureBusinessOccurredAt) throw new Error('请选择实际生产完成时间')
-  return selected
+  if (props.defaultCompletionTimeNow && !selected.value.signatureBusinessOccurredAt) {
+    return { signatureBusinessOccurredAt: beijingNow() }
+  }
+  return selected.value
 })
 const selectTime = (event: Event) => {
   const input = event.target as HTMLInputElement
   input.max = latest.value = beijingNow()
   timeError.value = ''
   try {
-    selected = signatureTimeFields(input, latest.value)
+    selected.value = signatureTimeFields(input, latest.value)
   } catch (error) {
     timeError.value = error instanceof Error ? error.message : String(error)
-    selected = {}
+    selected.value = {}
     emit('update:modelValue', '')
     return
   }
@@ -103,7 +117,6 @@ const update = (value: string) => {
 const validate = () => {
   if (error.value || !resolvedType.value) throw new Error(error.value || '签名方式尚未就绪')
   if (timeError.value) throw new Error(timeError.value)
-  if (props.requireCompletionTime && !selected.signatureBusinessOccurredAt) throw new Error('请选择实际生产完成时间')
   if (resolvedType.value === 'PIN' && !/^[0-9]{6}$/.test(props.modelValue)) {
     throw new Error('请输入完整的六位数字 PIN 码')
   }
@@ -113,7 +126,8 @@ defineExpose({ validate })
 const load = async () => {
   const current = ++generation
   timeError.value = ''
-  selected = {}
+  timeExpanded.value = false
+  selected.value = {}
   resolvedType.value = undefined; error.value = ''; pinVisible.value = false; passwordVisible.value = false; update('')
   try {
     const type = props.credentialType || (props.frontlineScope
@@ -134,6 +148,7 @@ onBeforeUnmount(() => { unbind?.(); generation++; window.removeEventListener('si
 </script>
 <style scoped>
 .signature-business-time { display: grid; gap: 4px; margin-bottom: 12px; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.5; text-align: left; }
+.signature-time-toggle { justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--el-color-primary); font: inherit; cursor: pointer; }
 .signature-time-control { display: grid; gap: 5px; min-width: 0; color: var(--el-text-color-regular); }
 .signature-business-time input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 5px 10px; border: 1px solid var(--el-border-color); border-radius: 4px; background: var(--el-fill-color-blank); color: var(--el-text-color-primary); font-size: 15px; }
 .signature-business-time input:focus { outline: 1px solid var(--el-color-primary); }

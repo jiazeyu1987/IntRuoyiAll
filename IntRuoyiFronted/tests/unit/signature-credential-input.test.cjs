@@ -201,6 +201,24 @@ for (const credentialType of ['PIN', 'PASSWORD']) test(credentialType + ' 签名
   reopened.close()
 })
 
+test('生产报工留空时取提交时的北京时间，手选时间优先，非法时间不能提交', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-01-01T15:59:00Z'))
+  const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
+    { modelValue: '', credentialType: 'PIN', defaultCompletionTimeNow: true }, modules())
+  t.after(() => h.close())
+  await settle()
+  Date.now.mock.mockImplementation(() => Date.parse('2026-01-01T16:01:02Z'))
+  const capture = () => h.props.signature.capture().signatureBusinessOccurredAt
+  const select = value => h.state.selectTime({ target: { value, validity: { valid: true } } })
+  assert.equal(capture(), '2026-01-02T00:01:02')
+  select('2026-01-01T23:30')
+  assert.equal(capture(), '2026-01-01T23:30:00')
+  select('2026-01-02T00:02')
+  assert.throws(capture, /不能晚于当前北京时间/)
+  select('')
+  assert.equal(capture(), '2026-01-02T00:01:02')
+})
+
 test('未来或不完整时间阻止 PIN 自动提交，清空后正常签名', async () => {
   const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
     { modelValue: '', credentialType: 'PIN' }, modules())
