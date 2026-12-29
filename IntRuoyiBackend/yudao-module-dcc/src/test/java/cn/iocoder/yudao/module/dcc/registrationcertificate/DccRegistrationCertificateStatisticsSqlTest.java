@@ -112,6 +112,35 @@ public class DccRegistrationCertificateStatisticsSqlTest {
         assertEquals(4,statistics().get("ceTotal").total());
     }
 
+    @Test void ceCountsDistinctProductTradeNameAndCertificateNumbers() throws Exception {
+        String[][] rows = {
+            {"Guidewire", "璞慧", "CE-001", "CE-002"},
+            {" guidewire ", " 璞慧 ", "CE-002", "ce-001"},
+            {"Guidewire", "璞慧", "CE-003", "CE-002"},
+            {"Guidewire", "其他", "CE-001", "CE-002"},
+            {"Catheter", "璞慧", "CE-001", "CE-002"},
+            {"Guidewire", "", "CE-001"},
+            {"Guidewire", null, "CE-001"}
+        };
+        for (int i = 0; i < rows.length; i++) {
+            certificate(i+1,11,"","ACTIVE","CURRENT","2030-01-01");
+            String[] row = rows[i];
+            Map<String,Object> facts = new HashMap<>();
+            facts.put("certificateType", "CE");
+            facts.put("classification", "Class III");
+            facts.put("productNameEn", row[0]);
+            if (row[1] != null) facts.put("tradeName", row[1]);
+            facts.put("ceCertificates", Arrays.stream(row, 2, row.length)
+                    .map(no -> Map.of("certificateNo", no)).toList());
+            if (i == 0) facts.put("certificateStatus", "REVOKED");
+            db.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
+                    JsonUtils.toJsonString(facts), i+1);
+        }
+        var result = statistics();
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(5,0,5), result.get("ceThird"));
+        assertEquals(result.get("ceThird"), result.get("ceTotal"));
+    }
+
     @Test void currentSnapshotProductsAndKNumbersUseIndependentDistinctKeys() throws Exception {
         String[] facts = {
             "\"certificateType\":\"CE\",\"productNameEn\":\"Device A\",\"classification\":\"IIa\",\"catalogDetailIds\":[1,\"2\",4,5],\"certificateStatus\":\"REVOKED\"",
