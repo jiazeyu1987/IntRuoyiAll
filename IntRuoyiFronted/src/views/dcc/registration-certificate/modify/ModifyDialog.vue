@@ -79,7 +79,7 @@
         <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '备案凭证信息' : certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2></div></div>
         <CreationFactsFields v-model="factsChanges" section="certificate" approved modifying :locked-fields="lockedFields" />
         <p v-if="certificateType === 'DOMESTIC' && !filing && versionType" class="mt-10px text-gray-600">
-          {{ versionType === 'RENEWAL_CERTIFICATE' ? '延续证有效期至按原证到期日加五个自然年计算。' : '首次获批的有效期至按获批日期加五个自然年减一天计算。' }}
+          {{ versionType === 'RENEWAL_CERTIFICATE' ? '延续证有效期至按原证到期日加五个自然年计算。' : '首次注册的有效期至按生效日期加五个自然年减一天计算。' }}
         </p>
         <div v-if="certificateType === 'CE' && beforeFacts.effectiveDate" class="field-wrap mt-12px">
           <label for="modify-ce-effective">生效日期（原记录）</label>
@@ -149,7 +149,7 @@
 </template>
 <script setup lang="ts">
 import { trackDraft, type DraftState } from '../shared/draftState'
-import { firstApprovalExpiry } from '../shared/validityDates'
+import { initialExpiryFromEffectiveDate } from '../shared/validityDates'
 import { computed, ref, watch } from 'vue'
 import request from '@/config/axios'
 import { getApprovedMaterials } from '../shared/approvedMaterials'
@@ -172,6 +172,7 @@ import {
 import {
   type CertificateFacts,
   emptyFacts,
+  isDomesticRegistration,
   isFiling,
   createCeClassificationSwitch,
   validateCeFields,
@@ -222,12 +223,20 @@ watch(() => [factsChanges.value, factsChanges.value.classification] as const, ([
   if (draft !== previous) switchCeCategory = createCeClassificationSwitch()
   else if (draft.certificateType === 'CE') switchCeCategory(draft as CertificateFacts, category)
 })
-watch(() => [factsChanges.value, factsChanges.value.approvalDate] as const, ([draft, approval], [previous]) => {
-  if (draft !== previous || loading.value || !approval) return
-  if (draft.certificateType === 'CE') draft.effectiveDate = approval
-  if (draft.certificateType === 'DOMESTIC' && !isFiling(draft) && props.versionType === 'INITIAL_CERTIFICATE')
-    draft.expiryDate = firstApprovalExpiry(approval)
-})
+const sourceVersionType = ref<typeof props.versionType>()
+const versionType = computed(() => props.versionType ?? sourceVersionType.value)
+function syncInitialExpiry(draft: CertificateFacts) {
+  if (!isDomesticRegistration(beforeFacts.value) || versionType.value !== 'INITIAL_CERTIFICATE') return
+  draft.expiryDate = draft.effectiveDate === beforeFacts.value.effectiveDate
+    ? beforeFacts.value.expiryDate
+    : draft.effectiveDate ? initialExpiryFromEffectiveDate(draft.effectiveDate) : undefined
+}
+watch(() => [factsChanges.value, factsChanges.value.approvalDate, factsChanges.value.effectiveDate] as const,
+  ([draft, approval, effective], [previous, oldApproval, oldEffective]) => {
+    if (draft !== previous || loading.value) return
+    if (draft.certificateType === 'CE' && approval && approval !== oldApproval) draft.effectiveDate = approval
+    if (effective !== oldEffective) syncInitialExpiry(draft)
+  })
 const snapshotChanges = ref<Record<string, any>>({})
 const snapshotFieldOptions = [
   { key: 'productName', label: '产品中文名称' },
@@ -482,8 +491,16 @@ watch(
         approvedFiles.value = files
       }
       if (run !== generation) return
+      sourceVersionType.value = undefined
+      if (source && !props.versionType && isDomesticRegistration(facts)) {
+        const archive = await getRegistrationArchive(id, current.versionId)
+        if (run !== generation) return
+        sourceVersionType.value = archive.version.versionType
+      }
       const savedChanges = frozen?.input?.factsChanges ?? {}
       factsChanges.value = JSON.parse(JSON.stringify({ ...facts, ...savedChanges }))
+      if ('effectiveDate' in savedChanges || 'expiryDate' in savedChanges)
+        syncInitialExpiry(factsChanges.value)
       if (certificateType.value === 'CE') {
         factsChanges.value.ceCertificates ??= []
         factsChanges.value.modelSpecifications ??= []

@@ -82,14 +82,19 @@ public class DccRegistrationCertificateFacts {
         return facts;
     }
 
+    public static LocalDate initialExpiry(LocalDate effectiveDate) {
+        if (effectiveDate == null) throw invalidParamException("请填写生效日期");
+        return effectiveDate.plusYears(5).minusDays(1);
+    }
+
     public void validateCreation() {
         if (domesticChangeIds != null) throw invalidParamException("新建时不得指定历史变更批件关联");
         if (fdaFileReferences != null) throw invalidParamException("新建时不得指定历史FDA材料引用");
         if (certificateStatus != null && Set.of("VALID", "EXPIRED").contains(certificateStatus))
             throw invalidParamException("有效期状态由系统自动判断，请勿手动选择");
-        if ("DOMESTIC".equals(certificateType) && !isFiling()) {
+        if (DccRegistrationCertificateClassification.isDomesticRegistration(certificateType, classification)) {
             if (approvalDate == null) throw invalidParamException("国内首次获批日期必填");
-            expiryDate = approvalDate.plusYears(5).minusDays(1);
+            expiryDate = initialExpiry(effectiveDate);
         }
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");
             if ("CE".equals(certificateType) && modelSpecifications != null)

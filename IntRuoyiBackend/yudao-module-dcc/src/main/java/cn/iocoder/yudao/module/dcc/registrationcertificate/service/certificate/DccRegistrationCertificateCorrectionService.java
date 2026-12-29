@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.*;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.*;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateEntrustedEnterprise;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.association.DccRegistrationCertificateProjectCodeFileAssociationService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateAttributeService.Input;
@@ -254,7 +255,12 @@ public class DccRegistrationCertificateCorrectionService {
                 throw invalidParamException("请填写本次获批日期，不能晚于当前日期");
             LocalDate expiry;
             if ("INITIAL_CERTIFICATE".equals(version.getVersionType())) {
-                expiry = proposed.getApprovalDate().plusYears(5).minusDays(1);
+                if (!DccRegistrationCertificateClassification.isDomesticRegistration(current.getCertificateType(), current.getClassification())
+                        || Objects.equals(current.getEffectiveDate(), proposed.getEffectiveDate())) {
+                    fields.remove("expiryDate");
+                    return attributes.normalizeFactsChanges(current, fields, true);
+                }
+                expiry = DccRegistrationCertificateFacts.initialExpiry(proposed.getEffectiveDate());
             } else {
                 var base = version.getBaseSnapshotId() == null ? null : snapshots.selectById(version.getBaseSnapshotId());
                 if (base == null || !Objects.equals(base.getTenantId(), version.getTenantId()))

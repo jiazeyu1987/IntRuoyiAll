@@ -240,10 +240,12 @@ public class DccRegistrationCertificateCommandTransactionService {
         DccRegistrationCertificateDraftState state = draftRepository.load(
                 metadata.tenantId(), certificateId, expectedRowVersion, expectedSnapshotRevision, context);
         DccRegistrationCertificateDraftData stored = storedDraft(state);
-        DccRegistrationCertificateResolvedDraft resolved = prerequisiteValidator.validate(
-                metadata.tenantId(), validationActorId, stored);
+        boolean approvedUpload = "FORMALIZE_APPROVED_UPLOAD".equals(metadata.commandKind());
+        DccRegistrationCertificateResolvedDraft resolved = approvedUpload
+                ? prerequisiteValidator.validateSubmittedUpload(metadata.tenantId(), validationActorId, stored)
+                : prerequisiteValidator.validate(metadata.tenantId(), validationActorId, stored);
         var products = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(stored.factsJson()).getProjectProducts();
-        if ("FORMALIZE_APPROVED_UPLOAD".equals(metadata.commandKind()) && (products == null || products.isEmpty())) {
+        if (approvedUpload && (products == null || products.isEmpty())) {
             // 新建申请没有选品，不能把之前预留的关系转成正式绑定。
             productBindings.releasePending(metadata.tenantId(), certificateId);
         } else {

@@ -17,6 +17,8 @@ function mount(path,props,api={},permissions=[],roles=[]){
  const exports={},messages=[]
  new Function('exports','require','useMessage','document',transpile(script.content))(exports,id=>{
   if(id==='vue')return vue
+  if(id==='@/utils/businessTime')return loadTs('src/utils/businessTime.ts')
+  if (id === '../shared/interruptedSubmission') return require('./registration-form-session.cjs')
   if(id==='element-plus')return {ElDialog:{}}
   if(id==='@/config/axios')return {default:{post:api.directSave}}
   if(id==='@/store/modules/user')return {useUserStore:()=>({getRoles:roles})}
@@ -57,11 +59,11 @@ const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
 
 
 const dates=loadTs('src/views/dcc/registration-certificate/shared/validityDates.ts')
-test('自然年首批及延续日期精确计算',()=>{assert.equal(dates.firstApprovalExpiry('2026-05-08'),'2031-05-07');assert.equal(dates.addNaturalYears('2026-12-28',5),'2031-12-28');assert.equal(dates.addNaturalYears('2024-02-29',5),'2029-02-28')})
-const fixture=async(roles)=>{
+test('自然年首批及延续日期精确计算',()=>{assert.equal(dates.initialExpiryFromEffectiveDate('2026-06-19'),'2031-06-18');assert.equal(dates.initialExpiryFromEffectiveDate('2024-02-29'),'2029-02-27');assert.equal(dates.addNaturalYears('2026-12-28',5),'2031-12-28');assert.equal(dates.addNaturalYears('2024-02-29',5),'2029-02-28')})
+const fixture=async(roles,versionType)=>{
  const calls=[]
  const api={getRegistrationCertificateDetail:async()=>({certificateId:100,versionId:200,snapshotId:50,rowVersion:3,snapshotRevision:2,versionNo:2,status:'PENDING_EFFECTIVE',ownerCompanyId:10,ownProduct:false,projectCodeId:11,projectCode:'P11',productName:'原产品',entrustedProduction:false,selfProduction:true,factsJson:JSON.stringify({...domestic(),approvalDate:'2024-01-01',projectCodeIds:[11]})}),getApprovedMaterials:async()=>({files:[]}),getAttributeCompanies:async()=>[{id:10,name:'本公司'}],getAttributeProjects:async()=>[{id:11,projectCode:'P11'}],directSave:async data=>{calls.push(data);return {impact:'待生效证已重算'}}}
- const c=mount('modify/ModifyDialog.vue',{modelValue:false,certificateId:100,versionId:200},api,[],roles);c.props.modelValue=true;await drain();return {...c,calls}
+ const c=mount('modify/ModifyDialog.vue',{modelValue:false,certificateId:100,versionId:200,versionType},api,[],roles);c.props.modelValue=true;await drain();return {...c,calls}
 }
 test('经理无直接修改权，管理员可载入待生效版本',async()=>{const m=await fixture(['dcc_registration_certificate_manager']);try{assert.match(m.state.error,/仅系统管理员/)}finally{m.app.unmount()}const a=await fixture(['tenant_admin']);try{assert.equal(a.state.error,'');assert.equal(a.state.detail.versionId,200);assert.equal('canRenew' in a.state,false)}finally{a.app.unmount()}})
 test('管理员单更说明书与日期纠错始终保存目标版本',async()=>{const c=await fixture(['super_admin']);try{const s=c.state;s.reason='日期和说明书修正';s.factsChanges.expiryDate='2031-05-07';s.materialChanges={domesticInstructionFiles:[raw('新说明书.pdf')]};await drain();await s.submit();await drain();assert.equal(s.error,'');assert.equal(c.calls.length,1);const data=c.calls[0].data;assert.equal(data.get('versionId'),'200');assert.equal(data.get('snapshotId'),'50');assert.equal(data.getAll('domesticInstructionFiles').length,1);assert.equal(JSON.parse(data.get('input')).factsChanges.expiryDate,'2031-05-07');assert.ok(c.messages.some(row=>row[0]==='alert'))}finally{c.app.unmount()}})
@@ -100,4 +102,52 @@ test('国内管理员修改必填字段被清空时在提交前给出具体提�
   const c=await fixture(['tenant_admin'])
   try{c.state.reason='必填核验';c.state.factsChanges[key]='';await drain();await c.state.submit();assert.equal(c.calls.length,0,key);assert.match(c.state.error,/请填写/,key)}finally{c.app.unmount()}
  }
+})
+
+test('新建仅按生效日期计算，支持暂存回填、未填写、清空、跨年和闰年',async()=>{
+  for(const classification of ['第二类','第三类']){
+    const modelValue={...domestic(),classification,approvalDate:'2025-06-30',effectiveDate:'2026-06-19',expiryDate:'2030-06-29'}
+    const c=mount('upload/CreationFactsFields.vue',{section:'certificate',modelValue})
+    try{
+      const model=c.props.modelValue
+      assert.equal(model.expiryDate,'2031-06-18')
+      model.approvalDate='2025-07-01'
+      await drain()
+      assert.equal(model.expiryDate,'2031-06-18')
+      for(const [effective,expiry] of [['2027-01-01','2031-12-31'],['2028-02-29','2033-02-27'],['2027-03-01','2032-02-29'],[null,undefined]]){
+        model.effectiveDate=effective
+        await drain()
+        assert.equal(model.expiryDate,expiry)
+      }
+    }finally{c.app.unmount()}
+  }
+})
+test('备案、CE、FDA 和变更保持原有效期',async()=>{
+  for(const [certificateType,classification,approved] of [['DOMESTIC','第一类',false],['CE','Class IIa',false],['FDA','Class II',false],['DOMESTIC','第二类',true]]){
+    const modelValue={certificateType,classification,expiryDate:certificateType==='CE'||approved?'2034-01-01':undefined}
+    const expiry=modelValue.expiryDate
+    const c=mount('upload/CreationFactsFields.vue',{section:'certificate',modelValue,approved})
+    try{
+      c.props.modelValue.effectiveDate='2026-06-19'
+      await drain()
+      assert.equal(c.props.modelValue.expiryDate,expiry)
+    }finally{c.app.unmount()}
+  }
+})
+test('修改批准日期保留历史有效期，改生效日期仅重算首次注册，撤回修改还原',async()=>{
+  for(const type of ['INITIAL_CERTIFICATE','RENEWAL_CERTIFICATE']){
+    const c=await fixture(['super_admin'],type)
+    try{
+      const model=c.state.factsChanges
+      model.approvalDate='2024-01-02'
+      await drain()
+      assert.equal(model.expiryDate,'2030-01-01')
+      model.effectiveDate='2026-06-19'
+      await drain()
+      assert.equal(model.expiryDate,type==='INITIAL_CERTIFICATE'?'2031-06-18':'2030-01-01')
+      model.effectiveDate='2024-01-02'
+      await drain()
+      assert.equal(model.expiryDate,'2030-01-01')
+    }finally{c.app.unmount()}
+  }
 })
