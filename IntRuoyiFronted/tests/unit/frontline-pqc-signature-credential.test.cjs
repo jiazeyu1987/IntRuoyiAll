@@ -76,7 +76,7 @@ async function mountDialog(settings, confirmAction) {
   }
   const renderer = vue.createRenderer({
     createElement(type) {
-      const node = { type, tag: type, children: [], focus() {} }
+      const node = { type, tag: type, children: [], style: { display: '' }, focus() {} }
       if (type === 'input' || type === 'password-input') inputs.push(node)
       if (type === 'button') buttons.push(node)
       return node
