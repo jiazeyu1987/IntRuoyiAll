@@ -132,7 +132,7 @@ class DccRegistrationCertificateUploadControllerTest {
     }
 
     @Test
-    void filingMultipartRequiresProjectButNoFileOrExpiryDate() throws Exception {
+    void filingMultipartRejectsInvalidProjectButRequiresNoFileOrExpiryDate() throws Exception {
         var service = mock(DccRegistrationCertificateUploadService.class);
         var approval = mock(DccRegistrationCertificateApprovalService.class);
         var controller = new DccRegistrationCertificateUploadController(service, approval, mock(DccProjectCodeService.class));
@@ -148,7 +148,9 @@ class DccRegistrationCertificateUploadControllerTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(22L);
             var mvc = MockMvcBuilders.standaloneSetup(controller).build();
             mvc.perform(multipart("/dcc/registration-certificates/uploads")
-                            .header("Idempotency-Key", "MISSING-PROJECT")
+                            .header("Idempotency-Key", "INVALID-PROJECT")
+                            .header("User-Agent", "JUnit filing multipart")
+                            .param("projectCodeId", "0")
                             .param("companyId", "501").param("productName", "备案产品")
                             .param("classification", "第一类").param("certificateNo", "备-01")
                             .param("factsJson", facts.replace("[303]", "[]")).param("entrustedProduction", "true")
@@ -221,18 +223,30 @@ class DccRegistrationCertificateUploadControllerTest {
     }
 
     @Test
-    void submitRequestRequiresCompanyAndSystemProjectCode() throws Exception {
+    void submitRequestRequiresCompanyAndAllowsOptionalPositiveProjectCode() throws Exception {
         Field projectCodeId = DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("projectCodeId");
         Field companyId = DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("companyId");
         Field productName = DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("productName");
 
-        assertTrue(hasAnnotation(projectCodeId, "jakarta.validation.constraints.NotNull"));
+        assertFalse(hasAnnotation(projectCodeId, "jakarta.validation.constraints.NotNull"));
         assertTrue(hasAnnotation(projectCodeId, "jakarta.validation.constraints.Positive"));
         assertTrue(hasAnnotation(companyId, "jakarta.validation.constraints.NotNull"));
         assertTrue(hasAnnotation(companyId, "jakarta.validation.constraints.Positive"));
         assertFalse(hasAnnotation(productName, "jakarta.validation.constraints.NotBlank")); // Overseas Chinese name is optional; typed facts validate English name.
         assertThrows(NoSuchFieldException.class,
                 () -> DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("companyName"));
+    }
+
+    @Test
+    void listCertificateHoldersUsesCurrentTenantAndCertificateType() {
+        var controller = new DccRegistrationCertificateUploadController(mock(DccRegistrationCertificateUploadService.class),
+                mock(DccRegistrationCertificateApprovalService.class), mock(DccProjectCodeService.class));
+        var names = mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "entrustedNames", names);
+        TenantContextHolder.setTenantId(11L);
+        when(names.holderCandidates(11L, "CE", "Ac")).thenReturn(List.of(java.util.Map.of("id", 1L, "name", "Acme")));
+        assertEquals("Acme", controller.listCertificateHolders("CE", "Ac").getData().get(0).get("name"));
+        verify(names).holderCandidates(11L, "CE", "Ac");
     }
 
     @Test

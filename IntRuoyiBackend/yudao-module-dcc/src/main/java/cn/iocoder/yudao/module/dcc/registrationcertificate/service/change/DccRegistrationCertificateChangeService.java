@@ -495,6 +495,10 @@ public class DccRegistrationCertificateChangeService {
             } else {
                 resultingSnapshotId = insertSnapshot(tenantId, state.versionId(), target);
             }
+            if (projection.structuredValues().containsKey("CERTIFICATE_INFORMATION")
+                    && !Objects.equals(notificationFacts.getCertificateHolder(), facts.getCertificateHolder())) {
+                entrustedNames.publishApprovedHolder(tenantId, resultingSnapshotId, facts);
+            }
             notificationProductName = target.productName();
             notificationFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(target.factsJson());
             requireSingle(jdbcTemplate.update("""
