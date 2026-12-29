@@ -1038,6 +1038,7 @@
 </template>
 
 <script lang="ts" setup>
+import { preloadOfficeScript } from '../view/preload-office'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -1107,7 +1108,8 @@ import { requireCheckinTrainingDefault } from './checkin-training'
 import {
   isDccControlledFileActionAllowed
 } from '../shared/lifecycle'
-import { buildControlledFileViewerPath } from '../view/presentation'
+import { buildControlledFileViewerPath, startPreviewNavigation } from '../view/presentation'
+import { schedulePdfPreload } from '../view/preload-pdf'
 import { normalizeDccBodyReadContext, serializeDccBodyReadContext, type DccBodyReadContext } from '@/api/dcc/controlledFile/bodyReadContext'
 import {
   DCC_BROWSER_STATE_CACHE_SCHEMA_VERSION,
@@ -3754,6 +3756,7 @@ const openPreview = (file: ControlledFileBrowserVersion) => {
         bpmRound: file.processInstanceId
       } : {}) })
   }
+  startPreviewNavigation(normalizedId)
   return router.push(
     buildControlledFileViewerPath(normalizedId, 'browser', buildBrowserReturnPath(), serializeDccBodyReadContext(normalizedId, context))
   )
@@ -3923,9 +3926,17 @@ watch(browserMode, (mode) => {
   total.value = 0
   if (mode === 'storage' || mode === 'working') void initializeStorageBrowser()
 })
+let cancelPdfPreload: (() => void) | undefined
+onMounted(() => {
+  if (browserMode.value !== 'archive') {
+    preloadOfficeScript()
+    cancelPdfPreload = schedulePdfPreload()
+  }
+})
 onMounted(() => { if (browserMode.value === 'storage' || browserMode.value === 'working') return initializeStorageBrowser() })
 
 onBeforeUnmount(() => {
+  cancelPdfPreload?.()
   checkinDialogGeneration++
   checkinSourceRequestSequence++
   checkinDrawingPdfRequestSequence++

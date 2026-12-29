@@ -485,7 +485,9 @@ const mountEditor = async () => {
       errorMessage.value = 'OnlyOffice 预览地址未准备好'
       return
     }
+    const started = performance.now()
     const DocEditor = await loadOnlyOfficeScript(baseUrl)
+    const scriptReady = performance.now()
     if (!isCurrentEditorSource()) return
     const extension = resolveFileExtension(documentTitle || documentUrl)
     const documentType = resolveDocumentType(extension)
@@ -522,6 +524,13 @@ const mountEditor = async () => {
         onDocumentReady: () => {
           if (!isCurrentEditorSource() || documentReadyEmitted || errorMessage.value) return
           documentReadyEmitted = true
+          const end = performance.now()
+          const measure = 'dcc.office.document-ready'
+          performance.clearMeasures(measure)
+          performance.measure(measure, {
+            start: started, end,
+            detail: { scriptMs: scriptReady - started, editorMs: end - scriptReady }
+          })
           if (documentType === 'word' && !navigationReady.value && !navigationBusy.value) {
             navigationTimer = setTimeout(() => {
               navigationError.value = '正文导航未就绪，请重新打开预览'

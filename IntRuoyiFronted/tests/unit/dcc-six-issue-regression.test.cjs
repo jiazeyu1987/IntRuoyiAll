@@ -17,6 +17,7 @@ test('attachment metadata and bytes retain exact context and the stamped PDF blo
     axios: { default: { get: async (url, options) => { requests.push({ url, ...options }); return { data: bytes, headers: {} } } } },
     '@/config/axios': { default: { get: async options => { requests.push(options); return { viewerToken: 'token' } } } },
     '@/config/axios/config': { config: { base_url: '/admin-api', request_timeout: 1000 } },
+    '@/utils/errorMessage': require('../helpers/load-chinese-errors.cjs')(),
     '@/utils': { generateUUID: () => 'request' },
     '@/api/dcc/controlledFile/bodyReadContext': helpers,
     '@/api/dcc/controlledFile/workflow': {
@@ -50,15 +51,16 @@ test('PDF uses original content without another formal stamp and retains trace o
 test('actual PDF render loop paints the supplied pages once without painting a second stamp', async () => {
   const source = parse(read('views/dcc/controlled-file/view/index.vue')).descriptor.scriptSetup.content
   const ast = ts.createSourceFile('viewer.ts', source, ts.ScriptTarget.Latest, true)
-  const fn = ast.statements.find(s => s.declarationList?.declarations.some(d => d.name.text === 'renderPdfPages')).getText(ast)
+  const fn = ['renderPdfPages', 'paintPdfPages'].map(name => ast.statements.find(s => s.declarationList?.declarations.some(d => d.name.text === name)).getText(ast)).join('\n')
   let rendered = 0
   const context = new Proxy({}, { get: (_, key) => { throw Error('Unexpected additional canvas drawing: ' + String(key)) } })
   const page = { getViewport: () => ({ width: 600, height: 800 }), cleanup() {},
     render: options => { assert.equal(options.canvasContext, context); rendered++; return { promise: Promise.resolve() } } }
   const scope = { exports: {}, getDocument: () => ({ promise: Promise.resolve({ numPages: 1, getPage: async () => page }) }),
+    protectedViewerWorkerBaseUrl: "/", measurePdfWidth() {}, pdfPaintQueue: Promise.resolve(), pdfOutputPixelRatio: { value: 1 }, getPdfScale: () => 1,
     clonePdfBytesForWorker: x => x.slice(), pdfLoadingTask: {}, pdfDocument: {}, pageEntries: {},
     nextTick: async () => {}, isCurrentRenderVersion: () => true, window: { devicePixelRatio: 1 },
-    canvasRefMap: new Map([[1, { style: {}, getContext: () => context }]]) }
+    canvasRefMap: new Map([[1, { style: {}, dataset: {}, getContext: () => context }]]) }
   vm.runInNewContext(ts.transpileModule(fn + '\nexports.render=renderPdfPages', { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, scope)
   await scope.exports.render(new Uint8Array([37, 80, 68, 70]), 1, 1)
@@ -93,5 +95,6 @@ test('changed Vue components compile and narrow action cells wrap', () => {
   assert.match(css, /flex-wrap: wrap/); assert.doesNotMatch(css, /grid-template-columns/)
   const detail = read('views/dcc/controlled-file/detail/index.vue')
   assert.match(detail, /data-testid="dcc-approval-upload-file-preview"/)
-  assert.match(detail, /:preview-source="detailBodyPreviewState.source"/)
+  assert.match(detail, /<ReviewDocumentPreview\b[^>]*:source="detailBodyPreviewState\.source"/)
+  assert.match(read('views/dcc/controlled-file/detail/ReviewDocumentPreview.vue'), /<ProtectedPdfViewer\b[^>]*:preview-source="source"/)
 })

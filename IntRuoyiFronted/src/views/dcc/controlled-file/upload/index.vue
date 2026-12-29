@@ -824,6 +824,7 @@
 </template>
 
 <script lang="ts" setup>
+import { preloadOfficeScript } from '../view/preload-office'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { h, onActivated } from 'vue'
@@ -908,7 +909,8 @@ import {
 
 defineOptions({ name: 'DccControlledFileUpload' })
 
-const ProtectedPdfViewer = defineAsyncComponent(() => import('../view/index.vue'))
+const loadPreviewViewer = () => import('../view/index.vue')
+const ProtectedPdfViewer = defineAsyncComponent(loadPreviewViewer)
 
 const route = useRoute()
 const uploadRoutePath = route.path
@@ -1013,6 +1015,10 @@ const projectProduct = ref<ControlledFileProjectProduct>()
 let projectProductRequestSequence = 0
 let projectProductMounted = true
 const uploadPreviewLoading = ref(false)
+// Load the viewer code while the server prepares the ticket, without fetching the document.
+watch(uploadPreviewLoading, loading => {
+  if (loading) void loadPreviewViewer().catch(error => console.error('主文件预览组件预加载失败', error))
+})
 const uploadAttachmentLoading = ref(false)
 const uploadNameOptionsLoading = ref(false)
 const uploadNameOptionsLoadedKey = ref('')
@@ -3144,6 +3150,7 @@ watch(
 )
 
 onMounted(() => {
+  preloadOfficeScript()
   loadBaseData()
   if (!isExternalReview.value) void loadUploadFileTypes()
   void loadApprovalUsers()
