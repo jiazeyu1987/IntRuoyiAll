@@ -46,12 +46,37 @@ public class DccRegistrationCertificateEntrustedNameService {
         return jdbc.queryForList("SELECT id,display_name AS name FROM dcc_registration_certificate_entrusted_name WHERE tenant_id=? AND certificate_type=? AND display_name LIKE ? ORDER BY display_name,id LIMIT 100",
             tenantId,type,"%"+(keyword==null?"":keyword.strip())+"%");
     }
+    public List<Map<String,Object>> holderCandidates(Long tenantId, String type, String keyword) {
+        requireType(type);
+        return jdbc.queryForList("""
+                SELECT id, display_name AS name FROM dcc_registration_certificate_holder_name
+                WHERE tenant_id=? AND certificate_type=? AND display_name LIKE ?
+                ORDER BY display_name, id LIMIT 100
+                """, tenantId, type, "%" + (keyword == null ? "" : keyword.strip()) + "%");
+    }
+
+    public void publishApprovedHolder(Long tenantId, Long snapshotId, DccRegistrationCertificateFacts facts) {
+        String holder = facts.getCertificateHolder();
+        if (holder == null || holder.isBlank() || facts.isFiling()) return;
+        String name = holder.strip();
+        String normalized = Normalizer.normalize(name, Normalizer.Form.NFKC)
+                .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        jdbc.update("""
+                INSERT INTO dcc_registration_certificate_holder_name
+                    (tenant_id, certificate_type, name_hash, display_name, source_snapshot_id)
+                VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id=id
+                """, tenantId, requireType(facts.getCertificateType()),
+                cn.hutool.crypto.digest.DigestUtil.sha256Hex(normalized), name, snapshotId);
+    }
+
     // Caller must be inside the successful approval transaction. Direct corrections must never call this.
     public void publishSnapshot(Long tenantId,Long snapshotId) {
         var row=jdbc.queryForMap("SELECT facts_json,entrusted_production,entrusted_enterprises_json FROM dcc_registration_certificate_snapshot WHERE tenant_id=? AND id=? AND deleted=0",tenantId,snapshotId);
+        var facts = DccRegistrationCertificateFacts.parse((String)row.get("facts_json"));
+        publishApprovedHolder(tenantId, snapshotId, facts);
         if(!Boolean.TRUE.equals(row.get("entrusted_production")) && !(row.get("entrusted_production") instanceof Number n && n.intValue()==1)) return;
         publishApprovedRelation(tenantId,snapshotId,
-            DccRegistrationCertificateFacts.parse((String)row.get("facts_json")).getCertificateType(),true,
+            facts.getCertificateType(),true,
             (String)row.get("entrusted_enterprises_json"));
     }
     // Publish only the relation explicitly reviewed in this application, never inherited/corrected snapshot fields.

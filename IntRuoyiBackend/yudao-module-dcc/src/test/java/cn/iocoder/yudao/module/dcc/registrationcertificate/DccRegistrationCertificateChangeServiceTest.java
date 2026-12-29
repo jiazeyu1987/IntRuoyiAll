@@ -203,6 +203,29 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void changeWithoutProjectCanBeApprovedWithoutAddingAProject() {
+        seedCurrentCertificate();
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET project_code_id = NULL WHERE id = 1001");
+        var facts = JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id = 3001"), Map.class);
+        facts.put("projectCodeIds", List.of());
+        facts.remove("projectProduct");
+        facts.remove("projectProducts");
+        facts.remove("projectCode");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json = ? WHERE id = 3001",
+                JsonUtils.toJsonString(facts));
+
+        Long requestId = service.submitChangeForApproval(command("change-unassigned", 3,
+                Map.of("PRODUCT_NAME", "Unassigned B"), null, null, null, null));
+        assertEquals(3001L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id = 1001"));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status = 'APPROVED' WHERE id = ?", requestId);
+        service.approveChangeRequest(1L, 55L, requestId, "approve-unassigned");
+        Long snapshotId = longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id = 1001 AND project_code_id IS NULL");
+        assertEquals("Unassigned B", text("SELECT product_name FROM dcc_registration_certificate_snapshot WHERE id = ?", snapshotId));
+        assertEquals(List.of(), JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id = ?", snapshotId),
+                Map.class).get("projectCodeIds"));
+    }
+
+    @Test
     void submittedChangeWaitsForApprovalBeforeUpdatingSelectedDisplayFields() {
         seedCurrentCertificate();
 

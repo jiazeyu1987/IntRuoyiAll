@@ -295,7 +295,7 @@ export interface DccRegistrationCertificateVoidReqVO {
 export interface DccRegistrationCertificateUploadSubmitReqVO {
   companyId: number | string
   productName: string
-  projectCodeId: number | string
+  projectCodeId?: number | string
   certificateNo: string
   firstObtainedDate: string
   effectiveDate: string
@@ -617,6 +617,12 @@ export const getUploadEntrustedEnterprises = async (params?: {
     params
   })
 }
+
+export const getCertificateHolders = (certificateType: 'DOMESTIC' | 'CE' | 'FDA', keyword: string) =>
+  request.get<Array<{ id: number | string; name: string }>>({
+    url: '/dcc/registration-certificates/uploads/certificate-holders',
+    params: { certificateType, keyword }
+  })
 
 export const getUploadOwnerCompanies = async (params?: { keyword?: string }) => {
   return await request.get<DccRegistrationCertificateUploadCompanyRespVO[]>({

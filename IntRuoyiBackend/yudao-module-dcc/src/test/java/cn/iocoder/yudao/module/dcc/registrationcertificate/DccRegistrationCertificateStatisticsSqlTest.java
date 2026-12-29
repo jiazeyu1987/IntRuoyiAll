@@ -24,6 +24,25 @@ public class DccRegistrationCertificateStatisticsSqlTest {
         db.execute("CREATE TABLE dcc_registration_certificate_version(id BIGINT,tenant_id BIGINT,certificate_id BIGINT,status VARCHAR,deleted INT)");
         db.execute("CREATE TABLE dcc_registration_certificate_snapshot(id BIGINT,tenant_id BIGINT,version_id BIGINT,facts_json VARCHAR,deleted INT,product_name VARCHAR)");
         db.execute("CREATE TABLE dcc_registration_certificate_entrusted_name(id BIGINT AUTO_INCREMENT PRIMARY KEY,tenant_id BIGINT,certificate_type VARCHAR,normalized_name VARCHAR,display_name VARCHAR,source_snapshot_id BIGINT,UNIQUE(tenant_id,certificate_type,normalized_name))");
+        db.execute("CREATE TABLE dcc_registration_certificate_holder_name(id BIGINT AUTO_INCREMENT PRIMARY KEY,tenant_id BIGINT,certificate_type VARCHAR,name_hash VARCHAR,display_name VARCHAR,source_snapshot_id BIGINT,UNIQUE(tenant_id,certificate_type,name_hash))");
+    }
+
+    @Test void approvedHolderIsIndependentOfEntrustedProduction() {
+        db.execute("ALTER TABLE dcc_registration_certificate_snapshot ADD entrusted_production BOOLEAN DEFAULT FALSE");
+        db.execute("ALTER TABLE dcc_registration_certificate_snapshot ADD entrusted_enterprises_json VARCHAR");
+        var service = new DccRegistrationCertificateEntrustedNameService(db);
+        for (int id = 1; id <= 2; id++) {
+            db.update("INSERT INTO dcc_registration_certificate_snapshot(id,tenant_id,facts_json,deleted) VALUES(?,11,?,0)",
+                    id, JsonUtils.toJsonString(Map.of("certificateType","CE","certificateHolder",id == 1 ? " Acme " : "ＡＣＭＥ")));
+        }
+        assertTrue(service.holderCandidates(11L,"CE",null).isEmpty());
+        service.publishSnapshot(11L,1L);
+        service.publishSnapshot(11L,2L);
+        assertEquals(1,service.holderCandidates(11L,"CE",null).size());
+        assertEquals("Acme",service.holderCandidates(11L,"CE","cm").get(0).get("name"));
+        assertTrue(service.holderCandidates(22L,"CE",null).isEmpty());
+        assertTrue(service.holderCandidates(11L,"FDA",null).isEmpty());
+        assertTrue(service.candidates(11L,"CE",null).isEmpty());
     }
     public static String jsonExtract(String json, String path) {
         Object value = JsonUtils.parseObject(json, Map.class).get(path.substring(2));

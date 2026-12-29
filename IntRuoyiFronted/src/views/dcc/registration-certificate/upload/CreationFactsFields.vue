@@ -8,6 +8,14 @@
           <div v-if="field === 'customerHeld'" class="certificate-pill-group" role="radiogroup" :aria-label="factLabels[field]">
             <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" :disabled="lockedFields?.includes(field)" @click="setCustomerHeld(value)"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
+          <el-select v-else-if="field === 'certificateHolder'" id="creation-certificateHolder"
+            :key="model.certificateType" v-model="model.certificateHolder" style="width: 100%"
+            filterable allow-create default-first-option clearable remote :reserve-keyword="false"
+            :disabled="lockedFields?.includes(field)" :aria-required="required(field)"
+            :remote-method="searchHolders" @visible-change="onHolderVisibility"
+            placeholder="搜索或输入持证主体全称，按回车添加">
+            <el-option v-for="item in holders" :key="item.id" :label="item.name" :value="item.name" />
+          </el-select>
           <template v-else-if="field === 'classification'">
             <select
 id="creation-classification" v-model="model.classification" :disabled="lockedFields?.includes('classification')" class="form-control" required
@@ -86,11 +94,26 @@ id="creation-classification" v-model="model.classification" :disabled="lockedFie
 </template>
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { getCertificateHolders } from '@/api/dcc/registrationCertificate'
 import { firstApprovalExpiry } from '../shared/validityDates'
 import { formatBusinessDateTime } from '@/utils/businessTime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { ceCertificateLabel, ceDualTypes, hasCeCertificateRows, createCeClassificationSwitch, initializeCeCertificates, isFiling, classificationOptions, isStandardClassification, factLabels, factOptions, requiredFields, isFdaExempt, isCustomer510k, hasRevokedLetter, certificateFactLabel, clearInactiveFdaFields, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
+const holders = ref<Array<{ id: number | string; name: string }>>([])
+let holderSearch = 0
+const searchHolders = async (keyword: string) => {
+  const search = ++holderSearch
+  const type = model.value.certificateType
+  const rows = await getCertificateHolders(type, keyword)
+  if (search === holderSearch && type === model.value.certificateType) holders.value = rows
+}
+const onHolderVisibility = (open: boolean) => {
+  if (open) return searchHolders('')
+  holderSearch++
+  holders.value = []
+}
+watch(() => model.value.certificateType, () => onHolderVisibility(false))
 watch(() => [model.value, model.value.approvalDate] as const, ([draft, approval], [previous]) => {
   if (draft !== previous || props.section !== 'certificate' || props.modifying || props.approved ||
       draft.certificateType !== 'DOMESTIC' || isFiling(draft)) return
@@ -171,7 +194,6 @@ const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[
   ]
 })
 const placeholders = computed<Record<string, string>>(() => ({
-  certificateHolder: model.value.certificateType === 'CE' ? '请输入 Legal Manufacturer' : model.value.certificateType === 'FDA' ? '请输入 510(k) / PMA Holder' : '请输入注册人 / 持证主体名称',
   certificateNo: filing.value ? '请输入备案编号' : '例如：国械注准2026XXXXXXX', productNameEn: model.value.certificateType === 'FDA' ? '请输入 Device Name (English)' : '请输入产品英文名称', productCode: model.value.certificateType === 'FDA' ? '例如：DQX / LOX' : '请输入产品代码', tradeName: isCustomer510k(model.value) ? '请输入内部商品名（选填）' : '请输入 Trade Name / 商品名',
   kpNumber: '例如：K253418 / P240012', regulationCode: '例如：21 CFR 870.1330', listingNumber: '例如：D498215',
   registrationLink: model.value.certificateType === 'CE' ? 'https:// 请输入 EUDAMED 或公告机构验证链接' : model.value.certificateType === 'FDA' ? 'https:// 请输入 FDA CDRH 数据库检索链接' : 'https:// 请输入官方数据库查询链接',
