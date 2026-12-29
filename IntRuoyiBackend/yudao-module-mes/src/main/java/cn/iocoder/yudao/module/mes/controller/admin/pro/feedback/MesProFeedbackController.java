@@ -117,10 +117,7 @@ public class MesProFeedbackController {
     @PreAuthorize("isAuthenticated()")
     public CommonResult<MesProFrontlineFeedbackSubmitRespVO> frontlineSubmit(
             @Valid @RequestBody MesProFrontlineFeedbackSubmitReqVO reqVO) {
-        if (cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.fromRequest(
-                java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))) == null) {
-            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择实际生产完成时间");
-        }
+        // 实际完成时间选填。由电子签名服务校验手选值，未选时业务统计取该笔签署时间。
         return success(frontlineFeedbackSubmitService.submit(reqVO));
     }
 

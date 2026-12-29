@@ -9,6 +9,7 @@ import jakarta.annotation.Resource;
 import jakarta.validation.constraints.NotNull;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
@@ -21,9 +22,24 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class MesProFrontlineFeedbackSubmitControllerTest {
+
+    @Test
+    void frontlineSubmitWithoutDeclaredTimeReachesSigningService() {
+        var service = mock(MesProFrontlineFeedbackSubmitService.class);
+        var controller = new MesProFeedbackController();
+        ReflectionTestUtils.setField(controller, "frontlineFeedbackSubmitService", service);
+        var request = new MesProFrontlineFeedbackSubmitReqVO();
+        var receipt = new MesProFrontlineFeedbackSubmitRespVO();
+        when(service.submit(request)).thenReturn(receipt);
+
+        assertSame(receipt, controller.frontlineSubmit(request).getData());
+    }
 
     @Test
     void shouldExposeOneShotFrontlineSubmitContract() throws Exception {
