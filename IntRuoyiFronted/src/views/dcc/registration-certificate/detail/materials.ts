@@ -460,3 +460,10 @@ export function materialCountText(rows: Material[]): string {
   return Object.entries(materialCounts(rows)).filter(([, count]) => count > 0)
     .map(([label, count]) => `${label} ${count} 份`).join(' · ')
 }
+
+export const materialGroupTitle = (row: Material) => {
+  const number = row.source.facts.kpNumber
+  return row.section === '附件'
+      ? number ? number + ' · 附件' : row.treatment === '沿用' ? '沿用附件（非本次上传）' : '附件'
+      : row.source.facts.certificateType === 'DOMESTIC' ? '证件主件与批件' : '注册证主件'
+}

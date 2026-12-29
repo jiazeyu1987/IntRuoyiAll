@@ -6,18 +6,18 @@
   <div
     v-else-if="archive && snapshot && data && view"
     class="app registration-detail-prototype"
-    @keydown.esc="previewing && emit('resetPreview')"
   >
+    <slot v-if="previewing" name="preview" :download="download" :product="data.title"></slot>
     <div id="head" ref="header" class="header">
       <div class="row between">
         <div class="grow">
           <h1 v-if="data.title" data-field="title" :class="{ highlight: highlighted('title') }">{{ data.title }}</h1>
-          <div v-if="data.subtitle" data-field="subtitle" :class="{ highlight: highlighted('subtitle') }">{{ data.subtitle }}</div>
-          <div class="row">
-            <template v-if="data.number">
+          <div class="row certificate-identity">
+            <span v-if="data.subtitle" data-field="subtitle" :class="{ highlight: highlighted('subtitle') }">{{ data.subtitle }}</span>
+            <span v-if="data.number" class="certificate-number">
               <span class="mono" data-field="number" :class="{ highlight: highlighted('number') }">{{ data.numberLabel }}：{{ data.number }}</span>
               <button class="link" @click="copy(data.number)">复制</button>
-            </template>
+            </span>
             <span v-if="data.status" class="chip" data-field="status" :class="[statusClass, { highlight: highlighted('status') }]">{{ historical ? '留档状态：' : '' }}{{ data.status }}</span>
             <button v-if="numberFiles.length && tab === 'basic'" class="link" @click="preview(numberFiles[0], numberFiles)">
               关联材料（{{ numberFiles.length }}）
@@ -64,8 +64,7 @@
       <div v-if="data.unrecordedProjects" class="banner">该快照记录了项目关联，但未保存当时的项目代码文本。</div>
       <div
         ref="work" class="work" role="tabpanel"
-        :class="{ single: (tab !== 'basic' || !showSidePanel) && !previewing, preview: previewing && !expanded, enlarge: previewing && expanded,
-                  'show-materials': showMaterials && tab === 'basic' && !previewing }"
+        :class="{ single: tab !== 'basic' || !showSidePanel, 'show-materials': showMaterials && tab === 'basic' }"
       >
         <div class="left" :hidden="tab !== 'basic'">
           <div class="navbox">
@@ -94,7 +93,7 @@
               <div v-if="g.fields.length" class="fields">
                 <div
                   v-for="field in g.fields" :key="field.key" class="field" :data-field="field.key"
-                  :class="{ wide: wideField(field), highlight: previewing && activeField === field.key }"
+                  :class="{ wide: wideField(field) }"
                 >
                   <div class="label">{{ field.label }}</div>
                   <div class="fieldval">{{ field.text }}
@@ -165,9 +164,8 @@
             />
           </div>
         </div>
-        <aside v-if="showSidePanel || previewing" class="right" :hidden="tab !== 'basic' && !previewing">
-          <slot v-if="previewing" name="preview" :download="download"></slot>
-          <div id="rightscroll" ref="materialScroll" class="scroll" :hidden="previewing" aria-label="适用材料">
+        <aside v-if="showSidePanel" class="right" :hidden="tab !== 'basic'">
+          <div id="rightscroll" ref="materialScroll" class="scroll" aria-label="适用材料">
             <section class="panel">
               <div class="panelhead">
                 <strong>{{ relatedKey ? '关联材料' : historical ? '当时适用材料' : pending ? '待生效材料' : '当前适用材料' }}</strong>
@@ -211,7 +209,7 @@ import EvidencePanel from '../history/EvidencePanel.vue'
 
 const props = defineProps<{
   detail: Detail; historicalRecord: boolean; activeTab: string; authorized: Set<string>
-  previewing?: boolean; expanded?: boolean; requestedId?: Id; requestPicker?: RequestPicker; canDownload: boolean; busy: string
+  previewing?: boolean; requestedId?: Id; requestPicker?: RequestPicker; canDownload: boolean; busy: string
 }>()
 const emit = defineEmits<{
   'update:activeTab': [string]; current: []; download: [Id, FileSource?]
@@ -240,7 +238,6 @@ const header = ref<HTMLElement>()
 const fieldScroll = ref<HTMLElement>()
 const materialScroll = ref<HTMLElement>()
 const showMaterials = ref(false)
-const activeField = ref('')
 const relatedKey = ref('')
 const locate = (title: string) => {
   location.value = title
@@ -284,7 +281,6 @@ const showRelated = (key: string) => {
 const previewField = (key: string) => {
   const rows = fieldFiles.value[key]
   if (!rows?.length) return
-  activeField.value = key
   preview(rows[0], rows)
 }
 const auditFields = computed(() => archiveFields(props.detail, archives.value, historical.value))
@@ -342,25 +338,21 @@ watch(keyword, () => {
   location.value = ''
   if (fieldScroll.value) fieldScroll.value.scrollTop = 0
 })
-// A change of column width can reflow long fields. Restore the original scroll offsets after the grid settles.
 const work = ref<HTMLElement>()
-let tabOffset: { pane: HTMLElement; top: number; left: number } | undefined
-let offsets = [0, 0]
-watch(() => props.previewing, (open) => {
+let scrollPositions: Array<{ pane: HTMLElement; top: number; left: number }> = []
+watch(() => props.previewing, open => {
   if (open) {
-    const pane = work.value?.querySelector?.<HTMLElement>('.left:not([hidden]) > .scroll')
-    tabOffset = pane && pane !== fieldScroll.value ? { pane, top: pane.scrollTop, left: pane.scrollLeft } : undefined
-    offsets = [fieldScroll.value?.scrollTop ?? 0, materialScroll.value?.scrollTop ?? 0]
+    const active = work.value?.querySelector?.<HTMLElement>('.left:not([hidden]) > .scroll')
+    scrollPositions = [active, fieldScroll.value, materialScroll.value]
+      .filter((pane, index, all): pane is HTMLElement => !!pane && all.indexOf(pane) === index)
+      .map(pane => ({ pane, top: pane.scrollTop, left: pane.scrollLeft }))
   } else {
-    activeField.value = ''
     void nextTick(() => {
-      if (tabOffset) {
-        tabOffset.pane.scrollTop = tabOffset.top
-        tabOffset.pane.scrollLeft = tabOffset.left
-        tabOffset = undefined
+      for (const { pane, top, left } of scrollPositions) {
+        pane.scrollTop = top
+        pane.scrollLeft = left
       }
-      if (fieldScroll.value) fieldScroll.value.scrollTop = offsets[0]
-      if (materialScroll.value) materialScroll.value.scrollTop = offsets[1]
+      scrollPositions = []
     })
   }
 })
@@ -428,9 +420,8 @@ const approvalPreview = (id: Id) => {
 }
 const merge = (version: Id, snapshot: Id, history: boolean) => emit('merge', version, snapshot, history)
 const reset = () => {
-  tabOffset = undefined
-  offsets = [0, 0]
-  activeField.value = relatedKey.value = ''
+  scrollPositions = []
+  relatedKey.value = ''
   if (header.value) header.value.scrollTop = 0
   showMaterials.value = false
   if (fieldScroll.value) fieldScroll.value.scrollTop = 0

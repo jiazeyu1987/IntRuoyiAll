@@ -77,7 +77,7 @@ function loadViewer({ pages = ['first needle', 'second NEEDLE needle', 'last'], 
       if (id === '@/utils/uuid') return require('../helpers/load-secure-uuid.cjs')(); throw new Error(id)
     }
   }
-  const names = ['loadPreview', 'pageEntries', 'bindCanvasRef', 'bindPdfPageRef', 'viewerFrameRef', 'pdfTextPages',
+  const names = ['setFit', 'measurePdfWidth', 'loadPreview', 'pageEntries', 'bindCanvasRef', 'bindPdfPageRef', 'viewerFrameRef', 'pdfTextPages',
     'pdfMatchBoxes', 'pdfSearchQuery', 'pdfSearchMatches', 'pdfSearchMatchIndex', 'pdfSearchMessage', 'pdfSearchError',
     'pdfCurrentPage', 'pdfPageInput', 'pdfNavigationError', 'handlePdfPageJump', 'goToPdfPage',
     'handlePdfSearch', 'handlePdfSearchNext', 'handlePdfSearchPrevious', 'handlePdfScroll',
@@ -92,7 +92,7 @@ function loadViewer({ pages = ['first needle', 'second NEEDLE needle', 'last'], 
   const code = descriptor.scriptSetup.content.replaceAll('import.meta.env.BASE_URL', "'/'") + '\nexports.api = {' + expose + '}'
   vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, host)
   api = host.exports.api
-  api.viewerFrameRef.value = { clientWidth: 960, scrollTop: 0, scrollTo: value => scrolls.push(value), getBoundingClientRect: () => ({ top: 0 }) }
+  api.viewerFrameRef.value = { clientWidth: 960, clientHeight: 700, scrollTop: 0, scrollTo: value => scrolls.push(value), getBoundingClientRect: () => ({ top: 0 }) }
   return { api, props, source, descriptor, lifecycle, documents, events, requests, canvases, rendered, scrolls, watched, Element, Canvas }
 }
 
@@ -310,3 +310,19 @@ test('viewer SFC compiles and its actual controls bind to the tested behavior', 
 })
 
 module.exports = { loadTs, loadViewer, deferred }
+
+test('reading mode fits the full PDF within the frame and restores width after rotation', async () => {
+  const r = loadViewer()
+  r.props.readingMode = true
+  await r.api.loadPreview()
+  r.api.measurePdfWidth()
+  const page = r.api.pageEntries.value[0]
+  const size = () => r.api.getPdfPageViewportStyle(page)
+  r.api.setFit(true)
+  assert.ok(parseInt(size().height) <= 668)
+  assert.ok(parseInt(size().width) <= 896)
+  r.api.handleRotateRight()
+  assert.ok(parseInt(size().height) <= 668)
+  r.api.setFit(false)
+  assert.equal(size().width, '896px')
+})

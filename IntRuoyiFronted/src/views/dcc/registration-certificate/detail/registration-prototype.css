@@ -86,8 +86,6 @@
 :where(.registration-detail-prototype) .banner { padding:8px 12px;background:#fffbf0;border:1px solid #ecdcb5;color:#896c31;margin-bottom:10px;border-radius:4px;flex:none }
 :where(.registration-detail-prototype) .work { display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:12px;flex:1;min-height:0 }
 :where(.registration-detail-prototype) .work.single { grid-template-columns:1fr }
-:where(.registration-detail-prototype) .work.preview { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
-:where(.registration-detail-prototype) .work.enlarge { grid-template-columns:minmax(0,.65fr) minmax(0,1.35fr) }
 :where(.registration-detail-prototype) .left,
 :where(.registration-detail-prototype) .right { min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden }
 :where(.registration-detail-prototype) .scroll { flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scroll-behavior:smooth }
@@ -115,10 +113,6 @@
 :where(.registration-detail-prototype) .file:last-child { border:0 }
 :where(.registration-detail-prototype) .filename { overflow-wrap:anywhere;font-size:13px }
 :where(.registration-detail-prototype) .fileops { display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:3px }
-:where(.registration-detail-prototype) .previewpane { height:100%;background:#fff;border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column;overflow:hidden }
-:where(.registration-detail-prototype) .previewbar { padding:9px 10px;border-bottom:1px solid var(--line);flex:none }
-:where(.registration-detail-prototype) .previewbar select { width:100%;margin:7px 0 }
-:where(.registration-detail-prototype) .viewer { background:#e6ebee;overflow:auto;flex:1;min-height:0;padding:18px }
 :where(.registration-detail-prototype) .tablewrap { overflow:auto }
 :where(.registration-detail-prototype) table:where(:not([class*="el-"],.system-control *,.viewer *,.el-table *,.el-dialog *)) { width:100%;border-collapse:collapse;text-align:left;font-size:13px }
 :where(.registration-detail-prototype) th:where(:not([class*="el-"],.system-control *,.viewer *,.el-table *,.el-dialog *)) { background:#f5f7f9;color:#647580;font-weight:600;white-space:nowrap }
@@ -134,7 +128,6 @@
 :where(.registration-detail-prototype) .close { border:0;background:none;font-size:20px;color:#80909b;padding:0 5px }
 :where(.registration-detail-prototype) .highlight { background:#eef8f5 }
 :where(.registration-detail-prototype) .statline { font-size:12px;margin:5px 0 }
-:where(.registration-detail-prototype) .previewfoot { padding:8px 10px;border-top:1px solid var(--line) }
 .registration-detail-prototype { --a:#007f76;--muted:#627480 }
 :where(.registration-detail-prototype) .panel,
 :where(.registration-detail-prototype) .navbox { border-radius:8px }
@@ -155,14 +148,6 @@
 :where(.registration-detail-prototype) .ok { color:#00746b;background:#e5f6f1 }
 :where(.registration-detail-prototype) .bad { color:#b54c30;background:#fff0e9 }
 :where(.registration-detail-prototype) .note { padding:9px 15px;color:#536973;background:#f5fafb }
-:where(.registration-detail-prototype) .preview .mrow,
-:where(.registration-detail-prototype) .enlarge .mrow { grid-template-columns:1fr 1.3fr 86px }
-:where(.registration-detail-prototype) .preview .mrow>:nth-child(3),
-:where(.registration-detail-prototype) .enlarge .mrow>:nth-child(3) { grid-row:2;grid-column:1 }
-:where(.registration-detail-prototype) .preview .mrow>:nth-child(4),
-:where(.registration-detail-prototype) .enlarge .mrow>:nth-child(4) { grid-row:2;grid-column:2 }
-:where(.registration-detail-prototype) .preview .mh,
-:where(.registration-detail-prototype) .enlarge .mh { display:none }
 :where(.registration-detail-prototype) .docicon { flex:0 0 29px;vertical-align:middle }
 :where(.registration-detail-prototype) .fn { display:flex;align-items:center;gap:9px;min-width:0;overflow-wrap:anywhere }
 :where(.registration-detail-prototype) .fn button { min-width:0;text-align:left;overflow-wrap:anywhere }
@@ -176,7 +161,6 @@
 :where(.registration-detail-prototype) .mrow>div:last-child { gap:12px }
 :where(.registration-detail-prototype) .mrow>strong { font-weight:600 }
 :where(.registration-detail-prototype) .file .docicon { margin-right:4px }
-:where(.registration-detail-prototype) .previewbar .fn { font-size:13px }
 :where(.registration-detail-prototype) .ops button.chosen { color:white;background:var(--a) }
 
 /* The surrounding system already owns the page header, menu and available height. */
@@ -197,6 +181,8 @@
   scrollbar-width: thin;
 }
 .registration-detail-prototype .header .grow { overflow-wrap: anywhere; }
+.registration-detail-prototype .certificate-number { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.registration-detail-prototype .certificate-number button { flex: none; }
 .registration-detail-prototype .headright { flex: none; max-width: 100%; }
 .registration-detail-prototype .headright select { width: 325px; max-width: 100%; }
 .registration-detail-prototype .return { margin-top: 5px; }
@@ -229,12 +215,6 @@
 .registration-detail-prototype .work .right .panelhead { position: sticky; top: 0; z-index: 1; }
 .registration-detail-prototype .work .right .panel { overflow: clip; }
 /* Retain the prototype's two panels at 960px, including with the system menu open. */
-/* Keep the controlled viewer and its audit tools usable on short screens. */
-@media (max-height: 820px) {
-  .registration-detail-prototype:has(.work.preview,.work.enlarge) .facts { display: none; }
-  .registration-detail-prototype:has(.work.preview,.work.enlarge) .tabs button { padding-block: 7px; }
-  .registration-detail-prototype:has(.work.preview,.work.enlarge) .header { padding-block: 6px; }
-}
 @container registration-detail (min-width: 951px) {
   .registration-detail-prototype .line0 { flex-wrap: nowrap; }
   .registration-detail-prototype .line0 [data-field="classification"] { flex: 0.7 1 74px; }
@@ -254,7 +234,7 @@
   .registration-detail-prototype .tabs { padding: 0 10px; gap: 14px; }
   .registration-detail-prototype .main { padding: 8px; }
   .registration-detail-prototype .headright { text-align: left; }
-  .registration-detail-prototype .work:not(.single,.preview,.enlarge) { grid-template-columns: minmax(0,1.35fr) minmax(278px,1fr); gap: 8px; }
+  .registration-detail-prototype .work:not(.single) { grid-template-columns: minmax(0,1.35fr) minmax(278px,1fr); gap: 8px; }
   .registration-detail-prototype .header .row { gap: 5px 7px; }
 }
 @container archive-left (max-width: 560px) {
@@ -275,23 +255,17 @@
   .registration-detail-prototype .file .fileops { width: calc(100% - 38px); margin-left: 38px; }
 }
 @container registration-detail (max-width: 650px) {
-  .registration-detail-prototype .work:not(.single,.preview,.enlarge) { grid-template-columns: minmax(0,1fr); }
-  .registration-detail-prototype .work:not(.preview,.enlarge) .mobile-toggle { display: inline-block; white-space: nowrap; color: var(--a); }
+  .registration-detail-prototype .work:not(.single) { grid-template-columns: minmax(0,1fr); }
+  .registration-detail-prototype .work .mobile-toggle { display: inline-block; white-space: nowrap; color: var(--a); }
   .registration-detail-prototype .work.show-materials > .left,
-  .registration-detail-prototype .work:not(.preview,.enlarge,.show-materials) > .right { display: none; }
+  .registration-detail-prototype .work:not(.show-materials) > .right { display: none; }
   .registration-detail-prototype .header .grow { flex-basis: 100%; }
-  .registration-detail-prototype .work.preview { grid-template-columns: minmax(0,41fr) minmax(0,59fr); }
-  .registration-detail-prototype:has(.work.preview,.work.enlarge) .facts { display: none; }
   .registration-detail-prototype .header h1 { font-size: 17px; }
   .registration-detail-prototype .headright { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
   .registration-detail-prototype .return { margin-top: 0; }
 }
 @container registration-detail (max-width: 580px) {
   .registration-detail-prototype .line0 .fact { flex-basis: 46%; }
-}
-@container registration-detail (max-width: 525px) {
-  .registration-detail-prototype .work:is(.preview,.enlarge) { grid-template-columns: 1fr; }
-  .registration-detail-prototype .work:is(.preview,.enlarge) > .left { display:none; }
 }
 @media (max-height: 780px) {
   .registration-detail-prototype .tabs button { padding-block: 7px; }

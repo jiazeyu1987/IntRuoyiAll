@@ -54,7 +54,7 @@ v-if="authorized.has(String(row.id))" class="link" type="button" :disabled="!!bu
 import type { RequestPicker } from '../download/types'
 import { computed } from 'vue'
 import type { Id } from '@/api/dcc/registrationCertificate/archive'
-import { operationLabel, type Material } from './materials'
+import { materialGroupTitle, operationLabel, type Material } from './materials'
 import RegistrationFileIcon from './RegistrationFileIcon.vue'
 const props = defineProps<{ rows: Material[]; requestPicker?: RequestPicker; compact?: boolean; historical?: boolean; batch?: boolean; busy: string; authorized: Set<string> }>()
 const emit = defineEmits<{ preview: [Material]; download: [Id] }>()
@@ -70,10 +70,7 @@ const anchor = (row: Material) => row.source.operation === 'renewal' ? 'registra
 const sections = computed(() => {
   const groups = new Map<string, Material[]>()
   for (const row of props.rows) {
-    const number = row.source.facts.kpNumber
-    const title = row.section === '附件'
-      ? number ? number + ' · 附件' : row.treatment === '沿用' ? '沿用附件（非本次上传）' : '附件'
-      : row.source.facts.certificateType === 'DOMESTIC' ? '证件主件与批件' : '注册证主件'
+    const title = materialGroupTitle(row)
     if (!groups.has(title)) groups.set(title, [])
     groups.get(title)!.push(row)
   }
