@@ -1,255 +1,216 @@
 <template>
   <ContentWrap :body-style="{ padding: '8px 10px' }" class="registration-certificate-page" data-testid="registration-certificate-read-page">
-    <el-tabs
-      v-model="activeTab"
-      data-testid="registration-certificate-tabs"
-      @tab-change="handleTabChange"
-    >
-      <el-tab-pane name="current" label="注册证">
-        <div class="registration-list" data-testid="registration-certificate-current-tab">
+    <div class="registration-list" data-testid="registration-certificate-current-tab">
+      <div
+        ref="workspace" class="catalog-workspace" :class="{ dragging, overlay: available < 762 }"
+        @scroll.capture="scroll">
+        <ProductDirectory
+          v-if="canReadDirectory" v-show="!view.hidden" ref="panel"
+          :style="{ width: width + 'px' }" :tree="tree" :selected-id="selectedId" :counts="counts"
+          :ready="currentQuerySucceeded && !loading" v-model:opened="view.opened"
+          @hide="toggle" @scroll="rememberTree" @select="selectDirectory" @changed="directoryChanged" />
+        <div
+          v-if="canReadDirectory && !view.hidden && available >= 762" class="splitter"
+          role="separator" aria-label="调整目录宽度" tabindex="0" aria-orientation="vertical"
+          aria-valuemin="270" :aria-valuemax="Math.min(620, available - 492)" :aria-valuenow="width"
+          title="拖动调整目录宽度，双击恢复默认宽度"
+          @pointerdown.prevent="startDrag" @pointermove="move" @lostpointercapture="endDrag"
+          @dblclick="doubleClick" @keydown.left.prevent="resize(width - 10)" @keydown.right.prevent="resize(width + 10)">
+        </div>
+        <section class="catalog-results">
           <ListFilters
             ref="filtersRef" v-model:query="queryParams" :tree="canReadDirectory ? tree : undefined"
             :applied="appliedExportQuery" @search="submitCurrentFilters">
-              <el-button v-hasPermi="['dcc:registration-certificate:config:query']" @click="configRouter.push({ name: 'DccRegistrationCertificateConfig' })">注册证配置</el-button>
-              <el-button
-                v-hasPermi="['dcc:registration-certificate:config:query']"
-                @click="openReminderConfig"
-              >
-                <Icon icon="ep:bell" class="mr-5px" />通知设置
+            <template #statistics="{ quickType, selectQuickType }">
+              <RegistrationCertificateStatistics ref="statistics" :active="quickType" @select="selectQuickType" />
+            </template>
+            <template #prefix>
+              <el-button v-if="canReadDirectory && view.hidden" link title="展开目录" @click="toggle">
+                <Icon icon="ep:expand" :size="18" />产品目录
               </el-button>
-              <WorkbookImport
-                v-if="canBatchImportRegistrationWorkbook"
-                @imported="loadPage"
-              />
-              <ExcelExportButton
-                v-if="canBatchExportRegistrationCertificates"
-                :filter-definitions="currentQuickFilterDefinitions"
-                :query="appliedExportQuery"
-                :draft="queryParams"
-                :record-ids="selectedCertificates.map(row => row.versionId)"
-                :total="versionTotal"
-                :directory-path="currentPath"
-                :disabled-reason="exportDisabledReason"
-              />
-              <el-button v-if="canUploadRegistrationCertificate" @click="showUploadDrafts = true">
-                <Icon icon="ep:folder-opened" class="mr-5px" />我的草稿
-              </el-button>
-              <el-button v-if="canUploadRegistrationCertificate" type="primary" @click="openUploadDialog">
-                <Icon icon="ep:upload" class="mr-5px" />上传注册证
-              </el-button>
-              <el-button
-                v-if="canDeleteRegistrationCertificate"
-                type="danger"
-                :disabled="selectedCertificates.length === 0 || !currentQuerySucceeded || loading"
-                :loading="selectingAll || deletingCertificate"
-                @click="handleDeleteCertificate()"
-              >
-                <Icon icon="ep:delete" class="mr-5px" />删除
-                <span v-if="selectedCertificates.length">（{{ deletionRows.length }}）</span>
-              </el-button>
-              <UserTableColumnSettings
-                :columns="currentColumns" :saving="currentColumnSaving || columnLoading" reorderable
-                :show-reset="false" @change="saveCurrentColumnConfig" />
+            </template>
+            <el-button
+              v-if="canDeleteRegistrationCertificate && selectedCertificates.length"
+              type="danger"
+              :disabled="selectedCertificates.length === 0 || !currentQuerySucceeded || loading"
+              :loading="selectingAll || deletingCertificate"
+              @click="handleDeleteCertificate()"
+            >
+              <Icon icon="ep:delete" class="mr-5px" />删除
+              <span v-if="selectedCertificates.length">（{{ deletionRows.length }}）</span>
+            </el-button>
+            <UserTableColumnSettings
+              :columns="currentColumns" :saving="currentColumnSaving || columnLoading" reorderable
+              :show-reset="false" @change="saveCurrentColumnConfig" />
+            <el-button v-if="canUploadRegistrationCertificate" @click="showUploadDrafts = true">
+              <Icon icon="ep:folder-opened" class="mr-5px" />我的草稿
+            </el-button>
+            <el-popover v-if="canConfigure || canBatchImportRegistrationWorkbook || canBatchExportRegistrationCertificates"
+              trigger="click" width="auto" placement="bottom-end">
+              <template #reference><el-button>更多 <Icon icon="ep:arrow-down" /></el-button></template>
+              <div class="extra-actions">
+                <el-button v-hasPermi="['dcc:registration-certificate:config:query']" @click="configRouter.push({ name: 'DccRegistrationCertificateConfig' })">注册证配置</el-button>
+                <el-button
+                  v-hasPermi="['dcc:registration-certificate:config:query']"
+                  @click="openReminderConfig"
+                >
+                  <Icon icon="ep:bell" class="mr-5px" />通知设置
+                </el-button>
+                <WorkbookImport
+                  v-if="canBatchImportRegistrationWorkbook"
+                  @imported="loadPage"
+                />
+                <ExcelExportButton
+                  v-if="canBatchExportRegistrationCertificates"
+                  :filter-definitions="currentQuickFilterDefinitions"
+                  :query="appliedExportQuery"
+                  :draft="queryParams"
+                  :record-ids="selectedCertificates.map(row => row.versionId)"
+                  :total="versionTotal"
+                  :directory-path="currentPath"
+                  :disabled-reason="exportDisabledReason"
+                />
+              </div>
+            </el-popover>
+            <el-button v-if="canUploadRegistrationCertificate" type="primary" @click="openUploadDialog">
+              <Icon icon="ep:upload" class="mr-5px" />上传注册证
+            </el-button>
           </ListFilters>
-          <RegistrationCertificateStatistics ref="statistics" />
           <el-alert v-if="currentColumnLoadError" :title="currentColumnLoadError" type="error" :closable="false">
             <el-button link type="primary" @click="loadColumns">重试</el-button>
           </el-alert>
           <el-alert v-if="currentQueryError" :title="currentQueryError" type="error" show-icon :closable="false">
             <el-button link type="primary" @click="retryQuery">重试</el-button>
           </el-alert>
-          <div
-            ref="workspace" class="catalog-workspace" :class="{ dragging, overlay: available < 762 }"
-            @scroll.capture="scroll">
-            <ProductDirectory
-              v-if="canReadDirectory" v-show="!view.hidden" ref="panel"
-              :style="{ width: width + 'px' }" :tree="tree" :selected-id="selectedId" :counts="counts"
-              :ready="currentQuerySucceeded && !loading" v-model:opened="view.opened"
-              @hide="toggle" @scroll="rememberTree" @select="selectDirectory" @changed="directoryChanged" />
-            <div
-              v-if="canReadDirectory && !view.hidden && available >= 762" class="splitter"
-              role="separator" aria-label="调整目录宽度" tabindex="0" aria-orientation="vertical"
-              aria-valuemin="270" :aria-valuemax="Math.min(620, available - 492)" :aria-valuenow="width"
-              title="拖动调整目录宽度，双击恢复默认宽度"
-              @pointerdown.prevent="startDrag" @pointermove="move" @lostpointercapture="endDrag"
-              @dblclick="doubleClick" @keydown.left.prevent="resize(width - 10)" @keydown.right.prevent="resize(width + 10)">
-            </div>
-            <section class="catalog-results">
-              <header class="catalog-summary">
-                <el-button v-if="canReadDirectory" link :title="view.hidden ? '展开目录' : '收起目录'" @click="toggle">
-                  <Icon :icon="view.hidden ? 'ep:expand' : 'ep:fold'" :size="18" />
-                  <span v-if="view.hidden">产品目录</span>
-                </el-button>
-                <strong class="catalog-path" :title="currentPath">{{ currentPath }}</strong>
-                <span v-if="currentQuerySucceeded" class="catalog-counts">
-                  <template v-if="canReadDirectory"><b>{{ total }}</b> 条明细 · <b>{{ certificateTotal }}</b> 张证件</template>
-                  <template v-else>共 {{ total }} 条记录</template>
-                </span>
-                <el-button class="density" link type="primary" @click="dense = !dense">{{ dense ? '标准行高' : '紧凑行高' }}</el-button>
-              </header>
-              <UnifiedListTemplate
-                v-if="initialized"
-                class="registration-certificate-current-list"
-                :table-key="CURRENT_TABLE_KEY" :query-model="queryParams" :show-query-form="false"
-                :columns="currentColumns" :total="total"
-                :page="queryParams.pageNo" :limit="queryParams.pageSize" page-size-managed-by-parent
-                @pagination="loadCurrentPagination"
-                v-model:sort-state="currentSortState" @sort-change="handleCurrentSortChange"
-              >
-            <template #table="{ sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
-              <div class="registration-certificate-current-table-scroll-region">
-                <el-table
-                  ref="currentTableRef"
-                  v-loading="loading || selectingAll || deletingCertificate"
-                  :element-loading-text="selectingAll ? '正在勾选所有页的注册证' : ''"
-                  class="registration-certificate-current-table"
-                  data-user-table-column-explicit
-                  :data-user-table-key="CURRENT_TABLE_KEY"
-                  :data="list"
-                  :row-class-name="({ row }) => row.expired ? 'certificate-expired' : row.reminderColor === 'BRIGHT' ? 'certificate-reminder-bright' : row.reminderColor === 'LIGHT' ? 'certificate-reminder-light' : ''"
-                  height="100%"
-                  border
-                  :stripe="true"
-                  :show-overflow-tooltip="true"
-                  scrollbar-always-on
-                  :row-key="rowKey"
-                  :default-sort="initialTableSort"
-                  :class="{ dense }"
-                  @row-click="openRow"
-                  @header-dragend="handleCurrentHeaderDragend"
-                  @sort-change="handleTemplateSortChange"
-                >
-                <template #empty>
-                  <div class="list-empty" v-if="!loading && !currentQueryError">
-                    {{ hasCertificates ? '没有符合筛选条件的记录' : '暂无注册证信息' }}
-                    <el-button v-if="hasCertificates" link type="primary" @click="filtersRef?.clear()">清除筛选</el-button>
-                  </div>
-                </template>
-                <el-table-column width="44" fixed="left" align="center">
-                  <template #header>
-                    <el-checkbox
-                      aria-label="全选当前查询结果（含所有页）"
-                      title="全选当前查询结果（含所有页）"
-                      :model-value="allCertificatesSelected"
-                      :indeterminate="selectedCertificates.length > 0 && !allCertificatesSelected"
-                      :disabled="!currentQuerySucceeded || !total || selectingAll || deletingCertificate"
-                      @change="handleToggleAllCertificates"
-                    />
-                  </template>
-                  <template #default="{ row }">
-                    <el-checkbox
-                      @click.stop
-                      :aria-label="`选择注册证 ${row.certificateNo || row.certificateId}`"
-                      :model-value="selectedVersionIds.has(String(row.versionId))"
-                      :disabled="!currentQuerySucceeded || selectingAll || deletingCertificate"
-                      @change="toggleCertificate(row, $event)"
-                    />
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-for="column in currentColumns.filter(item => item.visible && item.key !== 'actions')"
-                  :key="column.key"
-                  :prop="column.key"
-                  :label="column.label"
-                  :width="column.width"
-                  :min-width="column.minWidth"
-                  :show-overflow-tooltip="!['productName', 'displayNumber'].includes(column.key)"
-                  v-bind="sortColumnAttrs(column)"
-                >
-                  <template #default="{ row }">
-                    <el-tag
-                      v-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
-                      :type="getRegistrationCertificateReminderTagType(row.reminderColor)"
-                    >
-                      {{ formatRegistrationCertificateReminder(row.visualState) }}
-                    </el-tag>
-                    <template v-else-if="column.key === 'productName'">
-                      <div
-                        v-for="name in productNames(row)" :key="name.language" :title="name.value"
-                        :class="['product-line', name.language]">{{ name.value }}</div>
-                      <span v-if="!productNames(row).length">—</span>
-                    </template>
-                    <div v-else-if="column.key === 'displayNumber' && cellValue(row, column.key)" class="number-cell">
-                      <el-popover trigger="click" :width="380" placement="bottom-start">
-                        <template #reference>
-                          <button
-                            class="number-text" aria-label="查看完整证书编号"
-                            :title="cellValue(row, column.key)" @click.stop>{{ cellValue(row, column.key) }}</button>
-                        </template>
-                        <div class="whole-number" @click.stop>{{ cellValue(row, column.key) }}</div>
-                      </el-popover>
-                      <el-button
-                        link type="primary" title="复制证书编号" aria-label="复制证书编号"
-                        @click.stop="copyNumber(row)"><Icon icon="ep:copy-document" /></el-button>
-                    </div>
-                    <span v-else>{{ cellValue(row, column.key) || '—' }}</span>
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('actions')" label="操作" align="center"
-                  fixed="right" :resizable="false" :width="getCurrentColumnWidthString('actions', 88)">
-                  <template #default="{ row }">
-                    <el-button
-                      v-if="actionsFor(row).some(item => item.visible)"
-                      link type="primary" :disabled="!currentQuerySucceeded || !actionsFor(row).some(item => !item.disabled)"
-                      @click.stop="openModify(row)">修改</el-button>
-                    <span v-else>—</span>
-                  </template>
-                </el-table-column>
-                </el-table>
-              </div>
-            </template>
-              </UnifiedListTemplate>
-              <div v-else v-loading="loading" class="loading-area"></div>
-            </section>
-          </div>
-        </div>
-      </el-tab-pane>
-
-      <el-tab-pane
-        v-if="canRunRegistrationCertificateBusinessTimeSimulation"
-        name="test"
-        label="注册测试"
-      >
-        <div
-          class="registration-certificate-test-tab"
-          data-testid="registration-certificate-test-tab"
-        >
-          <el-alert type="warning" :closable="false" show-icon title="此操作会实际处理当前租户所有符合条件的注册证，影响共享数据。">
-            按所选业务日期检查到期办理任务、启用到期的新版本，并按通知配置生成和发送提醒。
-            运行结果显示在下方；请在注册证列表及办理任务中核对业务变化。
-          </el-alert>
-          <div class="registration-certificate-business-time-controls">
-            <el-date-picker
-              v-model="businessTimeSimulationDate"
-              clearable
-              data-testid="registration-certificate-business-date"
-              format="YYYY-MM-DD"
-              placeholder="选择模拟日期"
-              type="date"
-              value-format="YYYY-MM-DD"
-            />
-            <el-button
-              :disabled="!businessTimeSimulationDate"
-              :loading="businessTimeSimulationRunning"
-              type="primary"
-              data-testid="registration-certificate-simulate-daily-run"
-              @click="runBusinessTimeSimulation"
+          <div class="list-area">
+            <!-- The shared table and pagination occupy separate grid rows. -->
+            <footer class="catalog-summary">
+              <strong class="catalog-path" :title="currentPath">{{ currentPath }}</strong>
+              <span v-if="currentQuerySucceeded" class="catalog-counts">
+                <template v-if="canReadDirectory"><b>{{ total }}</b> 条明细 · <b>{{ certificateTotal }}</b> 张证件</template>
+                <template v-else>共 {{ total }} 条记录</template>
+              </span>
+              <span v-if="filtersRef?.sortDescription" class="sort-description" :title="filtersRef.sortDescription">{{ filtersRef.sortDescription }}</span>
+              <el-button class="density" link type="primary" @click="dense = !dense">{{ dense ? '标准行高' : '紧凑行高' }}</el-button>
+            </footer>
+            <UnifiedListTemplate
+              v-if="initialized"
+              class="registration-certificate-current-list"
+              :table-key="CURRENT_TABLE_KEY" :query-model="queryParams" :show-query-form="false"
+              :columns="currentColumns" :total="total"
+              :page="queryParams.pageNo" :limit="queryParams.pageSize" page-size-managed-by-parent
+              @pagination="loadCurrentPagination"
+              v-model:sort-state="currentSortState" @sort-change="handleCurrentSortChange"
             >
-              触发每日任务
-            </el-button>
+              <template #table="{ sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
+                <div class="registration-certificate-current-table-scroll-region">
+                  <el-table
+                    ref="currentTableRef"
+                    v-loading="loading || selectingAll || deletingCertificate"
+                    :element-loading-text="selectingAll ? '正在勾选所有页的注册证' : ''"
+                    class="registration-certificate-current-table"
+                    data-user-table-column-explicit
+                    :data-user-table-key="CURRENT_TABLE_KEY"
+                    :data="list"
+                    :row-class-name="({ row }) => row.expired ? 'certificate-expired' : row.reminderColor === 'BRIGHT' ? 'certificate-reminder-bright' : row.reminderColor === 'LIGHT' ? 'certificate-reminder-light' : ''"
+                    height="100%"
+                    border
+                    :stripe="true"
+                    :show-overflow-tooltip="true"
+                    scrollbar-always-on
+                    :row-key="rowKey"
+                    :default-sort="initialTableSort"
+                    :class="{ dense }"
+                    @row-click="openRow"
+                    @header-dragend="handleCurrentHeaderDragend"
+                    @sort-change="handleTemplateSortChange"
+                  >
+                  <template #empty>
+                    <div class="list-empty" v-if="!loading && !currentQueryError">
+                      {{ hasCertificates ? '没有符合筛选条件的记录' : '暂无注册证信息' }}
+                      <el-button v-if="hasCertificates" link type="primary" @click="filtersRef?.clear()">清除筛选</el-button>
+                    </div>
+                  </template>
+                  <el-table-column width="40" fixed="left" align="center">
+                    <template #header>
+                      <el-checkbox
+                        aria-label="全选当前查询结果（含所有页）"
+                        title="全选当前查询结果（含所有页）"
+                        :model-value="allCertificatesSelected"
+                        :indeterminate="selectedCertificates.length > 0 && !allCertificatesSelected"
+                        :disabled="!currentQuerySucceeded || !total || selectingAll || deletingCertificate"
+                        @change="handleToggleAllCertificates"
+                      />
+                    </template>
+                    <template #default="{ row }">
+                      <el-checkbox
+                        @click.stop
+                        :aria-label="`选择注册证 ${row.certificateNo || row.certificateId}`"
+                        :model-value="selectedVersionIds.has(String(row.versionId))"
+                        :disabled="!currentQuerySucceeded || selectingAll || deletingCertificate"
+                        @change="toggleCertificate(row, $event)"
+                      />
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-for="column in currentColumns.filter(item => item.visible && item.key !== 'actions')"
+                    :key="column.key"
+                    :prop="column.key"
+                    :label="column.label"
+                    :width="column.width"
+                    :min-width="column.minWidth"
+                    :show-overflow-tooltip="!['productName', 'displayNumber'].includes(column.key)"
+                    v-bind="sortColumnAttrs(column)"
+                  >
+                    <template #default="{ row }">
+                      <el-tag
+                        v-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
+                        :type="getRegistrationCertificateReminderTagType(row.reminderColor)"
+                      >
+                        {{ formatRegistrationCertificateReminder(row.visualState) }}
+                      </el-tag>
+                      <template v-else-if="column.key === 'productName'">
+                        <div
+                          v-for="name in productNames(row)" :key="name.language" :title="name.value"
+                          :class="['product-line', name.language]">{{ name.value }}</div>
+                        <span v-if="!productNames(row).length">—</span>
+                      </template>
+                      <div v-else-if="column.key === 'displayNumber' && cellValue(row, column.key)" class="number-cell">
+                        <el-popover trigger="click" :width="380" placement="bottom-start">
+                          <template #reference>
+                            <button
+                              class="number-text" aria-label="查看完整证书编号"
+                              :title="cellValue(row, column.key)" @click.stop>{{ cellValue(row, column.key) }}</button>
+                          </template>
+                          <div class="whole-number" @click.stop>{{ cellValue(row, column.key) }}</div>
+                        </el-popover>
+                        <el-button
+                          link type="primary" title="复制证书编号" aria-label="复制证书编号"
+                          @click.stop="copyNumber(row)"><Icon icon="ep:copy-document" /></el-button>
+                      </div>
+                      <span v-else>{{ cellValue(row, column.key) || '—' }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="isCurrentColumnVisible('actions')" label="操作" align="center"
+                    fixed="right" :resizable="false" :width="getCurrentColumnWidthString('actions', 76)">
+                    <template #default="{ row }">
+                      <el-button
+                        v-if="actionsFor(row).some(item => item.visible)"
+                        link type="primary" :disabled="!currentQuerySucceeded || !actionsFor(row).some(item => !item.disabled)"
+                        @click.stop="openModify(row)">修改</el-button>
+                      <span v-else>—</span>
+                    </template>
+                  </el-table-column>
+                  </el-table>
+                </div>
+              </template>
+            </UnifiedListTemplate>
+            <div v-else v-loading="loading" class="loading-area"></div>
           </div>
-          <div
-            v-if="businessTimeSimulationResult"
-            class="registration-certificate-business-time-result"
-          >
-            {{ businessTimeSimulationResult }}
-          </div>
-        </div>
-      </el-tab-pane>
-
-      <el-tab-pane v-if="canReadOwnApplications" name="applications" label="我的上传申请"><MyApplications v-if="activeTab==='applications'"/></el-tab-pane>
-    </el-tabs>
+        </section>
+      </div>
+    </div>
   </ContentWrap>
 
   <MyUploadDrafts v-model="showUploadDrafts" @resume="resumeUploadDraft" />
@@ -298,16 +259,14 @@ import RegistrationCertificateStatistics from './RegistrationCertificateStatisti
 import { cellValue, classificationFilterOptions, labels, productNames, rowKey } from './listModel'
 import { useCurrentListColumns } from './useCurrentListColumns'
 import { handlingOptions, type Action } from '../handling/options'
-import MyApplications from '../upload/MyApplications.vue'
 import MyUploadDrafts from '../upload/MyUploadDrafts.vue'
 const configRouter = useRouter()
 import { computed, nextTick, onActivated, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
   deleteRegistrationCertificate,
   getRegistrationCertificatePage,
-  simulateRegistrationCertificateBusinessTimeDailyRun,
   type DccRegistrationCertificatePageItemVO,
   type DccRegistrationCertificatePageReqVO,
   type RegistrationCertificateSortField
@@ -353,7 +312,6 @@ const canBatchExportRegistrationCertificates = computed(() =>
 
 const isRegistrationCertificateRoute = () => route.path === REGISTRATION_CERTIFICATE_ROUTE_PATH
 
-const activeTab = ref<'current' | 'test' | 'applications'>('current')
 const currentRequest = useLatestListRequest()
 const currentQueryError = ref('')
 const loading = currentRequest.loading
@@ -385,6 +343,7 @@ const counts = ref<Record<number, number>>({})
 const certificateTotal = ref(0)
 const versionTotal = ref(0)
 const hasCertificates = ref(false)
+const canConfigure = computed(() => checkPermi(['dcc:registration-certificate:config:query']))
 const selectedId = computed(() => appliedExportQuery.value.directoryId ?? 0)
 const currentPath = computed(() => canReadDirectory.value ? tree.value.fullPath(selectedId.value) : '注册证')
 const filtersRef = ref<InstanceType<typeof ListFilters>>()
@@ -490,16 +449,6 @@ const canUploadRegistrationCertificate = computed(() =>
   checkPermi(['dcc:registration-certificate:upload:create']) ||
   checkRole(['dcc_registration_certificate_upload'])
 )
-const canReadOwnApplications = computed(() =>
-  checkPermi(['dcc:registration-certificate:upload:create', 'dcc:registration-certificate:change:submit'])
-)
-const canRunRegistrationCertificateBusinessTimeSimulation = computed(() =>
-  checkPermi(['dcc:registration-certificate:config:update'])
-)
-const businessTimeSimulationDate = ref('')
-const businessTimeSimulationRunning = ref(false)
-const businessTimeSimulationResult = ref('')
-
 const CURRENT_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>(
   Object.keys(labels) as RegistrationCertificateSortField[]
 )
@@ -868,10 +817,6 @@ watch(
   }
 )
 
-const handleTabChange = (tabName: string | number) => {
-  if (tabName === 'current') void loadPage()
-  else layout.suspend()
-}
 const openRow = (row: DccRegistrationCertificatePageItemVO, column: any, event: MouseEvent) => {
   if (!currentQuerySucceeded.value || column?.label === '操作' ||
     (event.target as Element).closest('button,a,input,label,.el-dropdown,.el-checkbox,.el-table__cell:first-child')) return
@@ -921,37 +866,6 @@ const openReminderConfig = () => {
   reminderConfigDialogRef.value?.open()
 }
 
-const runBusinessTimeSimulation = async () => {
-  if (!businessTimeSimulationDate.value) {
-    ElMessage.warning('请选择模拟日期')
-    return
-  }
-  try {
-    await ElMessageBox.confirm(
-      `将按 ${businessTimeSimulationDate.value} 处理当前租户所有符合条件的注册证，可能创建办理任务、启用新版本并发送通知。此操作会改变共享数据，是否继续？`,
-      '确认触发每日任务',
-      { type: 'warning', confirmButtonText: '确认执行', cancelButtonText: '取消' }
-    )
-  } catch (action) {
-    if (action === 'cancel' || action === 'close') return
-    throw action
-  }
-  businessTimeSimulationRunning.value = true
-  businessTimeSimulationResult.value = ''
-  try {
-    const result = await simulateRegistrationCertificateBusinessTimeDailyRun({
-      businessDate: businessTimeSimulationDate.value
-    })
-    businessTimeSimulationResult.value = `业务日期：${result.businessDate}；执行结果：${result.jobResult}`
-    ElMessage.success('注册证业务时间模拟完成')
-  } catch (error) {
-    businessTimeSimulationResult.value = `执行失败：${error instanceof Error ? error.message : String(error)}`
-    throw error
-  } finally {
-    businessTimeSimulationRunning.value = false
-  }
-}
-
 const handleUploadSaved = async () => {
   showUploadDialog.value = false
   await router.push('/approval-center/todo?viewType=TODO')
@@ -968,7 +882,7 @@ onActivated(() => {
   if (active || !isRegistrationCertificateRoute()) return
   active = true
   syncRegistrationCertificateQueryFromRoute()
-  if (activeTab.value === 'current') void loadPage()
+  void loadPage()
 })
 watch(
   () => [route.query.productMasterId, route.query.projectCodeId],
@@ -1009,26 +923,18 @@ watch(
 .registration-certificate-page {
   margin-top: calc(8px - var(--app-content-padding));
   margin-bottom: 8px;
-  --el-color-primary: #008f86;
-  --el-color-primary-light-3: #4db1aa;
-  --el-color-primary-light-5: #80c7c2;
-  --el-color-primary-light-7: #b3ddd9;
-  --el-color-primary-light-8: #cce9e7;
-  --el-color-primary-light-9: #e6f5f2;
-  --el-color-primary-dark-2: #00726b;
   min-width: 0;
 }
 
-.registration-certificate-page :deep(.el-tabs__header) {
-  margin-bottom: 6px;
-}
-
+.extra-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.extra-actions :deep(.el-button) { margin: 0; }
+.sort-description { color: var(--el-text-color-secondary); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .registration-list {
   display: flex;
   flex-direction: column;
-  /* 16px outer spacing + 18px card padding and borders + 46px tab header and gap */
-  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 80px);
-  min-height: 380px;
+  /* 16px outer spacing + 18px card padding and borders */
+  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 34px);
+  min-height: 250px;
 }
 .catalog-workspace {
   display: flex;
@@ -1053,14 +959,21 @@ watch(
 }
 .splitter::after { content: ''; border-radius: 4px; width: 5px; height: 42px; background: var(--el-border-color-darker); }
 .splitter:hover::after, .splitter:focus-visible::after, .dragging .splitter::after { background: var(--el-color-primary); }
-.catalog-results { display: flex; flex-direction: column; flex: 1; min-width: 0; padding-inline: 7px 10px; }
-.catalog-summary { display: flex; align-items: center; gap: 10px; height: 44px; flex: none; font-size: 13px; }
+.catalog-results { display: flex; flex-direction: column; flex: 1; min-width: 0; container-type: inline-size; padding-inline: 7px 10px; }
+.list-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+}
+.catalog-summary { grid-area: 2 / 1; min-width: 0; padding-right: 8px; display: flex; align-items: center; gap: 10px; height: 38px; flex: none; font-size: 13px; }
 .catalog-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--el-text-color-primary); }
 .catalog-counts { font-size: 12px; white-space: nowrap; color: var(--el-text-color-secondary); }
 .catalog-counts b { color: var(--el-color-primary); font-size: 14px; }
 .catalog-summary .density { margin-left: auto; font-size: 12px; }
 .loading-area { flex: 1; }
-.registration-certificate-current-list,
 .registration-certificate-current-list :deep(.unified-list-template__table-shell),
 .registration-certificate-current-table-scroll-region {
   display: flex;
@@ -1069,24 +982,42 @@ watch(
   min-height: 0;
   overflow: hidden;
 }
-.registration-certificate-current-list { flex-direction: column; height: auto; }
+.registration-certificate-current-list { display: contents; }
+.registration-certificate-current-list :deep(.unified-list-template__table-shell), .loading-area {
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: stretch;
+}
 .registration-certificate-current-list :deep(.el-pagination) {
-  flex: none;
+  grid-area: 2 / 2;
   flex-wrap: wrap;
   gap: 4px;
-  margin-block: 8px;
+  margin-block: 3px;
 }
 .registration-certificate-current-list :deep(.el-pagination > *) { margin: 0; }
+@container (max-width: 1000px) {
+  .registration-certificate-current-list :deep(.el-pagination__total) { display: none; }
+  .registration-certificate-current-list :deep(.el-pagination .el-select) { width: 100px; }
+  .registration-certificate-current-list :deep(.el-pagination .el-pager li) { min-width: 26px; margin-inline: 1px; }
+  .registration-certificate-current-list :deep(.el-pagination .el-pagination__editor) { width: 44px; }
+}
+@container (max-width: 760px) {
+  .list-area { grid-template-rows: minmax(0, 1fr) auto auto; }
+  .catalog-summary { grid-column: 1 / -1; height: 28px; }
+  .registration-certificate-current-list :deep(.el-pagination) { grid-area: 3 / 1 / 4 / -1; }
+}
 .registration-certificate-current-table {
   --el-table-header-bg-color: var(--el-fill-color-light);
   --el-table-header-text-color: var(--el-text-color-regular);
   width: 100%;
   font-size: 13px;
 }
-.registration-certificate-current-table :deep(th.el-table__cell) { height: 40px; padding: 4px 0; }
+.catalog-results .registration-certificate-current-table :deep(th.el-table__cell) { height: 38px; padding: 0; }
+.registration-certificate-current-table :deep(th .cell) { white-space: nowrap; padding-inline: 6px; }
+.registration-certificate-current-table :deep(.el-table__body-wrapper .el-scrollbar__view) { padding-bottom: 16px; }
 .registration-certificate-current-table :deep(.el-table__row) { cursor: pointer; }
-.registration-certificate-current-table :deep(td.el-table__cell) { padding: 8px 0; }
-.registration-certificate-current-table.dense :deep(td.el-table__cell) { padding: 3px 0; }
+.registration-certificate-current-table :deep(td.el-table__cell) { padding: 3px 0; }
+.registration-certificate-current-table :deep(.el-checkbox) { height: 30px; }
+.registration-certificate-current-table.dense :deep(td.el-table__cell) { padding: 2px 0; }
 .registration-certificate-current-table :deep(.table-touch-column-resize::after) { display: none; }
 /* UnifiedListTemplate 默认隐藏滚动条，宽表需要保留底部的横向拖动入口。 */
 .registration-certificate-current-table :deep(.el-scrollbar__bar.is-horizontal) {
@@ -1097,7 +1028,7 @@ watch(
   --el-scrollbar-hover-opacity: 0.9;
 }
 .registration-certificate-current-table :deep(.el-scrollbar__bar.is-vertical) { width: 8px; }
-.product-line { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.product-line { white-space: normal; overflow-wrap: anywhere; line-height: 19px; }
 .number-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
 .product-line + .product-line { color: var(--el-text-color-secondary); font-size: 12px; }
 .number-cell { display: flex; align-items: center; gap: 5px; }
@@ -1114,9 +1045,6 @@ watch(
 .number-text:hover { color: var(--el-color-primary); text-decoration: underline; }
 .whole-number { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
 .list-empty { display: flex; justify-content: center; align-items: center; gap: 10px; }
-.registration-certificate-test-tab { padding: 8px 0; }
-.registration-certificate-business-time-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.registration-certificate-business-time-result { margin-top: 8px; color: var(--el-color-success); }
 </style>
 <style scoped>
 .action-product { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; color: var(--el-text-color-primary); }

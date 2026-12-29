@@ -37,14 +37,17 @@ function setup(t, authorized = true) {
 }
 
 function report() {
-  const keys = ['total', 'second', 'third', 'ceTotal', 'ceSecond', 'ceThird', 'fda']
+  const keys = ['total', 'second', 'third', 'ceTotal', 'ceSecond', 'ceThird', 'fda', 'fdaK', 'fdaP']
   return Object.fromEntries(keys.map(key => [key, { effective: 0, invalid: 0, total: 0 }]))
 }
 
-test('the list owns one statistics strip between filters and the directory', () => {
+test('the list owns one statistics strip in the results above the search bar', () => {
   const list = read(path + 'index.vue')
   const at = list.indexOf('<RegistrationCertificateStatistics')
-  assert.ok(at > list.indexOf('</ListFilters>') && at < list.indexOf('class="catalog-workspace"'))
+  assert.ok(at > list.indexOf('class="catalog-results"') && at < list.indexOf('</ListFilters>'))
+  const filters = read(path + 'ListFilters.vue')
+  assert.ok(filters.indexOf('<slot name="statistics"') >= 0)
+  assert.ok(filters.indexOf('<slot name="statistics"') < filters.indexOf('class="search-bar"'))
   assert.match(list, /条明细.*张证件/)
   for (const file of ['Home/Index.vue', 'Profile/components/ProfileWorkbench.vue']) {
     assert.doesNotMatch(read('src/views/' + file), /RegistrationCertificateStatistics/)
@@ -60,6 +63,8 @@ test('global counts are independent of filters, pagination and stale responses',
   const current = state.load()
   assert.deepEqual(pending[1].options, { url: '/dcc/registration-certificates/statistics' })
   const counts = report()
+  counts.fdaK = { effective: 5, invalid: 1, total: 6 }
+  counts.fdaP = { effective: 2, invalid: 1, total: 3 }
   counts.fda = { effective: 7, invalid: 2, total: 9 }
   pending[1].resolve(counts)
   await current
@@ -76,7 +81,9 @@ test('a domestic-only response and mismatched totals are errors, real zeroes can
   delete missing.ceTotal
   const mismatch = report()
   mismatch.fda.total = 1
-  for (const data of [missing, mismatch]) {
+  const missingP = report()
+  delete missingP.fdaP
+  for (const data of [missing, mismatch, missingP]) {
     const load = state.load()
     pending.at(-1).resolve(data)
     await load

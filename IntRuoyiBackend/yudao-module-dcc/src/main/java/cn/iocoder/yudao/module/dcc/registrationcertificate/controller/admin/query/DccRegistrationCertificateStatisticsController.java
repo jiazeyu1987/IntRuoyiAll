@@ -46,7 +46,8 @@ public class DccRegistrationCertificateStatisticsController {
     public static Map<String, Counts> count(List<Map<String, Object>> rows) {
         Map<Object, Boolean> second = new HashMap<>(), third = new HashMap<>();
         Map<Object, Boolean> ceSecond = new HashMap<>(), ceThird = new HashMap<>();
-        Map<Object, Boolean> domestic = new HashMap<>(), ce = new HashMap<>(), fda = new HashMap<>();
+        Map<Object, Boolean> domestic = new HashMap<>(), ce = new HashMap<>();
+        Map<String, Boolean> kNumbers = new HashMap<>(), pNumbers = new HashMap<>();
         for (var row : rows) {
             boolean valid = "ACTIVE".equals(row.get("certificateStatus"))
                     && "CURRENT".equals(row.get("versionStatus")) && ((Number) row.get("expired")).intValue() == 0;
@@ -68,16 +69,22 @@ public class DccRegistrationCertificateStatisticsController {
                 // An overlapping product belongs to both breakdowns but only once to the union.
                 ce.merge(product, valid, Boolean::logicalOr);
             } else if ("FDA".equals(kind) && row.get("submissionType") instanceof String type
-                    && K_TYPES.contains(type) && row.get("kpNumber") instanceof String raw) {
+                    && row.get("kpNumber") instanceof String raw) {
                 String number = raw.strip().toUpperCase(Locale.ROOT);
-                if (number.matches("K[0-9]+")) fda.merge(number, valid, Boolean::logicalOr);
+                if (K_TYPES.contains(type) && number.matches("K[0-9]+")) {
+                    kNumbers.merge(number, valid, Boolean::logicalOr);
+                } else if ("PMA".equals(type) && number.matches("P[0-9]+")) {
+                    pNumbers.merge(number, valid, Boolean::logicalOr);
+                }
             }
         }
+        Counts k = counts(kNumbers), p = counts(pNumbers);
+        Counts fda = new Counts(k.effective() + p.effective(), k.invalid() + p.invalid(), k.total() + p.total());
         return Map.of("second", counts(second), "third", counts(third), "total", counts(domestic),
-                "ceSecond", counts(ceSecond), "ceThird", counts(ceThird), "ceTotal", counts(ce), "fda", counts(fda));
+                "ceSecond", counts(ceSecond), "ceThird", counts(ceThird), "ceTotal", counts(ce), "fda", fda, "fdaK", k, "fdaP", p);
     }
 
-    private static Counts counts(Map<Object, Boolean> objects) {
+    private static Counts counts(Map<?, Boolean> objects) {
         long effective = objects.values().stream().filter(Boolean::booleanValue).count();
         return new Counts(effective, objects.size() - effective, objects.size());
     }

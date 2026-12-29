@@ -17,7 +17,9 @@ const change = read('src/views/dcc/registration-certificate/change/ChangeDialog.
 assert.match(handling, /<ModifyDialog[^>]*:certificate-id="certificate.certificateId"[^>]*:version-id="certificate.versionId"[^>]*@saved="saved\('modify'\)"/)
 assert.match(handling, /<ChangeDialog[^>]*:certificate="certificate"[^>]*@saved="saved\('change'\)"/)
 assert.match(handling, /const saved=[\s\S]*returnToList\(\)/)
-assert.match(list, /onActivated\(\(\) => \{[\s\S]*activeTab\.value === 'current'\) void loadPage\(\)/)
+assert.match(list, /onDeactivated\(\(\) => \{ active = false \}\)/)
+const activation = /onActivated\(\(\) => \{([^}]*)\}\)/.exec(list)?.[1] ?? ''
+assert.match(activation, /^\s*if \(active \|\| !isRegistrationCertificateRoute\(\)\) return\s+active = true\s+syncRegistrationCertificateQueryFromRoute\(\)\s+void loadPage\(\)\s*$/)
 assert.match(list, /@click\.stop="openModify\(row\)">修改<\/el-button>/)
 assert.doesNotMatch(list, /openChange\(row\)|openRenewalDialog\(row\)|RegistrationCertificateChangeDialog/)
 const openModify = /const openModify = \(row:[\s\S]+?\n\}/.exec(list)?.[0] ?? ''

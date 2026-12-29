@@ -37,6 +37,13 @@
       </div>
       <el-table data-user-table-column-explicit :data="formalVersions" empty-text="暂无获授权的正式版本历史" row-key="id">
         <el-table-column label="版本" min-width="130"><template #default="{ row }"><el-button link type="primary" @click="emit('open-version', row.id)">{{ getDccVersionDisplayText(row.versionNo) }}</el-button></template></el-table-column>
+        <el-table-column prop="title" label="文件名称" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="fileNumber" label="文件编号" min-width="140" />
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            {{ ({ ACTIVE: '有效', OBSOLETE: '作废', CONTROLLED_PENDING_EFFECTIVE: '待生效', SUPERSEDED: '已替代' } as Record<string, string>)[row.status] }}
+          </template>
+        </el-table-column>
         <el-table-column label="变更类型" min-width="140"><template #default="{ row }">{{ revisionChangeLabel(row.revisionChangeType) }}</template></el-table-column>
         <el-table-column prop="changeDescription" label="变更说明" min-width="240"><template #default="{ row }">{{ row.changeDescription || '—' }}</template></el-table-column>
         <el-table-column label="提交人" min-width="160"><template #default="{ row }">{{ getControlledDetailPersonText(userNames.get(row.submitterId ?? row.requesterId)) || '未记录姓名' }}</template></el-table-column>

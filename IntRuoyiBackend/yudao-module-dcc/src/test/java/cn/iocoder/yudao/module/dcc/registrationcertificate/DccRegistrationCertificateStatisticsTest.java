@@ -25,4 +25,24 @@ class DccRegistrationCertificateStatisticsTest {
         var result=DccRegistrationCertificateStatisticsController.count(List.of(expired,row(2,"第二类",true)));
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(1,1,2),result.get("total"));
     }
+
+    private Map<String, Object> fda(String type, String number, boolean valid) {
+        return Map.of("kind", "FDA", "submissionType", type, "kpNumber", number,
+                "certificateStatus", valid ? "ACTIVE" : "VOIDED", "versionStatus", "CURRENT", "expired", 0);
+    }
+
+    @Test void countsDistinctKAndPNumbersWithValidVersionTakingPrecedence() {
+        var result = DccRegistrationCertificateStatisticsController.count(List.of(
+                fda("TRADITIONAL_510K", "K240012", true),
+                fda("SPECIAL_510K", "K240012", false),
+                fda("PMA", " p240012 ", false),
+                fda("PMA", "P240012", true),
+                fda("PMA", "P240013", false),
+                fda("PMA", "K240014", true),
+                fda("EXEMPT", "P240015", true),
+                fda("PMA", "", true)));
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(1, 0, 1), result.get("fdaK"));
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(1, 1, 2), result.get("fdaP"));
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(2, 1, 3), result.get("fda"));
+    }
 }

@@ -55,8 +55,8 @@ for (const [name, suffix, controller, routes] of [
   }
 }
 assert.match(list, /v-if="canUploadRegistrationCertificate"[^>]*@click="openUploadDialog">[^<]*<Icon[^>]+\/>\s*上传注册证\s*<\/el-button>/)
-assert.match(list, /const canReadOwnApplications = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:upload:create',\s*'dcc:registration-certificate:change:submit'\]\)\s*\)/)
-assert.match(list, /<el-tab-pane\s+v-if="canReadOwnApplications"\s+name="applications"\s+label="我的上传申请"/)
+assert.doesNotMatch(list, /我的上传申请|MyApplications|canReadOwnApplications|showApplications/)
+assert.match(list, /<MyUploadDrafts v-model="showUploadDrafts"/)
 for (const action of ['my-requests', 'my-request']) {
   const declaration = upload.split('@GetMapping("/' + action + '")')[1]?.split('{')[0]
   assert.ok(declaration?.includes(
@@ -78,9 +78,5 @@ for (const forbidden of [
 ]) {
   assert.doesNotMatch(list, forbidden, 'manager-visible actions must not be hidden by permission-only directives')
 }
-
-assert.match(list,
-  /const canRunRegistrationCertificateBusinessTimeSimulation = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:config:update'\]\)\s*\)/,
-  'business date simulation requires configuration permission; manager role alone is insufficient')
 
 console.log('PASS: registration certificate manager action visibility static contract')
