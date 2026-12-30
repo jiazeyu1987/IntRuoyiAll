@@ -1,0 +1,37 @@
+{
+  "heading": "#DBEAFF",
+  "JRing": {
+    "radius": ["62%", "89%"],
+    "tooltip": {
+      "trigger": "item",
+      "textStyle": {
+        "color": "#464646"
+      }
+    }
+  },
+  "JSmoothLine": {
+    "data": [],
+    "type": "line",
+    "smooth": true
+  },
+  "JStackBar": {
+    "tooltip": {
+      "axisPointer": {
+        "label": {
+          "backgroundColor": "#333",
+          "show": true
+        },
+        "type": "shadow"
+      },
+      "trigger": "axis",
+      "textStyle": {
+        "color": "#464646"
+      }
+    },
+    "splitLine": {
+      "lineStyle": {
+        "color": "#F3F3F3"
+      }
+    }
+  }
+}

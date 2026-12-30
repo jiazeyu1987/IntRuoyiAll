@@ -33,3 +33,5 @@ doc/tasks/**/*.png
 doc/tasks/**/*.jpg
 doc/tasks/**/*.jpeg
 doc/tasks/**/*.webp
+
+/public/goview/
