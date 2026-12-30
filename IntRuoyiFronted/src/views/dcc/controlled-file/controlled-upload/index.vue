@@ -165,11 +165,15 @@
             </el-form-item>
             <el-form-item label="旧版作废目录" label-width="8em" required>
               <el-tree-select
-                v-model="archiveFolder" :data="archiveTree" node-key="value" check-strictly :default-expanded-keys="expandedRoots"
+                v-model="archiveFolder" :data="archiveTree" node-key="value" check-strictly :default-expanded-keys="['0']"
+                :disabled="archiveLoading || !archiveTree.length" :loading="archiveLoading"
                 :props="{ label: 'path', children: 'children', disabled: 'disabled' }" filterable clearable
                 placeholder="选择旧版作废后移入的目录">
                 <template #default="{ data }">{{ data.name }}</template>
               </el-tree-select>
+              <div v-if="archiveError" role="alert">
+                {{ archiveError }} <el-button link type="primary" @click="loadArchiveFolders">重新加载</el-button>
+              </div>
             </el-form-item>
           </section>
         </div>
@@ -197,7 +201,7 @@
           <el-descriptions-item v-if="attachmentFiles.length" label="附件">{{ attachmentFiles.map(item => item.name).join('、') }}</el-descriptions-item>
           <el-descriptions-item label="原目录">{{ pathOf(originalFolder) }}</el-descriptions-item>
           <el-descriptions-item label="新版目录">{{ pathOf(folderId) }}</el-descriptions-item>
-          <el-descriptions-item label="作废文件存放目录">{{ pathOf(archiveFolder) }}</el-descriptions-item>
+          <el-descriptions-item label="作废文件存放目录">{{ archivePath }}</el-descriptions-item>
           <el-descriptions-item label="文件变更单">{{ included ? '正文已包含' : changeForms[0]?.name }}</el-descriptions-item>
         </el-descriptions>
         <el-alert type="warning" :closable="false" title="本人确认已完成线下审批。签名提交后新版直接生效，原文件作废并移至指定目录。" />
@@ -218,7 +222,7 @@ import { formatDateTimeValue } from '@/utils/formatTime'
 import { buildDccBodyReadQuery } from '@/api/dcc/controlledFile/bodyReadContext'
 import { buildQmsFolderOptions, type QmsFolderOption } from './qms-folder-options'
 import {
-  getControlledImportOptions, getControlledImportLibrary, importControlledFile,
+  getControlledImportOptions, getControlledImportLibrary, getRevisionArchiveFolders, importControlledFile,
   type RevisionMatch, type RevisionSource, type ControlledImportOptions, type ControlledImportProject, type ControlledImportResult
 } from '@/api/dcc/controlledFile/controlledImports'
 import RevisionSearch from './RevisionSearch.vue'
@@ -256,19 +260,19 @@ let sequence = 0
 const optionsReady = computed(() => !!projectId.value && !!options.value?.fileTypes.length && !!options.value?.folders.length && !loading.value)
 const folderOptions = ref<Array<{ id: number | string; path: string }>>([])
 const qmsFolderOptions = ref<QmsFolderOption[]>([])
-const buildFolderOptions = (folders: ControlledImportOptions['folders']) => {
+const buildFolderOptions = (folders: ControlledImportOptions['folders'], label = '项目目录') => {
   const nodes = new Map(folders.map(item => [String(item.id), item]))
-  if (nodes.size !== folders.length) throw new Error('项目目录身份重复')
+  if (nodes.size !== folders.length) throw new Error(label + '身份重复')
   return folders.map(item => {
     const names: string[] = [], visited = new Set<string>()
     let current: typeof item | undefined = item
     while (current) {
       const id = String(current.id)
-      if (visited.has(id)) throw new Error('项目目录存在循环')
+      if (visited.has(id)) throw new Error(label + '存在循环')
       visited.add(id); names.unshift(current.name)
       if (String(current.parentId) === '0') break
       current = nodes.get(String(current.parentId))
-      if (!current) throw new Error('项目目录上级缺失')
+      if (!current) throw new Error(label + '上级缺失')
     }
     return { id: item.id, path: names.join(' / ') }
   })
@@ -286,22 +290,23 @@ const changeForms = ref<UploadUserFile[]>([])
 const preview = ref('new')
 const sourceType = computed(() => options.value?.fileTypes.find(item =>
   String(item.categoryId) === String(source.value?.categoryId)))
-const revisionTree = computed<QmsFolderOption[]>(() => {
-  if (libraryScope.value === 'QMS') return qmsFolderOptions.value
+const folderTree = (folders: ControlledImportOptions['folders'], labels: typeof folderOptions.value) => {
   const nodes = new Map<string, QmsFolderOption>()
   const roots: QmsFolderOption[] = []
-  const paths = new Map(folderOptions.value.map(item => [String(item.id), item.path]))
-  for (const item of options.value?.folders || []) {
+  const paths = new Map(labels.map(item => [String(item.id), item.path]))
+  for (const item of folders) {
     const value = String(item.id)
     nodes.set(value, { value, name: item.name, path: paths.get(value)!, disabled: false, children: [] })
   }
-  for (const item of options.value?.folders || []) {
+  for (const item of folders) {
     const parent = String(item.parentId)
     const children = parent === '0' ? roots : nodes.get(parent)!.children
     children.push(nodes.get(String(item.id))!)
   }
   return roots
-})
+}
+const revisionTree = computed(() => libraryScope.value === 'QMS'
+  ? qmsFolderOptions.value : folderTree(options.value?.folders || [], folderOptions.value))
 const expandedRoots = computed(() => revisionTree.value.map(node => node.value))
 const revisionFolders = computed(() => {
   const rows: Array<{ id: string; path: string }> = []
@@ -322,12 +327,39 @@ const sourceLocation = computed(() => {
   if (!root || path === root || path?.startsWith(root + ' / ')) return path
   return path ? root + ' / ' + path : root
 })
-const archiveTree = computed(() => {
-  const mapFolder = (node: QmsFolderOption): QmsFolderOption => ({
-    ...node, disabled: node.disabled || node.value === originalFolder.value, children: node.children.map(mapFolder)
-  })
-  return revisionTree.value.map(mapFolder)
+const archiveTree = ref<QmsFolderOption[]>([])
+const archiveLoading = ref(false)
+const archiveError = ref('')
+const archivePath = computed(() => {
+  const lookup = (nodes: QmsFolderOption[]): string | undefined => {
+    for (const node of nodes) {
+      if (node.value === archiveFolder.value) return node.path
+      const match = lookup(node.children)
+      if (match) return match
+    }
+  }
+  return lookup(archiveTree.value)
 })
+let archiveSequence = 0
+const loadArchiveFolders = async () => {
+  if (!source.value || !offline.value) return
+  const current = ++archiveSequence
+  archiveFolder.value = ''
+  archiveTree.value = []
+  archiveError.value = ''
+  archiveLoading.value = true
+  try {
+    const rows = await getRevisionArchiveFolders(source.value.id)
+    if (current !== archiveSequence) return
+    const name = '作废文件夹'
+    const paths = buildFolderOptions(rows, name).map(item => ({ ...item, path: name + ' / ' + item.path }))
+    archiveTree.value = [{ value: '0', name, path: name, disabled: false, children: folderTree(rows, paths) }]
+  } catch (cause) {
+    if (current === archiveSequence) archiveError.value = '作废目录加载失败，' + (cause instanceof Error ? cause.message : String(cause))
+  } finally {
+    if (current === archiveSequence) archiveLoading.value = false
+  }
+}
 const issues = computed(() => {
   const old = source.value
   if (!old || !file.value) return []
@@ -366,7 +398,7 @@ const chooseMatch = async (hit: RevisionMatch) => {
     error.value = '原文件目录已不可用，请重新搜索'
     return
   }
-  chooseSource(hit.source, String(hit.folderId))
+  await chooseSource(hit.source, String(hit.folderId))
 }
 const switchMode = () => {
   lookupMode.value = 'folder'
@@ -381,6 +413,7 @@ const chooseSource = (row: RevisionSource, folder: string) => {
   originalFolder.value = folder
   folderId.value = folder
   categoryId.value = sourceType.value?.uploadBlocker || !sourceType.value ? '' : String(row.categoryId)
+  return loadArchiveFolders()
 }
 const previewEvidence = () => { preview.value = 'form' }
 const clearEvidence = () => {
@@ -508,8 +541,9 @@ const send = async (confirmed: boolean) => {
   if (offline.value) {
     if (!source.value) { error.value = '请选择原受控文件'; return }
     if (versionNo.value === source.value.versionNo) { error.value = '新版与原版版本号相同，请修改'; return }
-    if (!pathOf(archiveFolder.value)) { error.value = '请选择作废文件存放目录'; return }
-    if (archiveFolder.value === originalFolder.value) { error.value = '作废文件存放目录应与原目录不同'; return }
+    if (archiveLoading.value) { error.value = '正在加载作废目录，请稍后再试'; return }
+    if (archiveError.value) { error.value = '请重新加载作废目录'; return }
+    if (!archivePath.value) { error.value = '请选择作废文件存放目录'; return }
     if (!fileName.value.trim()) { error.value = '请填写新版文件名称'; return }
     if (included.value === undefined) { error.value = '请确认正文是否包含文件变更单'; return }
     const evidence = changeForms.value[0]?.raw
@@ -552,6 +586,10 @@ const reset = () => {
   source.value = undefined
   credential.value = ''
   originalFolder.value = ''
+  archiveSequence++
+  archiveTree.value = []
+  archiveLoading.value = false
+  archiveError.value = ''
   archiveFolder.value = ''
   confirming.value = false
   included.value = undefined
@@ -595,7 +633,7 @@ const loadScope = async () => {
   } finally { if (libraryScope.value === scope) loading.value = false }
 }
 onMounted(loadScope)
-onBeforeUnmount(() => { sequence++ })
+onBeforeUnmount(() => { sequence++; archiveSequence++ })
 </script>
 
 <style scoped lang="scss">

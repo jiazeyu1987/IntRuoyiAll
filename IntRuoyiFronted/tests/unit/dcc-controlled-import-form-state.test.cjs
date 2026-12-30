@@ -34,7 +34,14 @@ function mount(api = {}) {
     if (id === '@/api/dcc/controlledFile/bodyReadContext') return body
     if (id === '@/utils') return { generateUUID: () => `uuid-${++uuid}` }
     if (id === '@/utils/formatTime') return { formatDateTimeValue: x => x }
-    if (id === '@/api/dcc/controlledFile/controlledImports') return { getControlledImportOptions: async () => options(), getControlledImportLibrary: async scope => ({ id: scope === 'QMS' ? '71' : '72', projectName: scope, projectCode: scope }), importControlledFile: async data => { calls.push(data); return { id: '61', importSource: 'CONTROLLED_IMPORT' } }, ...api }
+    if (id === '@/api/dcc/controlledFile/controlledImports') return {
+      getControlledImportOptions: async () => options(),
+      getControlledImportLibrary: async scope => ({ id: scope === 'QMS' ? '71' : '72', projectName: scope, projectCode: scope }),
+      getRevisionArchiveFolders: async () => [
+        { id: '82', parentId: '81', name: '历史' }, { id: '81', parentId: 0, name: '制度' }
+      ],
+      importControlledFile: async data => { calls.push(data); return { id: '61', importSource: 'CONTROLLED_IMPORT' } }, ...api
+    }
     if (id.endsWith('.vue')) return { default: {} }
     throw Error('Unexpected import: ' + id)
   })
@@ -252,9 +259,10 @@ test('offline revisions bind the chosen source, require evidence and explicit co
     const s = c.state
     s.offline = true
     s.switchMode()
-    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'OLD', fileName: '旧文件', versionNo: 'A/0' }, '21')
+    await s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'OLD', fileName: '旧文件', versionNo: 'A/0' }, '21')
     assert.equal(s.folderId, '21')
-    s.archiveFolder = '22'
+    s.archiveFolder = '82'
+    assert.equal(s.archivePath, '作废文件夹 / 制度 / 历史')
     const select = name => s.selectFile({ raw: new File(['body'], name) })
     select('INT∕QP（E∕0）质量方针.pdf')
     assert.deepEqual([s.fileNumber, s.versionNo, s.fileName], ['INT/QP', 'E/0', '质量方针'])
@@ -284,20 +292,21 @@ test('offline revisions bind the chosen source, require evidence and explicit co
     assert.equal(s.confirming, false)
     const data = c.calls[0]
     assert.equal(data.get('signaturePassword'), 'test-credential')
-    for (const [k, v] of Object.entries({ predecessorId: '44', originalFolderId: '21', obsoleteFolderId: '22',
+    for (const [k, v] of Object.entries({ predecessorId: '44', originalFolderId: '21', obsoleteFolderId: '82',
       fileName: '修正名称', fileNumber: 'QP-001', versionNo: 'A/1', changeFormIncluded: 'false' })) assert.equal(data.get(k), v)
     assert.equal(data.get('changeForm').name, 'form.pdf')
     assert.equal(data.has('attachments'), false)
   } finally { c.app.unmount() }
 })
 test('embedded evidence needs no separate file, unknown names leave number and version empty', async () => {
-  const c = mount()
+  const c = mount({ getRevisionArchiveFolders: async () => [] })
   try {
     await fill(c)
     const s = c.state
     s.offline = true
-    s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
-    s.archiveFolder = '22'
+    await s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
+    s.archiveFolder = '0'
+    assert.equal(s.archivePath, '作废文件夹')
     s.selectFile({ raw: new File(['body'], '新版规程.pdf') })
     assert.deepEqual([s.fileName, s.fileNumber, s.versionNo], ['新版规程', '', ''])
     s.fileNumber = 'DOC-2'
@@ -308,6 +317,7 @@ test('embedded evidence needs no separate file, unknown names leave number and v
     s.credential = 'test-credential'
     await s.confirmRevision()
     assert.equal(c.calls[0].get('changeFormIncluded'), 'true')
+    assert.equal(c.calls[0].get('obsoleteFolderId'), '0')
     assert.equal(c.calls[0].has('changeForm'), false)
   } finally { c.app.unmount() }
 })
@@ -322,8 +332,8 @@ test('failed signature clears the credential and keeps the document for a new at
     await fill(c)
     const s = c.state
     s.offline = true
-    s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
-    s.archiveFolder = '22'
+    await s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
+    s.archiveFolder = '82'
     s.selectFile({ raw: new File(['body'], 'QP-001 文件控制程序 A1.pdf') })
     s.included = true
     await s.submit()
@@ -361,7 +371,9 @@ test('search selection resolves the exact project or library and previews each d
       await s.chooseMatch({ source, libraryScope, projectId, folderId: '21' })
       assert.equal(s.error, '')
       assert.deepEqual([s.projectId, s.folderId, s.categoryId, s.preview], [projectId, '21', '31', 'old'])
-      assert.equal(s.archiveTree[0].disabled, true)
+      assert.equal(s.archiveTree[0].disabled, false)
+      assert.equal(s.archiveTree[0].value, '0')
+      assert.equal(s.archiveTree[0].children[0].value, '81')
       assert.equal(s.archiveTree[0].children[0].disabled, false)
       s.selectFile({ raw: new File(['body'], 'INT-SOP-001 产品检验操作规程 A1.pdf') })
       assert.deepEqual(s.issues, [])
@@ -390,7 +402,7 @@ test('changed fields are expanded and reused versions cannot reach signature', a
     await fill(c)
     const s = c.state
     s.offline = true
-    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'QP-001', fileName: '原名', versionNo: 'A/0' }, '21')
+    await s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'QP-001', fileName: '原名', versionNo: 'A/0' }, '21')
     s.selectFile({ raw: new File(['body'], 'QP-002 新名 A0.pdf') })
     assert.equal(s.editing, true)
     assert.equal(s.issues.length, 3)
@@ -401,7 +413,50 @@ test('changed fields are expanded and reused versions cannot reach signature', a
     assert.equal(s.confirming, false)
     s.versionNo = 'A/1'
     await s.submit()
+    assert.match(s.error, /请选择作废文件存放目录/)
+    assert.equal(s.confirming, false)
+    s.archiveFolder = '82'
+    s.folderId = '81'
+    await s.submit()
+    assert.match(s.error, /当前授权/)
+    assert.equal(s.confirming, false)
+    s.folderId = '21'
+    await s.submit()
     assert.equal(s.confirming, true)
     assert.equal(c.calls.length, 0)
+  } finally { c.app.unmount() }
+})
+
+test('archive choices are bound to the current predecessor and do not survive reset or failed lookups', async () => {
+  let finish, count = 0
+  const c = mount({ getRevisionArchiveFolders: async id => {
+    count++
+    if (id === '44') return new Promise(resolve => { finish = resolve })
+    if (count === 2) throw Error('原文件已失效')
+    if (count === 3) return [{ id: 90, parentId: 99, name: '缺少上级' }]
+    return [{ id: 92, parentId: 0, name: '新目录' }]
+  } })
+  try {
+    await fill(c)
+    assert.equal(count, 0)
+    const s = c.state
+    s.offline = true
+    const first = s.chooseSource({ id: '44', categoryId: '31' }, '21')
+    assert.equal(s.archiveLoading, true)
+    await s.chooseSource({ id: '45', categoryId: '31' }, '21')
+    assert.match(s.archiveError, /原文件已失效/)
+    assert.equal(s.archiveTree.length, 0)
+    await s.loadArchiveFolders()
+    assert.match(s.archiveError, /上级缺失/)
+    assert.equal(s.archiveTree.length, 0)
+    await s.loadArchiveFolders()
+    s.archiveFolder = '92'
+    finish([{ id: 91, parentId: 0, name: '旧目录' }])
+    await first
+    assert.equal(s.archivePath, '作废文件夹 / 新目录')
+    assert.equal(s.archiveError, '')
+    s.reset()
+    assert.equal(s.archiveFolder, '')
+    assert.equal(s.archiveTree.length, 0)
   } finally { c.app.unmount() }
 })

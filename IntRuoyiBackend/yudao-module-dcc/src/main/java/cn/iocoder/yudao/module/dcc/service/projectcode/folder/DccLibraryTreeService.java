@@ -126,6 +126,14 @@ public class DccLibraryTreeService {
         if (parent==null || parent!=0 && target==null || create && target!=null && !ARCHIVE.equals(target.scope())) throw invalid();
         Set<Long> ids=create ? Set.of() : subtree(nodes.values(),source.id());
         if (move) validateMove(source,target,c.scope(),ids);
+        if (move && ARCHIVE.equals(source.scope()) && !ARCHIVE.equals(c.scope())
+                && !new NamedParameterJdbcTemplate(jdbc).queryForList("""
+                    SELECT f.id FROM dcc_project_file_placement l JOIN dcc_controlled_file f
+                      ON f.tenant_id=l.tenant_id AND f.id=l.controlled_file_id AND f.deleted=0
+                    WHERE l.tenant_id=:tenant AND l.deleted=0 AND l.project_folder_id IN (:ids)
+                      AND f.status='OBSOLETE' AND f.superseded_by_file_id IS NOT NULL FOR UPDATE
+                    """, Map.of("tenant",tenant,"ids",ids),Long.class).isEmpty())
+            throw new ServiceException(400,"目录含已换版的作废文件，不能移回普通文件夹");
         String scope=delete || edit ? source.scope() : c.scope();
         if (move && !ARCHIVE.equals(scope)) access.assertProjectEditorOrOwner(actor,target.projectId());
         String name=create || edit ? Objects.toString(c.name(),"").trim() : source.name();

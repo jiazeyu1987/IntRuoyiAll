@@ -193,6 +193,17 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
         var history=filteredPage("PROJECT_FOLDER","5","500",false,"OBSOLETE",1,20);
         assertEquals(1,history.get("total").intValue());assertEquals("21",history.get("list").get(0).get("id").textValue());
     }
+    @Test void retiredRevisionLeavesNormalBrowserAndIsFoundByCrossLibraryArchiveFolder() throws Exception {
+        jdbc.update("UPDATE dcc_controlled_file SET status='OBSOLETE',superseded_by_file_id=20 WHERE id=21");
+        jdbc.update("UPDATE dcc_project_folder SET in_archive=1 WHERE id=501");
+        for (long target : List.of(0L,501L)) {
+            jdbc.update("UPDATE dcc_project_file_placement SET project_folder_id=? WHERE controlled_file_id=21", target);
+            assertFalse(filteredPage("GLOBAL",null,null,false,"OBSOLETE",1,20)
+                    .get("list").findValuesAsText("id").contains("21"));
+            assertEquals(target == 501L, jdbc.queryForList(DccArchiveAccessService.ARCHIVE_FILES +
+                    "1 AND d.id=501",Long.class).contains(21L));
+        }
+    }
     @Test void candidateCountAndPagedRowsExcludeNoncontrolledCurrentPointersUsingTheSameSql() throws Exception {
         jdbc.update("UPDATE dcc_controlled_file SET controlled_time=NULL WHERE id=20");
         var req=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO();req.setLatestVersionOnly(true);
