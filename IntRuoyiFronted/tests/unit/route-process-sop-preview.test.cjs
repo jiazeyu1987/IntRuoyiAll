@@ -64,10 +64,26 @@ test('PDF bytes are supplied to the inline reader with the correct content type'
   assert.equal(await h.previewBlob.value.text(), 'PDF')
 })
 
-test('PQC links open the submitted regulation by application and task, without displaying a version', async () => {
+function renderPqcOriginals(applicationId, orderDetail, reader) {
   const page = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/production-release/PqcProductionReleasePage.vue'), 'utf8')
   const slot = page.match(/<template #inspection-regulations>([\s\S]*?)<\/template>/)[1]
   const render = vue.compile(slot, { isCustomElement: name => ['el-button', 'RouteSopPreviewDialog'].includes(name) })
+  const script = parse(page).descriptor.scriptSetup.content
+  const ast = ts.createSourceFile('PqcProductionReleasePage.ts', script, ts.ScriptTarget.Latest, true)
+  const names = ['availableInspectionRegulations', 'availableProcessSops']
+  const declarations = ast.statements.filter(statement => ts.isVariableStatement(statement) &&
+    statement.declarationList.declarations.some(item => names.includes(item.name.getText(ast))))
+  const code = ts.transpileModule(declarations.map(item => item.getText(ast)).join('\n'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const detail = vue.ref(orderDetail)
+  const links = vm.runInNewContext(code + '\n({ ' + names.join(', ') + ' })', {
+    computed: vue.computed, orderDetail: detail
+  })
+  return render(vue.proxyRefs({ detailApplicationId: applicationId, orderDetail: detail, regulationViewer: reader, ...links }), [])
+}
+
+test('PQC links open the submitted regulation by application and task, without displaying a version', async () => {
   const downloads = []
   const reader = setup(async () => ({ previewKind: 'PDF', contentType: 'application/pdf' }), async options => {
     downloads.push(options)
@@ -82,7 +98,7 @@ test('PQC links open the submitted regulation by application and task, without d
       nodes.push(node)
       if (Array.isArray(node.children)) node.children.forEach(visit)
     }
-    visit(render({ detailApplicationId: applicationId, orderDetail, regulationViewer: reader }, []))
+    visit(renderPqcOriginals(applicationId, orderDetail, reader))
     return nodes
   }
   const links = draw().filter(node => node.type === 'el-button')
@@ -100,7 +116,8 @@ test('PQC links open the submitted regulation by application and task, without d
   const mixed = draw()
   assert.equal(mixed.filter(node => node.type === 'el-button').length, 1)
   const text = mixed.map(node => typeof node.children === 'string' ? node.children : '').join('')
-  assert.match(text, /清洗.*未找到关联的检验规程原件.*包装/s)
+  assert.match(text, /检验规程/)
+  assert.doesNotMatch(text, /未找到|包装|检验规程1/)
   assert.doesNotMatch(text, /V99/)
 })
 
@@ -111,10 +128,7 @@ test('missing Office service reports an error without downloading', async () => 
   assert.equal(h.previewMetadata.value, undefined)
 })
 
-test('PQC process documents open the execution original with no visible version and explain missing evidence', async () => {
-  const page = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/production-release/PqcProductionReleasePage.vue'), 'utf8')
-  const slot = page.match(/<template #inspection-regulations>([\s\S]*?)<\/template>/)[1]
-  const render = vue.compile(slot, { isCustomElement: name => ['el-button', 'RouteSopPreviewDialog'].includes(name) })
+test('PQC process documents open the execution original and hide missing originals and versions', async () => {
   const downloads = []
   const reader = setup(async () => ({ previewKind: 'PDF', contentType: 'application/pdf' }), async options => {
     downloads.push(options)
@@ -134,7 +148,7 @@ test('PQC process documents open the execution original with no visible version 
     nodes.push(node)
     if (Array.isArray(node.children)) node.children.forEach(visit)
   }
-  visit(render({ detailApplicationId: applicationId, orderDetail, regulationViewer: reader }, []))
+  visit(renderPqcOriginals(applicationId, orderDetail, reader))
   const links = nodes.filter(node => node.type === 'el-button')
   assert.equal(links.length, 1)
   await links[0].props.onClick()
@@ -144,7 +158,8 @@ test('PQC process documents open the execution original with no visible version 
   for (const call of [reader.calls[0], downloads[0]]) assert.deepEqual({ ...call.params }, { applicationId, eventId })
   assert.equal(await reader.previewBlob.value.text(), 'executed SOP')
   const text = nodes.map(node => typeof node.children === 'string' ? node.children : '').join('')
-  assert.match(text, /清洗.*无法确认 SOP 原件.*包装/s)
+  assert.match(text, /清洗/)
+  assert.doesNotMatch(text, /无法确认 SOP 原件|包装|工艺文件1/)
   assert.doesNotMatch(text, /V99/)
 })
 
