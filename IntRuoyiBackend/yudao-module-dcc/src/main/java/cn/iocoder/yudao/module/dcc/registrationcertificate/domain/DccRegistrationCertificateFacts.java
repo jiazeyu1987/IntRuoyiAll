@@ -55,6 +55,9 @@ public class DccRegistrationCertificateFacts {
     private String approvalLetterStatus;
     private String factoryRegistrationStatus;
     private Boolean ownProduct;
+    // 产品归属独立于数据所属公司，历史布尔值不能推断具体公司。
+    private Long productCompanyId;
+    private String productCompanyName;
     private String changeDescription;
     private String otherContentDescription;
     private String certificateNo;
@@ -328,7 +331,7 @@ public class DccRegistrationCertificateFacts {
 
     // Only user-entered facts. Existing project bindings, import evidence and audit data stay server-owned.
     public static void validateFilingInput(String json) {
-        Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "projectCodeIds", "noProjectCode",
+        Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "productCompanyId", "productCompanyName", "projectCodeIds", "noProjectCode",
                 "certificateNo", "approvalDate", "catalogDetailIds");
         JsonUtils.parseObject(json, java.util.Map.class).forEach((key, value) -> {
             if (value != null && !allowed.contains(key))

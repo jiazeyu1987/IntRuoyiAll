@@ -11,15 +11,14 @@
           <div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div>
           <div>
             <span v-if="catalogProductCode" class="current-code">当前行产品编码 · {{ catalogProductCode }}</span>
-            <span class="certificate-ownership-badge">{{ ownProduct == null ? '待补全产品归属' : ownProduct ? '瑛泰产品' : '其他产品' }}</span>
+            <span class="certificate-ownership-badge">{{ productOwnershipLabel(factsChanges) }}</span>
           </div>
         </div>
         <div class="certificate-field-grid columns-3 assignment">
           <div class="field-wrap">
             <label for="modify-owner"><span class="required-mark">*</span>产品归属</label>
-            <select id="modify-owner" v-model="ownProduct" class="form-control" aria-label="产品归属" :disabled="!canChange || saving">
-              <option :value="true">瑛泰产品</option><option :value="false">其他产品</option>
-            </select>
+            <ProductCompanySelect id="modify-owner" :facts="factsChanges" :disabled="!canChange || saving"
+              :load="getAttributeCompanies" @change="selectProductCompany" />
           </div>
           <el-form-item label="数据所属公司" required class="field-wrap">
             <el-select v-model="companyId" :disabled="!canChange" filterable remote :remote-method="searchCompanies">
@@ -148,6 +147,8 @@
   </ChangeFormFrame>
 </template>
 <script setup lang="ts">
+import ProductCompanySelect from '../shared/ProductCompanySelect.vue'
+import { setProductCompany, productOwnershipLabel } from '../shared/facts'
 import { trackDraft, type DraftState } from '../shared/draftState'
 import { initialExpiryFromEffectiveDate } from '../shared/validityDates'
 import { computed, ref, watch } from 'vue'
@@ -337,11 +338,20 @@ const factChanged = (key: string) =>
   )
 const snapshotChanged = (key: string) =>
   !equalValue(snapshotChanges.value[key], (detail.value as any)?.[key])
+const selectProductCompany = (company: { id: string | number; name: string } | null) => {
+  setProductCompany(factsChanges.value, company)
+  ownProduct.value = factsChanges.value.ownProduct
+}
 const comparison = computed(() => ({
   snapshotBefore: detail.value,
   input: {
-    factsChanges: Object.fromEntries(selectedFactFields.value.filter(factChanged)
-      .map((key) => [key, factsChanges.value[key] ?? null])),
+    factsChanges: {
+      ...Object.fromEntries(selectedFactFields.value.filter(factChanged)
+        .map((key) => [key, factsChanges.value[key] ?? null])),
+      ...(String(beforeFacts.value.productCompanyId ?? '') !== String(factsChanges.value.productCompanyId ?? '')
+        ? { productCompanyId: factsChanges.value.productCompanyId ?? null,
+            productCompanyName: factsChanges.value.productCompanyName ?? null } : {})
+    },
     snapshotChanges: Object.fromEntries(selectedSnapshotFields.value.filter(snapshotChanged)
       .map((key) => [key, snapshotChanges.value[key] ?? '']))
   }
@@ -525,6 +535,7 @@ watch(
       }
       companyId.value = String(frozen?.input.ownerCompanyId ?? current.ownerCompanyId)
       ownProduct.value = frozen?.input.ownProduct ?? facts.ownProduct
+      factsChanges.value.ownProduct = ownProduct.value
       projectIds.value = (frozen?.input.projectCodeIds ?? originalProjects).map(String)
       projectCode.value = frozen?.input.projectCode ?? facts.projectCode ?? ''
       reason.value = frozen?.input.reason ?? ''

@@ -67,6 +67,7 @@
  </div>
 </template>
 <script setup lang="ts">
+import { productOwnershipLabel } from '../shared/facts'
 import {computed,ref,watch} from 'vue'
 import RegistrationFileIcon from '../detail/RegistrationFileIcon.vue'
 import {resolveProcessNodeDisplayName} from '@/views/bpm/processInstance/detail/display-name'
@@ -112,7 +113,7 @@ const snapshotFields = (snapshot: any) => {
   return display(value)
  }
  const keys = [...new Set(['certificateType','ownProduct','projectCode','productName',...fieldsFor(facts.certificateType),'customerName',...(facts.certificateType==='CE'?['modelSpecifications','ceCertificates']:[]),'historicalValues'])]
- const result = keys.filter(key=>hasFactValue(facts[key])).map(key=>({key,label:labels[key] || key,value:key==='certificateType' && facts[key]==='DOMESTIC'?'国内':factOptions(key,facts.certificateType).find(option=>option.value===facts[key])?.label || render(facts[key])})).filter(field=>hasFactValue(field.value))
+ const result = keys.filter(key=>hasFactValue(facts[key])).map(key=>({key,label:key==='ownProduct'?'产品归属':labels[key] || key,value:key==='ownProduct'?productOwnershipLabel(facts):key==='certificateType' && facts[key]==='DOMESTIC'?'国内':factOptions(key,facts.certificateType).find(option=>option.value===facts[key])?.label || render(facts[key])})).filter(field=>hasFactValue(field.value))
  const products = facts.projectProducts?.length ? facts.projectProducts : facts.projectProduct ? [facts.projectProduct] : []
  const productNames = products.map(product=>[product.productName,product.productCode].filter(hasFactValue).join(' / ')).filter(hasFactValue)
  if(productNames.length) result.push({key:'projectProducts',label:'关联产品',value:productNames.join('；')})

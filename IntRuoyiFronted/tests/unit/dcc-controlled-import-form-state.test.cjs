@@ -252,7 +252,7 @@ test('offline revisions bind the chosen source, require evidence and explicit co
     const s = c.state
     s.offline = true
     s.switchMode()
-    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
+    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'OLD', fileName: '旧文件', versionNo: 'A/0' }, '21')
     assert.equal(s.folderId, '21')
     s.archiveFolder = '22'
     const select = name => s.selectFile({ raw: new File(['body'], name) })
@@ -296,7 +296,7 @@ test('embedded evidence needs no separate file, unknown names leave number and v
     await fill(c)
     const s = c.state
     s.offline = true
-    s.chooseSource({ id: '44', categoryId: '31' }, '21')
+    s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
     s.archiveFolder = '22'
     s.selectFile({ raw: new File(['body'], '新版规程.pdf') })
     assert.deepEqual([s.fileName, s.fileNumber, s.versionNo], ['新版规程', '', ''])
@@ -322,7 +322,7 @@ test('failed signature clears the credential and keeps the document for a new at
     await fill(c)
     const s = c.state
     s.offline = true
-    s.chooseSource({ id: '44', categoryId: '31' }, '21')
+    s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
     s.archiveFolder = '22'
     s.selectFile({ raw: new File(['body'], 'QP-001 文件控制程序 A1.pdf') })
     s.included = true
@@ -345,6 +345,17 @@ test('search selection resolves the exact project or library and previews each d
     const s = c.state
     s.offline = true
     s.switchMode()
+    const legacy = { id: '45', categoryId: '31', fileNumber: 'QMS-E2E-1230-1205',
+      fileName: 'QMS-E2E-1230-1205（A／0）升版测试.pdf', versionNo: 'A/0' }
+    await s.chooseMatch({ source: legacy, libraryScope: 'PROJECT', projectId: '12', folderId: '21' })
+    s.selectFile({ raw: new File(['body'], 'QMS-E2E-1230-1205（A／1）升版测试.pdf') })
+    assert.deepEqual(s.issues, [])
+    assert.equal(s.sourceLocation, '另一项目 / 技术资料')
+    s.projects = [{ id: '12', projectName: '技术资料', projectCode: 'NEXT' }]
+    assert.equal(s.sourceLocation, '技术资料')
+    s.fileName = '新名称'
+    assert.deepEqual(s.issues, ['名称变化：升版测试 → 新名称'])
+    s.reset()
     const source = { id: '44', categoryId: '31', fileNumber: 'INT-SOP-001', fileName: '产品检验操作规程', versionNo: 'A/0' }
     for (const [libraryScope, projectId] of [['PROJECT', '12'], ['QMS', '71'], ['GENERAL', '72']]) {
       await s.chooseMatch({ source, libraryScope, projectId, folderId: '21' })

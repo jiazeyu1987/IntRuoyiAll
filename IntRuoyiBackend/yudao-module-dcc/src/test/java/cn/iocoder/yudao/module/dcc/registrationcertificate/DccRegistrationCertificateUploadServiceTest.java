@@ -735,6 +735,25 @@ class DccRegistrationCertificateUploadServiceTest {
         submitWithoutFiles(1001L, uploadFacts(true));
     }
 
+    @Test
+    void freezesProductCompanyIndependentlyOfDataOwner() {
+        mockOwnedCompany();
+        mockProjectCode();
+        var company = MdmEnterpriseRespDTO.builder().id(502L).tenantId(TENANT_ID).name("产品公司")
+                .type(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType()).status("ENABLE").build();
+        when(enterpriseApi.getEnabledEnterprises(List.of(502L), Set.of(company.getType()))).thenReturn(List.of(company));
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(uploadFacts(true));
+        facts.setProductCompanyId(502L);
+        facts.setProductCompanyName("未核实的名称");
+        submitWithoutFiles(1001L, facts.toJson());
+        var draft = ArgumentCaptor.forClass(DccRegistrationCertificateDraftData.class);
+        verify(commandService).createDraft(eq(TENANT_ID), eq(ACTOR_ID), eq("optional"), eq("trace"), draft.capture());
+        assertEquals(501L, draft.getValue().ownerCompanyId());
+        var stored = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(draft.getValue().factsJson());
+        assertEquals(502L, stored.getProductCompanyId());
+        assertEquals("产品公司", stored.getProductCompanyName());
+    }
+
     private void submitWithoutFiles(Long projectId, String factsJson) {
         when(registrationHandlingTasks.resolveUploadTaskId(null, null)).thenReturn(null);
         var base = uploadCommand(1001L, "产品", false, true, List.of());
@@ -1093,6 +1112,7 @@ class DccRegistrationCertificateUploadServiceTest {
     private String uploadFacts(boolean ownProduct) {
         var facts=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("DOMESTIC");facts.setOwnProduct(ownProduct);
+        if (ownProduct) facts.setProductCompanyId(501L);
         facts.setCertificateNo("REG-CERT-UPLOAD-1");facts.setClassification("第二类");
         facts.setApprovalDate(LocalDate.of(2025,1,1));facts.setFirstObtainedDate(LocalDate.of(2025,1,1));facts.setEffectiveDate(LocalDate.of(2025,1,2));
 

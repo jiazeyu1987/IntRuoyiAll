@@ -54,7 +54,7 @@
                 <el-button link type="primary" @click="reset">重新选择</el-button>
               </div>
               <div>{{ source.fileNumber }} · {{ source.versionNo }} · {{ sourceType?.label }}</div>
-              <div>{{ projectLabel }} / {{ pathOf(originalFolder) }}</div>
+              <div>{{ sourceLocation }}</div>
             </div>
             <el-form-item v-if="!offline" :label="libraryScope === 'PROJECT' ? '项目目录' : libraryScope === 'QMS' ? 'QMS 目录' : '通用目录'" required>
               <el-tree-select v-if="libraryScope === 'QMS'" v-model="folderId" :data="qmsFolderOptions" :props="{ label: 'path', children: 'children', disabled: 'disabled' }"
@@ -311,6 +311,12 @@ const pathOf = (id: string) => revisionFolders.value.find(item => String(item.id
 const editing = ref(false)
 const editingFolder = ref(false)
 const projectLabel = computed(() => projects.value.find(item => String(item.id) === projectId.value)?.projectName)
+const sourceLocation = computed(() => {
+  const path = pathOf(originalFolder.value)
+  const root = projectLabel.value
+  if (!root || path === root || path?.startsWith(root + ' / ')) return path
+  return path ? root + ' / ' + path : root
+})
 const archiveTree = computed(() => {
   const mapFolder = (node: QmsFolderOption): QmsFolderOption => ({
     ...node, disabled: node.disabled || node.value === originalFolder.value, children: node.children.map(mapFolder)
@@ -325,7 +331,10 @@ const issues = computed(() => {
   else if (normalizeManualValue(fileNumber.value) !== normalizeManualValue(old.fileNumber || ''))
     hints.push('编号变化：' + old.fileNumber + ' → ' + fileNumber.value)
   if (!fileName.value.trim()) hints.push('请填写文件名称')
-  else if (fileName.value.trim() !== old.fileName) hints.push('名称变化：' + old.fileName + ' → ' + fileName.value)
+  else {
+    const original = originalTitle(old)
+    if (fileName.value.trim() !== original) hints.push('名称变化：' + original + ' → ' + fileName.value)
+  }
   if (!categoryId.value) hints.push('请选择可上传的文件类型')
   else if (categoryId.value !== String(old.categoryId)) hints.push('文件类型有变化，请核对')
   if (!versionNo.value.trim()) hints.push('未识别到版本，请填写')
@@ -371,16 +380,33 @@ const clearEvidence = () => {
   changeForms.value = []
   preview.value = file.value ? 'new' : 'old'
 }
-const readName = (name: string) => {
+const parseName = (name: string) => {
   const stem = name.replace(/\.[^.]+$/, '').trim()
   // Only extract distinct tokens. A missing identifier needs manual confirmation.
   const version = stem.match(/(?:^|[\s_（(【\[-]|[\u3400-\u9fff])((?:版本[:：]?|V)?([A-HJ-NP-Z]{1,3})\s*[\/／⁄∕._-]?\s*(\d)版?)(?=[）)】\]]|$|[\s_-])/iu)
   const number = stem.match(/(?:^|[\s_（(【\[])((?:[a-z0-9]+[／⁄∕/])+[a-z][a-z0-9.-]*|[a-z][a-z0-9]*(?:[-.][a-z0-9]+)*[-.]\d{2,})(?=$|[\s_（(【\[）)】\]\u3400-\u9fff-])/i)
-  fileNumber.value = normalizeManualValue(number?.[1] || '')
-  versionNo.value = version ? version[2].toUpperCase() + '/' + version[3] : ''
   const title = stem.replace(number?.[1] || '', '').replace(version?.[1] || '', '')
     .replace(/^[\s_（(【\[）)】\]-]+|[\s_（(【\[）)】\]-]+$/g, '').trim()
-  fileName.value = title || stem
+  return {
+    title: title || stem,
+    number: normalizeManualValue(number?.[1] || ''),
+    version: version ? version[2].toUpperCase() + '/' + version[3] : ''
+  }
+}
+const originalTitle = (old: RevisionSource) => {
+  const name = old.fileName.trim()
+  // 已登记的标题可能本身含有编号或版本，仅在原始文件名与登记信息相符时去掉这些标记。
+  if (!/\.[a-z0-9]{2,8}$/i.test(name)) return name
+  const parsed = parseName(name)
+  if ((parsed.number && parsed.number !== normalizeManualValue(old.fileNumber || '')) ||
+      (parsed.version && parsed.version !== normalizeManualValue(old.versionNo))) return name
+  return parsed.title
+}
+const readName = (name: string) => {
+  const parsed = parseName(name)
+  fileNumber.value = parsed.number
+  versionNo.value = parsed.version
+  fileName.value = parsed.title
 }
 const removeFile = () => {
   file.value = undefined

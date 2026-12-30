@@ -1,3 +1,4 @@
+import { productOwnershipLabel } from './facts'
 import { ceCertificateLabel, isFiling, displayFactFields, certificateFactLabel, factOptions, fieldsFor, parseFacts } from './facts'
 
 const changeLabels: Record<string, string> = {
@@ -50,7 +51,7 @@ const certificateInformation = (json: string) => {
     return ['备案编号：' + scalar(facts.certificateNo), '批准日期：' + scalar(facts.approvalDate)].join('\n')
   }
   const type = facts.certificateType
-  const lines = [`注册证类型：${type === 'DOMESTIC' ? '国内' : type}`, `是否瑛泰产品：${scalar(facts.ownProduct)}`]
+  const lines = [`注册证类型：${type === 'DOMESTIC' ? '国内' : type}`, `产品归属：${productOwnershipLabel(facts)}`]
   if (facts.projectProduct) {
     lines.push(`关联产品：${scalar(facts.projectProduct.productName)}`, `关联产品代码：${scalar(facts.projectProduct.productCode)}`)
   }

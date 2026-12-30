@@ -18,9 +18,9 @@
         </section>
         <template v-if="!instructionsOnly">
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct == null ? '待补全产品归属' : facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ productOwnershipLabel(facts) }}</span></div>
           <div class="certificate-field-grid columns-3">
-            <div class="field-wrap"><label for="change-ownership">产品归属</label><select id="change-ownership" class="form-control" v-model="facts.ownProduct" :disabled="!ownershipMissing || saving"><option v-if="ownershipMissing" :value="null" disabled>请选择产品归属</option><option :value="true">瑛泰产品</option><option :value="false">其他</option></select><small v-if="ownershipMissing">原记录缺少产品归属，请按证件实际情况补选；审批通过后生效。</small></div>
+            <div class="field-wrap"><label for="change-ownership">产品归属</label><input v-if="!ownershipMissing" id="change-ownership" class="form-control" :value="productOwnershipLabel(facts)" readonly/><select v-else id="change-ownership" class="form-control" v-model="facts.ownProduct" :disabled="!ownershipMissing || saving"><option v-if="ownershipMissing" :value="null" disabled>请选择产品归属</option><option :value="true">瑛泰产品</option><option :value="false">其他</option></select><small v-if="ownershipMissing">原记录缺少产品归属，请按证件实际情况补选；审批通过后生效。</small></div>
             <div class="field-wrap"><label>数据所属公司</label><input class="form-control" :value="detail.ownerCompanyName" readonly/></div>
             <div v-if="filing || facts.ownProduct || facts.noProjectCode" class="field-wrap"><label>系统项目代码</label><input class="form-control" :value="systemProjectText(facts, detail.projectCode)" readonly/></div>
           </div>
@@ -109,6 +109,7 @@ v-if="detail && is510k(facts)" ref="draftBar"
   </ChangeFormFrame>
 </template>
 <script setup lang="ts">
+import { productOwnershipLabel } from '../shared/facts'
 import { trackDraft, type DraftState } from '../shared/draftState'
 import ChangeFormFrame from './ChangeFormFrame.vue'
 const parseChangeData = (text: string, label: string) => {
