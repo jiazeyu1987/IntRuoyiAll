@@ -20,6 +20,7 @@
             :updated="updated"
             :offset="offset"
             @detail="detail"
+            @dimension="changeDimension"
           />
         </div>
       </div>
@@ -71,21 +72,13 @@
           <option v-for="(label, k) in markets" :key="k" :value="k">{{ label }}</option>
         </select>
         <template v-if="page === 'companies'">
-          <select v-model="dim" aria-label="公司统计维度" @change="offset = 0">
-            <option v-for="(name, key) of dimensions" :key="key" :value="key">{{ name }}</option>
-          </select>
-          <template v-if="stats.ranked.length > 5">
+          <template v-if="stats.ranked.length > companyPageSize">
             <button @click="offset = (offset + groups - 1) % groups">上一组</button>
             <button @click="offset = (offset + 1) % groups">下一组</button>
           </template>
         </template>
         <template v-if="page === 'annual'">
-          <button
-            v-for="n in [5, 10]"
-            :key="n"
-            @click="setPeriod(n)"
-            >近{{ n }}年</button
-          >
+          <button v-for="n in [5, 10]" :key="n" @click="setPeriod(n)">近{{ n }}年</button>
           <select v-model.number="from" aria-label="起始年度"
             ><option v-for="y of options" :key="y" :disabled="y > until">{{ y }}</option></select
           >至
@@ -106,7 +99,7 @@
 <script setup lang="ts">
 import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { markets, type Dimension, type Entry, type Report, type Market } from '../report'
-import { blocks, titles, sheets, summarize, dimensions, type Page } from './model'
+import { blocks, titles, sheets, summarize, companyPageSize, type Page } from './model'
 import Pane from './Pane.vue'
 const props = defineProps<{
   report: Report
@@ -134,7 +127,7 @@ const settings = computed(() => ({
   until: until.value
 }))
 const stats = computed(() => summarize(props.report, settings.value))
-const groups = computed(() => Math.ceil(stats.value.ranked.length / 5))
+const groups = computed(() => Math.ceil(stats.value.ranked.length / companyPageSize))
 const options = computed(() => {
   const years = stats.value.series.years
   const start = Math.min(props.report.year - 9, ...years)
@@ -168,6 +161,10 @@ function detail(label: string, items: Entry[]) {
   query.value = ''
   elapsed = 0
   selected.value = { label, items }
+}
+function changeDimension(key: Dimension) {
+  dim.value = key
+  offset.value = 0
 }
 function switchTo(p: Page) {
   page.value = p

@@ -46,12 +46,23 @@
         </div>
         <div class="tools" v-else-if="tab === 'companies'">
           <el-radio-group v-model="dimension">
-            <el-radio-button value="holder">持证主体</el-radio-button>
+            <el-radio-button value="holder">持证人</el-radio-button>
             <el-radio-button value="company">产品归属</el-radio-button>
-            <el-radio-button value="owner">数据所属公司</el-radio-button>
           </el-radio-group>
+          <span class="basis">{{
+            dimension === 'holder'
+              ? '按证照持证人全称匹配集团公司'
+              : '按产品归属公司编号匹配集团公司'
+          }}</span>
         </div>
         <div v-else class="tools">
+          <button
+            v-for="n in [5, 10]"
+            :key="n"
+            :aria-pressed="start === data.year - n + 1 && end === data.year"
+            @click="setPeriod(n, data.year)"
+            >近{{ n }}年</button
+          >
           <el-select v-model="start" aria-label="起始年度" style="width: 120px">
             <el-option v-for="y in years" :key="y" :value="y" :disabled="y > end" />
           </el-select>
@@ -84,79 +95,121 @@
         </el-popover>
       </div>
       <div class="layout" :key="tab" :data-template="design.source">
-        <article class="area-summary" :style="panel('summary')">
-          <h2 v-if="tab === 'overview'">{{ scope }} · 概览</h2>
-          <div class="summary">
-            <button
-              v-for="(list, i) in metrics"
-              :key="i"
-              :style="{ backgroundColor: design.metrics[i] }"
-              :disabled="!list.length"
-              @click="show(metricNames[i], list)"
-            >
-              {{ metricNames[i] }}<strong>{{ list.length }}</strong>
-              <small v-if="annual">{{ start === end ? start : start + ' — ' + end }} 年</small>
-            </button>
-            <div v-if="annual" class="peak"
-              >新增最多的年度<strong>{{ peakYear }}</strong
-              ><small>{{ peakCount ? '新增 ' + peakCount + ' 张' : '无新增' }}</small></div
-            >
-          </div>
-          <div class="breakdown" v-if="tab === 'overview'">
-            <button
-              v-for="(list, i) in distribution"
-              :key="i"
-              :disabled="!list.length"
-              @click="show(distributionNames[i], list)"
-            >
-              <i :style="{ background: palette[i] }"></i>{{ distributionNames[i] }}
-              <b>{{ list.length }}</b>
-            </button>
-          </div>
-        </article>
-        <article class="area-bars" :style="panel('bars')">
-          <h2>{{ title }}</h2>
-          <DashboardChart
-            v-if="rows.length"
-            :label="title"
-            :option="bars"
-            class="full"
-            @select="selectBar"
-          />
-          <div v-else class="empty">暂无正式证照</div>
-        </article>
-        <article class="area-ring" :style="panel('ring')">
-          <h2>{{ annual ? '新增证照市场占比' : '证照状态占比' }}</h2>
-          <div class="donut" v-if="totals[0].length">
+        <template v-if="tab === 'companies'">
+          <article class="area-summary" :style="panel('summary')">
+            <div class="summary">
+              <button
+                v-for="(list, i) in breakdown.matched"
+                :key="i"
+                :disabled="!list.length"
+                @click="show(dimensions[dimension] + ' · ' + labels[i], list)"
+              >
+                {{ i === 0 ? '集团公司证照小计' : labels[i] }}<strong>{{ list.length }}</strong>
+              </button>
+            </div>
+          </article>
+          <article class="area-ranking" :style="panel('ranking')">
+            <h2>未归入集团公司</h2>
+            <div class="exceptions">
+              <button
+                class="separate"
+                :disabled="!breakdown.separate.length"
+                @click="show('单列证照', breakdown.separate)"
+                >单列证照<b>{{ breakdown.separate.length }}</b></button
+              >
+              <button
+                v-for="row in breakdown.exceptions"
+                :key="row.name"
+                @click="show(row.name, row.cells[0])"
+                >{{ row.name }}<b>{{ row.cells[0].length }}</b></button
+              >
+              <small
+                >单列证照不计入集团公司小计。各组独立去重，同一证照跨公司时，小计只计一次。</small
+              >
+            </div>
+          </article>
+        </template>
+        <template v-else>
+          <article class="area-summary" :style="panel('summary')">
+            <h2 v-if="tab === 'overview'">{{ scope }} · 概览</h2>
+            <div class="summary">
+              <button
+                v-for="(list, i) in metrics"
+                :key="i"
+                :style="{ backgroundColor: design.metrics[i] }"
+                :disabled="!list.length"
+                @click="show(metricNames[i], list)"
+              >
+                {{ metricNames[i] }}<strong>{{ list.length }}</strong>
+                <small v-if="annual">{{ start === end ? start : start + ' — ' + end }} 年</small>
+              </button>
+              <div v-if="annual" class="peak"
+                >新增最多的年度<strong>{{ peakYear }}</strong
+                ><small>{{ peakCount ? '新增 ' + peakCount + ' 张' : '无新增' }}</small></div
+              >
+            </div>
+            <div class="breakdown" v-if="tab === 'overview'">
+              <button
+                v-for="(list, i) in distribution"
+                :key="i"
+                :disabled="!list.length"
+                @click="show(distributionNames[i], list)"
+              >
+                <i :style="{ background: palette[i] }"></i>{{ distributionNames[i] }}
+                <b>{{ list.length }}</b>
+              </button>
+            </div>
+          </article>
+          <article class="area-bars" :style="panel('bars')">
+            <h2>{{ title }}</h2>
             <DashboardChart
-              label="证照构成"
-              :option="ring"
-              class="circle"
-              @select="(i) => show(ringNames[i], ringItems[i])"
+              v-if="rows.length"
+              :label="title"
+              :option="bars"
+              class="full"
+              @select="selectBar"
             />
-            <div class="percent"
-              ><b>{{ Math.round((ringItems[leading].length * 100) / totals[0].length) }}%</b
-              >{{ ringNames[leading] }}</div
-            >
-          </div>
-          <div v-else class="empty">暂无{{ annual ? '新增' : '' }}证照</div>
-          <div class="legend">
-            <button
-              v-for="(list, i) in ringItems"
-              :key="i"
-              :disabled="!list.length"
-              @click="show(ringNames[i], list)"
-              ><i :style="{ background: palette[i] }"></i>{{ ringNames[i] }}
-              {{ list.length }}</button
-            >
-          </div>
-        </article>
-        <article class="area-trend" :style="panel('trend')">
-          <h2>{{ annual ? '获证与整证撤销趋势' : '近五年获证与撤销' }}</h2>
-          <DashboardChart label="年度趋势" class="full" :option="trend" @select="selectTrend" />
-        </article>
+            <div v-else class="empty">暂无正式证照</div>
+          </article>
+          <article class="area-ring" :style="panel('ring')">
+            <h2>{{ annual ? '新增证照市场占比' : '证照状态占比' }}</h2>
+            <div class="donut" v-if="totals[0].length">
+              <DashboardChart
+                label="证照构成"
+                :option="ring"
+                class="circle"
+                @select="(i) => show(ringNames[i], ringItems[i])"
+              />
+              <div class="percent"
+                ><b>{{ Math.round((ringItems[leading].length * 100) / totals[0].length) }}%</b
+                >{{ ringNames[leading] }}</div
+              >
+            </div>
+            <div v-else class="empty">暂无{{ annual ? '新增' : '' }}证照</div>
+            <div class="legend">
+              <button
+                v-for="(list, i) in ringItems"
+                :key="i"
+                :disabled="!list.length"
+                @click="show(ringNames[i], list)"
+                ><i :style="{ background: palette[i] }"></i>{{ ringNames[i] }}
+                {{ list.length }}</button
+              >
+            </div>
+          </article>
+          <article class="area-trend" :style="panel('trend')">
+            <h2>{{ annual ? '获证与整证撤销趋势' : '近五年获证与撤销' }}</h2>
+            <DashboardChart label="年度趋势" class="full" :option="trend" @select="selectTrend" />
+          </article>
+        </template>
         <article class="area-table" :style="panel('table')">
-          <h2>{{ annual ? '年度明细 · 按市场拆分新增' : firstColumn + '统计明细' }}</h2>
+          <h2>{{
+            annual
+              ? '年度明细 · 按市场拆分新增'
+              : tab === 'companies'
+                ? '按' + dimensions[dimension] + '统计 · 集团公司 ' + rows.length + ' 家'
+                : firstColumn + '统计明细'
+          }}</h2>
           <div class="table-wrap">
             <table>
               <thead
@@ -171,6 +224,16 @@
                 <tr v-for="(row, index) in rows" :key="index">
                   <td>{{ row.name }}</td>
                   <td v-for="(items, i) in row.cells" :key="i">
+                    <div v-if="tab === 'companies' && i === 0" class="meter"
+                      ><i
+                        v-for="j in [1, 2, 3]"
+                        :key="j"
+                        :style="{
+                          background: palette[j - 1],
+                          width: (100 * row.cells[j].length) / (peakCount || 1) + '%'
+                        }"
+                      ></i
+                    ></div>
                     <button
                       :disabled="!items.length"
                       @click="show(row.name + ' · ' + labels[i], items)"
@@ -181,7 +244,7 @@
               </tbody>
               <tfoot
                 ><tr
-                  ><td>合计</td
+                  ><td>{{ tab === 'companies' ? '集团公司小计' : '合计' }}</td
                   ><td v-for="(items, i) in totals" :key="i">
                     <button :disabled="!items.length" @click="show('合计 · ' + labels[i], items)">{{
                       items.length
@@ -192,32 +255,56 @@
             </table>
           </div>
         </article>
-        <article class="area-ranking" :style="panel('ranking')">
-          <h2>{{ rankTitle }} · 前五</h2>
-          <div v-if="ranking.length" class="rank">
+        <article v-if="tab !== 'companies'" class="area-ranking" :style="panel('ranking')">
+          <template v-if="annual">
+            <h2>区间新增与撤销</h2>
+            <div class="compare">
+              <div><span>市场</span><span>新增</span><span>整证撤销</span></div>
+              <div v-for="(name, i) in marketNames" :key="name"
+                ><span>{{ name }}</span>
+                <button
+                  :disabled="!distribution[i].length"
+                  @click="show(name + ' · 新增', distribution[i])"
+                  >{{ distribution[i].length }}</button
+                >
+                <button
+                  :disabled="!revokedMarkets[i].length"
+                  @click="show(name + ' · 整证撤销', revokedMarkets[i])"
+                  >{{ revokedMarkets[i].length }}</button
+                >
+              </div>
+              <small>新增按首次获证年统计，撤销按整证撤销年统计。</small>
+            </div>
+          </template>
+          <template v-else>
+            <h2>持证人 · 前五</h2>
+            <div v-if="ranking.length" class="rank">
+              <button
+                v-for="(row, i) in ranking"
+                :key="i"
+                :title="row.name"
+                @click="show(row.name, row.cells[0])"
+              >
+                <em>{{ i + 1 }}</em
+                ><span>{{ row.name }}</span
+                ><b>{{ row.cells[0].length }}</b>
+                <div
+                  ><i
+                    :style="{
+                      width: (100 * row.cells[0].length) / ranking[0].cells[0].length + '%'
+                    }"
+                  ></i
+                ></div>
+              </button>
+            </div>
+            <div v-else class="empty">暂无可排名数据</div>
             <button
-              v-for="(row, i) in ranking"
-              :key="i"
-              :title="row.name"
-              @click="show(row.name, row.cells[0])"
+              v-if="missingNames.length"
+              class="missing"
+              @click="show(missingTitle, missingNames)"
+              >{{ missingTitle }} {{ missingNames.length }} 张 ›</button
             >
-              <em>{{ i + 1 }}</em
-              ><span>{{ row.name }}</span
-              ><b>{{ row.cells[0].length }}</b>
-              <div
-                ><i
-                  :style="{ width: (100 * row.cells[0].length) / ranking[0].cells[0].length + '%' }"
-                ></i
-              ></div>
-            </button>
-          </div>
-          <div v-else class="empty">暂无可排名数据</div>
-          <button
-            v-if="missingNames.length"
-            class="missing"
-            @click="show(missingTitle, missingNames)"
-            >{{ missingTitle }} {{ missingNames.length }} 张 ›</button
-          >
+          </template>
         </article>
         <article v-if="annual" class="area-revoked" :style="panel('revoked')">
           <h2>整证撤销市场占比</h2>
@@ -242,28 +329,6 @@
               @click="show(marketNames[i] + ' · 整证撤销', list)"
             >
               <i :style="{ background: palette[i] }"></i>{{ marketNames[i] }} {{ list.length }}
-            </button>
-          </div>
-        </article>
-        <article v-if="tab === 'companies'" class="area-markets" :style="panel('markets')">
-          <h2>各市场有效证照</h2>
-          <div class="progress-list">
-            <button
-              v-for="(list, i) in distribution"
-              :key="i"
-              :disabled="!validMarkets[i].length"
-              @click="show(marketNames[i] + ' · 有效', validMarkets[i])"
-            >
-              <span>{{ marketNames[i] }}</span
-              ><b>{{ validMarkets[i].length }} / {{ list.length }}</b>
-              <div
-                ><i
-                  :style="{
-                    background: palette[i],
-                    width: (list.length ? (100 * validMarkets[i].length) / list.length : 0) + '%'
-                  }"
-                ></i
-              ></div>
             </button>
           </div>
         </article>
@@ -306,13 +371,16 @@
 <script setup lang="ts">
 import type { EChartsOption } from 'echarts'
 import Show from './display/Show.vue'
-import { sheets, type Page } from './display/model'
+import { sheets, dimensions, type Page } from './display/model'
 import DashboardChart from './DashboardChart.vue'
 import templates from './templates.json'
 import jimu from './jimu.json'
 import request from '@/config/axios'
 import {
   byCompany,
+  companyBreakdown,
+  companyColumns,
+  categories,
   kinds,
   markets,
   split,
@@ -357,6 +425,10 @@ const updated = ref('')
 const error = ref('')
 const start = ref(0)
 const end = ref(0)
+function setPeriod(n: number, year: number) {
+  end.value = year
+  start.value = year - n + 1
+}
 const cards = computed(() => [
   { key: 'ALL' as const, name: '累计证照', items: unique(entries.value) },
   ...kinds.map((key) => ({
@@ -368,44 +440,34 @@ const cards = computed(() => [
 const series = computed(() => timeline(entries.value))
 const years = computed(() => {
   if (!data.value) return []
-  const from = Math.min(data.value.year - 4, ...series.value.years)
+  const from = Math.min(data.value.year - 9, ...series.value.years)
   const until = Math.max(data.value.year, ...series.value.years)
   return Array.from({ length: until - from + 1 }, (_, i) => from + i)
 })
-const title = computed(() =>
-  tab.value === 'annual'
-    ? '分市场年度新增'
-    : tab.value === 'companies'
-      ? dimensions[dimension.value] + ' · 各市场证照分布'
-      : '注册分类与状态'
-)
+const title = computed(() => (annual.value ? '分市场年度新增' : '注册分类与状态'))
 const firstColumn = computed(() =>
-  tab.value === 'annual' ? '年度' : tab.value === 'companies' ? '公司 / 主体' : '注册分类'
+  tab.value === 'annual' ? '年度' : tab.value === 'companies' ? '集团公司' : '注册分类'
 )
 const labels = computed(() =>
   tab.value === 'annual'
     ? ['新增', '整证撤销', '国内新增', 'CE 新增', 'FDA 新增']
     : tab.value === 'companies'
-      ? ['累计', ...Object.values(markets)]
+      ? companyColumns
       : ['累计', ...states]
 )
-const chartLabels = computed(() => (annual.value ? marketNames : labels.value.slice(1)))
+const chartLabels = computed(() => (tab.value === 'overview' ? labels.value.slice(1) : marketNames))
 const note = computed(() =>
   tab.value === 'annual'
     ? '新增按首次获证统计，一类备案和 FDA 非豁免取批准日期，豁免取列名日期。撤销只计整证撤销事件，缺日期不计入年度。'
     : tab.value === 'companies'
-      ? '各公司分别去重，跨公司重合的证照在合计中只计一次。点击数字查看明细。'
+      ? '按启用公司名册统计。持证人按名称唯一匹配，产品归属按公司编号匹配。小计只含匹配到集团公司的证照，跨公司重合的证照只计一次。'
       : '点击市场筛选。CE 按产品名、商品名和证号集合去重，FDA 按 K/P 号去重，豁免按英文名、产品代码和列名编号去重。跨分类合计只计一次。'
 )
+const breakdown = computed(() => companyBreakdown(data.value!, dimension.value))
 const rows = computed(() => {
   if (tab.value === 'annual')
     return years.value.filter((y) => y >= start.value && y <= end.value).map(series.value.year)
-  if (tab.value === 'companies') return byCompany(entries.value, dimension.value)
-  const categories = {
-    DOMESTIC: ['第一类', '第二类', '第三类'],
-    CE: ['Class IIa', 'Class IIb', 'Class III'],
-    FDA: ['510(k)', 'PMA', '豁免']
-  }
+  if (tab.value === 'companies') return breakdown.value.companies
   return kinds
     .filter((k) => market.value === 'ALL' || k === market.value)
     .flatMap((k) => {
@@ -419,10 +481,8 @@ const rows = computed(() => {
 })
 const totals = computed(() => {
   if (tab.value === 'overview') return split(rows.value.flatMap((row) => row.cells[0]))
-  return labels.value.map((_, i) => {
-    const items = rows.value.flatMap((row) => row.cells[i])
-    return tab.value === 'companies' ? unique(items) : items
-  })
+  if (tab.value === 'companies') return breakdown.value.matched
+  return labels.value.map((_, i) => rows.value.flatMap((row) => row.cells[i]))
 })
 
 // 总览取自积木 BI 导出配置。公司、年度取自对应模板预览的 24 列网格，合并同一区域的标题和内容。
@@ -430,21 +490,14 @@ const design = computed(() => templates[tab.value])
 const gridRows = computed(() =>
   Math.max(...Object.values(design.value.panels).map((p) => p.y + p.h))
 )
-type Panel = keyof typeof templates.overview.panels | 'markets' | 'revoked'
+type Panel = keyof typeof templates.overview.panels | 'revoked'
 function panel(key: Panel) {
   const panels: Partial<Record<Panel, typeof templates.overview.panels.ring>> = design.value.panels
   const { x, y, w, h } = panels[key]!
   return { gridColumn: x + 1 + ' / span ' + w, gridRow: y + 1 + ' / span ' + h }
 }
 const palette = [templates.overview.banner, '#34b8a4', '#ffb344', '#ed7179']
-const dimensions = { holder: '持证主体', company: '产品归属', owner: '数据所属公司' }
-const scope = computed(() =>
-  tab.value === 'companies'
-    ? dimensions[dimension.value]
-    : market.value === 'ALL'
-      ? '集团'
-      : markets[market.value]
-)
+const scope = computed(() => (market.value === 'ALL' ? '集团' : markets[market.value]))
 const selected = computed(() =>
   tab.value === 'overview' && market.value !== 'ALL'
     ? entries.value.filter((e) => e.kind === market.value)
@@ -452,15 +505,9 @@ const selected = computed(() =>
 )
 const stats = computed(() => split(selected.value))
 const metricNames = computed(() =>
-  tab.value === 'companies'
-    ? labels.value
-    : annual.value
-      ? ['新增证照', '整证撤销']
-      : ['累计证照', '有效证照']
+  annual.value ? ['新增证照', '整证撤销'] : ['累计证照', '有效证照']
 )
-const metrics = computed(() =>
-  tab.value === 'companies' ? totals.value : (annual.value ? totals.value : stats.value).slice(0, 2)
-)
+const metrics = computed(() => (annual.value ? totals.value : stats.value).slice(0, 2))
 const peakCount = computed(() => Math.max(0, ...rows.value.map((r) => r.cells[0].length)))
 const peakYear = computed(() => {
   if (!peakCount.value) return '—'
@@ -481,26 +528,12 @@ const ringNames = computed(() => (annual.value ? marketNames : [...states]))
 const leading = computed(() =>
   ringItems.value.reduce((best, a, i) => (a.length > ringItems.value[best].length ? i : best), 0)
 )
-const rankTitle = computed(() =>
-  annual.value
-    ? '新增持证主体'
-    : tab.value === 'companies'
-      ? dimensions[dimension.value]
-      : '持证主体'
+const hasName = (entry: Entry) => Boolean(entry.holder?.trim())
+const missingNames = computed(() =>
+  unique(selected.value.filter((row) => row.holderRequired !== false && !hasName(row)))
 )
-const rankDimension = computed<Dimension>(() =>
-  tab.value === 'companies' ? dimension.value : 'holder'
-)
-const rankSource = computed(() => (annual.value ? totals.value[0] : selected.value))
-const hasName = (entry: Entry) => Boolean(entry[rankDimension.value]?.trim())
-const missingNames = computed(() => unique(rankSource.value.filter((row) => !hasName(row))))
-const missingTitle = computed(() => '未填写' + dimensions[rankDimension.value])
-const ranking = computed(() =>
-  byCompany(rankSource.value.filter(hasName), rankDimension.value).slice(0, 5)
-)
-const validMarkets = computed(() =>
-  distribution.value.map((list) => list.filter((e) => e.state === '有效'))
-)
+const missingTitle = '未填写持证人'
+const ranking = computed(() => byCompany(selected.value.filter(hasName), 'holder').slice(0, 5))
 const revokedMarkets = computed(() => kinds.map((k) => totals.value[1].filter((e) => e.kind === k)))
 const ring = computed(() => makeRing(ringItems.value, ringNames.value))
 const voidRing = computed(() => makeRing(revokedMarkets.value, marketNames))
@@ -533,28 +566,22 @@ const legend = {
 const bars = computed<EChartsOption>(() => {
   const groups = rows.value
   if (tab.value !== 'overview') {
-    const companies = tab.value === 'companies'
-    const scroll = companies && groups.length > 7
     return {
       color: palette,
       legend,
-      grid: { left: 14, right: 16, top: 44, bottom: scroll ? 42 : 12, containLabel: true },
+      grid: { left: 14, right: 16, top: 44, bottom: 12, containLabel: true },
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true },
       xAxis: {
         type: 'category',
-        data: groups.map((r) => r.name),
-        axisLabel: companies ? { width: 64, overflow: 'truncate', interval: 0, rotate: 18 } : {}
+        data: groups.map((r) => r.name)
       },
       yAxis: { type: 'value', minInterval: 1, splitLine: jimu.JStackBar.splitLine },
-      dataZoom: scroll
-        ? [{ type: 'slider', startValue: 0, endValue: 6, bottom: 7, height: 15, showDetail: false }]
-        : [],
       series: chartLabels.value.map((name, i) => ({
         type: 'bar' as const,
         name,
         barMaxWidth: 30,
-        stack: companies ? 'total' : undefined,
-        data: groups.map((r) => r.cells[i + (companies ? 1 : 2)].length)
+
+        data: groups.map((r) => r.cells[i + 2].length)
       }))
     }
   }
@@ -980,46 +1007,134 @@ tbody tr:hover {
   height: 100%;
   padding: 0;
 }
-.companies .summary button {
-  display: flex;
-  flex-direction: column-reverse;
-  justify-content: center;
+.companies .area-summary {
+  background: white;
+}
+.companies .summary {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0;
   align-items: center;
-  padding: 0;
+}
+.companies .summary button {
+  padding: 0 20px;
+  text-align: left;
+  color: #536783;
+  border-left: 1px solid #e5ecf4;
+  border-radius: 0;
 }
 .companies .summary strong {
-  margin: 0;
-  font-size: 26px;
+  color: #183859;
+  font-size: 32px;
 }
-.companies thead th {
-  background: #d5f4ec;
-  color: #176553;
+.companies .summary button:first-child strong,
+.companies .summary button:hover strong {
+  color: #1763bd;
 }
-.companies .rank i {
-  background: linear-gradient(90deg, #178e99, #60cdbf);
+.companies .area-table table {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
-.progress-list {
-  flex: 1;
+.companies .area-table td:nth-child(2) {
+  white-space: nowrap;
+  min-width: 125px;
+}
+.meter {
+  display: inline-flex;
+  width: 68%;
+  margin-right: 12px;
+  height: 8px;
+  background: #eef4fb;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.companies .area-table td {
+  height: 45px;
+}
+.companies .area-table th {
+  height: 42px;
+}
+.companies .area-table tbody tr:hover {
+  background: #edf6ff;
+}
+.companies .area-table h2 {
+  line-height: 52px;
+  font-size: 17px;
+}
+.basis {
+  font-size: 13px;
+  color: #536783;
+}
+.exceptions,
+.compare {
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
-  padding: 0 18px;
-}
-.progress-list button {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  text-align: left;
+  flex: 1;
+  padding: 8px 16px;
   gap: 8px;
+  overflow: auto;
 }
-.progress-list div {
-  grid-column: 1/-1;
-  background: #eaf2f8;
-  border-radius: 5px;
+.exceptions button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
-.progress-list i {
-  height: 9px;
-  display: block;
-  border-radius: 5px;
+.exceptions b,
+.compare button:enabled {
+  color: #1759a4;
+  font-weight: 600;
+}
+.exceptions small,
+.compare small {
+  color: #536783;
+  line-height: 1.6;
+}
+.compare > div {
+  display: grid;
+  grid-template-columns: 1fr 40px 62px;
+  align-items: center;
+  text-align: right;
+}
+.compare span:first-child {
+  text-align: left;
+}
+.compare button {
+  text-align: right;
+  font-size: 18px;
+}
+.compare button:disabled {
+  color: #7588a3;
+}
+.companies .area-table th,
+.companies .area-table td {
+  padding: 7px 8px;
+}
+
+.exceptions {
+  justify-content: flex-start;
+  padding: 20px;
+  gap: 0;
+}
+.exceptions button {
+  border-bottom: 1px solid #eaf0f7;
+  padding: 16px 0;
+}
+.exceptions .separate {
+  padding-top: 0;
+  font-weight: 600;
+}
+.exceptions .separate b {
+  font-size: 30px;
+  color: #183859;
+}
+.exceptions small {
+  margin-top: 22px;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meter i {
+    transition: width 0.3s ease-out;
+  }
 }
 .annual header {
   background: var(--banner);
@@ -1115,9 +1230,17 @@ tbody tr:hover {
     order: -3;
   }
   .overview .area-ring,
-  .companies .area-bars,
+  .companies .area-table,
   .annual .area-trend {
     order: -2;
+  }
+  .companies .area-table {
+    height: auto;
+    max-height: 680px;
+  }
+  .companies .area-ranking {
+    grid-column: span 2 !important;
+    height: auto;
   }
   .annual .area-bars {
     order: -1;
@@ -1149,7 +1272,7 @@ tbody tr:hover {
     width: 100%;
   }
   .companies .summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .companies .area-summary {
     height: 170px;

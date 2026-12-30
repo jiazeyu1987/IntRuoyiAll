@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.RegistrationDashboardMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.RegistrationDashboardMapper.Source;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.RegistrationDashboardMapper.Company;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateBusinessClock;
@@ -26,16 +27,18 @@ public class RegistrationDashboardController {
 
     public record Entry(String identity, String kind, String category, String product, String number,
                         String holder, String companyId, String company, String ownerId, String owner,
-                        String state, String issued, String revoked, boolean wholeVoid) {}
-    public record Dashboard(int year, List<Entry> entries) {}
+                        String state, String issued, String revoked, boolean wholeVoid,
+                        Boolean ownProduct, Boolean customerHeld, boolean holderRequired) {}
+    public record Dashboard(int year, List<Entry> entries, List<Company> companies) {}
 
     @GetMapping("/dcc/registration-certificates/dashboard")
     @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current') and @ss.hasPermission('dcc:registration-certificate:dashboard')")
     public CommonResult<Dashboard> dashboard() {
         LocalDate today = clock.businessDate();
-        var entries = mapper.selectDashboard(TenantContextHolder.getRequiredTenantId()).stream()
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        var entries = mapper.selectDashboard(tenantId).stream()
                 .map(row -> entry(row, today)).toList();
-        return CommonResult.success(new Dashboard(today.getYear(), entries));
+        return CommonResult.success(new Dashboard(today.getYear(), entries, mapper.selectCompanies(tenantId)));
     }
 
     private static String normalize(String s) {
@@ -81,7 +84,9 @@ public class RegistrationDashboardController {
                 ? "失效" : "有效";
         String company = Boolean.FALSE.equals(f.getOwnProduct()) ? "其他" : f.getProductCompanyName();
         return new Entry(kind + ":" + key, kind, category, product, number, f.getCertificateHolder(),
-                Objects.toString(f.getProductCompanyId(), null), company, String.valueOf(row.ownerId()), row.ownerName(),
-                state, Objects.toString(issued, null), Objects.toString(revokedOn, null), wholeVoid);
+                Objects.toString(f.getProductCompanyId(), null), company, Objects.toString(row.ownerId(), null), row.ownerName(),
+                state, Objects.toString(issued, null), Objects.toString(revokedOn, null), wholeVoid,
+                f.getOwnProduct(), f.getCustomerHeld(),
+                !f.isFda() || !f.hiddenFdaFields().contains("certificateHolder"));
     }
 }

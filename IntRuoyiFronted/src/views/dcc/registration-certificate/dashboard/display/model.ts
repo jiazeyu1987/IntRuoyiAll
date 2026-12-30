@@ -1,11 +1,13 @@
 import {
-  byCompany,
+  companyBreakdown,
+  categories,
   groupBy,
   kinds,
   markets,
   split,
   timeline,
   unique,
+  companyColumns,
   type Dimension,
   type Entry,
   type Report,
@@ -17,7 +19,7 @@ export const titles = {
   companies: '公司证照统计',
   annual: '年度获证与撤销'
 }
-export const dimensions = { holder: '持证主体', company: '产品归属', owner: '数据所属公司' }
+export const dimensions = { holder: '持证人', company: '产品归属', owner: '数据所属公司' }
 export type Page = keyof typeof titles
 export type Settings = {
   page: Page
@@ -26,6 +28,7 @@ export type Settings = {
   until?: number
   market?: Market
 }
+export const companyPageSize = 10
 export const sheets = Object.keys(titles) as Page[]
 export const palette = ['#1455c6', '#009889', '#70afea']
 export const percent = (a: number, b: number) =>
@@ -35,7 +38,7 @@ export const blocks = (page: Page) => [
   { key: 'metrics', title: '关键指标', x: 56, y: 128, w: 1808, h: 156 },
   {
     key: 'main',
-    title: { overview: '注册市场', companies: '累计证照排名', annual: '历年注册情况' }[page],
+    title: { overview: '注册市场与分类', companies: '集团公司明细', annual: '历年注册情况' }[page],
     x: 56,
     y: 304,
     w: 1176,
@@ -43,7 +46,9 @@ export const blocks = (page: Page) => [
   },
   {
     key: 'side',
-    title: { overview: '注册分类', companies: '市场分布', annual: '首次获证分布' }[page],
+    title: { overview: '各市场有效情况', companies: '集团公司市场分布', annual: '首次获证分布' }[
+      page
+    ],
     x: 1256,
     y: 304,
     w: 608,
@@ -55,42 +60,32 @@ export function summarize(report: Report, settings: Settings) {
   const { dim, market, from = report.year - 4, until = report.year, page } = settings
   const rows = market ? report.entries.filter((r) => r.kind === market) : report.entries
   const [all, active, paused, expired, withdrawn] = split(rows)
-  const missing = unique(rows.filter((r) => !r[dim]?.trim()))
-  const ranked = byCompany(
-    rows.filter((r) => r[dim]?.trim()),
-    dim
-  )
+  const breakdown =
+    page === 'companies'
+      ? companyBreakdown({ ...report, entries: rows }, dim)
+      : { companies: [], exceptions: [], matched: [], separate: [] }
+  const ranked = breakdown.companies.sort((a, b) => b.cells[0].length - a.cells[0].length)
   const series = timeline(rows)
   const years = Array.from({ length: until - from + 1 }, (_, i) => series.year(from + i))
   const issued = years.flatMap((y) => y.cells[0]),
     voids = years.flatMap((y) => y.cells[1])
-  const top = byCompany(
-    issued.filter((r) => r.holder?.trim()),
-    'holder'
-  ).slice(0, 5)
-  const missingHolder = issued.filter((r) => !r.holder?.trim())
   const areas = kinds
     .filter((k) => !market || market === k)
     .map((k) => {
-      const source = (page === 'annual' ? issued : rows).filter((e) => e.kind === k)
+      const source = (
+        page === 'annual' ? issued : page === 'companies' ? breakdown.matched[0] : rows
+      ).filter((e) => e.kind === k)
       const [items, valid] = split(source)
-      const order = {
-        DOMESTIC: ['第一类', '第二类', '第三类'],
-        CE: ['Class I', 'Class IIa', 'Class IIb', 'Class III'],
-        FDA: ['510(k)', 'PMA', '豁免']
-      }[k]
-      const position = (n: string) => (order.includes(n) ? order.indexOf(n) : order.length)
-      const categories = Array.from(
-        groupBy(source, (e) => e.category || '未分类'),
-        ([name, group]) => ({ name, items: unique(group) })
-      ).sort((a, b) => position(a.name) - position(b.name))
+      const groups = groupBy(source, (e) => e.category || '未分类')
+      const labels = new Set([...categories[k], ...groups.keys()])
       return {
         key: k,
         name: markets[k],
         color: palette[kinds.indexOf(k)],
         items,
         valid,
-        categories
+        revoked: voids.filter((e) => e.kind === k),
+        categories: Array.from(labels, (name) => ({ name, items: unique(groups.get(name) || []) }))
       }
     })
   const amount = (label: string, items: Entry[], value = String(items.length)) => ({
@@ -123,13 +118,9 @@ export function summarize(report: Report, settings: Settings) {
       amount('失效', expired),
       amount('撤销', withdrawn)
     ],
-    companies: [
-      total,
-      effective,
-      validRate,
-      amount(dimensions[dim] + '分组', [], String(ranked.length)),
-      amount('未填' + dimensions[dim], missing)
-    ],
+    companies: breakdown.matched.map((entries, i) =>
+      amount(i === 0 ? '集团公司证照小计' : companyColumns[i], entries)
+    ),
     annual: [
       amount('区间首次获证', issued),
       amount('区间整证撤销', voids),
@@ -148,13 +139,12 @@ export function summarize(report: Report, settings: Settings) {
     active,
     areas,
     ranked,
-    missing,
+    exceptions: breakdown.exceptions,
+    separate: breakdown.separate,
     years,
     issued,
     voids,
-    top,
     peak,
-    series,
-    missingHolder
+    series
   }
 }
