@@ -15,7 +15,10 @@ BEGIN
   CREATE TEMPORARY TABLE rc_expiry_20261229 (PRIMARY KEY(tenant_id,cert_id))
   AS
 SELECT c.tenant_id,c.id AS cert_id,c.row_version,c.owner_company_id,v.id AS version_id,
-       s.id AS snapshot_id,s.revision_no,v.certificate_no,v.approval_date,v.effective_date,v.expiry_date,
+       s.id AS snapshot_id,s.revision_no,
+       (OCTET_LENGTH(v.remark)=0 AND (JSON_EXTRACT(s.facts_json,'$.remark') IS NULL
+           OR JSON_TYPE(JSON_EXTRACT(s.facts_json,'$.remark'))='NULL')) AS snapshot_empty_remark,
+       v.certificate_no,v.approval_date,v.effective_date,v.expiry_date,
        DATE_SUB(DATE_ADD(v.effective_date,INTERVAL 5 YEAR),INTERVAL 1 DAY) AS new_expiry
 FROM dcc_registration_certificate c
 JOIN dcc_registration_certificate_version v ON v.tenant_id=c.tenant_id AND v.certificate_id=c.id AND v.id=c.current_version_id
@@ -47,7 +50,12 @@ WHERE c.deleted=0 AND v.deleted=0 AND s.deleted=0 AND c.status='ACTIVE'
   SELECT s.tenant_id,s.version_id,s.revision_no+1,NULL,s.product_name,s.registrant_name,s.model_specification,
          s.structure_composition,s.intended_use,s.technical_requirements,s.residence_address,s.production_address,
          s.entrusted_production,s.self_production,s.entrusted_enterprises_json,
-         NOW(),'0','0',JSON_SET(s.facts_json,'$.expiryDate',CAST(t.new_expiry AS CHAR))
+         NOW(),'0','0',
+         -- Preserve the live zero-length remark in the new revision only. The guard
+         -- must still reject a conflicting remark or any other mismatched facts.
+         JSON_SET(CASE WHEN t.snapshot_empty_remark THEN JSON_SET(s.facts_json,'$.remark','')
+                       ELSE s.facts_json END,
+                  '$.expiryDate',CAST(t.new_expiry AS CHAR))
   FROM rc_expiry_20261229 t JOIN dcc_registration_certificate_snapshot s
     ON s.tenant_id=t.tenant_id AND s.id=t.snapshot_id;
 
