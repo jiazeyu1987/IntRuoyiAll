@@ -603,7 +603,8 @@ public class DccRegistrationCertificateChangeService {
                 state.versionId(), command.tenantId(), command.certificateId(), STATUS_CURRENT),
                 REGISTRATION_CERTIFICATE_STATUS_INVALID);
         var voidFacts = DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
-        voidBoundRegistrationFiles(command.tenantId(), state.versionId(), voidFacts.isFiling() || voidFacts.isFdaExempt());
+        voidBoundRegistrationFiles(command.tenantId(), state.versionId(), voidFacts.isFiling() || voidFacts.isFdaExempt()
+                || voidFacts.allowsOptionalDomesticFiles());
 
         jdbcTemplate.update("""
                 UPDATE dcc_registration_certificate_change SET status='VOIDED',voided_at=?,voided_by=?,void_reason=?,
