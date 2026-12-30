@@ -8,13 +8,21 @@ const {
 } = require('./frontline-production-panel.cjs')
 
 const root = element('frontline-operator-panel')
-const source = element('frontline-production-submit-confirmation-modal')
+const dialog = require('node:fs').readFileSync(require('node:path').resolve(__dirname,
+  '../../src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'), 'utf8')
+const matchingDialogs = Array.from(root.matchAll(/<ElectronicSignatureDialog\b[^>]*data-production-submit-confirmation-dialog[\s\S]*?<\/ElectronicSignatureDialog>/g))
+assert.equal(matchingDialogs.length, 1)
+const source = matchingDialogs[0][0]
+assert.match(dialog, /<el-dialog[\s\S]*:append-to="dialogTarget"/)
+assert.match(dialog, /dialogTarget\.value = \(document\.fullscreenElement as HTMLElement \| null\) \|\| 'body'/)
+assert.match(source, /:signature="productionFields"/)
+assert.match(source, /collapseCompletionTime: true/)
 assert.doesNotMatch(source, /data-production-submit-clearance-summary|productionClearanceConfirmationDraft/)
 assert.ok(root.includes(source), 'Confirmation must be inside the fullscreen panel.')
 assert.doesNotMatch(root, /<Teleport[^>]*>\s*<div\s+v-if="submitConfirmationOpen/)
 assert.match(
   source,
-  /data-production-submit-confirmation-dialog[\s\S]*role="dialog"[\s\S]*aria-modal="true"[\s\S]*确认正式提交/,
+  /title="确认正式提交"[\s\S]*data-production-submit-confirmation-dialog[\s\S]*:append-to-body="!isProductionFullscreen"/,
   'production submit confirmation must be an accessible in-component dialog.'
 )
 assert.match(
@@ -29,7 +37,7 @@ assert.match(
 )
 assert.match(
   source,
-  /data-production-submit-confirm-accept[\s\S]*@click="confirmProductionFormalSubmitConfirmation"/,
+  /:confirm-action="confirmProductionFormalSubmitConfirmation"[\s\S]*data-production-submit-confirm-accept[\s\S]*@click="confirm"/,
   'confirmation dialog must expose an explicit confirm action.'
 )
 
@@ -73,6 +81,7 @@ test('Confirmation clears cancelled credentials and cannot accept incomplete inp
   const summary = { value: '' }
   const errors = []
   const lots = { value: {} }
+  let selectedTime = '2026-12-23T15:27:36'
   const dialog = loadPanelFunctions(
     [
       'confirmedPickLots',
@@ -86,7 +95,7 @@ test('Confirmation clears cancelled credentials and cannot accept incomplete inp
       productionFields: {
         capture() {
           assert.equal(open.value, true, 'Capture the signer declaration before closing the popup')
-          return { signatureBusinessOccurredAt: '2026-12-23T15:27:36' }
+          return selectedTime ? { signatureBusinessOccurredAt: selectedTime } : {}
         }
       },
       productionFormalSubmitConfirmationResolver: undefined,
@@ -122,4 +131,10 @@ test('Confirmation clears cancelled credentials and cannot accept incomplete inp
   assert.equal((await confirmed).signatureBusinessOccurredAt, '2026-12-23T15:27:36')
   assert.equal(open.value, false)
   assert.equal(summary.value, '')
+  selectedTime = undefined
+  const useSigningTime = dialog.requestProductionFormalSubmitConfirmation('未选择完成时间')
+  password.value = 'input'
+  dialog.confirmProductionFormalSubmitConfirmation()
+  assert.deepEqual(await useSigningTime, {})
+  assert.equal(open.value, false)
 })

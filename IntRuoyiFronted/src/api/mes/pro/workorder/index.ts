@@ -170,12 +170,6 @@ export interface ProWorkOrderPageReqVO extends PageParam {
   quickFilter?: TableQuickFilterValue
 }
 
-// 批号补录权限由服务端计算，不能随编辑表单提交。
-const workOrderWriteData = ({
-  batchCodeSupplementable: _batchCodeSupplementable,
-  ...data
-}: ProWorkOrderVO) => data
-
 export const ProWorkOrderApi = {
   simulateLocalTestUpstreamVoid: async (runId: string, workOrderId: string) => {
     return await request.post({ url: '/mes/pro/work-order/local-test-data/simulate-upstream-void', params: { runId, workOrderId } })
@@ -208,11 +202,17 @@ export const ProWorkOrderApi = {
   },
 
   createWorkOrder: async (data: ProWorkOrderVO) => {
-    return await request.post({ url: `/mes/pro/work-order/create`, data: workOrderWriteData(data) })
+    const { code, name, type, orderSourceType, productId, parentId, quantity, clientId, vendorId,
+      batchCode, requestDate, remark } = data
+    return await request.post({ url: `/mes/pro/work-order/create`, data: {
+      code, name, type, orderSourceType, productId, parentId, quantity, clientId, vendorId,
+      batchCode, requestDate, remark
+    } })
   },
 
-  updateWorkOrder: async (data: ProWorkOrderVO) => {
-    return await request.put({ url: `/mes/pro/work-order/update`, data: workOrderWriteData(data) })
+  updateWorkOrder: async (data: { id: number | string; name?: string; requestDate?: Date; remark?: string | null }) => {
+    const { id, name, requestDate, remark } = data
+    return await request.put({ url: `/mes/pro/work-order/update`, data: { id, name, requestDate, remark } })
   },
 
   supplementBatchCode: (id: ProWorkOrderVO['id'], batchCode: string) =>
@@ -223,7 +223,7 @@ export const ProWorkOrderApi = {
       skipAuthRefreshReplay: true
     }),
 
-  deleteWorkOrder: async (id: number) => {
+  deleteWorkOrder: async (id: number | string) => {
     return await request.delete({ url: `/mes/pro/work-order/delete?id=` + id })
   },
 

@@ -222,6 +222,30 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     }
 
     @Override
+    public MesTeamLeaderActiveOrderDetail.PqcOrderContext getPqcOrderContext(Long activeOrderId, Long workOrderId) {
+        marketReleaseAccess.requireActiveOrderReadable(activeOrderId);
+        var rows = detailReadMapper.selectByActiveOrderId(activeOrderId);
+        if (rows == null || rows.isEmpty()) {
+            throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
+        }
+        Map<ProcessIdentity, ProcessAccumulator> processes = new LinkedHashMap<>();
+        for (var row : rows) {
+            validateProcessRow(row, activeOrderId);
+            if (!activeOrderId.equals(row.getActiveOrderId()) || !workOrderId.equals(row.getWorkOrderId())) {
+                throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, activeOrderId);
+            }
+            var key = new ProcessIdentity(row.getRouteProcessId(), row.getProcessId());
+            var process = processes.computeIfAbsent(key, ignored -> new ProcessAccumulator(row));
+            if (row.getEventId() != null) {
+                process.addProductionRecord(row, activeOrderId);
+            }
+        }
+        var first = rows.get(0);
+        return new MesTeamLeaderActiveOrderDetail.PqcOrderContext(first.getWorkOrderQuantity(), first.getBatchCode(),
+                first.getProductSpecification(), processes.values().stream().map(ProcessAccumulator::toDetail).toList());
+    }
+
+    @Override
     public MesTeamLeaderActiveOrderDetail getFormalDetail(Long activeOrderId) {
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectById(activeOrderId);
         if (activeOrder == null) {
@@ -2117,6 +2141,18 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             if (row.getEventId() == null) {
                 return;
             }
+            var submission = addProductionRecord(row, activeOrderId);
+            submission
+                    .setOriginalBusinessIdentityJson(new MesSubmissionBusinessIdentityReader(eventMapper, businessReviewMapper).read(row.getEventId(), row.getReviewerSignatureId()))
+                    .setSubmitterSignature(submissionSignatureIdentityReader.read(row.getSubmitterSignatureId(),
+                            row.getEventId(), activeOrderId, "PRODUCTION_SUBMIT"))
+                    .setReviewerSignature(toReviewSignature(row.getReviewerSignatureId(),
+                            row.getReviewerName(), row.getReviewerSignedAt(), row.getReviewerSimulated()));
+        }
+
+        // PQC needs the production facts, without signature evidence or business identity snapshots.
+        private MesTeamLeaderActiveOrderDetail.SubmissionDetail addProductionRecord(
+                MesTeamLeaderActiveOrderDetailReadDO row, Long activeOrderId) {
             if (row.getSubmittedQuantity() == null || row.getSubmittedQuantity().compareTo(BigDecimal.ZERO) <= 0) {
                 throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
             }
@@ -2131,7 +2167,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             }
             var inputLosses = originalPayload.get("inputLosses");
             var inputLossReasons = originalPayload.get("inputLossReasons");
-            submissions.add(new MesTeamLeaderActiveOrderDetail.SubmissionDetail()
+            var submission = new MesTeamLeaderActiveOrderDetail.SubmissionDetail()
                     .setInputLossReasons(inputLossReasons == null ? List.of() : JsonUtils.parseArray(
                             JsonUtils.toJsonString(inputLossReasons),
                             cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.Reason.class))
@@ -2140,7 +2176,6 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                                     JsonUtils.toJsonString(inputLosses),
                                     cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss.class))
                     .setEventId(row.getEventId())
-                    .setOriginalBusinessIdentityJson(new MesSubmissionBusinessIdentityReader(eventMapper, businessReviewMapper).read(row.getEventId(), row.getReviewerSignatureId()))
                     .setSubmittedQuantity(row.getSubmittedQuantity())
                     .setReviewStatus(row.getReviewStatus())
                     .setOriginalOutputQuantity(bigDecimalValue(originalPayload.get("outputQuantity"), activeOrderId))
@@ -2149,16 +2184,14 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setSubmitterName(row.getSubmitterName())
                     .setReviewerName(row.getReviewerName())
                     .setSubmittedAt(row.getSubmittedAt())
-                    .setSubmitterSignature(submissionSignatureIdentityReader.read(row.getSubmitterSignatureId(),
-                            row.getEventId(), activeOrderId, "PRODUCTION_SUBMIT"))
-                    .setReviewerSignature(toReviewSignature(row.getReviewerSignatureId(),
-                            row.getReviewerName(), row.getReviewerSignedAt(), row.getReviewerSimulated()))
                     .setDevices(resolveSubmissionDevices(row, activeOrderId))
                     .setDeviceParameters(resolveSubmissionDeviceParameters(row, activeOrderId))
                     .setClearanceConfirmations(resolveClearanceConfirmations(row, activeOrderId))
                     .setMaterials(resolveSubmissionMaterials(row, activeOrderId))
-                    .setLossDetails(resolveSubmissionLossDetails(row, activeOrderId)));
+                    .setLossDetails(resolveSubmissionLossDetails(row, activeOrderId));
+            submissions.add(submission);
             submittedQuantity = submittedQuantity.add(row.getSubmittedQuantity());
+            return submission;
         }
 
         private void setInputMaterials(List<MesTeamLeaderActiveOrderDetail.InputMaterialDetail> inputMaterials) {

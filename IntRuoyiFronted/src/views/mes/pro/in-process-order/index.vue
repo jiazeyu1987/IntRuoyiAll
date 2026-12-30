@@ -74,9 +74,15 @@
               <span v-else>{{ row[column.key] }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="100" fixed="right" align="center">
+          <el-table-column label="操作" :width="canMapInspection ? 158 : 100" fixed="right" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+              <el-button
+                v-if="canMapInspection && row.businessStatus === 'ACTIVE'"
+                link
+                type="primary"
+                @click="openInspectionMapping(row)"
+              >检验关联</el-button>
             </template>
           </el-table-column>
           <template #empty>
@@ -85,6 +91,7 @@
         </el-table>
       </template>
     </UnifiedListTemplate>
+    <RoutePqcMapping v-if="canMapInspection" ref="inspectionMapping" />
   </ContentWrap>
 </template>
 
@@ -97,6 +104,9 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
+import { checkPermi } from '@/utils/permission'
+import RoutePqcMapping from '../route/RoutePqcMapping.vue'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import {
   useTableQuickFilter,
@@ -115,6 +125,14 @@ import { formatDate } from '@/utils/formatTime'
 defineOptions({ name: 'MesInProcessOrder' })
 const formatProgress = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format
 const router = useRouter()
+const canMapInspection = computed(() =>
+  checkPermi(['mes:pro-route:update']) && checkPermi(['mes:qc-template:query'])
+)
+const inspectionMapping = ref<InstanceType<typeof RoutePqcMapping>>()
+const openInspectionMapping = (row: InProcessOrder) => {
+  const id = requireExactJavaLong(row.id, '活跃订单编号')
+  return inspectionMapping.value?.openOrder(id, row.workOrderCode, row.routeName)
+}
 const openDetail = (row: InProcessOrder) => {
   const activeOrderId = parsePositiveRouteQueryId(row.id)
   if (!activeOrderId) throw new Error('未关联有效的活跃订单')

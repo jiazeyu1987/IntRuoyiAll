@@ -22,78 +22,43 @@ assert(
 )
 
 const pages = [
-  {
-    file: 'src/views/erp/product/product/index.vue',
-    syncType: 'PRODUCT',
-    forbidden: ['ProductApi.syncKingdeeProducts()']
-  },
-  {
-    file: 'src/views/erp/purchase/order/index.vue',
-    syncType: 'PURCHASE_ORDER',
-    forbidden: ['PurchaseOrderApi.syncKingdeePurchaseOrders()']
-  },
-  {
-    file: 'src/views/erp/sale/order/index.vue',
-    syncType: 'SALE_ORDER',
-    forbidden: ['SaleOrderApi.syncKingdeeSaleOrders()']
-  },
-  {
-    file: 'src/views/erp/stock/stock/index.vue',
-    syncType: 'STOCK',
-    forbidden: ['StockApi.syncKingdeeStocks()']
-  },
-  {
-    file: 'src/views/mes/pro/workorder/index.vue',
-    syncType: 'PRODUCTION_ORDER',
-    forbidden: ['ProWorkOrderApi.syncKingdeeWorkOrders()']
-  },
-  {
-    file: 'src/views/mes/md/item/index.vue',
-    syncType: 'PRODUCT',
-    forbidden: ['MdItemApi.syncKingdeeItems()']
-  },
-  {
-    file: 'src/views/erp/production/material-list/index.vue',
-    syncType: 'PRODUCTION_MATERIAL_LIST',
-    forbidden: ['syncProductionMaterialList()', '/erp/production-material-list/sync-kingdee']
-  },
-  {
-    file: 'src/views/erp/production/bom-list/index.vue',
-    syncType: 'BOM',
-    forbidden: []
-  },
-  {
-    file: 'src/views/erp/production/inventory-list/index.vue',
-    syncType: 'STOCK',
-    forbidden: []
-  },
-  {
-    file: 'src/views/erp/production/pick-list/index.vue',
-    syncType: 'PRODUCTION_PICK_LIST',
-    forbidden: []
-  },
-  {
-    file: 'src/views/erp/stock/kingdeeStockMove/index.vue',
-    syncType: 'STOCK_MOVE',
-    forbidden: []
-  }
+  ['erp/product/product', 'erp:product:create', 'ProductForm'],
+  ['erp/stock/stock', 'erp:data-stock:operate', 'StockCreateForm'],
+  ['erp/production/bom-list', 'erp:data-bom:operate', 'BomListForm'],
+  ['erp/production/material-list', 'erp:data-material:operate', 'MaterialListCreateForm'],
+  ['erp/production/pick-list', 'erp:data-pick:operate', 'ProductionMaterialDocumentForm'],
+  ['erp/production/replenishment-list', 'erp:data-replenishment:operate', 'ProductionMaterialDocumentForm'],
+  ['erp/production/inventory-list', 'erp:data-inventory:operate', 'InventoryListForm'],
+  ['mes/pro/workorder', 'mes:pro-work-order:create', 'WorkOrderForm']
 ]
 
-for (const page of pages) {
-  const source = read(page.file)
-  assert(source.includes('增量同步'), `${page.file} must expose a visible 增量同步 button.`)
-  assert(
-    source.includes(`ErpKingdeeSyncApi.runIncrementalSync('${page.syncType}')`),
-    `${page.file} must trigger manual sync through the tenant-scoped ERP API.`
-  )
-  for (const forbidden of page.forbidden) {
-    assert(!source.includes(forbidden), `${page.file} must not call full-sync path ${forbidden}.`)
-  }
+for (const [page, permission, component] of pages) {
+  const source = read(`src/views/${page}/index.vue`)
+  const toolbar = source.slice(source.indexOf('<template #actions>'), source.indexOf('<template #table'))
+  assert.doesNotMatch(toolbar, /SyncByCodeButton|RecentFullSyncButton|按编号同步|按天全量同步|增量同步|高级|显示全部/, page)
+  assert.doesNotMatch(source, /runIncrementalSync|useErpCodeSyncFilter|handleCodeSynced|clearCodeSyncFilter/, page)
+  const buttons = [...toolbar.matchAll(/<el-button\b[^>]*>[\s\S]*?<\/el-button>/g)]
+    .map(match => match[0]).filter(button => button.includes('新建'))
+  assert.equal(buttons.length, 1, page)
+  assert.match(buttons[0], /@click="[^"]+"/, page)
+  assert.doesNotMatch(buttons[0], /v-show="false"|v-if="false"/, page)
+  assert.ok(buttons[0].includes(permission), page)
+  assert.ok(source.includes(`<${component}`), page)
+  assert.match(source, /@success="handle(?:FormSuccess|Created)"/, page)
+  assert.match(source, /:filter-definitions=/, page)
+  assert.match(source, /@column-change=/, page)
 }
 
-const syncPage = read('src/views/erp/sync/index.vue')
-assert(syncPage.includes('ErpKingdeeSyncApi.runIncrementalSync(row.type)'), 'ERP sync dashboard must run incremental jobs.')
-assert(!syncPage.includes('runProductionMaterialListBackfill'), 'ERP sync dashboard must not keep PML backfill handler.')
-assert(!syncPage.includes('syncProductionMaterialList()'), 'ERP sync dashboard must not call PML full backfill API.')
-
-console.log('PASS: ERP manual incremental sync buttons static contract')
+// 其它模块的独立入口及配置页仍走原有租户范围内的同步接口。
+for (const [page, type] of [
+  ['erp/purchase/order', 'PURCHASE_ORDER'],
+  ['erp/sale/order', 'SALE_ORDER'],
+  ['erp/stock/kingdeeStockMove', 'STOCK_MOVE']
+]) {
+  assert.ok(read(`src/views/${page}/index.vue`).includes(`<RecentFullSyncButton sync-type="${type}"`), page)
+}
+assert.ok(read('src/views/mes/md/item/index.vue').includes("ErpKingdeeSyncApi.runIncrementalSync('PRODUCT')"))
+const settings = read('src/views/erp/sync/config/components/TableAutoSyncSetting.vue')
+assert.ok(settings.includes('ErpKingdeeSyncApi.runIncrementalSync(row.syncType)'))
+assert.doesNotMatch(settings, /runProductionMaterialListBackfill|syncProductionMaterialList\(\)/)
+console.log('PASS: ERP local creation toolbars and independent sync configuration')

@@ -96,7 +96,7 @@
                   </div>
                   <div class="edhr-signature-evidence__item">
                     <span>实际完成时间</span>
-                    <strong>{{ formatSignatureSignedAt(row.businessOccurredAt) || '--' }}</strong>
+                    <strong>{{ formatSignatureSignedAt(row.businessOccurredAt ?? row.signedAt) || '--' }}</strong>
                   </div>
                   <div class="edhr-signature-evidence__item">
                     <span>历史显示时间证据</span>

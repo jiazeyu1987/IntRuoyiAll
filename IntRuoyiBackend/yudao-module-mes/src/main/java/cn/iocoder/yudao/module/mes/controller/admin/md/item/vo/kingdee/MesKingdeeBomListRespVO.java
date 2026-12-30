@@ -13,6 +13,18 @@ public class MesKingdeeBomListRespVO {
     private Long id;
     private String sourceFormId;
     private String sourceFid;
+    private String sourceLineKey;
+
+    // 同步会删除后重建本地行。用来源表的唯一键识别同一明细，长度前缀避免分隔符冲突。
+    public String getHistoryKey() {
+        return historyKey(sourceFid, sourceLineKey);
+    }
+
+    public static String historyKey(String fid, String lineKey) {
+        if (fid == null || lineKey == null) throw new IllegalStateException("物料清单缺少来源行标识");
+        return fid.length() + ":" + fid + ":" + lineKey;
+    }
+
     private String bomNumber;
     private String bomType;
     private String documentStatus;

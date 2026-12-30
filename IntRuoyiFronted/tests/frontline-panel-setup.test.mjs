@@ -28,6 +28,7 @@ function loadModule(path, imports) {
 const codes = loadModule('../src/api/mes/pro/feedbackFrontlineTemplate.ts', {})
 const { createSignature } = loadModule('../src/components/SignatureCredentialInput/signatureTime.ts', {})
 const template = loadModule('../src/views/mes/pro/feedback/frontlineTemplate.ts', codes)
+const inputLoss = loadModule('../src/views/mes/pro/feedback/inputLoss.ts', {})
 const { ALL_PQC_RANGES } = loadModule('../src/views/mes/pro/processpool/qaBatchRanges.ts', {})
 const { MES_OUTPUT_RULES_RECALCULATED } = loadModule('../src/views/mes/pro/shared/scheduleEvents.ts', {})
 
@@ -58,7 +59,7 @@ function panelTest(mode, name, verify) {
       useApprovalCenterInvalidationStore: () => ({ syncSession: () => ({ key: 'test-session' }) }),
       createFormalActionGuard: () => ({ invalidate() {} }),
       createFormalWriteReceiptState: () => ({ has: () => false, isWriting: () => false }),
-      ...codes, ...template,
+      ...codes, ...template, ...inputLoss,
       ProFeedbackApi: { getFrontlineProductionProcessSop: async ({ processId }) => ({ processId }) },
       localStorage: { getItem: () => null },
       switchFrontlineActualEmployee: async (state, actualEmployeeId) => {

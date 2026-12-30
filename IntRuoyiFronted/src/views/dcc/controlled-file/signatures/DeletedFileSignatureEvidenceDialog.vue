@@ -18,7 +18,7 @@
         <el-descriptions-item label="签署时账号">{{ state.selected.actorUsernameSnapshot || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="签名目的" :span="2">{{ state.selected.signaturePurpose || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="签署时间" :span="2">{{ signatureRecordSignedAt(state.selected.signedAt) }}</el-descriptions-item>
-        <el-descriptions-item v-if="state.selected.businessOccurredAt != null" label="实际完成时间" :span="2">{{ signatureRecordSignedAt(state.selected.businessOccurredAt) }}</el-descriptions-item>
+        <el-descriptions-item label="实际完成时间" :span="2">{{ signatureRecordSignedAt(state.selected.businessOccurredAt ?? state.selected.signedAt) }}</el-descriptions-item>
         <el-descriptions-item label="签署意见" :span="2">{{ state.selected.comment || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="保留签名核验" :span="2">{{ signatureRecordVerificationDisplay(state.selected.sealedSignatureVerification).status }}</el-descriptions-item>
         <el-descriptions-item label="本地摘要核验">{{ evidenceDimensionLabel(state.selected.sealedSignatureVerification.digestStatus) }}</el-descriptions-item>

@@ -19,6 +19,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkO
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderCreateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderEditReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderUpdateTemporaryFrozenReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
@@ -78,15 +80,101 @@ class MesProWorkOrderControllerTest {
     @Test void manualWriteEndpoints_rejectAndDoNotCallService() {
         MesProWorkOrderUpdateTemporaryFrozenReqVO reqVO = new MesProWorkOrderUpdateTemporaryFrozenReqVO(); reqVO.setId(100L); reqVO.setTemporaryFrozen(true);
         MesProWorkOrderTemporaryFreezeReqVO freezeReqVO = new MesProWorkOrderTemporaryFreezeReqVO(); freezeReqVO.setEnabled(true);
-        assertManualWriteForbidden(() -> controller.createWorkOrder(new MesProWorkOrderSaveReqVO()));
-        assertManualWriteForbidden(() -> controller.updateWorkOrder(new MesProWorkOrderSaveReqVO()));
-        assertManualWriteForbidden(() -> controller.deleteWorkOrder(100L));
         assertManualWriteForbidden(() -> controller.updateTemporaryFreeze(freezeReqVO));
         assertManualWriteForbidden(() -> controller.updateWorkOrderTemporaryFrozen(reqVO));
         assertManualWriteForbidden(() -> controller.confirmWorkOrder(100L));
         assertManualWriteForbidden(() -> controller.finishWorkOrder(100L));
         assertManualWriteForbidden(() -> controller.cancelWorkOrder(100L));
         verifyNoInteractions(workOrderService);
+    }
+
+    @Test void deleteWorkOrder_delegatesUnderExistingPermissionAndPreservesLongId() throws Exception {
+        Method method = MesProWorkOrderController.class.getDeclaredMethod("deleteWorkOrder", Long.class);
+        assertEquals("@ss.hasPermission('mes:pro-work-order:delete')", method.getAnnotation(PreAuthorize.class).value());
+        Long id = 2137813626259447809L;
+        assertTrue(controller.deleteWorkOrder(id).getData());
+        verify(workOrderService).deleteWorkOrder(id);
+    }
+
+    @Test void updateWorkOrder_delegatesToAuditedEditUnderExistingPermission() throws Exception {
+        Method method = MesProWorkOrderController.class.getDeclaredMethod("updateWorkOrder", MesProWorkOrderEditReqVO.class);
+        assertEquals("@ss.hasPermission('mes:pro-work-order:update')", method.getAnnotation(PreAuthorize.class).value());
+        MesProWorkOrderEditReqVO request = new MesProWorkOrderEditReqVO();
+        request.setId(123L);
+        request.setRemark("修改备注");
+        assertTrue(controller.updateWorkOrder(request).getData());
+        verify(workOrderService).editWorkOrder(request);
+    }
+
+    @Test void updateWorkOrder_rejectsProtectedFieldsAndRetainsExplicitNull() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        for (String field : List.of("code", "productId", "quantity", "quantityProduced", "orderSourceCode",
+                "orderSourceType", "status", "businessStatus", "batchCode", "tenantId", "releaseDecisionId", "parentId")) {
+            assertThrows(JsonProcessingException.class, () -> mapper.readValue(
+                    "{\"id\":123,\"" + field + "\":1}", MesProWorkOrderEditReqVO.class), field);
+        }
+        var cleared = mapper.readValue("{\"id\":123,\"remark\":null}", MesProWorkOrderEditReqVO.class);
+        assertTrue(cleared.isRemarkPresent());
+        assertNull(cleared.getRemark());
+        assertFalse(cleared.isNamePresent());
+        assertFalse(cleared.isRequestDatePresent());
+    }
+
+    @Test void createWorkOrder_callsFormalServiceUnderCreatePermission() throws Exception {
+        Method method = MesProWorkOrderController.class.getDeclaredMethod("createWorkOrder", MesProWorkOrderCreateReqVO.class);
+        assertEquals("@ss.hasPermission('mes:pro-work-order:create')", method.getAnnotation(PreAuthorize.class).value());
+        MesProWorkOrderCreateReqVO request = new MesProWorkOrderCreateReqVO();
+        request.setCode("WO-MANUAL-1");
+        request.setName("正式生产订单");
+        request.setType(1);
+        request.setOrderSourceType(2);
+        request.setProductId(123L);
+        request.setQuantity(BigDecimal.TEN);
+        request.setRequestDate(LocalDateTime.of(2026, 12, 29, 0, 0));
+        when(workOrderService.createWorkOrder(any())).thenReturn(101L);
+        assertEquals(101L, controller.createWorkOrder(request).getData());
+        ArgumentCaptor<MesProWorkOrderSaveReqVO> captor = ArgumentCaptor.forClass(MesProWorkOrderSaveReqVO.class);
+        verify(workOrderService).createWorkOrder(captor.capture());
+        assertEquals(request.getCode(), captor.getValue().getCode());
+        assertEquals(request.getProductId(), captor.getValue().getProductId());
+        assertEquals(request.getQuantity(), captor.getValue().getQuantity());
+        assertNull(captor.getValue().getId());
+        assertNull(captor.getValue().getParentId());
+        assertNull(captor.getValue().getOrderSourceCode());
+        assertNull(captor.getValue().getQuantityProduced());
+    }
+
+    @Test void createWorkOrder_rejectsExternalIdentitySourceAndBusinessResults() {
+        ObjectMapper mapper = new ObjectMapper();
+        for (String field : List.of("id", "erpFid", "source", "orderSourceCode", "status",
+                "businessStatus", "quantityProduced", "quantityChanged", "quantityScheduled",
+                "temporaryFrozen", "tenantId", "releaseDecisionId", "demandBillNo")) {
+            assertThrows(JsonProcessingException.class, () -> mapper.readValue(
+                    "{\"" + field + "\":\"1\"}", MesProWorkOrderCreateReqVO.class), field);
+        }
+        verifyNoInteractions(workOrderService);
+    }
+
+    @Test void createWorkOrder_validatesRequiredFieldsPositiveQuantityAndSourceEnums() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            MesProWorkOrderCreateReqVO request = new MesProWorkOrderCreateReqVO();
+            assertFalse(validator.validate(request).isEmpty());
+            request.setCode("WO-MANUAL-1");
+            request.setName("正式生产订单");
+            request.setType(1);
+            request.setOrderSourceType(2);
+            request.setProductId(123L);
+            request.setQuantity(BigDecimal.TEN);
+            request.setRequestDate(LocalDateTime.of(2026, 12, 29, 0, 0));
+            assertTrue(validator.validate(request).isEmpty());
+            request.setQuantity(BigDecimal.ZERO);
+            request.setOrderSourceType(99);
+            request.setType(99);
+            var fields = validator.validate(request).stream()
+                    .map(violation -> violation.getPropertyPath().toString()).toList();
+            assertTrue(fields.containsAll(List.of("quantity", "orderSourceType", "type")));
+        }
     }
 
     @Test void supplementBatchCode_onlyAcceptsIdAndTextBatchUnderExistingUpdatePermission() throws Exception {

@@ -7,6 +7,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPo
 
 public interface MesTeamLeaderWorkbenchService {
 
+    PageResult<cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO> getPqcReviewOrderPage(
+            Long leaderUserId, cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderPageReqVO reqVO);
+
     PageResult<ProcessPoolTimelineEventRespVO> getSubmissionPage(Long leaderUserId, String leaderType,
                                                                  MesTeamLeaderSubmissionPageReqVO reqVO);
 

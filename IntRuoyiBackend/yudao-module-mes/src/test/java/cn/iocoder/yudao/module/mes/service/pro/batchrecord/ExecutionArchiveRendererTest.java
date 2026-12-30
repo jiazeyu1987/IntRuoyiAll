@@ -51,7 +51,7 @@ class ExecutionArchiveRendererTest {
     }
 
     @Test
-    void pdfRenderer_omitsAbsentBusinessTimeWithoutUsingLegacySelectedTime() throws Exception {
+    void pdfRenderer_usesSameSignatureTimeWithoutUsingLegacySelectedTime() throws Exception {
         var context = validContext();
         var signature = context.getSignatures().get(0);
         signature.setBusinessOccurredAt(null);
@@ -61,7 +61,9 @@ class ExecutionArchiveRendererTest {
 
         try (PDDocument document = PDDocument.load(result.getContent())) {
             String text = new PDFTextStripper().getText(document);
-            assertFalse(text.contains("BusinessOccurredAt="));
+            assertTrue(text.contains("BusinessOccurredAt=2026-05-24 09:20:00 (SignedAt)"));
+            assertFalse(text.contains("BusinessOccurredAt=2026-05-23 08:00:00"));
+            org.junit.jupiter.api.Assertions.assertNull(signature.getBusinessOccurredAt());
             assertTrue(text.contains("SignedAt=2026-05-24 09:20:00"));
         }
     }
@@ -84,7 +86,8 @@ class ExecutionArchiveRendererTest {
         var absent = new ExcelExecutionArchiveRenderer().render(context);
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(absent.getContent()))) {
             var row = workbook.getSheet("Signatures").getRow(1);
-            assertEquals("", row.getCell(7).getStringCellValue());
+            assertEquals("2026-05-24T09:20", row.getCell(7).getStringCellValue());
+            org.junit.jupiter.api.Assertions.assertNull(signature.getBusinessOccurredAt());
             assertEquals("2026-05-24T09:20", row.getCell(6).getStringCellValue());
             assertEquals("2026-05-24T09:20", row.getCell(8).getStringCellValue());
         }

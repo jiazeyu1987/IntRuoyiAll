@@ -42,6 +42,7 @@ export interface ErpProductionMaterialListGroupVO {
 }
 
 export interface ErpProductionMaterialListDetailVO {
+  sourceFormId: string
   childMaterialCode: string
   childMaterialName: string
   childMaterialSpecification: string
@@ -58,8 +59,57 @@ export interface ErpProductionMaterialListDetailVO {
   workOrderCode: string
 }
 
+export interface MaterialListCreateDetail {
+  childMaterialCode: string
+  requiredQuantity: number | undefined
+  numerator: number | undefined
+  denominator: number | undefined
+  demandTime: string
+  drawingNumber: string
+}
+
+export interface MaterialListCreateRequest {
+  productionOrderNo: string
+  productionOrderLineNo: number | undefined
+  details: MaterialListCreateDetail[]
+}
+
+export interface MaterialListUpdateDetail {
+  id: number
+  requiredQuantity: number | undefined
+  numerator: number | null | undefined
+  denominator: number | null | undefined
+  demandTime: string | number | null
+  drawingNumber: string | null
+}
+
+export interface MaterialListEditDetail extends MaterialListUpdateDetail {
+  productionOrderNo: string
+  productionOrderLineNo: number
+  childMaterialCode: string
+  childMaterialName: string
+  childUnitName: string
+}
+
+export interface MaterialListUpdateRequest {
+  sourceBillNo: string
+  details: MaterialListUpdateDetail[]
+}
+
 // ERP 生产用料清单 API
 export const ErpProductionMaterialListApi = {
+  delete: async (sourceBillNo: string): Promise<boolean> => {
+    return await request.delete({ url: '/erp/production-material-list/delete', params: { sourceBillNo } })
+  },
+  getEditDetails: async (sourceBillNo: string): Promise<MaterialListEditDetail[]> => {
+    return await request.get({ url: '/erp/production-material-list/edit-detail-list', params: { sourceBillNo } })
+  },
+  update: async (data: MaterialListUpdateRequest): Promise<boolean> => {
+    return await request.post({ url: '/erp/production-material-list/update', data })
+  },
+  create: async (data: MaterialListCreateRequest): Promise<string> => {
+    return await request.post({ url: '/erp/production-material-list/create', data })
+  },
   refreshWorkOrderLinks: async (): Promise<number> => {
     return await request.post({ url: '/erp/production-material-list/refresh-work-order-links', timeout: 600000 })
   },

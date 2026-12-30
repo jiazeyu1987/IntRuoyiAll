@@ -35,6 +35,87 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     private static final Path XML = Path.of("src/main/resources/mapper/pro/processpool/MesProProcessPoolTimelineReadMapper.xml");
 
     @Test
+    void reviewOrderResultsAreSeparatedByActiveCycleAndExcludeUnassignedOrApprovedRecords() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            for (int id = 101; id <= 105; id++) event(db, 1, id, null);
+            linkInitialReviewSources(db);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("INSERT INTO mes_pro_work_order(id,tenant_id,code,batch_code) VALUES(81,1,'WO-81','B1')");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=81");
+                st.executeUpdate("UPDATE mes_pqc_inspection_task SET active_order_id=11 WHERE id=102");
+            }
+            review(db, 1, 201, 104, "APPROVED");
+            var params = request("PENDING", 1, 10);
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setEventIds(Set.of(101L, 102L, 103L, 104L));
+            req.setPqcFormView("CURRENT");
+            req.setWorkOrderCode("WO-81");
+            var config = configuration();
+            for (var method : List.of("selectPqcReviewOrderCount", "selectPqcReviewOrderPage")) {
+                var sql = config.getMappedStatement(NAMESPACE + "." + method).getBoundSql(params);
+                try (var st = db.prepareStatement(tenantSql(sql))) {
+                    bind(st, sql, params);
+                    try (var rows = st.executeQuery()) {
+                        assertTrue(rows.next());
+                        if (method.endsWith("Count")) {
+                            assertEquals(2, rows.getInt(1));
+                        } else {
+                            assertEquals(13, rows.getLong("activeOrderId"));
+                            assertEquals("B1", rows.getString("batchCode"));
+                            assertTrue(rows.next());
+                            assertEquals(11, rows.getLong("activeOrderId"));
+                            assertEquals(2, rows.getLong("pendingReviewCount"));
+                        }
+                        assertFalse(rows.next());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void reviewOrderPaginationUsesTheSameAuthorizedPendingSourceAndTenant() throws Exception {
+        var params = request("PENDING", 2, 10);
+        var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+        req.setEventIds(Set.of(101L, 102L));
+        req.setPqcFormView("CURRENT");
+        req.setWorkOrderCode("WO-81");
+        var config = configuration();
+        for (var statement : List.of("selectPqcReviewOrderCount", "selectPqcReviewOrderPage")) {
+            var bound = config.getMappedStatement(NAMESPACE + "." + statement).getBoundSql(params);
+            String sql = tenantSql(bound);
+            assertTrue(sql.contains("pool_event.tenant_id = 1"));
+            assertTrue(sql.contains("pool_event.id IN ("));
+            assertTrue(sql.contains("work_order.code LIKE CONCAT("));
+            assertTrue(sql.contains("pqc_task.active_order_id IS NOT NULL"));
+            assertTrue(sql.contains("GROUP BY pqc_task.active_order_id, pool_event.work_order_id"));
+            assertTrue(sql.contains("review_task.submitted_event_id = pool_event.id"));
+            assertTrue(sql.contains("latest_submission_review.review_status = 'PENDING'"));
+            assertFalse(sql.contains("submitted_at >="));
+            assertFalse(sql.contains("CURRENT_DATE"));
+            assertEquals(statement.equals("selectPqcReviewOrderPage"), bound.getParameterMappings().stream()
+                    .anyMatch(mapping -> "offset".equals(mapping.getProperty())));
+            if (statement.endsWith("Page")) assertEquals(10, bound.getAdditionalParameter("offset"));
+        }
+    }
+
+    @Test
+    void selectedActiveOrderFiltersBothTimelineCountAndPage() throws Exception {
+        var params = request("PENDING", 1, 10);
+        var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+        req.setEventIds(Set.of(101L));
+        req.setPqcFormView("CURRENT");
+        req.setActiveOrderId(11L);
+        var config = configuration();
+        for (var statement : List.of("selectTimelineCount", "selectTimelinePage")) {
+            var bound = config.getMappedStatement(NAMESPACE + "." + statement).getBoundSql(params);
+            assertTrue(tenantSql(bound).contains("pqc_task.active_order_id = ?"));
+            assertTrue(bound.getParameterMappings().stream().anyMatch(p -> p.getProperty().equals("reqVO.activeOrderId")));
+        }
+    }
+
+    @Test
     void currentScopeBindsInUnmodifiedMapperAndSurvivesTenantRewriting() throws Exception {
         var configuration = new Configuration();
         try (var input = Files.newInputStream(XML)) {
@@ -725,7 +806,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=81,qa_process_id=41");
                 st.executeUpdate("UPDATE mes_pqc_inspection_task SET active_order_id=11 WHERE id!=104");
-                st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=42 WHERE id=105");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=42 WHERE id IN (101,105)");
                 st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=82 WHERE id=106");
                 st.executeUpdate("UPDATE mes_pqc_inspection_task SET task_status='CANCELLED' WHERE id=107");
             }

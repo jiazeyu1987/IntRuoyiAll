@@ -70,6 +70,9 @@ public class MesErpCodeSyncService {
         int count = switch (syncType) {
             case "PRODUCT" -> {
                 var result = productService.syncProductsByNumbers(List.of(code));
+                if (result.getDeletedProductCodes().contains(code)) {
+                    throw failure("该物料已在本地删除，同步已跳过，编号：" + code);
+                }
                 int productCount = result.getCreatedCount() + result.getUpdatedCount() + result.getSkippedCount();
                 if (productCount > 0) {
                     // ERP 已存在但 MES 缺失的物料也需要补齐，才能用于路线产品绑定。
@@ -88,7 +91,7 @@ public class MesErpCodeSyncService {
             default -> throw failure("不支持的ERP同步类型：" + syncType);
         };
         if (count == 0) {
-            throw failure("ERP中未找到可同步的数据，编号：" + code);
+            throw failure("未找到可同步的数据。已在本地删除的记录会自动跳过。编号：" + code);
         }
         return new Result(syncType, code, count);
     }

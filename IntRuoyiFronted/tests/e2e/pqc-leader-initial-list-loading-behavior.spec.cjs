@@ -22,6 +22,8 @@ let resets = 0
 const requests = []
 const context = {
   ref, computed, watch,
+  pqcDetailFullyReviewed: ref(false),
+  requiresPqcOrderSelection: ref(false), selectedPqcReviewOrder: ref(),
   props: { leaderType: 'PQC' }, route: { query: {} },
   isProductionLeader: { value: false }, showPqcModuleTabs: { value: true },
   activePqcModuleTab: ref('management'), activeLeaderTab: { value: 'PQC' },
@@ -148,6 +150,11 @@ async function main() {
   assert.equal(context.submissionList.value.length, 0)
   assert.equal(context.submissionTotal.value, 0)
   assert.equal(context.queryParams.submissionReviewStatus, undefined)
+  assert.equal(context.detail.value, undefined, 'Leaving historical detail clears its snapshot')
+  assert.equal(context.pqcDetailFullyReviewed.value, false, 'Leaving detail clears all review checks')
+  await changeTab('detail')
+  assert.equal(context.detail.value, undefined, 'Opening a blank detail tab cannot revive historical data under management scope')
+  await changeTab('management')
   assert.equal(personnelReads, 2, 'List switching must not read personnel')
   context.showPqcModuleTabs.value = false
   personnelReads = submissionReads = 0

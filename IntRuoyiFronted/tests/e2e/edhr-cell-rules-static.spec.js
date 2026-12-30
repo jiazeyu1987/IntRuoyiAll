@@ -46,7 +46,8 @@ assert(readonlyForm.includes("valueType === 'BOOLEAN'"), 'Readonly form must ren
 assert(
   readonlyForm.includes('const actor = signature.actorName') &&
     readonlyForm.includes('formatSignatureTime(signature.signedAt)') &&
-    readonlyForm.includes('return `${actor}\\n${formatSignatureTime(signature.signedAt)}`'),
+    readonlyForm.includes('完成于 ${formatEdhrDateTime(signature.businessOccurredAt)}') &&
+    readonlyForm.includes('return `${actor}\\n完成并签署于 ${signed}`'),
   'Readonly form must render signature cells as signer plus signed time.'
 )
 

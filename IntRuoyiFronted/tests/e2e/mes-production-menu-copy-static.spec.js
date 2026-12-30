@@ -17,8 +17,8 @@ const scheduleOrderSql = readText(path.join(backendRoot, 'sql/mysql/20260610_mes
 assert(!workOrderPage.includes('????'), '生产订单页面源码不能包含问号乱码。')
 assert(
   workOrderPage.includes('title="MES 生产订单"') &&
-    workOrderPage.includes('<SyncByCodeButton sync-type="PRODUCTION_ORDER" code-label="工单编号"'),
-  '生产订单标题及按工单编号同步入口必须是可读中文。'
+    /@click="openForm\('create'\)"[^>]*>\s*<Icon[^>]*\/>\s*新建\s*<\/el-button>/.test(workOrderPage),
+  '生产订单标题及新建入口必须是可读中文。'
 )
 
 assert(

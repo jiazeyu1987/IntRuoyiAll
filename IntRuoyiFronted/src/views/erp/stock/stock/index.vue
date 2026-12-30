@@ -4,7 +4,6 @@
 
   <ContentWrap class="erp-viewport-list">
     <UnifiedListTemplate
-      ref="codeSyncListTemplate"
       table-key="erp.stock.stock.main"
       single-line-toolbar
       :query-model="queryParams"
@@ -26,17 +25,13 @@
 
     >
       <template #actions>
-        <SyncByCodeButton sync-type="STOCK" code-label="物料编码" :on-synced="handleCodeSynced" />
-        <el-button v-if="queryParams.syncCode" plain @click="clearCodeSyncFilter">显示全部</el-button>
-        <RecentFullSyncButton sync-type="STOCK" />
         <el-button
-          v-show="false"
           type="primary"
           plain
-          @click="openForm('create')"
-          v-hasPermi="['erp:stock:create']"
+          @click="openForm"
+          v-hasPermi="['erp:data-stock:operate']"
         >
-          <Icon icon="ep:plus" class="mr-5px" /> 新增
+          <Icon icon="ep:plus" class="mr-5px" /> 新建
         </el-button>
         <el-button
           v-show="false"
@@ -90,7 +85,6 @@
             :min-width="getColumnWidthString('categoryName', 140)"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isColumnVisible('count')"
             column-key="count"
             label="库存量"
@@ -106,21 +100,33 @@
             prop="warehouseName"
             :min-width="getColumnWidthString('warehouseName', 140)"
           />
+          <el-table-column label="操作" fixed="right" width="170" align="center">
+            <template #default="{ row }">
+              <DataSyncEditHistory resource="stock" :record-id="row.id" />
+              <DataSyncDelete
+                permission="erp:data-stock:operate"
+                :label="`库存 ${row.productBarCode} / ${row.warehouseName}（${row.id}）`"
+                description="只在本系统删除，金蝶数据不变。只能删除数量为零的库存。调整流水和修改记录会保留。后续同步会跳过该物料在此仓库的库存。"
+                :remove="() => StockApi.deleteStock(row.id)"
+                @success="handleDeleted"
+              />
+            </template>
+          </el-table-column>
         </el-table>
       </template>
     </UnifiedListTemplate>
   </ContentWrap>
+  <StockCreateForm ref="formRef" @success="handleCreated" />
 </template>
 <script setup lang="ts">
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
+import StockCreateForm from './StockCreateForm.vue'
+import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
+import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
-import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
-import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
 
-import RecentFullSyncButton from '@/views/erp/components/RecentFullSyncButton.vue'
 import '@/views/erp/components/viewport-list.css'
 
-import { erpListIntegerColumnFormatter } from '@/views/erp/utils/integerDisplay'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import {
   useTableQuickFilter,
@@ -140,7 +146,6 @@ import { WarehouseApi, WarehouseVO } from '@/api/erp/stock/warehouse'
 defineOptions({ name: 'ErpStock' })
 
 const message = useMessage() // 消息弹窗
-const { t } = useI18n() // 国际化
 
 const listRequest = useLatestListRequest()
 const loading = listRequest.loading // 列表的加载中
@@ -148,7 +153,6 @@ const list = ref<StockVO[]>([]) // 列表的数据
 const total = ref(0) // 列表的总页数
 const queryParams = reactive({
   listFilters: undefined as string | undefined,
-  syncCode: undefined as string | undefined,
   pageNo: 1,
   pageSize: 10,
   productId: undefined,
@@ -168,27 +172,26 @@ const getList = () => listRequest.run(
   }
 )
 
+const handleDeleted = async () => {
+  if (list.value.length === 1 && queryParams.pageNo > 1
+      && total.value <= queryParams.pageNo * queryParams.pageSize) {
+    queryParams.pageNo -= 1
+  }
+  await getList()
+}
+
 /** 搜索按钮操作 */
 
 /** 重置按钮操作 */
 
-/** 添加/修改操作 */
-const formRef = ref()
-const openForm = (type: string, id?: number) => {
-  formRef.value.open(type, id)
+/** 新建库存 */
+const formRef = ref<InstanceType<typeof StockCreateForm>>()
+const openForm = () => {
+  formRef.value!.open()
 }
-
-/** 删除按钮操作 */
-const handleDelete = async (id: number) => {
-  try {
-    // 删除的二次确认
-    await message.delConfirm()
-    // 发起删除
-    await (StockApi as any).deleteStock(id)
-    message.success(t('common.delSuccess'))
-    // 刷新列表
-    await getList()
-  } catch {}
+const handleCreated = async () => {
+  queryParams.pageNo = 1
+  await getList()
 }
 
 /** 导出按钮操作 */
@@ -205,9 +208,6 @@ const handleExport = async () => {
     exportLoading.value = false
   }
 }
-
-/** 初始化 **/
-void handleDelete
 
 const filterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
   {
@@ -281,8 +281,4 @@ onMounted(async () => {
   warehouseList.value = await WarehouseApi.getWarehouseSimpleList()
 })
 
-const codeSyncListTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
-const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
-  queryParams, quickFilter.state, getList, () => codeSyncListTemplate.value!.resetColumnFilters()
-)
 </script>

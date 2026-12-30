@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Param;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -13,6 +16,25 @@ import java.util.Collection;
 
 @Mapper
 public interface ErpKingdeeProductionReplenishmentListMapper extends BaseMapperX<ErpKingdeeProductionReplenishmentListDO> {
+
+    default boolean hasDeletedSource(String formId, String fid) {
+        return existsDeletedSource(TenantContextHolder.getRequiredTenantId(), formId, fid);
+    }
+
+    @Select("""
+            SELECT EXISTS(SELECT 1 FROM erp_kingdee_production_replenishment_list
+                WHERE tenant_id = #{tenantId} AND deleted = 1 AND source_fid = #{fid}
+                  AND (source_form_id = #{formId} OR source_form_id = CONCAT(#{formId}, ':D:', id)))
+            """)
+    boolean existsDeletedSource(@Param("tenantId") Long tenantId, @Param("formId") String formId,
+                                @Param("fid") String fid);
+
+    default boolean hasLocalBill(String number) {
+        return selectCount(new LambdaQueryWrapperX<ErpKingdeeProductionReplenishmentListDO>()
+                .eq(ErpKingdeeProductionReplenishmentListDO::getSourceFormId, "LOCAL_MANUAL")
+                .eq(ErpKingdeeProductionReplenishmentListDO::getSourceBillNo, number)) > 0;
+    }
+
 
     @Delete("DELETE FROM erp_kingdee_production_replenishment_list WHERE id = #{id}")
     int hardDeleteById(Long id);

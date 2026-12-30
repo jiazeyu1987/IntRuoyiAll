@@ -179,9 +179,6 @@ public class ElectronicSignatureVerifiedFactService {
         if (record.signedAt() == null || StrUtil.isBlank(record.timeEvidenceId())) {
             reasons.add("TIME_EVIDENCE_MISSING"); return "MISSING";
         }
-        if (record.businessOccurredAt() != null && record.businessOccurredAt().isAfter(record.signedAt())) {
-            reasons.add("TIME_VALUE_MISMATCH"); return "MISMATCH";
-        }
         String source = timeSource(record.timeEvidenceId());
         if ("UNKNOWN".equals(source)) {
             reasons.add("TIME_EVIDENCE_INVALID"); return "MISSING";
@@ -409,6 +406,7 @@ public class ElectronicSignatureVerifiedFactService {
         public String reason() { return fact.reason(); }
         public LocalDateTime signedAt() { return fact.signedAt(); }
         public LocalDateTime businessOccurredAt() { return fact.businessOccurredAt(); }
+        public LocalDateTime completedAt() { return SignatureBusinessTime.completedAt(businessOccurredAt(), signedAt()); }
         public String timeEvidenceId() { return fact.timeEvidenceId(); }
         public String authenticationMethod() { return fact.authenticationMethod(); }
         public String contentHash() { return fact.contentHash(); }

@@ -61,8 +61,10 @@ class ElectronicSignaturePatrolRoundTest {
             assertFalse(row.getCanonicalContentJson().contains("012345"));
             request.removeHeader(SignatureBusinessTime.HEADER);
             request.addHeader(SignatureBusinessTime.HEADER, "2999-12-23T18:20:00");
-            assertThrows(ServiceException.class, () -> service.sign(command(ACTION, "012345")));
-            verify(records, times(1)).insert(any(ElectronicSignatureRecordDO.class));
+            var future = service.sign(command(ACTION, "012345"));
+            assertEquals(LocalDateTime.of(2999, 12, 23, 18, 20), future.businessOccurredAt());
+            assertTrue(future.signedAt().isBefore(future.businessOccurredAt()));
+            verify(records, times(2)).insert(any(ElectronicSignatureRecordDO.class));
         } finally {
             RequestContextHolder.setRequestAttributes(previous);
             TenantContextHolder.clear();

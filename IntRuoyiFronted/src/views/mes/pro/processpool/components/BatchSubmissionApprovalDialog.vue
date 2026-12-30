@@ -13,7 +13,7 @@
     :loading="submitting"
     :blocked="blocked"
     :input-attrs="{ 'data-team-leader-batch-approval-signature': true }"
-    :input-disabled="submitting || problem?.blocked || !allClearanceConfirmed"
+    :input-disabled="submitting || problem?.blocked || !allClearanceConfirmed || !allPqcReviewed"
   >
     <el-alert
       v-if="problem"
@@ -60,6 +60,25 @@
         </template>
       </el-table-column>
     </el-table>
+    <section v-if="leaderType === 'PQC'" v-loading="pqcDetailsLoading" class="mt-20px" data-pqc-batch-full-review>
+      <el-alert v-if="pqcDetailsError" :title="pqcDetailsError" type="error" :closable="false" />
+      <div v-for="detail in pqcOrderDetails" :key="String(detail.activeOrderId) + ':' + String(detail.workOrderId)" class="mb-20px">
+        <h3>{{ detail.workOrderCode }}</h3>
+        <template v-if="detail.pqcOrderContext">
+          <PqcReviewOrderContext :order="detail.pqcOrderContext" />
+          <el-collapse class="mt-12px">
+            <el-collapse-item name="production" :title="`生产全况 · ${detail.pqcOrderContext.processes.length} 道工序及生产参数`">
+              <PqcReviewProductionOverview :detail="detail.pqcOrderContext" />
+            </el-collapse-item>
+          </el-collapse>
+        </template>
+      </div>
+      <div v-for="detail in pqcDetails.filter(item => pendingRows.some(row => String(row.id) === String(item.id)))" :key="detail.id" class="mb-20px">
+        <strong>{{ detail.workOrderCode }} · {{ detail.processName }} · 提交 {{ detail.id }}</strong>
+        <PqcInspectionReviewTable :detail="detail" :disabled="submitting || problem?.blocked"
+          @reviewed="pqcChecked[String(detail.id)] = $event" />
+      </div>
+    </section>
     <el-form label-width="92px" class="mt-20px" @submit.prevent>
       <el-form-item v-if="isRejection || isWithdrawal" :label="isWithdrawal ? '撤回原因' : '驳回原因'" required>
         <el-input
@@ -93,9 +112,10 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
-import type { ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
+import type { ProcessPoolTimelineDetailVO, ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
 import {
   approveTeamLeaderProductionReport,
+  getTeamLeaderPqcProcessDetail,
   reviewTeamLeaderSubmission,
   type SubmissionReviewStatus,
   type TeamLeaderProductionReportApproveReqVO,
@@ -105,6 +125,10 @@ import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCent
 import { createFormalActionGuard } from '@/store/modules/approvalCenterInvalidationState'
 import { createSecureUuid } from '@/utils/uuid'
 import { formatDateTimeValue } from '@/utils/formatTime'
+import PqcInspectionReviewTable from './PqcInspectionReviewTable.vue'
+import PqcReviewOrderContext from './PqcReviewOrderContext.vue'
+import PqcReviewProductionOverview from './PqcReviewProductionOverview.vue'
+import { pqcReviewContextKey } from './pqcInspectionReview'
 import { submissionReviewProblem, type ReviewProblem } from './submissionReviewProblem'
 const signatureFields = createSignature()
 
@@ -139,8 +163,47 @@ const signaturePassword = ref('')
 const submitting = ref(false)
 const productionApprovalKeys = new Map<number, string>()
 const problem = ref<ReviewProblem>()
+const pqcDetails = ref<ProcessPoolTimelineDetailVO[]>([])
+const pqcOrderDetails = computed(() => {
+  const orders = new Map<string, ProcessPoolTimelineDetailVO>()
+  for (const detail of pqcDetails.value) {
+    if (!pendingRows.value.some(row => String(row.id) === String(detail.id))) continue
+    const key = JSON.stringify([String(detail.activeOrderId), String(detail.workOrderId)])
+    if (!orders.has(key)) orders.set(key, detail)
+  }
+  return [...orders.values()]
+})
+const pqcDetailsLoading = ref(false)
+const pqcDetailsError = ref('')
+const pqcChecked = ref<Record<string, boolean>>({})
+const allPqcReviewed = computed(() => props.leaderType !== 'PQC' ||
+  (!pqcDetailsLoading.value && !pqcDetailsError.value && pendingRows.value.every(row => pqcChecked.value[String(row.id)])))
+const loadPqcDetails = async () => {
+  const isCurrent = guard.capture()
+  pqcDetailsLoading.value = true
+  try {
+    const details = await Promise.all(pendingRows.value.map(row => getTeamLeaderPqcProcessDetail(row.id, false)))
+    if (!isCurrent()) return
+    for (const detail of details) {
+      const row = pendingRows.value.find(item => String(item.id) === String(detail.id))
+      if (!row || row.activeOrderId == null || row.workOrderId == null ||
+          String(row.activeOrderId) !== String(detail.activeOrderId) ||
+          String(row.workOrderId) !== String(detail.workOrderId) || !detail.pqcOrderContext) {
+        throw new Error('检验记录的订单或生产上下文不完整，请刷新后重新选择')
+      }
+      if (pqcReviewContextKey(row.expectedReviews) !== pqcReviewContextKey(detail.expectedReviews)) {
+        throw new Error('检验记录或签名范围已变化，请关闭后刷新列表重新选择')
+      }
+    }
+    pqcDetails.value = details
+  } catch (error) {
+    if (isCurrent()) pqcDetailsError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (isCurrent()) pqcDetailsLoading.value = false
+  }
+}
 const blocked = computed(() => !!problem.value?.blocked || !pendingRows.value.length ||
-  !signaturePassword.value.trim() || !allClearanceConfirmed.value || missingReason.value)
+  !signaturePassword.value.trim() || !allClearanceConfirmed.value || !allPqcReviewed.value || missingReason.value)
 const guard = createFormalActionGuard(() => JSON.stringify([
   route.fullPath, invalidation.syncSession().key, props.leaderType, props.reviewStatus
 ]))
@@ -150,11 +213,16 @@ const reset = () => {
   signaturePassword.value = ''
   productionApprovalKeys.clear()
   problem.value = undefined
+  pqcDetails.value = []
+  pqcDetailsLoading.value = false
+  pqcDetailsError.value = ''
+  pqcChecked.value = {}
 }
 watch(visible, value => {
   reset()
   if (value) pendingRows.value = (JSON.parse(JSON.stringify(props.rows)) as ProcessPoolTimelineEventVO[])
     .map(row => ({ ...row, clearanceConfirmed: true }))
+  if (value && props.leaderType === 'PQC') void loadPqcDetails()
 }, { flush: 'sync' })
 watch(() => [route.fullPath, invalidation.syncSession().key, props.leaderType], () => {
   reset()
@@ -164,7 +232,7 @@ onBeforeUnmount(reset)
 onDeactivated(() => { reset(); visible.value = false })
 
 const submit = async () => {
-  if (submitting.value || problem.value?.blocked || !pendingRows.value.length || !signaturePassword.value.trim() || missingReason.value) return
+  if (submitting.value || problem.value?.blocked || !pendingRows.value.length || !signaturePassword.value.trim() || missingReason.value || !allPqcReviewed.value) return
   problem.value = undefined
   if (isWithdrawal.value && props.leaderType !== 'PRODUCTION') {
     ElMessage.error('仅支持批量撤回生产报工批准')
@@ -269,6 +337,12 @@ const submit = async () => {
       else if (reviewStatus === 'REJECTED') emit('rejected')
       else emit('approved')
       if (completedCount === rows.length) visible.value = false
+      else if (leaderType === 'PQC') {
+        pqcDetails.value = []
+        pqcChecked.value = {}
+        pqcDetailsError.value = ''
+        await loadPqcDetails()
+      }
     }
   }
 }

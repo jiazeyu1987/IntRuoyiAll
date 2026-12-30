@@ -1,0 +1,82 @@
+<template>
+  <div data-pqc-inspection-review>
+    <el-alert v-if="result.error" :title="result.error" type="error" :closable="false" show-icon />
+    <template v-else>
+      <h3>PQC项目明细</h3>
+      <p v-if="!readonly">本次签名涉及 {{ scope.length }} 条检验提交、{{ signatureItems.length }} 项检验。请逐项核对全部样本，再勾选“已复核”。参考记录保留原复核结果。</p>
+      <p v-else>当前为只读查看，展示正式检验记录与全部样本。参考记录保留原复核结果。</p>
+      <el-table :data="result.rows" border stripe :span-method="spanMethod" row-key="key" data-pqc-leader-item-snapshot-table>
+        <el-table-column label="工序" prop="processName" min-width="130" />
+        <el-table-column label="检验项目" prop="itemName" min-width="140" />
+        <el-table-column label="检验方法 / 标准" min-width="200">
+          <template #default="{ row }"><div>{{ row.inspectionMethod }}</div><div>{{ formatPqcReviewStandard(row) }}<div v-if="row.inspectionTool">量具 {{ row.inspectionTool }}</div><div>{{ row.samplingPlanText }}</div><div v-if="row.standardPrecision != null">小数位 {{ row.standardPrecision }}</div></div></template>
+        </el-table-column>
+        <el-table-column label="检验方式 / 轮次" min-width="140">
+          <template #default="{ row }">{{ inspectionLabel(row.inspectionType) }} / 第 {{ row.roundNo }} 轮<div>{{ formatPqcBusinessDate(row.businessDate) ?? '业务日期异常' }}</div></template>
+        </el-table-column>
+        <el-table-column label="生产数量（支）" width="125"><template #default="{ row }">{{ row.inspectionTotal == null ? '未记录' : displayDecimal(row.inspectionTotal) }}</template></el-table-column>
+        <el-table-column label="检验数量（支）" width="125"><template #default="{ row }">{{ row.sampleValues.length }}</template></el-table-column>
+        <el-table-column label="损耗数量（支）" width="125"><template #default="{ row }">{{ row.lossQuantity }}</template></el-table-column>
+        <el-table-column label="检验结果" min-width="300">
+          <template #default="{ row }"><FrontlinePqcSampleResults :values="row.sampleValues" :choice="row.choice" :unit="row.standardUnit" :lower-limit="row.standardLowerLimit" :upper-limit="row.standardUpperLimit" /></template>
+        </el-table-column>
+        <el-table-column label="检验设备" min-width="150"><template #default="{ row }"><div>{{ row.selectedEquipmentName }}</div><div>{{ row.selectedEquipmentCode }}</div><div>{{ row.selectedEquipmentNumber }}</div></template></el-table-column>
+        <el-table-column label="判定" width="90"><template #default="{ row }">{{ formatPqcReviewJudgement(row.judgement) }}</template></el-table-column>
+        <el-table-column label="检验员 / 提交时间" min-width="210">
+          <template #default="{ row }">
+            <div>{{ row.employeeName }}</div>
+            <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTimeValue(row.submittedAt) }}</div>
+            <div v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTimeValue(row.initialSubmittedAt) }}</div>
+            <small>事件 {{ row.eventId }}</small>
+          </template>
+        </el-table-column>
+        <el-table-column label="签名范围" width="130" fixed="right">
+          <template #default="{ row }">
+            <el-checkbox v-if="row.inSignature && !readonly" :model-value="checked.includes(row.key)" :aria-label="row.processName + row.itemName + row.inspectionType + row.eventId + '已复核'" :disabled="disabled" @change="toggle(row.key, $event)">
+              已复核
+            </el-checkbox>
+            <el-tag v-else effect="plain">{{ row.inSignature ? '当前记录' : '参考记录' }}</el-tag>
+            <div>{{ reviewStatusLabel(row.submissionReviewStatus) }}</div>
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
+  </div>
+</template>
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import type { ProcessPoolTimelineDetailVO } from '@/api/mes/pro/processpool'
+import { displayDecimal } from '@/utils/decimalDisplay'
+import { formatDateTimeValue } from '@/utils/formatTime'
+import { formatPqcBusinessDate } from '@/api/mes/pro/feedback/pqcProjection'
+import FrontlinePqcSampleResults from '../../feedback/FrontlinePqcSampleResults.vue'
+import { buildPqcReviewItems, isPqcReviewComplete, formatPqcReviewStandard, formatPqcReviewJudgement } from './pqcInspectionReview'
+const props = defineProps<{ detail: ProcessPoolTimelineDetailVO; readonly?: boolean; disabled?: boolean }>()
+const emit = defineEmits<{ reviewed: [complete: boolean] }>()
+const checked = ref<string[]>([])
+const reviewStatusLabel = (status?: string) => {
+  if (status === 'APPROVED') return '已批准'
+  if (status === 'PENDING') return '待复核'
+  if (status === 'REJECTED') return '已驳回'
+  return status || '未记录复核状态'
+}
+const result = computed(() => buildPqcReviewItems(props.detail))
+const scope = computed(() => props.detail.expectedReviews?.map(context => String(context.eventId)) || [])
+const signatureItems = computed(() => result.value.rows.filter(row => row.inSignature))
+const complete = computed(() => !props.readonly && !result.value.error && isPqcReviewComplete(result.value.rows, checked.value, scope.value))
+const toggle = (key: string, value: unknown) => {
+  checked.value = value ? [...new Set([...checked.value, key])] : checked.value.filter(item => item !== key)
+}
+watch(() => JSON.stringify(props.detail), () => { checked.value = []; emit('reviewed', false) }, { immediate: true, flush: 'sync' })
+watch(complete, value => emit('reviewed', value), { immediate: true, flush: 'sync' })
+const inspectionLabel = (type: string) => ({ FIRST: '首检', PATROL: '巡检', FINAL: '末检' }[type] || type)
+const spanMethod = ({ rowIndex, columnIndex }: { rowIndex: number; columnIndex: number }) => {
+  if (columnIndex > 2) return { rowspan: 1, colspan: 1 }
+  const rows = result.value.rows
+  const key = rows[rowIndex].groupKey
+  if (rowIndex > 0 && rows[rowIndex - 1].groupKey === key) return { rowspan: 0, colspan: 0 }
+  let span = 1
+  while (rowIndex + span < rows.length && rows[rowIndex + span].groupKey === key) span++
+  return { rowspan: span, colspan: 1 }
+}
+</script>

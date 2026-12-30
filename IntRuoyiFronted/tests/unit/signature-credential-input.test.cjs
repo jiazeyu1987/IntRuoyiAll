@@ -201,11 +201,29 @@ for (const credentialType of ['PIN', 'PASSWORD']) test(credentialType + ' 签名
   reopened.close()
 })
 
-test('未来或不完整时间阻止 PIN 自动提交，清空后正常签名', async () => {
+test('生产报工未选择或清空完成时间时不发送设备时间，手选时保留原值', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-01-01T15:59:00Z'))
+  const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
+    { modelValue: '', credentialType: 'PIN', collapseCompletionTime: true }, modules())
+  t.after(() => h.close())
+  await settle()
+  Date.now.mock.mockImplementation(() => Date.parse('2026-01-01T16:01:02Z'))
+  const capture = () => h.props.signature.capture().signatureBusinessOccurredAt
+  const select = value => h.state.selectTime({ target: { value, validity: { valid: true } } })
+  assert.equal(capture(), undefined)
+  select('2026-01-01T23:30')
+  assert.equal(capture(), '2026-01-01T23:30:00')
+  select('2026-01-02T00:02')
+  assert.equal(capture(), '2026-01-02T00:02:00')
+  select('')
+  assert.equal(capture(), undefined)
+})
+
+test('无效或不完整时间阻止 PIN 自动提交，清空后正常签名', async () => {
   const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
     { modelValue: '', credentialType: 'PIN' }, modules())
   await settle()
-  for (const target of [{ value: '2999-12-23T10:00', validity: { valid: false } }, { value: '', validity: { badInput: true } }]) {
+  for (const target of [{ value: '2026-02-30T10:00', validity: { valid: false } }, { value: '', validity: { badInput: true } }]) {
     h.state.selectTime({ target })
     h.state.update('012345')
     assert.ok(h.state.timeError.value)
@@ -288,7 +306,7 @@ test('统一签名弹框校验失败时阻止提交，切换业务对象会清�
     confirmAction() { submissions++ }
   }, { './SignatureCredentialInput.vue': {} })
   try {
-    h.state.input.value = { validate() { throw new Error('实际完成时间不能晚于当前北京时间') } }
+    h.state.input.value = { validate() { throw new Error('实际完成时间格式无效') } }
     await h.state.confirm()
     assert.equal(submissions, 0)
     assert.match(h.state.error.value, /实际完成时间/)

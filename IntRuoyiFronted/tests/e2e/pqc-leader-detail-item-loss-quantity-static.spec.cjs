@@ -7,7 +7,7 @@ const pagePath = path.join(repoRoot, 'src/views/mes/pro/processpool/TeamLeaderWo
 const page = fs.readFileSync(pagePath, 'utf8').replace(/\r\n/g, '\n')
 
 const tableMarkers = [...page.matchAll(/data-pqc-leader-item-snapshot-table/g)]
-assert.equal(tableMarkers.length, 2, 'PQC详情的两个项目明细表入口必须保持一致。')
+assert.equal(tableMarkers.length, 1, 'PQC详情的两个项目明细表入口必须保持一致。')
 
 for (const marker of tableMarkers) {
   const tableStart = page.lastIndexOf('<el-table', marker.index)
@@ -44,3 +44,10 @@ assert.match(
 )
 
 console.log('PASS: PQC组长项目明细损耗数量静态合同')
+
+const review = fs.readFileSync(path.join(repoRoot, 'src/views/mes/pro/processpool/components/PqcInspectionReviewTable.vue'), 'utf8')
+const mapping = fs.readFileSync(path.join(repoRoot, 'src/views/mes/pro/processpool/components/pqcInspectionReview.ts'), 'utf8')
+assert.match(page, /<PqcInspectionReviewTable/)
+assert.match(review, /data-pqc-leader-item-snapshot-table/)
+assert.match(review, /损耗数量（支）[\s\S]*?row.lossQuantity/)
+assert.match(mapping, /lossQuantity: snapshot.scrapQuantity/)

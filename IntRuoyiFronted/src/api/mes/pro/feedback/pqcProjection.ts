@@ -36,18 +36,24 @@ const isValidBusinessDate = (year: number, month: number, day: number) => {
 const formatBusinessDate = (year: number, month: number, day: number) =>
   `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 
-const normalizePqcBusinessDate = (value: FrontlinePqcBusinessDateResponse, pqcTaskId: number) => {
+export const formatPqcBusinessDate = (value: FrontlinePqcBusinessDateResponse) => {
   const parts =
     typeof value === 'string'
       ? BUSINESS_DATE_PATTERN.exec(value)?.slice(1).map(Number)
       : Array.isArray(value) && value.length === 3
         ? value
         : undefined
-  if (!parts || !isValidBusinessDate(parts[0], parts[1], parts[2])) {
+  if (!parts || !isValidBusinessDate(parts[0], parts[1], parts[2])) return undefined
+  return formatBusinessDate(parts[0], parts[1], parts[2])
+}
+
+const normalizePqcBusinessDate = (value: FrontlinePqcBusinessDateResponse, pqcTaskId: number) => {
+  const date = formatPqcBusinessDate(value)
+  if (!date) {
     console.error('PQC任务业务日期无效', { pqcTaskId, value })
     throw new Error('PQC任务的业务日期信息有误，无法加载任务，请联系管理员核对。')
   }
-  return formatBusinessDate(parts[0], parts[1], parts[2])
+  return date
 }
 
 const normalizePqcTaskOption = (

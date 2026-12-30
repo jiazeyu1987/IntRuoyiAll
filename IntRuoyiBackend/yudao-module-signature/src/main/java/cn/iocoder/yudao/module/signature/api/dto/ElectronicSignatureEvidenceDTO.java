@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.signature.api.dto;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import java.time.LocalDateTime;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -39,6 +40,10 @@ public record ElectronicSignatureEvidenceDTO(
         LocalDateTime businessOccurredAt,
         String evidenceFormatVersion
 ) {
+    public LocalDateTime completedAt() {
+        return SignatureBusinessTime.completedAt(businessOccurredAt, signedAt);
+    }
+
     /** Compare business fields separately, only after verifying the complete signed document. */
     public JsonNode businessContent() {
         if (!(readContent() instanceof com.fasterxml.jackson.databind.node.ObjectNode object)) {

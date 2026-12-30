@@ -22,6 +22,14 @@ public final class SignatureBusinessTime {
 
     private SignatureBusinessTime() {}
 
+    /**
+     * 用于业务统计和展示。仅在未手选完成时间时使用同一笔电子签名的服务器时间。
+     * 原始声明仍可为空，验签、重试和存档摘要必须继续读取原值。
+     */
+    public static LocalDateTime completedAt(LocalDateTime businessOccurredAt, LocalDateTime signedAt) {
+        return businessOccurredAt != null ? businessOccurredAt : signedAt;
+    }
+
     private static String requestedTime() {
         var request = ServletUtils.getRequest();
         if (request == null) return null;
@@ -32,8 +40,9 @@ public final class SignatureBusinessTime {
 
     static ElectronicSignatureCommand bind(ElectronicSignatureCommand command) {
         String selected = requestedTime();
-        if (selected == null) return command;
-        return withTime(command, selected);
+        if (selected != null) return withTime(command, selected);
+        // Keep the request fingerprint and stored evidence on the same display convention.
+        return copyWithTime(command, command.businessOccurredAt());
     }
 
     /** Reconstruct a verified receipt from the signed row alone. Never consult the current request. */
@@ -50,24 +59,27 @@ public final class SignatureBusinessTime {
     }
 
     private static ElectronicSignatureCommand withTime(ElectronicSignatureCommand command, String selected) {
-        if (command.businessOccurredAt() != null || command.businessTimeZone() != null) {
+        if (command.businessOccurredAt() != null) {
             throw exception(ESIGN_COMMAND_INVALID, "实际完成时间重复指定");
         }
-        if (selected == null) return command;
+        return copyWithTime(command, selected);
+    }
+
+    private static ElectronicSignatureCommand copyWithTime(ElectronicSignatureCommand command, String selected) {
         return new ElectronicSignatureCommand(command.moduleCode(), command.actionCode(), command.subjectType(),
                 command.subjectId(), command.expectedSubjectVersion(), command.credential(), command.reason(),
-                command.idempotencyKey(), selected, ZONE);
+                command.idempotencyKey(), selected, selected == null ? null : ZONE);
     }
 
     /** Include the same optional declaration in receipts checked before the signing service runs. */
     public static void bindRequest(Map<String, Object> receipt) {
         String value = requestedTime();
-        if (value != null) addTo(receipt, validate(value, ZONE, LocalDateTime.now(java.time.ZoneId.of(ZONE))));
+        if (value != null) addTo(receipt, parse(value));
     }
 
     public static boolean matchesRequest(String stored) {
         String value = requestedTime();
-        if (value != null) validate(value, ZONE, LocalDateTime.now(java.time.ZoneId.of(ZONE)));
+        if (value != null) parse(value);
         return java.util.Objects.equals(stored, value);
     }
 
@@ -76,28 +88,28 @@ public final class SignatureBusinessTime {
         return matchesRequest(recordedValue(stored));
     }
 
-    /** For business receipts created by bindRequest, check both fields together, including absence. */
+    /** Retries must match the declared time, including absence. The zone label is not compared. */
     public static boolean matchesReceipt(Map<String, ?> stored) {
         var value = stored.get("businessOccurredAt");
-        if (!stored.containsKey("businessOccurredAt") && !stored.containsKey("businessTimeZone")) {
+        if (!stored.containsKey("businessOccurredAt")) {
             return matchesRequest(null);
         }
-        return value instanceof String time && ZONE.equals(stored.get("businessTimeZone")) && matchesRequest(time);
+        return value instanceof String time && matchesRequest(time);
     }
 
-    public static LocalDateTime fromRequest(LocalDateTime signedAt) {
+    public static LocalDateTime fromRequest(LocalDateTime ignoredSignedAt) {
         String selected = requestedTime();
-        return selected == null ? null : validate(selected, ZONE, signedAt);
+        return selected == null ? null : parse(selected);
     }
 
-    static LocalDateTime validate(ElectronicSignatureCommand command, LocalDateTime signedAt) {
-        if (command.businessOccurredAt() == null && command.businessTimeZone() == null) return null;
-        return validate(command.businessOccurredAt(), command.businessTimeZone(), signedAt);
+    static LocalDateTime validate(ElectronicSignatureCommand command) {
+        if (command.businessOccurredAt() == null) return null;
+        return parse(command.businessOccurredAt());
     }
 
-    private static LocalDateTime validate(String value, String zone, LocalDateTime signedAt) {
-        if (!ZONE.equals(zone) || value == null || value.length() != 19) {
-            throw exception(ESIGN_COMMAND_INVALID, "实际完成时间须填写完整的北京时间");
+    private static LocalDateTime parse(String value) {
+        if (value.length() != 19) {
+            throw exception(ESIGN_COMMAND_INVALID, "实际完成时间须填写完整");
         }
         LocalDateTime time;
         try {
@@ -106,7 +118,6 @@ public final class SignatureBusinessTime {
             throw exception(ESIGN_COMMAND_INVALID, "实际完成时间格式无效");
         }
         if (time.getYear() < 1000) throw exception(ESIGN_COMMAND_INVALID, "实际完成时间年份无效");
-        if (time.isAfter(signedAt)) throw exception(ESIGN_COMMAND_INVALID, "实际完成时间不能晚于签署时间");
         return time;
     }
 

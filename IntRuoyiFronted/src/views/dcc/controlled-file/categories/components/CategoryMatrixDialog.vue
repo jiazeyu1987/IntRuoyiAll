@@ -253,7 +253,6 @@
 
       <div class="preview-title-row mt-16px">
         <span class="preview-title">最终实际用户</span>
-        <span class="preview-caption">按审核/批准对应规则分组，仅展示最终解析到的真实用户。</span>
       </div>
       <div
         v-loading="previewLoading"
@@ -1015,11 +1014,6 @@ defineExpose({ open, openDraft })
   color: #172033;
   font-size: 14px;
   font-weight: 600;
-}
-
-.preview-caption {
-  color: #4b5563;
-  font-size: 12px;
 }
 
 .preview-risk-list {

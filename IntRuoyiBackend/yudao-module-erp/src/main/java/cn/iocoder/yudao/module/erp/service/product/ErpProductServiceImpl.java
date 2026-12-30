@@ -15,6 +15,8 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.transaction.annotation.Transactional;
+import cn.iocoder.yudao.module.system.service.datasync.DataSyncEditHistoryService;
 
 import java.util.*;
 
@@ -39,32 +41,84 @@ public class ErpProductServiceImpl implements ErpProductService {
     @Resource
     private ErpProductUnitService productUnitService;
 
+    @Resource
+    private DataSyncEditHistoryService historyService;
+
     @Override
     public Long createProduct(ProductSaveReqVO createReqVO) {
-        // TODO 芋艿：校验分类
-        // 插入
+        String code = createReqVO.getBarCode();
+        if (code == null || code.isBlank()) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("物料编号不能为空");
+        }
+        if (productMapper.selectByBarCode(code.trim()) != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("该物料编号已存在");
+        }
         ErpProductDO product = BeanUtils.toBean(createReqVO, ErpProductDO.class);
+        product.setBarCode(code.trim());
+        product.setManualCreated(true);
         productMapper.insert(product);
         // 返回
         return product.getId();
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateProduct(ProductSaveReqVO updateReqVO) {
-        // TODO 芋艿：校验分类
-        // 校验存在
-        validateProductExists(updateReqVO.getId());
-        // 更新
+        if (updateReqVO.getId() == null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("物料编号不能为空");
+        }
+        ErpProductDO before = productMapper.selectByIdForUpdate(updateReqVO.getId());
+        if (before == null) throw exception(PRODUCT_NOT_EXISTS);
+        if (productCategoryService.getProductCategory(updateReqVO.getCategoryId()) == null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("物料分类不存在或不属于当前租户");
+        }
+        if (productUnitService.getProductUnit(updateReqVO.getUnitId()) == null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("物料单位不存在或不属于当前租户");
+        }
+        if (!Objects.equals(updateReqVO.getStatus(), CommonStatusEnum.ENABLE.getStatus())
+                && !Objects.equals(updateReqVO.getStatus(), CommonStatusEnum.DISABLE.getStatus())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("物料状态无效");
+        }
         ErpProductDO updateObj = BeanUtils.toBean(updateReqVO, ErpProductDO.class);
-        productMapper.updateById(updateObj);
+        if (productMapper.updateBusinessFields(updateObj) != 1) {
+            throw exception(PRODUCT_NOT_EXISTS);
+        }
+        ErpProductDO after = productMapper.selectByIdForUpdate(updateReqVO.getId());
+        if (after == null) throw exception(PRODUCT_NOT_EXISTS);
+        historyService.record("product", String.valueOf(after.getId()), businessSnapshot(before), businessSnapshot(after));
+    }
+
+    private Map<String, Object> businessSnapshot(ErpProductDO product) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("name", product.getName());
+        snapshot.put("barCode", product.getBarCode());
+        snapshot.put("categoryId", product.getCategoryId());
+        snapshot.put("unitId", product.getUnitId());
+        snapshot.put("status", product.getStatus());
+        snapshot.put("standard", product.getStandard());
+        snapshot.put("remark", product.getRemark());
+        snapshot.put("expiryDay", product.getExpiryDay());
+        snapshot.put("weight", product.getWeight());
+        snapshot.put("purchasePrice", product.getPurchasePrice());
+        snapshot.put("salePrice", product.getSalePrice());
+        snapshot.put("minPrice", product.getMinPrice());
+        return snapshot;
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void deleteProduct(Long id) {
-        // 校验存在
-        validateProductExists(id);
-        // 删除
-        productMapper.deleteById(id);
+        if (id == null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("物料编号不能为空");
+        }
+        if (productMapper.selectByIdForUpdate(id) == null) throw exception(PRODUCT_NOT_EXISTS);
+        Long tenantId = cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId();
+        if (productMapper.hasBusinessReferences(id, tenantId)) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "物料已被库存、库存流水或业务单据引用，不能删除");
+        }
+        // BaseDO 的 @TableLogic 只标记当前物料删除，不删除独立保存的修改历史。
+        if (productMapper.deleteSelectedProduct(id) != 1) throw exception(PRODUCT_NOT_EXISTS);
     }
 
     @Override
@@ -84,12 +138,6 @@ public class ErpProductServiceImpl implements ErpProductService {
             }
         }
         return list;
-    }
-
-    private void validateProductExists(Long id) {
-        if (productMapper.selectById(id) == null) {
-            throw exception(PRODUCT_NOT_EXISTS);
-        }
     }
 
     @Override

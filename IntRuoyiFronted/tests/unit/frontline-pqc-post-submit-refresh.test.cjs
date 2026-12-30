@@ -84,7 +84,9 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     'let pqcLockReadVersion = 0;\n'))
   watch(key, () => d.invalidatePqcSubmitContext(), { flush: 'sync' })
   const update = load(['withPqcTaskOptions', 'updatePqcSubmittedTasksInProcess'], {}).updatePqcSubmittedTasksInProcess
-  d.resetPqcSubmissionDrafts = ids => { state.selectedProcess = update(state.selectedProcess, new Set(ids)) }
+  d.resetPqcSubmissionDrafts = (ids, receipts, name) => {
+    state.selectedProcess = update(state.selectedProcess, new Set(ids), new Map(receipts.map(r => [r.pqcTaskId, r])), name)
+  }
   const functions = load(['syncPqcSubmissionReceipts', 'syncPqcSubmittedInspectionInBackground'], d, 'let pqcPostSubmitSyncVersion = 0;\n')
   let background
   Object.assign(d, functions, { syncPqcSubmittedInspectionInBackground: (...args) => background = functions.syncPqcSubmittedInspectionInBackground(...args) })
@@ -279,6 +281,43 @@ test('submission completes and releases locks before background details; no succ
   assert.equal(h.success.length, 0)
   h.reads[0].resolve([h.formal()]); await h.background()
   assert.deepEqual(h.state.selectedProcess.pqcTaskOptions[0].submittedInspection, { items: ['formal'] })
+})
+
+for (const count of [1, 2]) test('selected time survives the receipt and the formal refresh, tasks=' + count, async () => {
+  const h = harness({ count })
+  const selected = '2026-12-28T23:59:58'
+  h.deps.pqcFields.capture = () => ({ signatureBusinessOccurredAt: selected })
+  await h.run()
+  const tasks = h.state.selectedProcess.pqcTaskOptions.slice(0, count)
+  assert.deepEqual(tasks.map(task => task.businessOccurredAt), Array(count).fill(selected))
+  const records = tasks.map(task => {
+    const record = h.formal(task.pqcTaskId, task.submittedEventId)
+    Object.assign(record.pqcTaskOptions[0], { submittedAt: '2026-12-29T10:01:02', businessOccurredAt: selected })
+    return record
+  })
+  h.reads[0].resolve(records)
+  await h.background()
+  assert.equal(h.deps.pqcPostSubmitSyncError.value, '')
+  for (const task of tasks) {
+    assert.equal(task.businessOccurredAt, selected)
+    assert.equal(task.submittedAt, '2026-12-29T10:01:02')
+  }
+})
+
+test('a returned inspection never carries the old selected time into a new signature', async () => {
+  const h = harness()
+  const task = h.state.selectedProcess.pqcTaskOptions[0]
+  Object.assign(task, { submittedAt: 1234, businessOccurredAt: '2026-12-27T09:00:00',
+    returnedSubmission: { row: { rejectedReviewId: 77, expectedRevisionId: 5 } } })
+  h.deps.submitReturnedPqcInspection = async () => ({ eventId: 8 })
+  await load(['handleConfirmPqcSubmit'], h.deps).handleConfirmPqcSubmit()
+  const signed = h.state.selectedProcess.pqcTaskOptions[0]
+  assert.equal(signed.businessOccurredAt, undefined)
+  const record = h.formal()
+  record.pqcTaskOptions[0].businessOccurredAt = '2026-12-28T15:30:00'
+  h.reads[0].resolve([record])
+  await h.background()
+  assert.equal(signed.businessOccurredAt, '2026-12-28T15:30:00')
 })
 
 test('all methods in one process share the pre-submit quantity source', async () => {

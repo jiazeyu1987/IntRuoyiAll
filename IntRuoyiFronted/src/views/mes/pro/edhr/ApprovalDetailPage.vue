@@ -160,7 +160,7 @@
                       </div>
                       <div class="edhr-detail__evidence-item">
                         <span>实际完成时间</span>
-                        <strong>{{ formatApprovalDetailTime(row.businessOccurredAt) || '--' }}</strong>
+                        <strong>{{ formatApprovalDetailTime(row.businessOccurredAt ?? row.signedAt) || '--' }}</strong>
                       </div>
                       <div class="edhr-detail__evidence-item">
                         <span>历史显示时间证据</span>

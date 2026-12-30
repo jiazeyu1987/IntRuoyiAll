@@ -12,7 +12,7 @@ const helpers = new Set([
   'isRecord', 'parsePqcOriginalPayload', 'resolvePqcPayloadPair', 'isPqcSubmissionRow',
   'readSubmissionNestedRecord', 'readSubmissionPayloadValue', 'formatSubmissionQuantity',
   'resolveSubmissionCompletionQuantity', 'resolveSubmissionLossQuantityValue',
-  'resolveSubmissionLossQuantity', 'formatPqcJudgement',
+  'resolveSubmissionLossQuantity', 'submissionInputLossItems', 'formatPqcJudgement',
   'normalizePqcSubmittedValues', 'normalizePqcItemLossQuantity', 'resolvePqcPayloadScrapQuantity',
   'toPqcItemSnapshotDetail', 'normalizePqcItemSnapshotDetails', 'resolvePqcItemSnapshotDetails',
   'resolvePqcEventItems', 'matchPqcInspectionItems', 'resolvePqcInspectionTasks',
@@ -23,6 +23,8 @@ const declarations = ast.statements.filter(ts.isVariableStatement)
   .filter(s => s.declarationList.declarations.some(d => helpers.has(d.name.getText(ast))))
 const code = ts.transpileModule([
   read('utils/exactIntegerJson.ts').replace('export const', 'const'),
+  read('views/mes/pro/processpool/components/pqcInspectionReview.ts')
+    .replace(/^import .*$/gm, '').replace(/^export /gm, ''),
   ...declarations.map(s => s.getText(ast)),
   'return { formatSubmissionQuantity, resolveSubmissionCompletionQuantity, resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement, resolvePqcInspectionTasks, flattenPqcInspectionItems, formatPqcProductionQuantity }'
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
@@ -93,7 +95,9 @@ test('PQC approval and history keep each resubmission time separate from its fir
   ])
   assert.deepEqual(rows.map(row => [row.submittedAt, row.initialSubmittedAt]), [[current, first], [first, undefined]])
   const template = parse(read('views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')).descriptor.template.content
-  assert.equal(template.match(/首次提交 {{ formatDateTime\(row.initialSubmittedAt\) }}/g)?.length, 2)
+  const review = parse(read('views/mes/pro/processpool/components/PqcInspectionReviewTable.vue')).descriptor.template.content
+  assert.match(template, /首次提交 {{ formatDateTime\(row.initialSubmittedAt\) }}/)
+  assert.match(review, /首次提交 {{ formatDateTimeValue\(row.initialSubmittedAt\) }}/)
   assert.match(template, /首次提交 {{ formatDateTime\(detail.initialSubmittedAt\) }}/)
 })
 

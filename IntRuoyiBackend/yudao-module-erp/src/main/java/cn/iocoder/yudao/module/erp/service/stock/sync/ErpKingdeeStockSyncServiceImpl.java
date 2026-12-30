@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.stock.sync;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
@@ -76,7 +77,9 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
             java.util.Map<Long, ErpProductDO> products = new java.util.HashMap<>();
             if (!current.isEmpty()) productMapper.selectBatchIds(current.stream().map(ErpStockDO::getProductId).toList())
                     .forEach(product -> products.put(product.getId(), product));
+            var manualIds = stockMapper.manualStockIds(null);
             for (ErpStockDO stock : current) {
+                if (manualIds.contains(stock.getId())) continue;
                 ErpProductDO product = products.get(stock.getProductId());
                 if (product == null) throw new IllegalStateException("ERP库存引用无效物料: " + stock.getProductId());
                 ErpKingdeeWarehouseSyncRecordDO warehouse = warehouseSources.get(stock.getWarehouseId());
@@ -259,9 +262,16 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
         for (ErpStockDO stock : aggregated.values()) {
             ErpStockDO existing = stockMapper.selectByProductIdAndWarehouseId(stock.getProductId(), stock.getWarehouseId());
             if (existing == null) {
+                if (stockMapper.hasDeletedStock(stock.getProductId(), stock.getWarehouseId())) {
+                    result.addSkipped();
+                    continue;
+                }
                 stocksToCreate.add(stock);
                 result.addCreated();
                 continue;
+            }
+            if (stockMapper.manualStockIds(existing.getId()).contains(existing.getId())) {
+                throw new ErpKingdeeSyncDataException("与本地新建库存重复，已保留本地数量，库存编号：" + existing.getId());
             }
             if (skipExisting) {
                 result.addSkipped();
@@ -334,6 +344,9 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
             if (productIds.containsKey(entry.getKey())) {
                 continue;
             }
+            if (productMapper.hasDeletedBarCode(entry.getKey())) {
+                throw new ErpKingdeeSyncDataException("库存关联物料已在本地删除，无法自动创建：" + entry.getKey());
+            }
             ErpKingdeeInventoryRow row = entry.getValue();
             productsToCreate.add(buildProduct(row, categoryId));
             missingMaterialNumbers.add(entry.getKey());
@@ -402,7 +415,8 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRowsByCode(properties, code);
-        return syncRows(rows, false).getSyncedCount();
+        var result = syncRows(rows, false);
+        return result.getCreatedCount() + result.getUpdatedCount();
     }
 
 }

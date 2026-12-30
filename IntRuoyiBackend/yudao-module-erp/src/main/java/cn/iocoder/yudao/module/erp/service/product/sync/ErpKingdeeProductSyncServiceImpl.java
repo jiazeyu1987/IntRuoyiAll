@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.product.sync;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
@@ -135,6 +136,12 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
                             throw new IllegalArgumentException("Duplicate material code: " + material.getMaterialNumber());
                         }
                         ErpProductDO existingProduct = existingProductMap.get(material.getMaterialNumber());
+                        if (existingProduct == null && productMapper.hasDeletedBarCode(material.getMaterialNumber())) {
+                            return "deleted";
+                        }
+                        if (existingProduct != null && Boolean.TRUE.equals(existingProduct.getManualCreated())) {
+                            throw new ErpKingdeeSyncDataException("与本地新建物料编号重复，已保留本地物料：" + material.getMaterialNumber());
+                        }
                         if (skipExisting && existingProduct != null) {
                             return "skipped";
                         }
@@ -158,13 +165,14 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
             java.util.function.Function<String,ErpKingdeeSyncRunResult> counts = outcome -> ErpKingdeeSyncRunResult.success(null,
                             "created".equals(outcome) ? 1 : 0,
                             "updated".equals(outcome) ? 1 : 0,
-                            "skipped".equals(outcome) ? 1 : 0, 0);
+                            "skipped".equals(outcome) || "deleted".equals(outcome) ? 1 : 0, 0);
             var item = cursor == null ? itemExecutor.execute(material.getMaterialNumber(),material.getMaterialNumber(),"PRODUCT",work,counts)
                 : itemExecutor.executeAtCursor(material.getMaterialNumber(),material.getMaterialNumber(),"PRODUCT",work,counts,cursor);
             if (item.succeeded()) {
                 switch (item.value()) {
                     case "created" -> result.addCreated(material.getMaterialNumber());
                     case "updated" -> result.addUpdated(material.getMaterialNumber());
+                    case "deleted" -> result.addDeleted(material.getMaterialNumber());
                     case "skipped" -> result.addSkipped(material.getMaterialNumber());
                     default -> throw new IllegalStateException("Unknown material synchronization outcome");
                 }

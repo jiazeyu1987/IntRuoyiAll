@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.signature.service.records;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -277,8 +278,10 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
             fields.add(field("签名图片版本", signatureImage.getVersionNo()));
             fields.add(field("签名图片校验", displayKnownValue(signatureImage.getVerifiedStatus())));
         }
-        if (record.getBusinessOccurredAt() != null) {
-            fields.add(field("实际完成时间（北京时间）", formatTime(record.getBusinessOccurredAt())));
+        var completedAt = SignatureBusinessTime.completedAt(record.getBusinessOccurredAt(), record.getSignedAt());
+        if (completedAt != null) {
+            fields.add(field("实际完成时间（北京时间）", formatTime(completedAt)
+                    + (record.getBusinessOccurredAt() == null ? "（按电子签名时间）" : "")));
         }
         if (StrUtil.isNotBlank(record.getVerificationSummary())) {
             fields.add(field("本次证据核验范围", record.getVerificationSummary()));

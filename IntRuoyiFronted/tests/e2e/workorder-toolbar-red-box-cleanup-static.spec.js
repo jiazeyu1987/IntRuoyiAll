@@ -22,7 +22,8 @@ assert(
   '生产订单页必须通过标准列表模板隐藏显示字段组件的重置列按钮。'
 )
 
-for (const keptControl of ['handleExport', 'SyncByCodeButton', 'RecentFullSyncButton', ':columns="workOrderColumns"', '@column-change="saveWorkOrderColumnConfig"']) {
+assert.doesNotMatch(formSource, /SyncByCodeButton|RecentFullSyncButton|按编号同步|按天全量同步/)
+for (const keptControl of ['handleExport', "openForm('create')", ':columns="workOrderColumns"', '@column-change="saveWorkOrderColumnConfig"']) {
   assert(formSource.includes(keptControl), `生产订单工具栏必须保留 ${keptControl}。`)
 }
 

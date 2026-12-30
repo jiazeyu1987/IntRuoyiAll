@@ -87,8 +87,10 @@ export const signatureRecordSignedAt = (value: SignatureTime, showZone = true) =
 
 export const signatureTimeLines = (signedAt: SignatureTime, businessOccurredAt: SignatureTime) => {
   const lines = ['签名时间（北京时间） ' + signatureRecordSignedAt(signedAt, false)]
-  if (businessOccurredAt != null) {
-    lines.push('实际完成时间（北京时间） ' + signatureRecordSignedAt(businessOccurredAt, false))
+  const completedAt = businessOccurredAt ?? signedAt
+  if (completedAt != null) {
+    lines.push('实际完成时间（北京时间） ' + signatureRecordSignedAt(completedAt, false)
+      + (businessOccurredAt == null ? '（按电子签名时间）' : ''))
   }
   return lines
 }

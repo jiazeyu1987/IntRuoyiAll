@@ -41,7 +41,7 @@ public class MesFrontlinePqcReviewSignatureReader {
                 throw invalid();
             }
             var correction = correctionSignatures.read(event, revision);
-            return new Evidence(correction.signerName(), fact.signedAt(), fact.businessOccurredAt());
+            return new Evidence(correction.signerName(), fact.signedAt(), fact.completedAt());
         }
         var content = MesSignatureContentProtocol.parseVerifiedContent(fact, TenantContextHolder.getRequiredTenantId());
         var identity = content.identity();
@@ -54,7 +54,7 @@ public class MesFrontlinePqcReviewSignatureReader {
                 || identity.displayName() == null || identity.displayName().isBlank()) {
             throw invalid();
         }
-        return new Evidence(identity.displayName(), fact.signedAt(), fact.businessOccurredAt());
+        return new Evidence(identity.displayName(), fact.signedAt(), fact.completedAt());
     }
 
     private static IllegalStateException invalid() {

@@ -189,9 +189,11 @@ export interface ProcessPoolTimelineEventVO {
 
 export interface ProcessPoolTimelineDetailVO extends ProcessPoolTimelineEventVO {
   readonlyActions?: ProcessPoolTimelineReadonlyActionsVO
-  pqcProcessSubmissions?: Pick<ProcessPoolTimelineEventVO,
+  pqcOrderContext?: Pick<import('./teamLeader').TeamLeaderActiveOrderDetailRespVO,
+    'workOrderQuantity' | 'batchCode' | 'productSpecification' | 'processes'>
+  pqcProcessSubmissions?: Array<{ qaProcessId?: number | string; qaProcessName?: string } & Pick<ProcessPoolTimelineEventVO,
     'id' | 'submittedAt' | 'initialSubmittedAt' | 'actualEmployeeUserName' | 'inspectionType' | 'roundNo' |
-    'submissionReviewStatus' | 'originalPayloadJson'>[]
+    'submissionReviewStatus' | 'originalPayloadJson'>>
 }
 
 export interface ProductionExecutionTraceBlockerVO {

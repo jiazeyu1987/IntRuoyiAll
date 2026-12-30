@@ -78,12 +78,13 @@
               </div>
             </div>
             <div
-              v-if="!isDraft && detail.signature?.businessOccurredAt != null"
+              v-if="!isDraft && detail.signature"
               class="edhr-field-audit-detail__summary-item"
             >
               <div class="edhr-field-audit-detail__label">实际完成时间</div>
               <div class="edhr-field-audit-detail__value">
-                {{ formatEdhrDateTime(detail.signature.businessOccurredAt) }}
+                {{ formatEdhrDateTime(detail.signature.businessOccurredAt ?? detail.signature.signedAt) }}
+                <span v-if="detail.signature.businessOccurredAt == null && detail.signature.signedAt != null">（按电子签名时间）</span>
               </div>
             </div>
             <div class="edhr-field-audit-detail__summary-item">

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.signature.api.dto;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import java.time.LocalDateTime;
 
 public record ElectronicSignatureResult(
@@ -13,4 +14,8 @@ public record ElectronicSignatureResult(
         String evidenceHash,
         String algorithm,
         String keyVersion) {
+    public LocalDateTime completedAt() {
+        return SignatureBusinessTime.completedAt(businessOccurredAt, signedAt);
+    }
+
 }

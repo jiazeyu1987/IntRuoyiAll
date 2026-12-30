@@ -242,7 +242,11 @@
             >×</button>
           </header>
           <div class="frontline-pqc-result-detail__samples" data-pqc-result-detail-samples>
-            <div class="frontline-pqc-result-detail__grid" role="list" aria-label="逐支检验结果" data-pqc-result-detail-table>
+            <FrontlinePqcSampleResults v-if="!activePqcResultDetailEditable"
+              :values="activePqcResultDetailSamples.map(sample => sample.value)"
+              :choice="activePqcResultDetail.item.type === 'choice'" :unit="activePqcResultDetail.item.unit"
+              :lower-limit="activePqcResultDetail.item.standardLowerLimit" :upper-limit="activePqcResultDetail.item.standardUpperLimit" />
+            <div v-else class="frontline-pqc-result-detail__grid" role="list" aria-label="逐支检验结果" data-pqc-result-detail-table>
               <div
                 v-for="sample in activePqcResultDetailSamples"
                 :key="sample.sampleNo"
@@ -648,7 +652,9 @@
                 </small>
                 <div v-for="[id, signer] in pqcSignatureGroups.get(row.rowKey)?.signers" :key="id">
                   <span data-pqc-row-signed :class="{ 'pqc-time-warning': signer.timeWarning }">{{ signer.name }}</span>
-                  <small class="frontline-pqc-table-subtext">{{ formatDateTimeValue(signer.at) }}</small>
+                  <small v-if="signer.businessOccurredAt != null" class="frontline-pqc-table-subtext">
+                    {{ signatureRecordSignedAt(signer.businessOccurredAt, false) }}
+                  </small>
                 </div>
                 <el-button
                   v-if="pqcSignatureGroups.get(row.rowKey)?.pendingTasks.size"
@@ -1599,7 +1605,7 @@
       data-production-submit-confirmation-dialog :append-to-body="!isProductionFullscreen"
       v-model:credential="productionSignaturePassword" :signature="productionFields"
       :confirm-action="confirmProductionFormalSubmitConfirmation" :loading="payloadLoading"
-      :input-attrs="{ id: 'frontlineProductionSignaturePassword', requireCompletionTime: true, autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
+      :input-attrs="{ id: 'frontlineProductionSignaturePassword', collapseCompletionTime: true, autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
       auto-confirm-pin @update:model-value="cancelProductionFormalSubmitConfirmation()"
     >
         <p class="frontline-production-submit-confirmation-employee">{{ selectedEmployeeLabel }}</p>
@@ -1928,6 +1934,7 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
 import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import FrontlinePqcSampleResults from './FrontlinePqcSampleResults.vue'
 import { decimalColumn, displayDecimal } from '@/utils/decimalDisplay'
 import { createSecureUuid } from '@/utils/uuid'
 import {
@@ -1939,7 +1946,7 @@ import { useTagsViewStore } from '@/store/modules/tagsView'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
-import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import { signatureRecordSignedAt, signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 import { ALL_PQC_RANGES } from '@/views/mes/pro/processpool/qaBatchRanges'
@@ -1967,7 +1974,7 @@ import { fillMissingPqcChoiceValues } from './frontlinePqcBatchPass'
 import PqcProductionProgress from './PqcProductionProgress.vue'
 import PqcDailyInspectionDialog from './PqcDailyInspectionDialog.vue'
 import type { PqcDailyInspectionRequest } from '@/api/mes/pro/feedback'
-import { formatDateTimeValue, toDateTimeValue } from '@/utils/formatTime'
+import { toDateTimeValue } from '@/utils/formatTime'
 import { shallowRef } from 'vue'
 import { checkPermi } from '@/utils/permission'
 import { getTeamLeaderSubmissionDetail } from '@/api/mes/pro/processpool/teamLeader'
@@ -3524,7 +3531,13 @@ const pqcPostSubmitSyncError = ref('')
 const pqcSuccessfulReturnCleanup = ref(false)
 let pqcPostSubmitSyncVersion = 0
 const pqcMethodWrites = new Set<string>()
-type PqcSubmissionReceipt = { pqcTaskId: number; pqcEventId: number; submittedById?: number; serverSubmitTime?: string | number }
+type PqcSubmissionReceipt = {
+  pqcTaskId: number
+  pqcEventId: number
+  submittedById?: number
+  serverSubmitTime?: string | number
+  businessOccurredAt?: string
+}
 const pqcMethodReceipts = new Map<string, Omit<PqcSubmissionReceipt, 'pqcTaskId'>>()
 const pqcUncertainMethods = new Set<string>()
 const pqcMethodKey = (sessionKey: string, payload: FrontlinePqcInspectionSubmitReqVO) =>
@@ -4370,7 +4383,7 @@ interface PqcSignatureGroup {
   pendingTasks: Map<number, PqcRouteInspectionRow>
   invalidSignature?: boolean
   pendingTimeWarning?: boolean
-  signers: Map<number, { name: string; at: Date; timeWarning: boolean }>
+  signers: Map<number, { name: string; at: Date; businessOccurredAt?: string | null; timeWarning: boolean }>
 }
 
 // 只按表格实际显示的任务分组。首行代表整道工序，即使首行本身已签名。
@@ -4397,11 +4410,12 @@ const pqcSignatureGroups = computed(() => {
         group.invalidSignature = true
         continue
       }
-      // 历史逐项签名按检验员显示最后一次时间，保留不同检验员的身份。
+      // 以提交顺序确定同一检验员的最后一次签名，补签时所选日期可以早于上一次。
       const previous = group.signers.get(submittedById)
       if (!previous || time > previous.at) {
         group.signers.set(submittedById, {
-          name: submittedByName, at: time, timeWarning: Boolean(previous?.timeWarning || task.productionTimeWarning)
+          name: submittedByName, at: time, businessOccurredAt: task.businessOccurredAt,
+          timeWarning: Boolean(previous?.timeWarning || task.productionTimeWarning)
         })
       } else if (task.productionTimeWarning) {
         previous.timeWarning = true
@@ -7390,7 +7404,11 @@ const updatePqcSubmittedTasksInProcess = (
       returnedSubmission: undefined,
       taskStatus: 'SUBMITTED' as FrontlinePqcTaskStatus,
       currentReviewStatus: 'PENDING' as const,
-      ...(receipt ? { submittedEventId: receipt.pqcEventId, submittedById: receipt.submittedById } : {}),
+      ...(receipt ? {
+        submittedEventId: receipt.pqcEventId,
+        submittedById: receipt.submittedById,
+        businessOccurredAt: receipt.businessOccurredAt
+      } : {}),
       ...(submittedByName ? { submittedByName } : {}),
       ...(receipt?.serverSubmitTime != null ? { submittedAt: receipt.serverSubmitTime } : {})
     }
@@ -9061,6 +9079,7 @@ const syncPqcSubmittedInspectionInBackground = async (
         task.submittedById = source.submittedById
         task.submittedByName = source.submittedByName
         task.submittedAt = source.submittedAt
+        task.businessOccurredAt = source.businessOccurredAt
         task.productionTimeWarning = source.productionTimeWarning
         task.productionNotice = source.productionNotice
         task.dailyProductionQuantity = source.dailyProductionQuantity
@@ -9296,7 +9315,11 @@ const handleConfirmPqcSubmit = async () => {
           throw Object.assign(new Error('未收到完整检验回执。'), { code: 'INVALID_RECEIPT' })
         }
         indices.forEach((i, offset) => {
-          const receipt = { ...receipts[offset], submittedById: submitPayloads[i].actualEmployeeId }
+          const receipt = {
+            ...receipts[offset],
+            submittedById: submitPayloads[i].actualEmployeeId,
+            businessOccurredAt: signatureFields.signatureBusinessOccurredAt
+          }
           pqcMethodReceipts.set(methodKeys[i], receipt)
           approvalInvalidation.publishEdhrSuccess(approvalEvents[i])
           submitReceipts.push({ ...receipt, pqcTaskId: submitPayloads[i].pqcTaskId })

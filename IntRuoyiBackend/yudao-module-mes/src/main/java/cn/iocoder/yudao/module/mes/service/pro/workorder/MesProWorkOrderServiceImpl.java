@@ -11,6 +11,9 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderEditReqVO;
+import cn.iocoder.yudao.module.system.service.datasync.DataSyncEditHistoryService;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemBatchConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -70,6 +73,12 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
+    @Resource
+    private DataSyncEditHistoryService historyService;
+    @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderErpCleanupMapper cleanupMapper;
+    @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderDeleteGuardMapper deleteGuardMapper;
 
     @Resource
     private MesProWorkOrderBomService workOrderBomService;
@@ -167,22 +176,89 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void editWorkOrder(MesProWorkOrderEditReqVO request) {
+        MesProWorkOrderDO current = validateWorkOrderExistsForUpdate(request.getId());
+        if (TenantContextHolder.getTenantId() == null
+                || !Objects.equals(TenantContextHolder.getTenantId(), current.getTenantId())) {
+            throw exception(PRO_WORK_ORDER_NOT_EXISTS);
+        }
+        Map<String, Object> before = editableWorkOrderSnapshot(current);
+        boolean draft = Objects.equals(current.getStatus(), MesProWorkOrderStatusEnum.PREPARE.getStatus());
+        if (!draft && ((request.isNamePresent() && !Objects.equals(request.getName(), current.getName()))
+                || (request.isRequestDatePresent() && !Objects.equals(request.getRequestDate(), current.getRequestDate())))) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "非编制状态只允许修改备注，请重新打开订单");
+        }
+        if (request.isNamePresent() && StrUtil.isBlank(request.getName())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("工单名称不能为空");
+        }
+        if (request.isRequestDatePresent() && request.getRequestDate() == null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("需求日期不能为空");
+        }
+        LambdaUpdateWrapper<MesProWorkOrderDO> update = new LambdaUpdateWrapper<MesProWorkOrderDO>()
+                .eq(MesProWorkOrderDO::getId, current.getId());
+        boolean nameChanged = request.isNamePresent() && !Objects.equals(request.getName(), current.getName());
+        boolean dateChanged = request.isRequestDatePresent() && !Objects.equals(request.getRequestDate(), current.getRequestDate());
+        boolean remarkChanged = request.isRemarkPresent() && !Objects.equals(request.getRemark(), current.getRemark());
+        if (nameChanged) update.set(MesProWorkOrderDO::getName, request.getName());
+        if (dateChanged) update.set(MesProWorkOrderDO::getRequestDate, request.getRequestDate());
+        if (remarkChanged) update.set(MesProWorkOrderDO::getRemark, request.getRemark());
+        if (nameChanged || dateChanged || remarkChanged) {
+            if (workOrderMapper.update(null, update) != 1) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("订单修改失败");
+            }
+        }
+        MesProWorkOrderDO saved = validateWorkOrderExists(current.getId());
+        historyService.record("workorder", String.valueOf(current.getId()), before, editableWorkOrderSnapshot(saved));
+    }
+
+    private Map<String, Object> editableWorkOrderSnapshot(MesProWorkOrderDO row) {
+        Map<String, Object> snapshot = new java.util.LinkedHashMap<>();
+        snapshot.put("name", row.getName());
+        snapshot.put("requestDate", row.getRequestDate());
+        snapshot.put("remark", row.getRemark());
+        return snapshot;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void deleteWorkOrder(Long id) {
-        // 1.1 校验存在
-        MesProWorkOrderDO workOrder = validateWorkOrderExists(id);
-        // 1.2 只能删除草稿状态的工单
-        if (ObjUtil.notEqual(workOrder.getStatus(), MesProWorkOrderStatusEnum.PREPARE.getStatus())) {
+        // 与排产、正式生产写入共用账本锁，然后锁定订单再检查所有依赖。
+        gxpAuditService.acquireLedgerLock();
+        MesProWorkOrderDO workOrder = validateWorkOrderExistsForUpdate(id);
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId == null || !Objects.equals(tenantId, workOrder.getTenantId())) {
+            throw exception(PRO_WORK_ORDER_NOT_EXISTS);
+        }
+        if (!Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.PREPARE.getStatus())) {
             throw exception(PRO_WORK_ORDER_NOT_PREPARE);
         }
-        // 1.3 校验是否有子工单
-        Long childCount = workOrderMapper.selectCount(MesProWorkOrderDO::getParentId, id);
-        if (childCount > 0) {
-            throw exception(PRO_WORK_ORDER_HAS_CHILDREN);
+        if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen())
+                || nonzero(workOrder.getQuantityProduced()) || nonzero(workOrder.getQuantityScheduled())
+                || workOrder.getFinishDate() != null || workOrder.getReleasedAt() != null
+                || workOrder.getReleaseDecisionId() != null || workOrder.getReleasedBy() != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "生产订单已有生产、排产、完工、放行或冻结状态，不能删除");
         }
-
-        // 2. 删除工单 + BOM
-        workOrderMapper.deleteById(id);
+        String reason = cleanupMapper.selectRetainReason(tenantId, id);
+        if (reason == null) reason = deleteGuardMapper.selectRetainReason(tenantId, id, workOrder.getCode());
+        if (reason != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(reason);
+        }
+        if (routeProductMapper.selectOrderPin(id) != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "生产订单已锁定正式工艺，不能删除");
+        }
+        // 仅逻辑删除订单和其自有 BOM，保留同步身份、条码及所有修改/审计历史。
+        if (workOrderMapper.deleteById(id) != 1) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "生产订单删除失败，请刷新后重试");
+        }
         workOrderBomService.deleteWorkOrderBomByWorkOrderId(id);
+    }
+
+    private boolean nonzero(BigDecimal value) {
+        return value != null && value.signum() != 0;
     }
 
     @Override

@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-/** 仅为填报页提供颜色提示，不绑定生产工序，不参与签名、审批或放行。 */
+/** 为检验填报页提供签名完成时间和颜色提示，不参与签名、审批或放行。 */
 @Component
 @RequiredArgsConstructor
 class MesPqcProductionTimeReader {
@@ -43,9 +43,10 @@ class MesPqcProductionTimeReader {
         processes.forEach(process -> process.getPqcTaskOptions().forEach(task -> {
             if (task.getSubmittedEventId() != null) ids.add(task.getSubmittedEventId());
         }));
-        // 实际完成时间可选。未补签时，提交时间就是本次比较的时间，签署记录保持原值。
+        // 查询已按本次电子签名解析完成时间。没有匹配签名时不能用事件提交时间代替。
         Map<Long, LocalDateTime> completed = ids.isEmpty() ? Map.of() : events.selectCompletionTimes(ids)
-                .stream().collect(Collectors.toMap(MesProProcessPoolEventMapper.CompletionTime::eventId,
+                .stream().filter(row -> row.completedAt() != null)
+                .collect(Collectors.toMap(MesProProcessPoolEventMapper.CompletionTime::eventId,
                         MesProProcessPoolEventMapper.CompletionTime::completedAt));
         var times = approvedReportTimes(approved, completed);
         inspections.forEach((name, matches) -> {
@@ -54,8 +55,8 @@ class MesPqcProductionTimeReader {
                     ? new Step(steps.get(0).getRouteProcessId(), steps.get(0).getProcessId()) : null;
             for (var process : matches) {
                 for (var task : process.getPqcTaskOptions()) {
-                    var inspectedAt = task.getSubmittedEventId() == null ? task.getSubmittedAt()
-                            : completed.getOrDefault(task.getSubmittedEventId(), task.getSubmittedAt());
+                    var inspectedAt = task.getSubmittedEventId() == null ? null : completed.get(task.getSubmittedEventId());
+                    task.setBusinessOccurredAt(inspectedAt);
                     if (task.getProductionEvidence() != null) {
                         // 分日签名只比较签署时引用的有效报工，独立于工序名称和后来的配置变动。
                         if (inspectedAt == null) continue;
@@ -98,7 +99,7 @@ class MesPqcProductionTimeReader {
         Map<Long, MesProProcessPoolEventDO> reports = new HashMap<>();
         for (var allocation : approved) {
             var event = byId.get(allocation.getEventId());
-            if (event == null || event.getServerSubmitTime() == null ||
+            if (event == null ||
                     !Objects.equals(allocation.getRouteProcessId(), event.getRouteProcessId()) ||
                     !Objects.equals(allocation.getProcessId(), event.getProcessId())) continue;
             reports.put(event.getId(), event);
@@ -111,7 +112,8 @@ class MesPqcProductionTimeReader {
         Map<Report, LocalDateTime> times = new HashMap<>();
         for (var event : reports.values()) {
             var step = new Step(event.getRouteProcessId(), event.getProcessId());
-            var at = completed.getOrDefault(event.getId(), event.getServerSubmitTime());
+            var at = completed.get(event.getId());
+            if (at == null) continue;
             times.merge(new Report(step, at.toLocalDate()), at, MesPqcProductionTimeReader::later);
             times.merge(new Report(step, null), at, MesPqcProductionTimeReader::later);
         }

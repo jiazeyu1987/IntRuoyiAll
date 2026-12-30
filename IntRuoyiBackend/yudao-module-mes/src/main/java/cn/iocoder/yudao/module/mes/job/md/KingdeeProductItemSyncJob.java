@@ -114,6 +114,7 @@ public class KingdeeProductItemSyncJob implements JobHandler, ErpKingdeeFullSync
             // MES even when the previous run failed after the ERP commit.
             LinkedHashSet<String> fullProductCodes = new LinkedHashSet<>(changedProductCodes(productResult));
             fullProductCodes.addAll(productResult.getSkippedProductCodes());
+            fullProductCodes.removeAll(productResult.getDeletedProductCodes());
             // Orders and targeted imports can add ERP masters outside the approved-material
             // source query. A complete refresh must propagate those existing masters too.
             MesKingdeeItemSyncResult itemResult = windowStart == null

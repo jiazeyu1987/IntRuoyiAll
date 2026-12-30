@@ -97,4 +97,24 @@ class MesKingdeeBomListServiceImplTest {
         line.setBomType("配置BOM"); line.setChildUnitName("盒"); line.setLineNo(sequence);
         line.setParentQuantity(BigDecimal.ONE); return line;
     }
+
+    @Test void refreshNeverRecreatesDeletedLineAndUpdatesItsSibling() {
+        when(client.fetchBomLines(properties)).thenReturn(List.of(line("101", "2", 1), line("102", "3", 2)));
+        when(mapper.countBySourceFid("B1")).thenReturn(1L);
+        when(mapper.deletedLineKeys("B1")).thenReturn(java.util.Set.of("101"));
+        var result = service.syncAllWithUpdates();
+        assertEquals(1, result.getSkippedCount());
+        assertEquals(1, result.getUpdatedCount());
+        var saved = org.mockito.ArgumentCaptor.forClass(MesKingdeeBomListDO.class);
+        verify(mapper).insert(saved.capture());
+        assertEquals("102", saved.getValue().getSourceLineKey());
+    }
+
+    @Test void localVersionConflictStopsBeforeReplacingAnyRows() {
+        when(client.fetchBomLines(properties)).thenReturn(List.of(line("101", "2", 1)));
+        when(mapper.hasLocalVersion("BOM1")).thenReturn(true);
+        assertThrows(IllegalArgumentException.class, service::syncAllWithUpdates);
+        verify(mapper, never()).deleteBySourceFid(any());
+        verify(mapper, never()).insert(any(MesKingdeeBomListDO.class));
+    }
 }

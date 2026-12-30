@@ -17,7 +17,8 @@ for (const token of [
   'data-user-table-key="erp.production.pickList.main"',
   'erp.production.pickList.main',
   'ErpProductionPickListApi.getPage',
-  "ErpKingdeeSyncApi.runIncrementalSync('PRODUCTION_PICK_LIST')",
+  'ErpProductionPickListApi.create',
+  '新建生产领料单',
   '生产领料单号',
   '生产订单编号',
   '物料编码',
@@ -29,12 +30,12 @@ for (const token of [
   assert(page.includes(token), 'production pick list standard template must include ' + token)
 }
 
-assert(page.includes('<template #table>'), 'production pick list must render the table in template slot')
+assert(/<template #table(?:="[^"]*")?>/.test(page), 'production pick list must render the table in template slot')
 assert(page.includes('<template #actions>'), 'production pick list must render actions in template slot')
 assert(!page.includes('<Pagination'), 'production pick list pagination must be owned by UnifiedListTemplate')
 assert(!page.includes('<el-form'), 'production pick list query form must be owned by UnifiedListTemplate')
-for (const forbidden of ['新增', '审核', '下推', '库存扣减', 'submitProductionPickList']) {
-  assert(!page.includes(forbidden), 'production pick list must remain readonly and not expose ' + forbidden)
+for (const forbidden of ['runIncrementalSync', '审核', '下推', '库存扣减', 'submitProductionPickList']) {
+  assert(!page.includes(forbidden), 'production pick list must not expose ' + forbidden)
 }
 
 console.log('PASS: ERP production pick list unified list template static contract')

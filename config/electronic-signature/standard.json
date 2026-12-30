@@ -14,9 +14,10 @@
       ]
     },
     "R03": {
-      "name": "实际完成时间选填且不得晚于签署时间",
+      "name": "实际完成时间选填，未选时按本次电子签名时间计算",
       "tests": [
-        "ElectronicSignatureBusinessTimeTest#invalidOrFutureTimeFails",
+        "ElectronicSignatureBusinessTimeTest#invalidTimeFails",
+        "ElectronicSignatureBusinessTimeTest#completionUsesOnlySelectedTimeOrTheSameSignatureTime",
         "ElectronicSignatureBusinessTimeTest#timeMustHaveExactlyOneSourceAndBeijingZone",
         "tests/unit/signature-credential-input.test.cjs",
         "tests/e2e/edhr-signature-time-optional-static.spec.js"

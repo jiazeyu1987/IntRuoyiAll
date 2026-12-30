@@ -255,17 +255,19 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
 
     record CompletionTime(Long eventId, java.time.LocalDateTime completedAt) {}
 
-    /** 只查当前订单已取到的正式提交事件，按签名归属读取选填的实际完成时间。 */
+    /** 只查当前订单已取到的正式提交事件，按签名归属读取实际完成时间。 */
     @org.apache.ibatis.annotations.Select("""
             <script>
-            SELECT e.id AS event_id, s.business_occurred_at AS completed_at
-            FROM mes_pro_process_pool_event e
-            JOIN mes_batch_signature_fact s ON s.id = e.signature_id AND s.tenant_id = e.tenant_id
-                AND s.actor_id = e.actual_employee_id
-                AND ((e.event_type = 'PRODUCTION_SUBMIT' AND s.action_type = 'PRODUCTION_SUBMIT')
-                  OR (e.event_type = 'PQC_INSPECTION' AND s.action_type = 'PQC_SUBMIT'))
-            WHERE e.deleted = 0 AND e.simulated = 0 AND s.business_occurred_at IS NOT NULL
-              AND e.id IN
+            SELECT pool_event.id AS event_id,
+            """ + "<![CDATA[" + MesPqcSubmissionTimeSql.COMPLETED_AT + "]]>" + """
+                AS completed_at
+            FROM mes_pro_process_pool_event pool_event
+            JOIN mes_batch_signature_fact s ON s.id = pool_event.signature_id AND s.tenant_id = pool_event.tenant_id
+                AND s.actor_id = pool_event.actual_employee_id
+                AND ((pool_event.event_type = 'PRODUCTION_SUBMIT' AND s.action_type = 'PRODUCTION_SUBMIT')
+                  OR (pool_event.event_type = 'PQC_INSPECTION' AND s.action_type = 'PQC_SUBMIT'))
+            WHERE pool_event.deleted = 0 AND pool_event.simulated = 0
+              AND pool_event.id IN
               <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
             </script>
             """)
@@ -275,12 +277,13 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
 
     @org.apache.ibatis.annotations.Select("""
             <script>
-            SELECT e.id AS eventId, DATE(s.business_occurred_at) AS productionDate
+            SELECT e.id AS eventId,
+            """ + "DATE(" + MesPqcSubmissionTimeSql.ORIGINAL_COMPLETED_AT + ") AS productionDate " + """
             FROM mes_pro_process_pool_event e
             JOIN mes_batch_signature_fact s ON s.id = e.signature_id AND s.tenant_id = e.tenant_id
                  AND s.actor_id = e.actual_employee_id AND s.action_type = 'PRODUCTION_SUBMIT'
             WHERE e.deleted = 0 AND e.event_type = 'PRODUCTION_SUBMIT' AND e.simulated = 0
-              AND s.business_occurred_at IS NOT NULL AND e.id IN
+              AND (s.business_occurred_at IS NOT NULL OR s.signed_at IS NOT NULL) AND e.id IN
               <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
             </script>
             """)

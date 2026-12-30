@@ -15,6 +15,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.Mes
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListSyncRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesKingdeeProductionMaterialListQueryService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesProductionMaterialListCreateService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesProductionMaterialListUpdateService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesProductionMaterialListUpdateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesProductionMaterialListCreateReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,6 +29,8 @@ import jakarta.validation.constraints.NotBlank;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesProductionMaterialListDeleteService;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -49,6 +55,47 @@ public class MesKingdeeProductionMaterialListController {
     private MesKingdeeProductionMaterialListSyncService productionMaterialListSyncService;
     @Resource
     private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
+
+    @Resource
+    private MesProductionMaterialListCreateService createService;
+
+    @Resource
+    private MesProductionMaterialListUpdateService updateService;
+
+    @Resource
+    private MesProductionMaterialListDeleteService deleteService;
+
+    @DeleteMapping("/delete")
+    @Operation(summary = "按来源单号删除生产用料清单全部明细")
+    @PreAuthorize("@ss.hasPermission('erp:data-material:operate')")
+    public CommonResult<Boolean> delete(@RequestParam("sourceBillNo") @NotBlank String sourceBillNo) {
+        deleteService.delete(sourceBillNo);
+        return success(true);
+    }
+
+    @GetMapping("/edit-detail-list")
+    @Operation(summary = "查询生产用料清单完整修改数据")
+    @PreAuthorize("@ss.hasPermission('erp:data-material:operate')")
+    public CommonResult<List<MesKingdeeProductionMaterialListRespVO>> getEditDetails(
+            @RequestParam("sourceBillNo") @NotBlank String sourceBillNo) {
+        return success(updateService.getDetails(sourceBillNo));
+    }
+
+    @PostMapping("/update")
+    @Operation(summary = "修改生产用料清单并留存修改记录")
+    @PreAuthorize("@ss.hasPermission('erp:data-material:operate')")
+    public CommonResult<Boolean> update(@Valid @RequestBody MesProductionMaterialListUpdateReqVO reqVO) {
+        updateService.update(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/create")
+    @Operation(summary = "人工新建本地生产用料清单")
+    @PreAuthorize("@ss.hasPermission('erp:data-material:operate')")
+    public CommonResult<String> create(@Valid @RequestBody
+            MesProductionMaterialListCreateReqVO reqVO) {
+        return success(createService.create(reqVO));
+    }
 
     @PostMapping("/refresh-work-order-links")
     @Operation(summary = "更新现有生产用料清单的本租户工单关联")

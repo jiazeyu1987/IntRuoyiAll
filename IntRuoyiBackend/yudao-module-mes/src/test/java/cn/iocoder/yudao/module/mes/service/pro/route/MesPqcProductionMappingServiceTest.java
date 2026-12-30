@@ -20,7 +20,7 @@ class MesPqcProductionMappingServiceTest {
     private final MesRouteDccProjectBindingMapper projects = mock(MesRouteDccProjectBindingMapper.class);
     private final MesPqcProductionMappingMapper mappings = mock(MesPqcProductionMappingMapper.class);
     private final MesPqcProductionMappingService service = new MesPqcProductionMappingService(
-            null, null, projects, null, null, null, null, mappings);
+            null, null, projects, null, null, null, null, mappings, null, null, null);
     private final MesProRouteVersionDO candidate = MesProRouteVersionDO.builder()
             .id(12L).routeId(1L).sourceRouteVersionId(11L).build();
 

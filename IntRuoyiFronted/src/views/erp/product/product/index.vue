@@ -4,7 +4,7 @@
 
   <ContentWrap class="erp-viewport-list">
     <UnifiedListTemplate
-      ref="codeSyncListTemplate"
+      ref="listTemplate"
       table-key="erp.product.product.main"
       single-line-toolbar
       :query-model="queryParams"
@@ -27,20 +27,14 @@
       :column-filter-definitions="listColumnFilterDefinitions0"
     >
       <template #actions>
-        <SyncByCodeButton sync-type="PRODUCT" code-label="条码" :on-synced="handleCodeSynced" />
-        <el-button v-if="queryParams.syncCode" plain @click="clearCodeSyncFilter">显示全部</el-button>
-        <RecentFullSyncButton sync-type="PRODUCT" />
-        <el-dropdown trigger="click" v-hasPermi="['erp:product:create', 'erp:product:export']">
-          <el-button type="primary" plain :loading="exportLoading">
-            高级 <Icon icon="ep:arrow-down" class="ml-5px" />
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-hasPermi="['erp:product:create']" @click="importVisible = true">导入物料</el-dropdown-item>
-              <el-dropdown-item v-hasPermi="['erp:product:export']" :disabled="exportLoading" @click="handleExport">导出物料</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <el-button
+          type="primary"
+          plain
+          @click="openForm('create')"
+          v-hasPermi="['erp:product:create']"
+        >
+          <Icon icon="ep:plus" class="mr-5px" /> 新建
+        </el-button>
       </template>
       <template #table="{ resolveRows }">
         <el-table
@@ -94,7 +88,6 @@
             :min-width="getColumnWidthString('unitName', 140)"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isColumnVisible('purchasePrice')"
             column-key="purchasePrice"
             label="采购价格"
@@ -103,7 +96,6 @@
             :min-width="getColumnWidthString('purchasePrice', 140)"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isColumnVisible('salePrice')"
             column-key="salePrice"
             label="销售价格"
@@ -112,7 +104,6 @@
             :min-width="getColumnWidthString('salePrice', 140)"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isColumnVisible('minPrice')"
             column-key="minPrice"
             label="最低价格"
@@ -141,30 +132,16 @@
             :formatter="dateFormatter"
             :width="getColumnWidthString('createTime', 180)"
           />
-          <el-table-column
-            v-if="false"
-            column-key="actions"
-            label="操作"
-            align="center"
-            :width="getColumnWidthString('actions', 110)"
-          >
-            <template #default="scope">
-              <el-button
-                link
-                type="primary"
-                @click="openForm('update', scope.row.id)"
-                v-hasPermi="['erp:product:update']"
-              >
-                编辑
-              </el-button>
-              <el-button
-                link
-                type="danger"
-                @click="handleDelete(scope.row.id)"
-                v-hasPermi="['erp:product:delete']"
-              >
-                删除
-              </el-button>
+          <el-table-column label="操作" fixed="right" width="170" align="center">
+            <template #default="{ row }">
+              <DataSyncEditHistory resource="product" :record-id="row.id" />
+              <DataSyncDelete
+                permission="erp:product:delete"
+                :label="`物料 ${row.barCode} ${row.name}`"
+                description="只在本系统删除，金蝶数据不变。后续同步会跳过这个物料编号。"
+                :remove="() => ProductApi.deleteProduct(row.id)"
+                @success="handleDeleted"
+              />
             </template>
           </el-table-column>
         </el-table>
@@ -172,30 +149,19 @@
     </UnifiedListTemplate>
   </ContentWrap>
 
-  <Dialog v-model="importVisible" title="导入物料" width="520px" :fullscreen="false">
-    <el-upload :auto-upload="false" :limit="1" accept=".xls,.xlsx" v-model:file-list="importFiles">
-      <el-button :disabled="importLoading">选择 Excel 文件</el-button>
-    </el-upload>
-    <template #footer>
-      <el-button type="primary" :loading="importLoading" @click="handleImport">开始导入</el-button>
-      <el-button :disabled="importLoading" @click="importVisible = false">关闭</el-button>
-    </template>
-  </Dialog>
-  <ProductForm ref="formRef" @success="getList" />
+  <ProductForm ref="formRef" @success="handleFormSuccess" />
 </template>
 <script setup lang="ts">
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
+import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
+import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
-import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
-import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
 
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { getDictOptions as listColumnDictOptions } from '@/utils/dict'
 
-import RecentFullSyncButton from '@/views/erp/components/RecentFullSyncButton.vue'
 import '@/views/erp/components/viewport-list.css'
 
-import { erpListIntegerColumnFormatter } from '@/views/erp/utils/integerDisplay'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import {
   useTableQuickFilter,
@@ -206,7 +172,6 @@ import {
   type UserTableColumnDefinition
 } from '@/hooks/web/useUserTableColumns'
 import { dateFormatter } from '@/utils/formatTime'
-import download from '@/utils/download'
 import { ProductApi, ProductVO } from '@/api/erp/product/product'
 import { ProductCategoryApi, ProductCategoryVO } from '@/api/erp/product/category'
 import ProductForm from './ProductForm.vue'
@@ -214,8 +179,6 @@ import { DICT_TYPE } from '@/utils/dict'
 
 defineOptions({ name: 'ErpProduct' })
 
-const message = useMessage()
-const { t } = useI18n()
 const route = useRoute()
 
 const listRequest = useLatestListRequest()
@@ -224,7 +187,6 @@ const list = ref<ProductVO[]>([])
 const total = ref(0)
 const queryParams = reactive({
   listFilters: undefined as string | undefined,
-  syncCode: undefined as string | undefined,
   pageNo: 1,
   pageSize: 10,
   name: undefined,
@@ -232,22 +194,6 @@ const queryParams = reactive({
   categoryId: undefined
 })
 
-const importVisible = ref(false)
-const importLoading = ref(false)
-const importFiles = ref<import('element-plus').UploadUserFile[]>([])
-const handleImport = async () => {
-  const file = importFiles.value[0]?.raw
-  if (!file) { message.warning('请选择 Excel 文件'); return }
-  importLoading.value = true
-  try {
-    const count = await ProductApi.importProducts(file)
-    message.success(`成功导入 ${count} 条物料`)
-    importVisible.value = false
-    importFiles.value = []
-    await getList()
-  } finally { importLoading.value = false }
-}
-const exportLoading = ref(false)
 const categoryList = ref<ProductCategoryVO[]>([])
 
 const getList = () => listRequest.run(
@@ -263,23 +209,16 @@ const openForm = (type: string, id?: number) => {
   formRef.value.open(type, id)
 }
 
-const handleDelete = async (id: number) => {
-  try {
-    await message.delConfirm()
-    await ProductApi.deleteProduct(id)
-    message.success(t('common.delSuccess'))
-    await getList()
-  } catch {}
+const handleFormSuccess = async ({ created }: { created: boolean }) => {
+  if (created) queryParams.pageNo = 1
+  await getList()
 }
 
-const handleExport = async () => {
-  try {
-    await message.exportConfirm()
-    exportLoading.value = true
-    const data = await ProductApi.exportProduct(queryParams)
-    download.excel(data, '物料.xls')
-  } finally {
-    exportLoading.value = false
+const handleDeleted = async () => {
+  await getList()
+  if (queryParams.pageNo > 1 && list.value.length === 0) {
+    queryParams.pageNo = Math.max(1, Math.ceil(total.value / queryParams.pageSize))
+    await getList()
   }
 }
 
@@ -393,13 +332,11 @@ const quickFilter = useTableQuickFilter(
 const loadListFromRoute = async () => {
   const barCode = typeof route.query.barCode === 'string' ? route.query.barCode.trim() : undefined
   if (!barCode) {
-    codeSyncListTemplate.value!.resetColumnFilters()
-    queryParams.syncCode = undefined
+    listTemplate.value!.resetColumnFilters()
     await quickFilter.resetQuickFilter()
     return
   }
-  codeSyncListTemplate.value!.resetColumnFilters()
-  queryParams.syncCode = undefined
+  listTemplate.value!.resetColumnFilters()
   quickFilter.updateState({
     conditions: [{ id: 'route-bar-code', key: 'barCode', operator: 'contains', value: barCode }],
     activeConditionId: 'route-bar-code'
@@ -429,8 +366,5 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   }
 ])
 
-const codeSyncListTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
-const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
-  queryParams, quickFilter.state, getList, () => codeSyncListTemplate.value!.resetColumnFilters()
-)
+const listTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
 </script>

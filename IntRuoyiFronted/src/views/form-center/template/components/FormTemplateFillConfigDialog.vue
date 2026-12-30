@@ -126,8 +126,7 @@
         >
           <div class="batch-record-cell-rules-editor__panel-head">
             <div>
-              <strong>辅助表单预览</strong>
-              <p>点击黄色表格单元格后，再点击左侧未灰化的原表单元格建立映射。</p>
+              <strong>辅助表单预览 <Tooltip message="先选择黄色单元格，再选择左侧可用的原表单元格建立映射。" /></strong>
             </div>
             <el-tag class="scheme-d-tag" type="warning" effect="plain">实时</el-tag>
           </div>
@@ -195,8 +194,7 @@
           class="batch-record-cell-rules-editor__ai-detect-panel"
         >
           <div class="batch-record-cell-rules-editor__assist-grid-control-head">
-              <strong>填写规则识别</strong>
-              <p>基于已保存版本识别，先预览候选，人工应用后再点击保存。</p>
+              <strong>填写规则识别 <Tooltip message="系统按已保存的版本识别规则。请先预览并应用候选规则，再保存。" /></strong>
             </div>
             <el-button
               class="scheme-d-btn scheme-d-btn--primary"
@@ -246,7 +244,6 @@
             <section class="batch-record-cell-rules-editor__assist-grid-control">
               <div class="batch-record-cell-rules-editor__assist-grid-control-head">
                 <strong>辅助表格设置</strong>
-                <p>固定表格单元格；先点中间表格格子，再点左侧未灰化原表格。</p>
               </div>
               <div class="batch-record-cell-rules-editor__assist-grid-size">
                 <label>
@@ -277,7 +274,7 @@
             <section class="batch-record-cell-rules-editor__assist-filler-control">
               <div class="batch-record-cell-rules-editor__assist-grid-control-head">
                 <strong>填写人</strong>
-                <p>每个填写人拥有自己的辅助表格；原表单元格全局只能分配一次。</p>
+                <p>每个原表单元格只能分配一次。</p>
               </div>
               <div class="batch-record-cell-rules-editor__assist-filler-add">
                 <UserSelectV2
@@ -501,8 +498,7 @@
             >
               <div class="batch-record-cell-rules-editor__assist-head">
                 <div>
-                  <strong>辅助行配置</strong>
-                  <p>把同一行要填写的单元格归在一起，并写清这一行给员工看的描述。</p>
+                  <strong>辅助行配置 <Tooltip message="将同一行要填写的单元格归为一组，再填写员工看到的行说明。" /></strong>
                 </div>
                 <el-button
                   size="small"
@@ -675,6 +671,7 @@
 </template>
 
 <script setup lang="ts">
+import { Tooltip } from '@/components/Tooltip'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { computed, reactive, ref, watch } from 'vue'

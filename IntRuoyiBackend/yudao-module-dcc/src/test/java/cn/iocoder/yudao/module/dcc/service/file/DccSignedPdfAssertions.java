@@ -38,6 +38,8 @@ final class DccSignedPdfAssertions {
             // Only translate MySQL syntax. Keep the production SELECT, joins and JSON paths.
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8)
                     .replace("CONVERT(", "(").replace(" USING utf8mb4)", ")")
+                    .replace("JSON_VALID(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')))",
+                            "(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceName')) IS JSON)")
                     .replace("JSON_EXTRACT(", "DCC_SIG_JSON_EXTRACT(")
                     .replace("JSON_UNQUOTE(", "DCC_SIG_JSON_UNQUOTE(")
                     .replace(" AS UNSIGNED", " AS BIGINT").replace(" AS BINARY)", " AS VARBINARY)")
@@ -86,10 +88,10 @@ final class DccSignedPdfAssertions {
             assertTrue(text.contains("SOP-01") && text.contains("原审批文件") && text.contains("signed-source.pdf"), text);
             assertFalse(text.contains("CHANGED") || text.contains("改名后文件"), text);
             assertTrue(text.contains("签名时间：" + signature.getSignedAt().format(TIME)), text);
-            assertEquals(signature.getBusinessOccurredAt() != null, text.contains("实际完成时间"), text);
-            if (signature.getBusinessOccurredAt() != null) {
-                assertTrue(text.contains(signature.getBusinessOccurredAt().format(TIME)), text);
-            }
+            var completed = signature.getBusinessOccurredAt() != null
+                    ? signature.getBusinessOccurredAt() : signature.getSignedAt();
+            assertTrue(text.contains("实际完成时间（北京时间）：" + completed.format(TIME)), text);
+            assertEquals(signature.getBusinessOccurredAt() == null, text.contains("按电子签名时间"), text);
             assertTrue(pdf.getPage(0).getResources().getXObjectNames().iterator().hasNext());
         } catch (IOException ex) {
             throw new AssertionError("无法解析签名证明", ex);

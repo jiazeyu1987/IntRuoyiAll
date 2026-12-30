@@ -67,7 +67,7 @@ assert(!approvalDetailPage.includes('placeholder="可选择人工签名时间"')
 
 const signaturesPage = read('src/views/mes/pro/edhr/SignaturePage.vue')
 assertIncludes(signaturesPage, 'formatSignatureSignedAt(row.signedAt)', 'signature list must show server signing time.')
-assertIncludes(signaturesPage, 'formatSignatureSignedAt(row.businessOccurredAt)', 'signature list must show the declared completion separately.')
+assertIncludes(signaturesPage, 'formatSignatureSignedAt(row.businessOccurredAt ?? row.signedAt)', 'signature list must show the selected time or the signing time of this signature.')
 assertIncludes(signaturesPage, 'selectedTimeAuditHash', 'signature list must show selected-time audit hash.')
 
 const operationAuditApi = read('src/api/mes/pro/edhr/operationAudit.ts')

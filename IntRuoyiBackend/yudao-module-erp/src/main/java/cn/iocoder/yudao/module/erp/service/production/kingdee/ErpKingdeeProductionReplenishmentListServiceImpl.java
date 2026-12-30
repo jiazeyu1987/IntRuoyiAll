@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.production.kingdee;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -169,6 +170,13 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
             ErpKingdeeProductionReplenishmentListDO existing =
                     productionReplenishmentListMapper.selectBySource(
                             ErpKingdeeProductionReplenishmentList.FORM_ID, replenishmentList.getFid());
+            if (existing == null && productionReplenishmentListMapper.hasDeletedSource(ErpKingdeeProductionReplenishmentList.FORM_ID, replenishmentList.getFid())) {
+                single.addSkipped(replenishmentList.getFid());
+                return single;
+            }
+            if (productionReplenishmentListMapper.hasLocalBill(replenishmentList.getBillNo())) {
+                throw new ErpKingdeeSyncDataException("与本地新建补料单单号重复，已保留本地单据：" + replenishmentList.getBillNo());
+            }
             ErpKingdeeProductionReplenishmentListDO record = buildRecord(replenishmentList, now);
             if (skipExisting && existing != null) {
                 single.addSkipped(replenishmentList.getFid());

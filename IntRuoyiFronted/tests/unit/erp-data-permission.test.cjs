@@ -12,6 +12,7 @@ function load(file) {
   }).outputText
   const exports = {}
   vm.runInNewContext(code, { exports, useI18n: () => ({ t: x => x }), require: name => {
+    if (name === 'vue') return require('vue')
     if (name === '@/store/modules/user') return { useUserStore: () => user }
     if (name === '@/utils/erpDataPermission') return load('utils/erpDataPermission.ts')
     throw new Error('Unexpected dependency: ' + name)
@@ -35,4 +36,12 @@ test('inventory detail and stock summary use independent sync permissions', () =
   assert.equal(erpSyncPermission('INVENTORY_DETAIL'), 'erp:data-inventory:operate')
   assert.equal(erpSyncPermission('STOCK'), 'erp:data-stock:operate')
   assert.throws(() => erpSyncPermission('UNKNOWN'))
+})
+test('通配权限和修改权限不能替代物料、生产订单的独立删除权限', () => {
+  user.permissions = new Set(['*:*:*', 'erp:product:update', 'mes:pro-work-order:update'])
+  assert.equal(hasPermission(['erp:product:delete']), false)
+  assert.equal(hasPermission(['mes:pro-work-order:delete']), false)
+  user.permissions.add('erp:product:delete')
+  assert.equal(hasPermission(['erp:product:delete']), true)
+  assert.equal(hasPermission(['mes:pro-work-order:delete']), false)
 })

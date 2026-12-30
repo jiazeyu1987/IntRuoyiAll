@@ -532,7 +532,7 @@
                   <div class="edhr-batch-detail__assist-preview-head">
                     <div>
                       <strong>辅助模式</strong>
-                      <span>只读预览，不提供保存、提交、签名或上传动作。</span>
+                      <span>只读预览</span>
                     </div>
                     <el-tag type="info" effect="plain"
                       >{{ selectedPreviewAssistFields.length }} 项</el-tag

@@ -240,4 +240,23 @@ class ErpKingdeeProductSyncServiceImplTest {
         org.mockito.Mockito.verifyNoInteractions(productCategoryMapper, productUnitMapper);
     }
 
+    @Test
+    void skipsDeletedProductAndDoesNotOverwriteLocalProduct() {
+        var deleted = buildMaterial("REMOVED", "Deleted", "Spec", "CAT", "Category", "PCS", "A");
+        var manual = buildMaterial("LOCAL", "ERP name", "Spec", "CAT", "Category", "PCS", "A");
+        when(materialClient.fetchMaterials(kingdeeProperties)).thenReturn(List.of(deleted, manual));
+        when(productMapper.selectListByBarCodes(any(Collection.class))).thenReturn(List.of(
+                new ErpProductDO().setId(7L).setBarCode("LOCAL").setManualCreated(true)));
+        when(productMapper.hasDeletedBarCode("REMOVED")).thenReturn(true);
+
+        var result = syncService.syncProducts();
+
+        assertEquals(List.of("REMOVED"), result.getDeletedProductCodes());
+        assertEquals(1, result.getSkippedCount());
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(0, result.getUpdatedCount());
+        verify(productMapper, org.mockito.Mockito.never()).insert(any(ErpProductDO.class));
+        verify(productMapper, org.mockito.Mockito.never()).updateErpMaterialSnapshot(any());
+        org.mockito.Mockito.verifyNoInteractions(productCategoryMapper, productUnitMapper);
+    }
 }

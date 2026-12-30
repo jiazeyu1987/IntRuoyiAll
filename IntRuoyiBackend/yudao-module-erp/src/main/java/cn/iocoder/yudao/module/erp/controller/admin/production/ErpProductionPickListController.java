@@ -20,6 +20,15 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import cn.iocoder.yudao.module.erp.service.production.kingdee.ErpProductionPickListDeleteService;
+import cn.iocoder.yudao.module.erp.controller.admin.production.vo.ErpProductionMaterialDocumentUpdateReqVO;
+import cn.iocoder.yudao.module.erp.service.production.kingdee.ErpProductionPickListEditService;
+import cn.iocoder.yudao.module.erp.controller.admin.production.vo.ErpProductionMaterialDocumentCreateReqVO;
+import cn.iocoder.yudao.module.erp.service.production.kingdee.ErpProductionPickListCreateService;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +48,45 @@ public class ErpProductionPickListController {
     private ErpKingdeeProductionPickListService productionPickListService;
     @Resource
     private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
+
+    @Resource
+    private ErpProductionPickListCreateService createService;
+
+    @PostMapping("/create")
+    @Operation(summary = "新建本地生产领料单")
+    @PreAuthorize("@ss.hasPermission('erp:data-pick:operate')")
+    public CommonResult<Long> create(@Valid @RequestBody ErpProductionMaterialDocumentCreateReqVO request) {
+        return success(createService.create(request));
+    }
+
+    @Resource
+    private ErpProductionPickListEditService editService;
+
+    @GetMapping("/get")
+    @Operation(summary = "读取生产领料单编辑详情")
+    @PreAuthorize("@ss.hasPermission('erp:data-pick:operate')")
+    public CommonResult<ErpProductionPickListRespVO> get(@RequestParam("id") Long id) {
+        return success(editService.get(id));
+    }
+
+    @PutMapping("/update")
+    @Operation(summary = "修改生产领料单并留痕")
+    @PreAuthorize("@ss.hasPermission('erp:data-pick:operate')")
+    public CommonResult<Boolean> update(@Valid @RequestBody ErpProductionMaterialDocumentUpdateReqVO request) {
+        editService.update(request);
+        return success(true);
+    }
+
+    @Resource
+    private ErpProductionPickListDeleteService deleteService;
+
+    @DeleteMapping("/delete")
+    @Operation(summary = "删除生产领料单及全部明细")
+    @PreAuthorize("@ss.hasPermission('erp:data-pick:operate')")
+    public CommonResult<Boolean> delete(@RequestParam("id") Long id) {
+        deleteService.delete(id);
+        return success(true);
+    }
 
     @GetMapping("/page")
     @Operation(summary = "分页查询 ERP 生产领料单列表")
