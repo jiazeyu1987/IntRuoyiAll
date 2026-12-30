@@ -71,14 +71,18 @@
           <option value="ALL">全部市场</option>
           <option v-for="(label, k) in markets" :key="k" :value="k">{{ label }}</option>
         </select>
-        <template v-if="page === 'companies'">
-          <template v-if="stats.ranked.length > companyPageSize">
-            <button @click="offset = (offset + groups - 1) % groups">上一组</button>
-            <button @click="offset = (offset + 1) % groups">下一组</button>
-          </template>
+        <template v-if="page === 'companies' && groups > 1">
+          <button @click="offset = (offset + groups - 1) % groups">上一组</button>
+          <button @click="offset = (offset + 1) % groups">下一组</button>
         </template>
         <template v-if="page === 'annual'">
-          <button v-for="n in [5, 10]" :key="n" @click="setPeriod(n)">近{{ n }}年</button>
+          <button
+            v-for="n in [5, 10]"
+            :key="n"
+            @click="setPeriod(n)"
+            :aria-pressed="until === report.year && from === until - n + 1"
+            >近{{ n }}年</button
+          >
           <select v-model.number="from" aria-label="起始年度"
             ><option v-for="y of options" :key="y" :disabled="y > until">{{ y }}</option></select
           >至
@@ -99,7 +103,15 @@
 <script setup lang="ts">
 import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { markets, type Dimension, type Entry, type Report, type Market } from '../report'
-import { blocks, titles, sheets, summarize, companyPageSize, type Page } from './model'
+import {
+  blocks,
+  titles,
+  sheets,
+  summarize,
+  companyPageSize,
+  type ViewSelection,
+  type Page
+} from './model'
 import Pane from './Pane.vue'
 const props = defineProps<{
   report: Report
@@ -111,7 +123,7 @@ const props = defineProps<{
   end: number
   market: Market | 'ALL'
 }>()
-const emit = defineEmits<{ (e: 'leave'): void }>()
+const emit = defineEmits<{ (e: 'leave', selection: ViewSelection): void }>()
 const stage = ref<HTMLElement>(),
   scale = ref(1),
   page = ref(props.initial),
@@ -163,6 +175,7 @@ function detail(label: string, items: Entry[]) {
   selected.value = { label, items }
 }
 function changeDimension(key: Dimension) {
+  elapsed = 0
   dim.value = key
   offset.value = 0
 }
@@ -193,9 +206,10 @@ async function fullscreen() {
 }
 async function leave() {
   if (document.fullscreenElement) await document.exitFullscreen()
-  emit('leave')
+  emit('leave', { ...settings.value, market: market.value })
 }
 function setPeriod(n: number) {
+  elapsed = 0
   from.value = props.report.year - n + 1
   until.value = props.report.year
 }

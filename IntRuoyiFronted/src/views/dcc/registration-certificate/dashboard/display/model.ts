@@ -28,6 +28,7 @@ export type Settings = {
   until?: number
   market?: Market
 }
+export type ViewSelection = Required<Omit<Settings, 'market'>> & { market: Market | 'ALL' }
 export const companyPageSize = 10
 export const sheets = Object.keys(titles) as Page[]
 export const palette = ['#1455c6', '#009889', '#70afea']
@@ -64,7 +65,7 @@ export function summarize(report: Report, settings: Settings) {
     page === 'companies'
       ? companyBreakdown({ ...report, entries: rows }, dim)
       : { companies: [], exceptions: [], matched: [], separate: [] }
-  const ranked = breakdown.companies.sort((a, b) => b.cells[0].length - a.cells[0].length)
+  const ranked = breakdown.companies
   const series = timeline(rows)
   const years = Array.from({ length: until - from + 1 }, (_, i) => series.year(from + i))
   const issued = years.flatMap((y) => y.cells[0]),

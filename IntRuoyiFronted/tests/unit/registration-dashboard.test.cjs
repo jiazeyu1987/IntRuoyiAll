@@ -79,8 +79,14 @@ test('company roster includes zero certificates and distinct company dimensions'
       [0, 0, 0, 0, 0]
     ]
   )
-  assert.equal(model.companyBreakdown(report, 'holder').companies[1].cells[0].length, 2)
-  assert.equal(model.companyBreakdown(report, 'owner').companies[2].cells[0].length, 2)
+  for (const [dim, name] of [
+    ['holder', '乙'],
+    ['owner', '丙']
+  ]) {
+    const [first] = model.companyBreakdown(report, dim).companies
+    assert.equal(first.name, name)
+    assert.equal(first.cells[0].length, 2)
+  }
   assert.equal(model.unique(product.companies.flatMap((row) => row.cells[0])).length, 2)
 })
 
@@ -129,7 +135,7 @@ test('company cumulative totals retain historical and missing issue dates; valid
     { ...ce, identity: 'undated', issued: null },
     { ...ce, identity: 'domestic', kind: 'DOMESTIC', issued: '2019-01-01' }
   ]
-  const row = model.companyBreakdown({ year: 2026, companies, entries }, 'holder').companies[1]
+  const row = model.companyBreakdown({ year: 2026, companies, entries }, 'holder').companies[0]
   assert.deepEqual(
     row.cells.map((cell) => cell.length),
     [3, 1, 2, 0, 3]
@@ -159,4 +165,17 @@ test('switching dimensions moves certificates between company totals and separat
   const report = { year: 2026, companies, entries: [ce, { ...revoked, holder: '' }] }
   assert.equal(model.companyBreakdown(report, 'holder').matched[0].length, 1)
   assert.equal(model.companyBreakdown(report, 'company').matched[0].length, 2)
+})
+
+test('rank by certificate count, preserving roster order for ties and zero rows', () => {
+  const entries = [ce, { ...ce, identity: 'second', holder: '丙' }]
+  const rows = model.companyBreakdown({ year: 2026, companies, entries }, 'holder').companies
+  assert.deepEqual(
+    rows.map((row) => row.name),
+    ['乙', '丙', '甲', '零证公司']
+  )
+  assert.deepEqual(
+    rows.map((row) => row.cells[0].length),
+    [1, 1, 0, 0]
+  )
 })

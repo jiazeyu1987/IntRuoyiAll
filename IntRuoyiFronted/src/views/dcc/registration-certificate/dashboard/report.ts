@@ -110,10 +110,12 @@ export function companyBreakdown(report: Report, dimension: Dimension) {
   return {
     matched,
     separate,
-    companies: report.companies.map((company) => ({
-      name: company.name,
-      cells: cells(buckets.get(company.id)!)
-    })),
+    companies: report.companies
+      .map((company) => ({
+        name: company.name,
+        cells: cells(buckets.get(company.id)!)
+      }))
+      .sort((a, b) => b.cells[0].length - a.cells[0].length),
     exceptions: Array.from(exceptional, ([name, entries]) => ({ name, cells: cells(entries) }))
   }
 }
