@@ -108,7 +108,8 @@ public class DccOfflineRevisionService {
         return file != null && "ACTIVE".equals(file.getStatus()) && file.getCheckedOutBy() == null
                 && project.equals(file.getDccProjectCodeId()) && file.getControlledTime() != null
                 && TenantContextHolder.getRequiredTenantId().equals(file.getTenantId())
-                && scope.isWithinAssignedFileScope(actor, file.getId())
+                // Project assignments apply only to project files. Library access is checked by VIEW, EDIT and OBSOLETE below.
+                && (categories.isLibrary(project) || scope.isWithinAssignedFileScope(actor, file.getId()))
                 && categories.hasFilePermission(file, actor, VIEW)
                 && categories.hasFilePermission(file, actor, EDIT)
                 && categories.hasFilePermission(file, actor, OBSOLETE);
