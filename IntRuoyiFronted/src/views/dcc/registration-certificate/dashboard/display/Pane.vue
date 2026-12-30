@@ -7,7 +7,16 @@
     <template v-if="part === 'header'">
       <img :src="logo" alt="INT MEDICAL" />
       <h1>{{ title }}</h1>
-      <span class="context">{{ context }}</span>
+      <div v-if="settings.page === 'companies'" class="basis">
+        <button
+          v-for="key in ['holder', 'company'] as const"
+          :key="key"
+          :aria-pressed="settings.dim === key"
+          @click="emit('dimension', key)"
+          >{{ dimensions[key] }}</button
+        >
+      </div>
+      <span v-else class="context">{{ context }}</span>
       <span class="stamp">更新于 {{ updated }}</span>
       <b class="folio">0{{ sheets.indexOf(settings.page) + 1 }} <small>/ 03</small></b>
     </template>
@@ -23,6 +32,30 @@
       </button>
     </template>
     <template v-else-if="part === 'main' && settings.page === 'overview'">
+      <h2>{{ title }}<small>累计证照 · 按注册分类</small></h2>
+      <div class="categories">
+        <div v-for="area in stats.areas" :key="area.key" :style="{ '--market': area.color }">
+          <button class="area-name" @click="detail(area.name, area.items)">
+            {{ area.name }}<b>{{ area.items.length }}</b>
+          </button>
+          <button
+            v-for="group in area.categories"
+            :key="group.name"
+            class="class-row"
+            :disabled="!group.items.length"
+            @click="detail(area.name + ' · ' + group.name, group.items)"
+          >
+            <span>{{ group.name }}</span
+            ><b>{{ group.items.length }}</b>
+            <div class="track"
+              ><i :style="{ width: percent(group.items.length, maxClass) }"></i
+            ></div>
+          </button>
+        </div>
+      </div>
+    </template>
+    <template v-else-if="part === 'side' && settings.page === 'overview'">
+      <h2>{{ title === '注册分类' ? '各市场有效情况' : title }}<small>有效 / 累计</small></h2>
       <div class="atlas">
         <img :src="land" alt="注册市场分布示意图" />
         <div v-for="area in stats.areas" :key="area.key" class="marker" :class="area.key">
@@ -48,67 +81,49 @@
         </button>
       </div>
     </template>
-    <template v-else-if="part === 'side' && settings.page === 'overview'">
-      <h2>{{ title }}<small>累计 · 项</small></h2>
-      <div class="categories">
-        <div v-for="area in stats.areas" :key="area.key">
-          <button class="area-name" @click="detail(area.name, area.items)"
-            >{{ area.name }}<b>{{ area.items.length }}</b></button
-          >
-          <button
-            v-for="group in area.categories"
-            :key="group.name"
-            class="class-row"
-            @click="detail(area.name + ' · ' + group.name, group.items)"
-          >
-            <span>{{ group.name }}</span>
-            <div class="track"
-              ><i :style="{ width: percent(group.items.length, maxClass) }"></i
-            ></div>
-            <b>{{ group.items.length }}</b>
-          </button>
-        </div>
-      </div>
-    </template>
     <template v-else-if="part === 'main' && settings.page === 'companies'">
       <h2
-        >{{ title
-        }}<small>{{ dimensions[settings.dim] }}　{{ rankPage + 1 }} / {{ pageCount }}</small></h2
+        >{{ title === '累计证照排名' ? '集团公司明细' : title }}
+        <small
+          >{{ stats.ranked.length }} 家　按{{ dimensions[settings.dim] }}　<template
+            v-if="pageCount > 1"
+            >{{ rankPage + 1 }} / {{ pageCount }}</template
+          ></small
+        ></h2
       >
-      <div class="legend"
-        ><span v-for="area in stats.areas" :key="area.key"
-          ><i :style="{ background: area.color }"></i>{{ area.name }}</span
-        ></div
+      <div class="rankrow headings"
+        ><span>集团公司</span><span v-for="label in columns" :key="label">{{ label }}</span></div
       >
       <div class="ranklist" :key="rankPage">
         <div v-for="(company, i) in companyRows" :key="i" class="rankrow">
-          <b>{{ String(i + 1 + rankPage * 5).padStart(2, '0') }}</b>
           <div>
-            <button class="name" @click="detail(company.name, company.cells[0])">{{
-              company.name
-            }}</button>
-            <div class="bars">
-              <button
-                v-for="(area, j) in stats.areas"
-                :key="area.key"
+            <button
+              class="name"
+              :title="company.name"
+              @click="detail(company.name, company.cells[0])"
+              >{{ company.name }}</button
+            >
+            <div class="bars"
+              ><i
+                v-for="j in [1, 2, 3]"
+                :key="j"
                 :style="{
-                  width: percent(company.cells[j + 1].length, rankMax),
-                  background: area.color
+                  width: percent(company.cells[j].length, rankMax),
+                  background: palette[j - 1]
                 }"
-                :aria-label="company.name + ' ' + area.name + ' ' + company.cells[j + 1].length"
-                :title="area.name + ' ' + company.cells[j + 1].length"
-                @click="detail(company.name + ' · ' + area.name, company.cells[j + 1])"
-                ><span v-if="company.cells[j + 1].length / rankMax > 0.07">{{
-                  company.cells[j + 1].length
-                }}</span></button
-              >
-            </div>
+              ></i
+            ></div>
           </div>
-          <button class="volume" @click="detail(company.name, company.cells[0])">{{
-            company.cells[0].length
-          }}</button>
+          <button
+            v-for="(items, j) in company.cells"
+            :key="j"
+            :disabled="!items.length"
+            :aria-label="company.name + ' ' + columns[j] + ' ' + items.length"
+            @click="detail(company.name + ' · ' + columns[j], items)"
+            >{{ items.length }}</button
+          >
         </div>
-        <p v-if="!companyRows.length">没有已填写的{{ dimensions[settings.dim] }}</p>
+        <p v-if="!companyRows.length">集团名册暂无启用公司</p>
       </div>
     </template>
     <template v-else-if="part === 'main'">
@@ -131,8 +146,8 @@
                 height: percent(year.cells[j + 2].length, stats.peak || 1),
                 background: palette[j]
               }"
-              :aria-label="year.name + stats.areas[j].name + ' ' + year.cells[j + 2].length"
-              @click="detail(year.name + ' · ' + stats.areas[j].name, year.cells[j + 2])"
+              :aria-label="year.name + markets[kinds[j]] + ' ' + year.cells[j + 2].length"
+              @click="detail(year.name + ' · ' + markets[kinds[j]], year.cells[j + 2])"
             ></button>
           </div>
           <span>{{ year.name }}</span>
@@ -155,7 +170,7 @@
         <div class="ring" :style="{ background: gradient }"
           ><div
             ><strong>{{ marketTotal }}</strong
-            >{{ settings.page === 'annual' ? '首次获证' : '累计证照' }}</div
+            >{{ settings.page === 'annual' ? '首次获证' : '公司小计' }}</div
           ></div
         >
         <div>
@@ -165,51 +180,58 @@
         </div>
       </div>
       <template v-if="settings.page === 'annual'">
-        <h3>新增持证主体 <small>前五名</small></h3>
+        <h3>整证撤销 <small>按撤销日期</small></h3>
         <button
-          v-for="(row, i) of stats.top"
-          :key="i"
+          v-for="a of stats.areas"
+          :key="a.key"
+          class="top"
+          :disabled="!a.revoked.length"
+          @click="detail(a.name + ' · 整证撤销', a.revoked)"
+        >
+          <span>{{ a.name }}</span
+          ><div class="track"
+            ><i
+              :style="{
+                width: percent(a.revoked.length, stats.voids.length || 1),
+                background: a.color
+              }"
+            ></i></div
+          ><b>{{ a.revoked.length }}</b>
+        </button>
+      </template>
+      <template v-else>
+        <h3
+          >未归入集团公司
+          <button @click="detail('单列证照', stats.separate)"
+            >单列 {{ stats.separate.length }} 项</button
+          ></h3
+        >
+        <button
+          v-for="row in stats.exceptions"
+          :key="row.name"
           class="top"
           @click="detail(row.name, row.cells[0])"
         >
           <span>{{ row.name }}</span
           ><b>{{ row.cells[0].length }}</b>
         </button>
-        <p v-if="!stats.top.length">没有已填写的持证主体</p>
-      </template>
-      <template v-else>
-        <h3>{{ dimensions[settings.dim] }}填写情况</h3>
-        <div class="coverage">
-          <strong>{{ percent(stats.all.length - stats.missing.length, stats.all.length) }}</strong>
-          <span>已填写占比</span>
-        </div>
-        <div class="track"
-          ><i
-            :style="{ width: percent(stats.all.length - stats.missing.length, stats.all.length) }"
-          ></i
-        ></div>
-        <button class="missing" @click="detail('未填写' + dimensions[settings.dim], stats.missing)"
-          >未填写{{ dimensions[settings.dim] }} <b>{{ stats.missing.length }} 项</b></button
-        >
+        <p v-if="!stats.exceptions.length">没有单列记录</p>
       </template>
     </template>
     <template v-else-if="settings.page === 'annual'">
-      <span>变更和延续不计新增。缺少日期的记录不计入年度。</span>
+      <span>新增按首次获证年，撤销按整证撤销年。缺日期的记录不计入对应年度。</span>
       <button @click="detail('缺获证日期', stats.series.missingIssue)"
         >缺获证日期 {{ stats.series.missingIssue.length }}</button
       >
       <button @click="detail('缺撤销日期', stats.series.missingVoid)"
         >缺撤销日期 {{ stats.series.missingVoid.length }}</button
       >
-      <button @click="detail('新增中未填持证主体', stats.missingHolder)"
-        >新增中未填持证主体 {{ stats.missingHolder.length }}</button
-      >
     </template>
     <template v-else>
       <span>{{
         settings.page === 'overview'
           ? '含国内一类备案与 FDA 豁免。各分类独立去重。'
-          : '未填写项计入累计，不参与排名。各分组独立去重。'
+          : '含零证照公司。公司小计不含单列项，跨公司证照只计一次。'
       }}</span>
       <span
         >{{ settings.page === 'overview' ? '地图仅表示注册市场' : '按累计证照数量排序' }}　 /　
@@ -221,9 +243,17 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { dimensions, palette, percent, sheets, type Settings, type summarize } from './model'
+import {
+  companyPageSize,
+  dimensions,
+  palette,
+  percent,
+  sheets,
+  type Settings,
+  type summarize
+} from './model'
 import type { Entry } from '../report'
-import { markets } from '../report'
+import { kinds, markets } from '../report'
 import logo from '../../../../../assets/imgs/sidebar-brand-logo.png'
 import land from './land.svg?url'
 
@@ -236,7 +266,10 @@ const props = defineProps<{
   offset?: number
   accent?: string
 }>()
-const emit = defineEmits<{ (e: 'detail', name: string, items: Entry[]): void }>()
+const emit = defineEmits<{
+  (e: 'dimension', key: 'holder' | 'company'): void
+  (e: 'detail', name: string, items: Entry[]): void
+}>()
 function detail(name: string, items: Entry[]) {
   if (items.length) emit('detail', name, items)
 }
@@ -255,14 +288,15 @@ const maxClass = computed(() =>
   Math.max(1, ...props.stats.areas.flatMap((a) => a.categories.map((c) => c.items.length)))
 )
 const maxVoid = computed(() => Math.max(1, ...props.stats.years.map((y) => y.cells[1].length)))
-const pageCount = computed(() => Math.max(1, Math.ceil(props.stats.ranked.length / 5)))
+const pageCount = computed(() =>
+  Math.max(1, Math.ceil(props.stats.ranked.length / companyPageSize))
+)
 const rankPage = computed(() => (props.offset || 0) % pageCount.value)
 const companyRows = computed(() =>
-  props.stats.ranked.slice(rankPage.value * 5, rankPage.value * 5 + 5)
+  props.stats.ranked.slice(rankPage.value * companyPageSize, (rankPage.value + 1) * companyPageSize)
 )
-const rankMax = computed(() =>
-  Math.max(1, ...props.stats.ranked.map((r) => r.cells.slice(1).reduce((s, c) => s + c.length, 0)))
-)
+const columns = ['累计', 'NMPA', 'CE', 'FDA', '有效']
+const rankMax = computed(() => Math.max(1, ...props.stats.ranked.map((r) => r.cells[0].length)))
 const marketTotal = computed(() => props.stats.areas.reduce((s, a) => s + a.items.length, 0))
 const gradient = computed(() => {
   if (!marketTotal.value) return '#e1edf9'
@@ -357,6 +391,21 @@ h1 {
   font-size: 44px;
   letter-spacing: 2px;
 }
+.basis {
+  display: flex;
+  border: 2px solid #d4e1f3;
+  border-radius: 9px;
+  overflow: hidden;
+  margin-left: 20px;
+}
+.basis button {
+  padding: 12px 32px;
+  font-weight: 600;
+}
+.basis button[aria-pressed='true'] {
+  background: var(--accent);
+  color: white;
+}
 .context {
   border-left: 2px solid var(--rule);
   padding-left: 32px;
@@ -414,8 +463,7 @@ h2,
 h3,
 .area-name,
 .class-row,
-.top,
-.missing {
+.top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -430,19 +478,14 @@ h3 {
   padding-top: 22px;
   margin-bottom: 12px;
 }
-.main.overview {
-  background: linear-gradient(180deg, #fcfdff, #e6f3ff 79%, white 79%);
-  padding: 0;
-}
 .atlas {
-  height: 536px;
+  height: 262px;
   position: relative;
+  margin: 8px 0 12px;
 }
 .atlas img {
-  position: absolute;
-  inset: 16px 20px;
-  width: 1136px;
-  height: 510px;
+  width: 100%;
+  height: 100%;
 }
 .marker {
   position: absolute;
@@ -463,65 +506,45 @@ h3 {
 }
 .marker i {
   position: absolute;
-  width: 24px;
-  height: 24px;
-  border: 4px solid white;
+  width: 15px;
+  height: 15px;
+  border: 3px solid white;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 10px #1569e334;
-  z-index: 1;
-}
-.marker:before {
-  content: '';
-  height: 69px;
-  width: 2px;
-  background: #195192;
-  position: absolute;
-  top: 10px;
+  box-shadow: 0 0 0 6px #1569e32b;
 }
 .marker button {
   position: absolute;
-  top: 74px;
+  top: 23px;
   display: flex;
-  align-items: center;
-  justify-content: space-around;
-  gap: 16px;
-  padding: 12px 22px;
+  gap: 8px;
+  padding: 6px 11px;
   color: white;
   background: var(--accent);
-  font-weight: 600;
-  border-radius: 8px;
+  font-size: 19px;
+  border-radius: 5px;
   white-space: nowrap;
-  box-shadow: 0 5px 18px #14468721;
 }
 .marker button:hover {
   color: white;
   background: #003e97;
 }
-.marker strong {
-  font-size: 42px;
-}
-.map-key {
-  display: flex;
-  background: white;
-  padding: 24px 0;
-}
 .map-key button {
-  flex: 1;
+  width: 100%;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px 18px;
   align-items: center;
-  padding: 0 36px;
-  row-gap: 2px;
-  border-right: 2px solid var(--rule);
+  padding: 11px 0;
 }
 .map-key strong {
-  font-size: 37px;
+  font-size: 30px;
   color: var(--accent);
+  order: 1;
 }
-.map-key small,
 .map-key .track {
   grid-column: 1/-1;
+  order: 2;
 }
 .track {
   height: 10px;
@@ -532,40 +555,44 @@ h3 {
 .track i {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--market, var(--accent));
   border-radius: 3px;
 }
-.map-key .track {
-  margin-top: 12px;
-}
 .categories {
-  max-height: 581px;
+  display: flex;
+  gap: 52px;
+  margin-top: 38px;
+  max-height: 535px;
   overflow: auto;
 }
+.categories > div {
+  flex: 1;
+  min-width: 0;
+  border-top: 5px solid var(--market);
+}
 .area-name {
-  color: var(--accent);
-  font-size: 25px;
+  font-size: 30px;
   font-weight: 600;
-  padding: 14px 0 6px;
+  padding: 25px 0;
+  margin-bottom: 12px;
+  border-bottom: 2px solid var(--rule);
+}
+.area-name b {
+  font-size: 56px;
 }
 .class-row {
-  height: 36px;
-  gap: 14px;
-  font-size: 23px;
-}
-.class-row span {
-  width: 148px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  padding: 15px 0;
+  font-size: 26px;
 }
 .class-row .track {
-  flex: 1;
-  height: 12px;
+  grid-column: 1/-1;
+  height: 13px;
 }
 .class-row b {
-  width: 52px;
-  text-align: right;
+  font-size: 30px;
 }
 .legend {
   display: flex;
@@ -584,45 +611,53 @@ h3 {
 }
 .rankrow {
   display: grid;
-  grid-template-columns: 72px 1fr 110px;
+  grid-template-columns: minmax(0, 1fr) repeat(5, 110px);
   align-items: center;
-  height: 106px;
+  height: 51px;
+  border-bottom: 1px solid var(--rule);
 }
-.rankrow > b {
-  font-size: 30px;
-  color: var(--quiet);
+.rankrow > button,
+.headings span:not(:first-child) {
+  text-align: right;
 }
-.rankrow:nth-child(-n + 3) > b {
+.rankrow > button {
+  font-size: 32px;
+  font-weight: 600;
+  height: 100%;
+}
+.rankrow > button:first-of-type {
   color: var(--accent);
 }
-.name {
-  font-weight: 600;
-  font-size: 27px;
-  max-height: 66px;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+.rankrow > button:disabled {
+  color: #8198ae;
 }
-.volume {
-  font-size: 43px;
-  text-align: right;
-  font-weight: 600;
+.headings {
+  height: 60px;
+  font-size: 23px;
+  color: var(--quiet);
+}
+.rankrow > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.name {
+  font-size: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
 }
 .bars {
-  height: 30px;
   display: flex;
-  border-radius: 3px;
-  margin-top: 11px;
-  background: #eff5fb;
+  width: 100px;
+  height: 7px;
+  border-radius: 4px;
   overflow: hidden;
+  background: #ecf2f8;
 }
-.bars button {
-  min-width: 0;
-  color: white;
-  text-align: center;
-  font: bold 22px/30px Arial;
-}
-.bars button:last-child {
-  color: #092d53;
+.rankrow > button {
+  font-size: 25px;
 }
 .distribution {
   height: 265px;
@@ -664,26 +699,20 @@ h3 {
   font-size: 48px;
   color: #102d51;
 }
-.coverage {
-  margin: 26px 0 10px;
-  display: flex;
-  align-items: baseline;
-  gap: 18px;
-  color: var(--quiet);
+.annual .top .track {
+  flex: 1;
+  margin: 0 24px;
 }
-.coverage strong {
-  color: var(--accent);
-  font-size: 65px;
+.annual .top span {
+  width: 148px;
 }
-.missing {
-  margin-top: 36px;
-}
-.missing b {
-  color: #a85512;
+.annual .top b {
+  width: 70px;
+  text-align: right;
 }
 .top {
   font-size: 23px;
-  height: 48px;
+  height: 56px;
   gap: 15px;
 }
 .top span {

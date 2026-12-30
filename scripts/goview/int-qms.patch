@@ -1674,17 +1674,21 @@ index 0000000..b4d3eb7
 \ No newline at end of file
 diff --git a/src/packages/components/Informations/Texts/RegistrationPanel/index.vue b/src/packages/components/Informations/Texts/RegistrationPanel/index.vue
 new file mode 100644
-index 0000000..4b69169
+index 0000000..dab0f4c
 --- /dev/null
 +++ b/src/packages/components/Informations/Texts/RegistrationPanel/index.vue
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,44 @@
 +<template>
 +  <div style="overflow:hidden">
 +    <Pane v-if="stats" :style="{width:base.w+'px',height:base.h+'px',transformOrigin:'0 0',transform:'scale('+chartConfig.attr.w/base.w+','+chartConfig.attr.h/base.h+')'}"
-+      :settings="opt.settings" :stats="stats" :part="opt.part" :title="opt.title" :accent="opt.accent" :updated="updated" :offset="offset"/>
++      :settings="settings" @dimension="setDimension" :stats="stats" :part="opt.part" :title="opt.title" :accent="opt.accent" :updated="updated" :offset="offset"/>
 +    <div v-else style="color:#1354c4">正在读取证照数据…</div>
 +  </div>
 +</template>
++<script lang="ts">
++import { shallowRef as sharedRef } from 'vue'
++const previewDimension = sharedRef<'holder'|'company'>()
++</script>
 +<script setup lang="ts">
 +import { computed,shallowRef,ref,onUnmounted } from 'vue'
 +import { useChartDataFetch } from '@/hooks'
@@ -1697,9 +1701,17 @@ index 0000000..4b69169
 +const live=shallowRef()
 +const offset=ref(0)
 +const updated=ref(new Date().toLocaleTimeString('zh-CN'))
++const settings=computed(()=>{
++  const current=opt.value.settings
++  return current.page==='companies' && isPreview() && previewDimension.value
++    ? {...current, dim:previewDimension.value} : current
++})
++function setDimension(value:'holder'|'company'){
++  if(isPreview()) previewDimension.value=value
++}
 +const stats=computed(()=>{
 +  const report=live.value || opt.value.dataset
-+  return report ? summarize(report,opt.value.settings) : null
++  return report ? summarize(report,settings.value) : null
 +})
 +useChartDataFetch(props.chartConfig,useChartEditStore,data=>{
 +  live.value=data

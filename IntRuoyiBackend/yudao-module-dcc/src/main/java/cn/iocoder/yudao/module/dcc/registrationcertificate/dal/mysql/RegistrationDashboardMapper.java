@@ -8,6 +8,15 @@ import java.util.List;
 
 @Mapper
 public interface RegistrationDashboardMapper {
+    record Company(String id, String name) {}
+
+    @Select("""
+        SELECT CAST(id AS CHAR) AS id, name FROM mdm_enterprise
+         WHERE tenant_id=#{tenantId} AND deleted=0 AND type='OWNED_COMPANY' AND status='ENABLE'
+         ORDER BY name, id
+        """)
+    List<Company> selectCompanies(@Param("tenantId") Long tenantId);
+
     record Source(Long id, String status, Long ownerId, String ownerName, String productName,
                   String factsJson, String voidDetail) {}
 

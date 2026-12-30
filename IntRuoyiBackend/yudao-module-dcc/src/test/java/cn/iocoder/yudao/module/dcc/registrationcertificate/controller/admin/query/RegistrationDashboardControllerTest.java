@@ -1,13 +1,55 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.query;
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.RegistrationDashboardMapper.Source;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.RegistrationDashboardMapper;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateBusinessClock;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class RegistrationDashboardControllerTest {
+    @Test
+    void companyRosterComesFromCurrentTenantAndIncludesCompaniesWithoutCertificates() {
+        var mapper = mock(RegistrationDashboardMapper.class);
+        var clock = mock(DccRegistrationCertificateBusinessClock.class);
+        when(clock.businessDate()).thenReturn(LocalDate.of(2026, 12, 30));
+        when(mapper.selectDashboard(88L)).thenReturn(List.of());
+        var companies = List.of(new RegistrationDashboardMapper.Company("9007199254740993", "零证公司"));
+        when(mapper.selectCompanies(88L)).thenReturn(companies);
+        TenantContextHolder.setTenantId(88L);
+        try {
+            var result = new RegistrationDashboardController(mapper, clock).dashboard().getData();
+            assertEquals(companies, result.companies());
+            assertTrue(result.entries().isEmpty());
+            assertEquals(2026, result.year());
+            verify(mapper).selectDashboard(88L);
+            verify(mapper).selectCompanies(88L);
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void holderRequirementUsesFdaBusinessFieldsAndKeepsExternalProductExplicit() {
+        var exempt = entry(1, """
+            {"certificateType":"FDA","submissionType":"EXEMPT","ownProduct":false}
+            """);
+        assertFalse(exempt.holderRequired());
+        assertEquals(Boolean.FALSE, exempt.ownProduct());
+        assertEquals("其他", exempt.company());
+        assertFalse(entry(2, "{\"certificateType\":\"FDA\",\"submissionType\":\"510K\",\"customerHeld\":false}").holderRequired());
+        var customer = entry(3, "{\"certificateType\":\"FDA\",\"submissionType\":\"PMA\",\"customerHeld\":true,\"certificateHolder\":\"外部持证人\"}");
+        assertTrue(customer.holderRequired());
+        assertEquals(Boolean.TRUE, customer.customerHeld());
+        assertEquals("外部持证人", customer.holder());
+        assertTrue(entry(4, "{\"certificateType\":\"CE\"}").holderRequired());
+    }
+
     private RegistrationDashboardController.Entry entry(long id, String json) {
         return RegistrationDashboardController.entry(new Source(id, "ACTIVE", 10L, "乙", "产品", json, null),
                 LocalDate.of(2026, 12, 30));
