@@ -15,7 +15,8 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a,b) 
 const timeout = () => ({ isAxiosError: true, request: {}, code: 'ECONNABORTED', message: 'timeout' })
 const formalPayloadHash = (payload, actor = '7') => {
   const digest = createHash('sha256')
-  for (const part of ['APPROVE', payload.applicationId, payload.pqcReleaseWorkTaskId, String(payload.expectedVersion), actor, payload.approvalOpinion ?? null, payload.udiControlDocumentNo]) {
+  for (const part of ['APPROVE', payload.applicationId, payload.pqcReleaseWorkTaskId, String(payload.expectedVersion), actor, payload.approvalOpinion ?? null,
+    ...(payload.signatureBusinessOccurredAt === undefined ? [] : [payload.signatureBusinessOccurredAt, 'Asia/Shanghai'])]) {
     const data = part === null ? null : Buffer.from(part, 'utf8'), length = Buffer.alloc(4)
     length.writeInt32BE(data === null ? -1 : data.length); digest.update(length); if (data) digest.update(data)
   }
@@ -31,15 +32,17 @@ const harness = (crypto = { getRandomValues: values => webcrypto.getRandomValues
     applicationId: row.applicationId, pqcReleaseWorkTaskId: row.pqcReleaseWorkTaskId, decision: 'APPROVE', status: 'MANAGER_RELEASE_PENDING',
     signatureId: '9007199254740997', batchExecutionId: '9007199254740999', decidedBy: '7', decidedAt: '2026-10-07T12:00:00',
     version: 5, sourceSnapshotHash: 'a'.repeat(64), decisionIdempotencyKey: lastPayload.idempotencyKey,
-    decisionPayloadHash: formalPayloadHash(lastPayload), udiControlDocumentNo: lastPayload.udiControlDocumentNo
+    decisionPayloadHash: formalPayloadHash(lastPayload)
   })
   const runtime = {
     Number, String, Object, Date, Map, Set, TextEncoder, Uint8Array, DataView, Array,
     CryptoJS, crypto, ...loadUuid(crypto), route: { fullPath: '/pqc?applicationId=9007199254740993&workTaskId=9007199254740995' },
-    approvalInvalidation: { syncSession: () => session, captureEdhrSuccess: identity => state.capture(session, identity), publishEdhrSuccess: event => { events.push(event); state.publish(event) } },
+    approvalInvalidation: { syncSession: () => session, isCurrent: key => session.key === key, captureEdhrSuccess: identity => state.capture(session, identity), publishEdhrSuccess: event => { events.push(event); state.publish(event) } },
     loading: ref(false), loadError: ref(''), list: ref([]), total: ref(0), selectedRow: ref(row),
+    releaseFields: { capture: () => ({}) }, pendingCount: ref(undefined), rejectedDecision: ref(undefined), PQC_RELEASE_VIEW_PENDING: 'PENDING',
+    revokeVisible: ref(false), revokeRow: ref(undefined), revoking: ref(false),
     releaseDialogVisible: ref(true), releaseSubmitting: ref(false), releaseError: ref(''), releaseResult: ref(undefined), releaseOutcomeUncertain: ref(false),
-    releaseForm: { signaturePassword: 'old-password', udiControlDocumentNo: ' UDI-01 ', approvalOpinion: ' 批准意见🙂 ' },
+    releaseForm: { signaturePassword: 'old-password', approvalOpinion: ' 批准意见🙂 ' },
     queryParams: { pageNo: 1, pageSize: 10, workOrderCode: '', batchCode: '' }, activeView: ref('PENDING'),
     detailVisible: ref(false), detailLoading: ref(false), detailError: ref(''), detailRow: ref(undefined), detailApplicationId: ref(undefined), detailReadOnly: ref(false), orderDetail: ref(undefined),
     watch: (getter, callback) => watchers.push({getter,callback}), onDeactivated: callback => deactivated.push(callback), onBeforeUnmount: callback => unmounted.push(callback), openPqcReleaseFromRoute: () => {},
@@ -61,7 +64,7 @@ const harness = (crypto = { getRandomValues: values => webcrypto.getRandomValues
     else if (mode === 'application') runtime.selectedRow.value = { ...row, applicationId: '9007199254740994' }
     else if (mode === 'reopen') runtime.openReleaseDialog({ ...row })
     else { runtime.route.fullPath += '&otherTab=1'; runtime.invalidatePqcReleasePage() }
-    runtime.releaseForm.signaturePassword = 'new-password'; runtime.releaseForm.udiControlDocumentNo = 'new-udi'; runtime.releaseForm.approvalOpinion = 'new-opinion'
+    runtime.releaseForm.signaturePassword = 'new-password'; runtime.releaseForm.approvalOpinion = 'new-opinion'
     runtime.releaseResult.value = { applicationId: 'new-result' }; runtime.releaseSubmitting.value = true; runtime.releaseError.value = 'new-error'
     runtime.list.value = [{ applicationId: 'new-list' }]; runtime.loading.value = true
   }
@@ -100,7 +103,7 @@ test('actual SHA256 uses length framing for empty, null, Unicode and ambiguous c
   }
   assert.notEqual(await h.runtime.pqcReleasePayloadHash(['ab','c']), await h.runtime.pqcReleasePayloadHash(['a','bc']))
 })
-for (const variant of ['match','old-key','empty-key','missing-key','wrong-app','wrong-task','wrong-actor','wrong-payload','missing-payload','wrong-udi','pending','rejected','unknown','empty','read-failed']) {
+for (const variant of ['match','old-key','empty-key','missing-key','wrong-app','wrong-task','wrong-actor','wrong-payload','missing-payload','revoked','pending','rejected','unknown','empty','read-failed']) {
   test(`actual PQC submit timeout recovery: ${variant}`, async () => {
     const h = harness(), approve = h.runtime.approvePqcProductionRelease, read = h.runtime.getPqcProductionRelease
     h.runtime.approvePqcProductionRelease = async payload => { await approve(payload); throw timeout() }
@@ -116,7 +119,7 @@ for (const variant of ['match','old-key','empty-key','missing-key','wrong-app','
       if (variant === 'wrong-actor') r.decidedBy = '8'
       if (variant === 'wrong-payload') r.decisionPayloadHash = 'b'.repeat(64)
       if (variant === 'missing-payload') delete r.decisionPayloadHash
-      if (variant === 'wrong-udi') r.udiControlDocumentNo = 'other-udi'
+      if (variant === 'revoked') r.status = 'PQC_APPROVAL_REVOKED'
       if (variant === 'pending') { r.status = 'PQC_RELEASE_PENDING'; delete r.decision }
       if (variant === 'rejected') { r.status = 'PQC_RELEASE_REJECTED'; r.decision = 'REJECT' }
       if (variant === 'unknown') r.status = 'UNKNOWN'
@@ -147,7 +150,6 @@ for (const [kind,error] of [ ['http',{...timeout(),response:{status:500}}], ['bu
       await h.runtime.submitRelease()
       h.runtime.openReleaseDialog({ ...h.row })
       h.runtime.releaseForm.signaturePassword = 'retry-password'
-      h.runtime.releaseForm.udiControlDocumentNo = 'UDI-01'
       h.runtime.releaseForm.approvalOpinion = '批准意见🙂'
       await h.runtime.submitRelease()
       assert.equal(attemptedWrites,1)
@@ -174,7 +176,7 @@ for (const mode of ['route','session','task','application','reopen','deactivate'
       await pending
       const succeeded = outcome.endsWith('success')
       assert.equal(h.events.length,succeeded ? 1 : 0); assert.equal(h.state.revision('EDHR','TODO'),succeeded && mode !== 'session' ? 1 : 0)
-      assert.equal(h.runtime.releaseForm.signaturePassword,'new-password'); assert.equal(h.runtime.releaseForm.udiControlDocumentNo,'new-udi')
+      assert.equal(h.runtime.releaseForm.signaturePassword,'new-password'); assert.equal(h.runtime.releaseForm.approvalOpinion,'new-opinion')
       assert.equal(h.runtime.releaseResult.value.applicationId,'new-result'); assert.equal(h.runtime.releaseSubmitting.value,true)
       assert.equal(h.runtime.releaseError.value,'new-error'); assert.equal(h.runtime.loading.value,true)
       assert.equal(h.runtime.list.value[0].applicationId,'new-list'); assert.equal(h.notices.length,0); assert.equal(h.counts().listReads,0)
@@ -217,9 +219,14 @@ for(const field of ['applicationId','pqcReleaseWorkTaskId','version'])test(`actu
   await h.runtime.submitRelease();assert.equal(h.counts().writes,0);assert.equal(h.counts().reads,0);assert.equal(h.events.length,0)
 })
 test('actual PQC lifecycle reset clears owned fields and revokes old dialog context',()=>{
-  const h=harness(),current=h.runtime.captureReleaseContext();h.runtime.invalidatePqcReleasePage()
+  const h=harness(),current=h.runtime.captureReleaseContext()
+  h.runtime.revokeVisible.value=true
+  h.runtime.revokeRow.value=h.row
+  h.runtime.invalidatePqcReleasePage()
+  assert.equal(h.runtime.revokeVisible.value,false)
+  assert.equal(h.runtime.revokeRow.value,undefined)
   assert.equal(current(),false);assert.equal(h.runtime.releaseSubmitting.value,false);assert.equal(h.runtime.releaseDialogVisible.value,false)
-  assert.equal(h.runtime.releaseForm.signaturePassword,'');assert.equal(h.runtime.releaseForm.udiControlDocumentNo,'');assert.equal(h.runtime.selectedRow.value,undefined)
+  assert.equal(h.runtime.releaseForm.signaturePassword,'');assert.equal(h.runtime.releaseForm.approvalOpinion,'');assert.equal(h.runtime.selectedRow.value,undefined)
   assert.equal(h.runtime.detailLoading.value,false);assert.equal(h.runtime.loading.value,false)
 })
 for(const outcome of ['success','failure'])test(`actual PQC old refresh ${outcome} after successful write preserves new UI`,async()=>{
@@ -309,7 +316,7 @@ test('confirmed rollback displays missing management representative and allows a
   h.runtime.approvePqcProductionRelease=approve;h.runtime.releaseForm.signaturePassword='retry'
   await h.runtime.submitRelease();assert.equal(h.counts().writes,2);assert.equal(h.events.length,1)
 })
-test('confirmed UDI rollback permits correcting the value and signing again without a false success',async()=>{
+test('confirmed UDI rollback permits signing again without a false success',async()=>{
   const h=harness(),approve=h.runtime.approvePqcProductionRelease
   h.runtime.approvePqcProductionRelease=async payload=>{
     await approve(payload)
@@ -323,7 +330,6 @@ test('confirmed UDI rollback permits correcting the value and signing again with
   assert.equal(h.runtime.releaseForm.signaturePassword,'')
   assert.equal(h.events.length,0)
   h.runtime.approvePqcProductionRelease=approve
-  h.runtime.releaseForm.udiControlDocumentNo='original-udi'
   h.runtime.releaseForm.signaturePassword='new-signature'
   await h.runtime.submitRelease()
   assert.equal(h.counts().writes,2)

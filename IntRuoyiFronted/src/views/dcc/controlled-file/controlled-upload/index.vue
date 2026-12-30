@@ -1,7 +1,7 @@
 <template>
   <ContentWrap class="controlled-upload-page">
     <el-alert v-if="error" class="mb-16px" type="error" :closable="false" :title="error" />
-    <el-result v-if="result" icon="success" title="已受控文件上传成功">
+    <el-result v-if="result" icon="success" :title="offline ? '线下升版提交成功' : '已受控文件上传成功'">
       <template #sub-title>
         <el-descriptions :column="1" border>
           <el-descriptions-item label="文件名称">{{ result.fileName }}</el-descriptions-item>
@@ -9,7 +9,7 @@
           <el-descriptions-item label="登记受控时间">{{ formatDateTimeValue(result.controlledTime) }}</el-descriptions-item>
           <el-descriptions-item label="本次上传人">{{ result.importedBy }}</el-descriptions-item>
           <el-descriptions-item label="本次上传时间">{{ formatDateTimeValue(result.importedTime) }}</el-descriptions-item>
-          <el-descriptions-item label="上传来源">已受控文件上传</el-descriptions-item>
+          <el-descriptions-item label="上传来源">{{ offline ? '线下升版提交' : '已受控文件上传' }}</el-descriptions-item>
         </el-descriptions>
       </template>
       <template #extra>
@@ -21,7 +21,15 @@
       <div class="controlled-upload-layout">
         <div class="controlled-upload-fields">
           <section class="upload-card">
-            <h2 class="upload-card-title">存放位置</h2>
+            <el-form-item label="上传方式">
+              <el-radio-group v-model="offline" @change="switchMode">
+                <el-radio-button :value="false">新增受控文件</el-radio-button>
+                <el-radio-button :value="true">线下升版提交</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+          </section>
+          <section class="upload-card">
+            <h2 class="upload-card-title">{{ offline ? '原受控文件与存放位置' : '存放位置' }}</h2>
             <el-form-item label="目标范围" required>
               <el-radio-group v-model="libraryScope" @change="loadScope">
                 <el-radio-button value="PROJECT">项目</el-radio-button>
@@ -34,7 +42,19 @@
                 <el-option v-for="item in projects" :key="item.id" :value="String(item.id)" :label="`${item.projectName} / ${item.projectCode}`" />
               </el-select>
             </el-form-item>
-            <el-form-item :label="libraryScope === 'PROJECT' ? '项目目录' : libraryScope === 'QMS' ? 'QMS 目录' : '通用目录'" required>
+            <template v-if="offline">
+              <el-form-item label="原受控文件" required>
+                <RevisionSourcePicker :key="projectId" :project="projectId" :folders="revisionTree" @select="chooseSource" />
+              </el-form-item>
+              <el-descriptions v-if="source" :column="2" border size="small" class="mb-12px">
+                <el-descriptions-item label="文件名称" :span="2">{{ source.fileName }}</el-descriptions-item>
+                <el-descriptions-item label="文件编号">{{ source.fileNumber }}</el-descriptions-item>
+                <el-descriptions-item label="有效版本">{{ source.versionNo }}</el-descriptions-item>
+                <el-descriptions-item label="文件类型" :span="2">{{ sourceType?.label }}</el-descriptions-item>
+                <el-descriptions-item label="原目录" :span="2">{{ pathOf(originalFolder) }}</el-descriptions-item>
+              </el-descriptions>
+            </template>
+            <el-form-item :label="offline ? '新版目录' : libraryScope === 'PROJECT' ? '项目目录' : libraryScope === 'QMS' ? 'QMS 目录' : '通用目录'" required>
               <el-tree-select v-if="libraryScope === 'QMS'" v-model="folderId" :data="qmsFolderOptions" :props="{ label: 'path', children: 'children', disabled: 'disabled' }"
                 node-key="value" check-strictly default-expand-all :render-after-expand="false" filterable clearable class="!w-full"
                 :disabled="loading || !projectId" placeholder="选择 QMS 文件目录">
@@ -44,10 +64,17 @@
                 <el-option v-for="item in folderOptions" :key="item.id" :value="String(item.id)" :label="item.path" />
               </el-select>
             </el-form-item>
+            <el-form-item v-if="offline" label="作废文件存放目录" label-width="138px" required>
+              <el-tree-select v-model="archiveFolder" :data="revisionTree" node-key="value" check-strictly
+                :props="{ label: 'path', children: 'children', disabled: 'disabled' }" filterable clearable
+                placeholder="选择旧版作废后移入的目录">
+                <template #default="{ data }">{{ data.name }}</template>
+              </el-tree-select>
+            </el-form-item>
           </section>
           <section class="upload-card">
             <h2 class="upload-card-title">上传文件</h2>
-            <el-form-item label="受控文件" required>
+            <el-form-item :label="offline ? '新版受控文件' : '受控文件'" :label-width="offline ? '112px' : '96px'" required>
               <div class="main-file-row">
                 <template v-if="file">
                   <Icon class="file-icon" icon="ep:document" :size="24" />
@@ -59,6 +86,19 @@
                 <el-button v-if="file" text type="danger" @click="removeFile">移除</el-button>
               </div>
             </el-form-item>
+            <template v-if="offline">
+              <el-form-item label="新版正文是否包含已审批的文件变更单？" label-position="top" required>
+                <el-radio-group v-model="included" @change="clearEvidence">
+                  <el-radio :value="true">是，已包含</el-radio>
+                  <el-radio :value="false">否，单独上传</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item v-if="included === false" label="文件变更单" required>
+                <el-upload v-model:file-list="changeForms" :auto-upload="false" :limit="1" :on-remove="clearEvidence">
+                  <el-button v-if="!changeForms.length">选择文件变更单</el-button>
+                </el-upload>
+              </el-form-item>
+            </template>
             <div class="attachment-section">
               <div class="attachment-header">
                 <span>附件（{{ attachmentFiles.length }}）<span class="optional-hint">选填</span></span>
@@ -82,18 +122,44 @@
                 <el-option v-for="item in options?.fileTypes || []" :key="item.categoryId" :value="String(item.categoryId)" :label="item.label" :title="item.uploadBlocker || undefined" :disabled="Boolean(item.uploadBlocker)" />
               </el-select>
             </el-form-item>
+            <el-form-item v-if="offline" label="文件名称" required>
+              <el-input v-model="fileName" maxlength="256" show-word-limit />
+            </el-form-item>
             <el-form-item label="文件编号" required><el-input v-model="fileNumber" maxlength="128" show-word-limit @blur="normalizeManualFields" /></el-form-item>
             <el-form-item label="版本" required>
               <el-input v-model="versionNo" maxlength="64" @blur="normalizeManualFields" placeholder="如 A/0、AA/0" />
-              <div class="version-hint">手动填写编号和版本，字母统一为大写，斜杠统一为 /。</div>
+              <div class="version-hint">{{ offline ? '请核对从文件名识别的信息，缺失项请手动填写。' : '手动填写编号和版本，' }}字母统一为大写，斜杠统一为 /。</div>
             </el-form-item>
           </section>
         </div>
         <div class="controlled-upload-preview-area">
-          <ControlledUploadPreview :file="file" />
+          <el-radio-group v-if="offline" v-model="preview" class="mb-12px">
+            <el-radio-button value="new">新版文件</el-radio-button>
+            <el-radio-button value="old" :disabled="!source">原受控文件</el-radio-button>
+            <el-radio-button v-if="changeForms.length" value="form">文件变更单</el-radio-button>
+          </el-radio-group>
+          <ProtectedPdfViewer v-if="preview === 'old' && source" :key="source.id" :controlled-file-id="String(source.id)" title="原受控文件" />
+          <ControlledUploadPreview v-else :file="preview === 'form' ? changeForms[0]?.raw : file" />
         </div>
       </div>
-      <ControlledUploadActionBar :loading="submitting" :disabled="loading || !optionsReady || submitting" @submit="submit" />
+      <ElectronicSignatureDialog v-if="offline" v-model="confirming" v-model:credential="credential"
+        title="线下升版提交" width="min(620px, 94vw)" confirm-label="签名并提交"
+        :signature="signature" :confirm-action="confirmRevision" :loading="submitting"
+        :context-key="idempotencyKey" :field-error="error"
+        :input-attrs="{ name: 'dcc-offline-revision-signature' }">
+        <el-descriptions v-if="source" :column="1" border>
+          <el-descriptions-item label="原受控文件">{{ source.fileName }} · {{ source.fileNumber }} · {{ source.versionNo }}</el-descriptions-item>
+          <el-descriptions-item label="新版受控文件">{{ fileName }} · {{ fileNumber }} · {{ versionNo }}</el-descriptions-item>
+          <el-descriptions-item label="新版正文">{{ file?.name }}</el-descriptions-item>
+          <el-descriptions-item v-if="attachmentFiles.length" label="附件">{{ attachmentFiles.map(item => item.name).join('、') }}</el-descriptions-item>
+          <el-descriptions-item label="原目录">{{ pathOf(originalFolder) }}</el-descriptions-item>
+          <el-descriptions-item label="新版目录">{{ pathOf(folderId) }}</el-descriptions-item>
+          <el-descriptions-item label="作废文件存放目录">{{ pathOf(archiveFolder) }}</el-descriptions-item>
+          <el-descriptions-item label="文件变更单">{{ included ? '正文已包含' : changeForms[0]?.name }}</el-descriptions-item>
+        </el-descriptions>
+        <el-alert type="warning" :closable="false" title="本人确认已完成线下审批。签名提交后新版直接生效，原文件作废并移至指定目录。" />
+      </ElectronicSignatureDialog>
+      <ControlledUploadActionBar :error="error" :offline="offline" :loading="submitting" :disabled="loading || !optionsReady || submitting" @submit="submit" />
     </el-form>
   </ContentWrap>
 </template>
@@ -101,6 +167,8 @@
 <script lang="ts" setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import type { UploadFile, UploadInstance, UploadRawFile, UploadUserFile } from 'element-plus'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { useRouter } from 'vue-router'
 import { generateUUID } from '@/utils'
 import { formatDateTimeValue } from '@/utils/formatTime'
@@ -108,8 +176,10 @@ import { buildDccBodyReadQuery } from '@/api/dcc/controlledFile/bodyReadContext'
 import { buildQmsFolderOptions, type QmsFolderOption } from './qms-folder-options'
 import {
   getControlledImportOptions, getControlledImportLibrary, importControlledFile,
-  type ControlledImportOptions, type ControlledImportProject, type ControlledImportResult
+  type RevisionSource, type ControlledImportOptions, type ControlledImportProject, type ControlledImportResult
 } from '@/api/dcc/controlledFile/controlledImports'
+import RevisionSourcePicker from './RevisionSourcePicker.vue'
+import ProtectedPdfViewer from '../view/index.vue'
 import ControlledUploadPreview from './ControlledUploadPreview.vue'
 import ControlledUploadActionBar from './ControlledUploadActionBar.vue'
 
@@ -160,8 +230,87 @@ const buildFolderOptions = (folders: ControlledImportOptions['folders']) => {
     return { id: item.id, path: names.join(' / ') }
   })
 }
-const selectFile = (value: UploadFile) => { file.value = value.raw; files.value = [value] }
-const removeFile = () => { file.value = undefined; files.value = [] }
+const offline = ref(false)
+const confirming = ref(false)
+const credential = ref('')
+const signature = createSignature()
+const fileName = ref('')
+const source = ref<RevisionSource>()
+const originalFolder = ref('')
+const archiveFolder = ref('')
+const included = ref<boolean>()
+const changeForms = ref<UploadUserFile[]>([])
+const preview = ref('new')
+const sourceType = computed(() => options.value?.fileTypes.find(item =>
+  String(item.categoryId) === String(source.value?.categoryId)))
+const revisionTree = computed<QmsFolderOption[]>(() => {
+  if (libraryScope.value === 'QMS') return qmsFolderOptions.value
+  const nodes = new Map<string, QmsFolderOption>()
+  const roots: QmsFolderOption[] = []
+  const paths = new Map(folderOptions.value.map(item => [String(item.id), item.path]))
+  for (const item of options.value?.folders || []) {
+    const value = String(item.id)
+    nodes.set(value, { value, name: item.name, path: paths.get(value)!, disabled: false, children: [] })
+  }
+  for (const item of options.value?.folders || []) {
+    const parent = String(item.parentId)
+    const children = parent === '0' ? roots : nodes.get(parent)!.children
+    children.push(nodes.get(String(item.id))!)
+  }
+  return roots
+})
+const revisionFolders = computed(() => {
+  const rows: Array<{ id: string; path: string }> = []
+  const collect = (nodes: QmsFolderOption[]) => nodes.forEach(node => {
+    if (!node.disabled) rows.push({ id: node.value, path: node.path })
+    collect(node.children)
+  })
+  collect(revisionTree.value)
+  return rows
+})
+const pathOf = (id: string) => revisionFolders.value.find(item => String(item.id) === id)?.path
+const switchMode = () => {
+  reset()
+  categoryId.value = ''
+  folderId.value = ''
+}
+const chooseSource = (row: RevisionSource, folder: string) => {
+  reset()
+  source.value = row
+  originalFolder.value = folder
+  folderId.value = folder
+  categoryId.value = sourceType.value?.uploadBlocker || !sourceType.value ? '' : String(row.categoryId)
+}
+const clearEvidence = () => {
+  changeForms.value = []
+  preview.value = 'new'
+}
+const readName = (name: string) => {
+  const stem = name.replace(/\.[^.]+$/, '').trim()
+  // Only extract distinct tokens. A missing identifier needs manual confirmation.
+  const version = stem.match(/(?:^|[\s_（(【\[-]|[\u3400-\u9fff])((?:版本[:：]?|V)?([A-HJ-NP-Z]{1,3})\s*[\/／⁄∕._-]?\s*(\d)版?)(?=[）)】\]]|$|[\s_-])/iu)
+  const number = stem.match(/(?:^|[\s_（(【\[])((?:[a-z0-9]+[／⁄∕/])+[a-z][a-z0-9.-]*|[a-z][a-z0-9]*(?:[-.][a-z0-9]+)*[-.]\d{2,})(?=$|[\s_（(【\[）)】\]\u3400-\u9fff-])/i)
+  fileNumber.value = normalizeManualValue(number?.[1] || '')
+  versionNo.value = version ? version[2].toUpperCase() + '/' + version[3] : ''
+  const title = stem.replace(number?.[1] || '', '').replace(version?.[1] || '', '')
+    .replace(/^[\s_（(【\[）)】\]-]+|[\s_（(【\[）)】\]-]+$/g, '').trim()
+  fileName.value = title || stem
+}
+const removeFile = () => {
+  file.value = undefined
+  files.value = []
+  if (offline.value) {
+    included.value = undefined
+    clearEvidence()
+    readName('')
+  }
+}
+const selectFile = (value: UploadFile) => {
+  removeFile()
+  file.value = value.raw
+  files.value = [value]
+  if (offline.value && value.raw) readName(value.raw.name)
+}
 const replaceFile = (values: File[]) => {
   if (submitting.value) return
   mainUpload.value!.clearFiles()
@@ -200,9 +349,15 @@ const loadProject = async () => {
   } finally { if (requestSequence === sequence) loading.value = false }
 }
 
-const submit = async () => {
+const submit = () => send(false)
+const confirmRevision = () => {
+  if (!offline.value || !confirming.value) return
+  return send(true)
+}
+const send = async (confirmed: boolean) => {
   if (submitting.value) return
   error.value = ''
+  if (offline.value && !source.value) { error.value = '请选择原受控文件'; return }
   const type = options.value?.fileTypes.find(item => String(item.categoryId) === categoryId.value)
   if (!optionsReady.value || !projects.value.some(item => String(item.id) === projectId.value) ||
       !options.value?.folders.some(item => String(item.id) === folderId.value) || !type) {
@@ -219,6 +374,24 @@ const submit = async () => {
   if (!file.value?.size) { error.value = '请选择非空受控文件'; return }
   if (attachmentFiles.value.some(item => !item.raw?.size)) { error.value = '请选择非空附件'; return }
   const data = new FormData()
+  if (offline.value) {
+    if (!source.value) { error.value = '请选择原受控文件'; return }
+    if (!pathOf(archiveFolder.value)) { error.value = '请选择作废文件存放目录'; return }
+    if (archiveFolder.value === originalFolder.value) { error.value = '作废文件存放目录应与原目录不同'; return }
+    if (!fileName.value.trim()) { error.value = '请填写新版文件名称'; return }
+    if (included.value === undefined) { error.value = '请确认正文是否包含文件变更单'; return }
+    const evidence = changeForms.value[0]?.raw
+    if (!included.value && !evidence?.size) { error.value = '请单独上传文件变更单'; return }
+    if (!confirmed) { confirming.value = true; return }
+    if (!credential.value.trim()) { error.value = '请完成电子签名'; return }
+    data.append('signaturePassword', credential.value)
+    data.append('predecessorId', String(source.value.id))
+    data.append('originalFolderId', originalFolder.value)
+    data.append('obsoleteFolderId', archiveFolder.value)
+    data.append('fileName', fileName.value.trim())
+    data.append('changeFormIncluded', String(included.value))
+    if (!included.value && evidence) data.append('changeForm', evidence, evidence.name)
+  }
   data.append('idempotencyKey', idempotencyKey.value)
   data.append('dccProjectCodeId', projectId.value)
   data.append('projectFolderId', folderId.value)
@@ -229,12 +402,26 @@ const submit = async () => {
   attachmentFiles.value.forEach(item => data.append('attachments', item.raw!, item.name))
   data.append('file', file.value, file.value.name)
   submitting.value = true
-  try { result.value = await importControlledFile(data) }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause) }
-  finally { submitting.value = false }
+  try {
+    result.value = await importControlledFile(data, offline.value ? signature.capture() : undefined)
+    confirming.value = false
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    credential.value = ''
+    submitting.value = false
+  }
 }
 
 const reset = () => {
+  if (offline.value) { folderId.value = ''; categoryId.value = '' }
+  source.value = undefined
+  credential.value = ''
+  originalFolder.value = ''
+  archiveFolder.value = ''
+  confirming.value = false
+  included.value = undefined
+  clearEvidence()
   result.value = undefined; error.value = ''; fileNumber.value = ''; versionNo.value = ''
   attachmentFiles.value = []; removeFile()
   idempotencyKey.value = generateUUID()
@@ -406,7 +593,11 @@ onBeforeUnmount(() => { sequence++ })
   min-width: 0;
   overflow: auto;
 
-  > :deep(*) {
+  display: flex;
+  flex-direction: column;
+
+  > :deep(:last-child) {
+    flex: 1;
     height: 100%;
     min-height: 0;
   }

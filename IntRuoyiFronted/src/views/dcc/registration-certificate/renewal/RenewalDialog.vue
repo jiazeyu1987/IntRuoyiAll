@@ -15,6 +15,7 @@
     <el-descriptions v-if="certificate" :column="2" border class="mb-16px">
       <el-descriptions-item label="证件编号">{{ currentNumbers }}</el-descriptions-item>
       <el-descriptions-item label="产品">{{ currentProductName }}</el-descriptions-item>
+      <el-descriptions-item v-if="projectText" label="系统项目代码" :span="2">{{ projectText }}</el-descriptions-item>
       <el-descriptions-item label="当前生效日">{{ formatRegistrationCertificateDate(certificate.effectiveDate) }}</el-descriptions-item>
       <el-descriptions-item label="当前有效期">{{ formatRegistrationCertificateDate(certificate.expiryDate) }}</el-descriptions-item>
     </el-descriptions>
@@ -183,7 +184,7 @@ import {
 import { useInterruptedSubmission } from '../shared/interruptedSubmission'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
-import { isFiling, parseFacts, classificationOptions, isStandardClassification, emptyFacts, ceRecordError, type CertificateFacts } from '../shared/facts'
+import { isFiling, parseFacts, classificationOptions, isStandardClassification, emptyFacts, ceRecordError, type CertificateFacts, systemProjectText } from '../shared/facts'
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
@@ -199,7 +200,7 @@ const props = defineProps<{
   retry?: { id: number | string; approvalDate: string; effectiveDate?: string; expiryDate: string;
     categoryChanged?: boolean; classification?: string; certificateNo?: string; originalName?: string; ceCertificatesJson?: string }
   modelValue: boolean
-  certificate?: Pick<DccRegistrationCertificatePageItemVO, 'certificateId' | 'rowVersion' | 'versionId' | 'productName' | 'effectiveDate' | 'expiryDate' | 'factsJson' | 'certificateNo'>
+  certificate?: Pick<DccRegistrationCertificatePageItemVO, 'certificateId' | 'rowVersion' | 'versionId' | 'productName' | 'effectiveDate' | 'expiryDate' | 'factsJson' | 'certificateNo' | 'projectCode'>
 }>()
 
 const emit = defineEmits<{
@@ -235,6 +236,7 @@ const form = reactive({
 
 const certificate = computed(() => props.certificate)
 const currentFacts = computed(() => certificate.value ? parseFacts(certificate.value.factsJson) : undefined)
+const projectText = computed(() => systemProjectText(currentFacts.value, certificate.value?.projectCode))
 const isCeRenewal = computed(() => currentFacts.value?.certificateType === 'CE')
 watch(() => form.classification, value => { if (isCeRenewal.value) ceFacts.value.classification = value })
 const currentCertificateNo = computed(() => {

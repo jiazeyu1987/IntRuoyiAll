@@ -163,10 +163,11 @@
               ON current_line.tenant_id = submitted.tenant_id AND current_line.event_id = submitted.id
              AND current_line.deleted = 0 AND current_line.lifecycle_status = 'CURRENT'
             LEFT JOIN mes_pro_process_pool_active_order_completion_receipt receipt
-              ON receipt.tenant_id = submitted.tenant_id AND receipt.deleted = 0
+              ON receipt.tenant_id = submitted.tenant_id AND receipt.deleted = 0 AND receipt.withdrawn_application_id = 0
              AND receipt.active_order_id = <include refid="ProductionReportOrderId"/>
             LEFT JOIN mes_pro_process_pool_active_order_release_application application
               ON application.tenant_id = submitted.tenant_id AND application.deleted = 0
+             AND application.application_status != 'PQC_RELEASE_WITHDRAWN'
              AND application.active_order_id = <include refid="ProductionReportOrderId"/>
             WHERE submitted.tenant_id = pool_event.tenant_id AND submitted.id = pool_event.id
               AND (receipt.active_order_id IS NOT NULL OR application.active_order_id IS NOT NULL)

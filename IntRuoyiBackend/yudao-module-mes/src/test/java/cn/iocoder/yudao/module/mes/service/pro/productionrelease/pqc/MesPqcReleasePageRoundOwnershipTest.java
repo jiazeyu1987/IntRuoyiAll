@@ -135,6 +135,21 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
         assertPage("RELEASED", 1L, 4L);
         assertPage("CONCESSION_RELEASED", 1L, 5L);
 
+        var concessionReleased = page("PRODUCTION_RELEASED", 1);
+        assertEquals(2L, concessionReleased.getTotal());
+        assertEquals(List.of(5L), ids(concessionReleased));
+        assertEquals("CONCESSION_RELEASED", concessionReleased.getList().get(0).getViewStatus());
+        var normallyReleased = page("PRODUCTION_RELEASED", 2);
+        assertEquals(2L, normallyReleased.getTotal());
+        assertEquals(List.of(4L), ids(normallyReleased));
+        assertEquals("RELEASED", normallyReleased.getList().get(0).getViewStatus());
+        assertTrue(page("PRODUCTION_RELEASED", 3).getList().isEmpty());
+        assertEquals(0L, service.getPqcReleasePage(901L, exactQuery("PRODUCTION_RELEASED", 4L, 104L)).getTotal());
+        assertEquals(0L, service.getPqcReleasePage(ACTOR_USER_ID, exactQuery("PRODUCTION_RELEASED", 4L, 105L)).getTotal());
+        var releasedFilter = exactQuery("PRODUCTION_RELEASED", 5L, 105L).setListFilters(
+                "[{\"key\":\"releaseStatusDisplay\",\"operator\":\"contains\",\"value\":\"已让步放行\"}]");
+        assertEquals(List.of(5L), ids(service.getPqcReleasePage(ACTOR_USER_ID, releasedFilter)));
+
         PageResult<MesPqcProductionReleasePageItem> firstReworkPage = page("REWORKED", 1);
         assertEquals(2L, firstReworkPage.getTotal());
         assertEquals(List.of(6L), ids(firstReworkPage));
@@ -406,6 +421,21 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
         jdbcTemplate.update("UPDATE mes_pro_edhr_nonconformance_review SET source_type = 'PQC_RELEASE' WHERE id = 200");
         var result = service.getPqcReleasePage(ACTOR_USER_ID, exactQuery("RELEASED", 4L, 104L));
         assertEquals(200L, result.getList().get(0).getNonconformanceReviewId());
+    }
+
+    @Test
+    void revokedApprovalIsHistoryOnlyAndNewApplicationIsPending() {
+        seedApplicationAndTask(4L);
+        seedApplicationAndTask(5L);
+        jdbcTemplate.update("UPDATE mes_pro_process_pool_active_order_release_application "
+                + "SET application_status = 'PQC_APPROVAL_REVOKED', pqc_decision = 'APPROVE' WHERE id = 4");
+        jdbcTemplate.update("UPDATE mes_pro_process_pool_active_order_release_application "
+                + "SET application_status = 'PQC_RELEASE_PENDING', active_order_id = 1004 WHERE id = 5");
+        assertEquals(0L, page("PRODUCTION_RELEASED", 1).getTotal());
+        assertPage("PENDING", 1L, 5L);
+        var history = page("COMPLETED", 1).getList().get(0);
+        assertEquals(4L, history.getApplicationId());
+        assertEquals("PQC_APPROVAL_REVOKED", history.getViewStatus());
     }
 
     private void assertPage(String viewStatus, long total, long expectedApplicationId) {

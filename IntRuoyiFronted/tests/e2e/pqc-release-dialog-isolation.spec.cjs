@@ -9,6 +9,7 @@ const page = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/pr
 const file = ts.createSourceFile('page.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 
 const names = new Set([
+  'revokeVisible', 'revokeRow', 'revoking',
   'releaseDialogVisible', 'releaseSubmitting', 'releaseError', 'selectedRow', 'releaseResult',
   'releaseOutcomeUncertain', 'releaseRequestOwner', 'releaseIdempotencyKeys', 'releaseRequestStates',
   'releaseDialogGeneration', 'pqcReleaseRouteGeneration', 'captureReleaseContext', 'openReleaseDialog',

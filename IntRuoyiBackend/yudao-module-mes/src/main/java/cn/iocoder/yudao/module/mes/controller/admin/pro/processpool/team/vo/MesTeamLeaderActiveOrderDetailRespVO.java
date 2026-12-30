@@ -257,6 +257,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String inspectionType;
         @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
         private LocalDate businessDate;
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+        private LocalDate inspectionDate;
         private String shiftCode;
         private Integer roundNo;
         private Integer inspectionGroupNo;

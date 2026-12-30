@@ -16,6 +16,15 @@ const componentPath = path.join(
 
 const source = fs.readFileSync(componentPath, 'utf8')
 
+assert(
+  /<span>检验日期<\/span>\s*<strong>\{\{ submission\.inspectionDate \|\| '未记录' \}\}/.test(source),
+  '原始提交应显示检验签名对应的日期'
+)
+assert(
+  source.includes("const inspectionDateText = normalizeActiveOrderPqcText(submission.inspectionDate) || '-'"),
+  '过程检验记录的检验日期应与原始提交一致'
+)
+
 const dialogStart = source.indexOf('data-active-order-pqc-inspection-record-form-dialog')
 assert(dialogStart > 0, 'PQC 过程检验记录弹框不存在')
 const dialogBlock = source.slice(source.lastIndexOf('<el-dialog', dialogStart), source.indexOf('>', dialogStart))
@@ -42,7 +51,7 @@ assert(/<th[^>]*>序号<\/th>/.test(tableBlock), '纸质表头必须包含序号
 assert(/<th[^>]*>检验日期<\/th>/.test(tableBlock), '纸质表头必须包含检验日期')
 assert(/<th[^>]*colspan="4"[^>]*>检验项目<\/th>/.test(tableBlock), '检验项目必须跨 4 个业务层级列')
 assert(/<th[^>]*>检验类型<\/th>/.test(tableBlock), '纸质表头必须从检验类型开始拆分结果行')
-assert(/<th[^>]*>检测数量 pcs<\/th>/.test(tableBlock), '纸质表头必须包含检测数量 pcs')
+assert(/<th[^>]*>检测数量（支）<\/th>/.test(tableBlock), '纸质表头必须包含检测数量（支）')
 assert(/<th[^>]*>检测结果<\/th>/.test(tableBlock), '纸质表头必须包含检测结果')
 assert(/<th[^>]*>检验设备<\/th>/.test(tableBlock), '纸质表头必须包含检验设备')
 assert(/<th[^>]*>判定<\/th>/.test(tableBlock), '纸质表头必须包含判定')

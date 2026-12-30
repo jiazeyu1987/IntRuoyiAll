@@ -578,8 +578,10 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                         (4,1,103,10,'CURRENT',0),(5,1,103,11,'SUPERSEDED',0),(6,1,103,12,'CURRENT',1),
                         (7,2,103,11,'CURRENT',0),(8,1,104,10,'SUPERSEDED',0)
                         """);
-                st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_completion_receipt VALUES(1,11,0),(2,10,0),(1,10,1),(1,2134219677844803584,0)");
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_completion_receipt(tenant_id,active_order_id,deleted) VALUES(1,11,0),(2,10,0),(1,10,1),(1,2134219677844803584,0)");
                 st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_release_application(tenant_id,active_order_id,deleted) VALUES(1,12,0),(1,10,1),(2,10,0)");
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_completion_receipt VALUES(1,10,0,901)");
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_release_application(tenant_id,active_order_id,application_status) VALUES(1,10,'PQC_RELEASE_WITHDRAWN')");
             }
             review(db, 1, 204, 104, "REJECTED");
             for (String view : List.of("WORKBENCH", "HISTORY")) {
@@ -722,8 +724,8 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             st.execute("CREATE TABLE mes_pro_process_pool_pqc_record(event_id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,inspection_result VARCHAR(40),process_inspection_aggregation_status VARCHAR(40),process_inspection_review_id BIGINT,process_inspection_aggregated_at TIMESTAMP)");
             st.execute("CREATE TABLE mes_pro_edhr_batch_execution(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,work_order_id BIGINT,route_id BIGINT,batch_code VARCHAR(40),status INT,attempt_no INT)");
             st.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,tenant_id BIGINT,event_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,allocated_quantity DECIMAL,lifecycle_status VARCHAR(40),deleted INT DEFAULT 0)");
-            st.execute("CREATE TABLE mes_pro_process_pool_active_order_completion_receipt(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0)");
-            st.execute("CREATE TABLE mes_pro_process_pool_active_order_release_application(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0,release_transaction_id BIGINT)");
+            st.execute("CREATE TABLE mes_pro_process_pool_active_order_completion_receipt(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0,withdrawn_application_id BIGINT DEFAULT 0)");
+            st.execute("CREATE TABLE mes_pro_process_pool_active_order_release_application(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0,release_transaction_id BIGINT,application_status VARCHAR(32) DEFAULT 'PQC_RELEASE_PENDING')");
             st.execute("CREATE TABLE mes_pro_edhr_release_transaction(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,release_status VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_review_copy(id BIGINT,tenant_id BIGINT,event_id BIGINT,deleted INT DEFAULT 0,review_status VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_review_copy_field(tenant_id BIGINT,review_copy_id BIGINT,deleted INT DEFAULT 0)");

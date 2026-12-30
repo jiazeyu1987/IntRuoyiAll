@@ -13,6 +13,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @Data
 public class DccRegistrationCertificateFacts {
     private List<Long> projectCodeIds;
+    private Boolean noProjectCode;
     private DccRegistrationCertificateProjectProduct projectProduct;
     private List<DccRegistrationCertificateProjectProduct> projectProducts;
     private String historicalSheet;
@@ -82,14 +83,19 @@ public class DccRegistrationCertificateFacts {
         return facts;
     }
 
+    public static LocalDate initialExpiry(LocalDate effectiveDate) {
+        if (effectiveDate == null) throw invalidParamException("请填写生效日期");
+        return effectiveDate.plusYears(5).minusDays(1);
+    }
+
     public void validateCreation() {
         if (domesticChangeIds != null) throw invalidParamException("新建时不得指定历史变更批件关联");
         if (fdaFileReferences != null) throw invalidParamException("新建时不得指定历史FDA材料引用");
         if (certificateStatus != null && Set.of("VALID", "EXPIRED").contains(certificateStatus))
             throw invalidParamException("有效期状态由系统自动判断，请勿手动选择");
-        if ("DOMESTIC".equals(certificateType) && !isFiling()) {
+        if (DccRegistrationCertificateClassification.isDomesticRegistration(certificateType, classification)) {
             if (approvalDate == null) throw invalidParamException("国内首次获批日期必填");
-            expiryDate = approvalDate.plusYears(5).minusDays(1);
+            expiryDate = initialExpiry(effectiveDate);
         }
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");
             if ("CE".equals(certificateType) && modelSpecifications != null)
@@ -322,7 +328,7 @@ public class DccRegistrationCertificateFacts {
 
     // Only user-entered facts. Existing project bindings, import evidence and audit data stay server-owned.
     public static void validateFilingInput(String json) {
-        Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "projectCodeIds",
+        Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "projectCodeIds", "noProjectCode",
                 "certificateNo", "approvalDate", "catalogDetailIds");
         JsonUtils.parseObject(json, java.util.Map.class).forEach((key, value) -> {
             if (value != null && !allowed.contains(key))

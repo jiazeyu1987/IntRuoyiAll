@@ -31,7 +31,7 @@ public class DccProjectFolderStorageService {
   Long tenant=TenantContextHolder.getRequiredTenantId();
   if(TenantContextHolder.isIgnore() || actor==null || actor<=0 || project==null || folder==null
     || !Objects.equals(project.getTenantId(),tenant) || !Objects.equals(folder.getTenantId(),tenant)
-    || !Objects.equals(folder.getProjectCodeId(),project.getId()) || !Boolean.TRUE.equals(folder.getActive())
+    || !Objects.equals(folder.getProjectCodeId(),project.getId()) || Boolean.TRUE.equals(folder.getInArchive()) || !Boolean.TRUE.equals(folder.getActive())
     || !"ENABLE".equals(project.getStatus()) || !Objects.equals(category,taxonomy.resolveActiveCategoryId(type))) throw fail(FOLDER_INVALID);
   if(controlledImport) importPermission.assertProjectCategory(actor,project.getId(),category);
   else editPermission.assertUploadProjectCategory(actor,project.getId(),category,type);

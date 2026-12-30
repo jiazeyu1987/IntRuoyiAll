@@ -97,6 +97,8 @@ public class MesReportAllocationReleaseStateService {
             return Set.of();
         }
         return applications.stream()
+                .filter(app -> !cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus
+                        .PQC_RELEASE_WITHDRAWN.equals(app.getApplicationStatus()))
                 .map(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toUnmodifiableSet());

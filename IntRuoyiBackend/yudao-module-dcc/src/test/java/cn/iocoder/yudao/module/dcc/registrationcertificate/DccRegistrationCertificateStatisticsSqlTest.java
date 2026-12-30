@@ -24,6 +24,25 @@ public class DccRegistrationCertificateStatisticsSqlTest {
         db.execute("CREATE TABLE dcc_registration_certificate_version(id BIGINT,tenant_id BIGINT,certificate_id BIGINT,status VARCHAR,deleted INT)");
         db.execute("CREATE TABLE dcc_registration_certificate_snapshot(id BIGINT,tenant_id BIGINT,version_id BIGINT,facts_json VARCHAR,deleted INT,product_name VARCHAR)");
         db.execute("CREATE TABLE dcc_registration_certificate_entrusted_name(id BIGINT AUTO_INCREMENT PRIMARY KEY,tenant_id BIGINT,certificate_type VARCHAR,normalized_name VARCHAR,display_name VARCHAR,source_snapshot_id BIGINT,UNIQUE(tenant_id,certificate_type,normalized_name))");
+        db.execute("CREATE TABLE dcc_registration_certificate_holder_name(id BIGINT AUTO_INCREMENT PRIMARY KEY,tenant_id BIGINT,certificate_type VARCHAR,name_hash VARCHAR,display_name VARCHAR,source_snapshot_id BIGINT,UNIQUE(tenant_id,certificate_type,name_hash))");
+    }
+
+    @Test void approvedHolderIsIndependentOfEntrustedProduction() {
+        db.execute("ALTER TABLE dcc_registration_certificate_snapshot ADD entrusted_production BOOLEAN DEFAULT FALSE");
+        db.execute("ALTER TABLE dcc_registration_certificate_snapshot ADD entrusted_enterprises_json VARCHAR");
+        var service = new DccRegistrationCertificateEntrustedNameService(db);
+        for (int id = 1; id <= 2; id++) {
+            db.update("INSERT INTO dcc_registration_certificate_snapshot(id,tenant_id,facts_json,deleted) VALUES(?,11,?,0)",
+                    id, JsonUtils.toJsonString(Map.of("certificateType","CE","certificateHolder",id == 1 ? " Acme " : "ＡＣＭＥ")));
+        }
+        assertTrue(service.holderCandidates(11L,"CE",null).isEmpty());
+        service.publishSnapshot(11L,1L);
+        service.publishSnapshot(11L,2L);
+        assertEquals(1,service.holderCandidates(11L,"CE",null).size());
+        assertEquals("Acme",service.holderCandidates(11L,"CE","cm").get(0).get("name"));
+        assertTrue(service.holderCandidates(22L,"CE",null).isEmpty());
+        assertTrue(service.holderCandidates(11L,"FDA",null).isEmpty());
+        assertTrue(service.candidates(11L,"CE",null).isEmpty());
     }
     public static String jsonExtract(String json, String path) {
         Object value = JsonUtils.parseObject(json, Map.class).get(path.substring(2));
@@ -91,6 +110,35 @@ public class DccRegistrationCertificateStatisticsSqlTest {
         assertEquals(new DccRegistrationCertificateStatisticsController.Counts(3,0,3),counts.get("ceTotal"));
         db.update("UPDATE dcc_registration_certificate_snapshot SET product_name='中文产品' WHERE id=4");
         assertEquals(4,statistics().get("ceTotal").total());
+    }
+
+    @Test void ceCountsDistinctProductTradeNameAndCertificateNumbers() throws Exception {
+        String[][] rows = {
+            {"Guidewire", "璞慧", "CE-001", "CE-002"},
+            {" guidewire ", " 璞慧 ", "CE-002", "ce-001"},
+            {"Guidewire", "璞慧", "CE-003", "CE-002"},
+            {"Guidewire", "其他", "CE-001", "CE-002"},
+            {"Catheter", "璞慧", "CE-001", "CE-002"},
+            {"Guidewire", "", "CE-001"},
+            {"Guidewire", null, "CE-001"}
+        };
+        for (int i = 0; i < rows.length; i++) {
+            certificate(i+1,11,"","ACTIVE","CURRENT","2030-01-01");
+            String[] row = rows[i];
+            Map<String,Object> facts = new HashMap<>();
+            facts.put("certificateType", "CE");
+            facts.put("classification", "Class III");
+            facts.put("productNameEn", row[0]);
+            if (row[1] != null) facts.put("tradeName", row[1]);
+            facts.put("ceCertificates", Arrays.stream(row, 2, row.length)
+                    .map(no -> Map.of("certificateNo", no)).toList());
+            if (i == 0) facts.put("certificateStatus", "REVOKED");
+            db.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
+                    JsonUtils.toJsonString(facts), i+1);
+        }
+        var result = statistics();
+        assertEquals(new DccRegistrationCertificateStatisticsController.Counts(5,0,5), result.get("ceThird"));
+        assertEquals(result.get("ceThird"), result.get("ceTotal"));
     }
 
     @Test void currentSnapshotProductsAndKNumbersUseIndependentDistinctKeys() throws Exception {

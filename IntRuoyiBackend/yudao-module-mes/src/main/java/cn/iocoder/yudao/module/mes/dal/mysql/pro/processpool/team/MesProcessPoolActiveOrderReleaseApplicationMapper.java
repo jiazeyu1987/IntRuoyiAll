@@ -243,12 +243,19 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
                 .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId).last("LIMIT 1"));
     }
 
+    @Select("""
+            SELECT MAX(id) FROM mes_pro_process_pool_active_order_release_application
+            WHERE active_order_id = #{activeOrderId} AND application_status = 'PQC_RELEASE_WITHDRAWN' AND deleted = 0
+            """)
+    java.util.Optional<Long> selectLastWithdrawnId(@Param("activeOrderId") Long activeOrderId);
+
     default MesProcessPoolActiveOrderReleaseApplicationDO selectLatestByActiveOrderId(Long activeOrderId) {
         if (activeOrderId == null) {
             return null;
         }
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderReleaseApplicationDO>()
                 .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId, activeOrderId)
+                .ne(MesProcessPoolActiveOrderReleaseApplicationDO::getApplicationStatus, "PQC_RELEASE_WITHDRAWN")
                 .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId)
                 .last("LIMIT 1"));
     }
@@ -284,6 +291,7 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
         }
         return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderReleaseApplicationDO>()
                 .in(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId, activeOrderIds)
+                .ne(MesProcessPoolActiveOrderReleaseApplicationDO::getApplicationStatus, "PQC_RELEASE_WITHDRAWN")
                 .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId));
     }
 
@@ -375,6 +383,7 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
                                 WHEN display_review.disposition = 'concession_release' THEN '待让步签字'
                                 ELSE '待放行' END
                               WHEN 'COMPLETED' THEN CASE
+                                WHEN a.application_status = 'PQC_APPROVAL_REVOKED' THEN '已撤销生产放行'
                                 WHEN a.application_status = 'BATCH_VOIDED' THEN '已作废'
                                 WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at
                                      AND display_review.disposition = 'void' THEN '已作废'
@@ -385,6 +394,10 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
                                      AND display_review.disposition = 'concession_release' THEN '已让步放行'
                                 ELSE '已放行' END
                               WHEN 'RELEASED' THEN '已放行'
+                              WHEN 'PRODUCTION_RELEASED' THEN CASE
+                                WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at
+                                     AND display_review.disposition = 'concession_release' THEN '已让步放行'
+                                ELSE '已放行' END
                               WHEN 'VOIDED' THEN '已作废'
                               WHEN 'REWORKED' THEN '已返工'
                               WHEN 'CONCESSION_RELEASED' THEN '已让步放行'
@@ -438,6 +451,7 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
             "                   CONCAT('', #{viewStatus}) AS view_status) role_config",
             "</if>",
             "WHERE a.tenant_id = #{tenantId} AND a.deleted = 0",
+            "  AND a.application_status != 'PQC_RELEASE_WITHDRAWN'",
             "  AND CONCAT(',', REPLACE(COALESCE(t.candidate_user_snapshot, ''), ' ', ''), ',')",
             "      LIKE CONCAT('%,', #{actorUserId}, ',%')",
             "<if test='applicationId != null'>",
@@ -465,6 +479,11 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
             "    AND a.application_status IN ('REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING', 'RELEASED')",
             "    AND (r.id IS NULL OR r.review_status &lt;&gt; 'closed' OR r.closed_at &lt; a.applied_at)",
             "  </when>",
+            "  <when test='viewStatus == \"PRODUCTION_RELEASED\"'>",
+            "    AND a.application_status IN ('REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING', 'RELEASED')",
+            "    AND (r.id IS NULL OR r.review_status &lt;&gt; 'closed' OR r.closed_at &lt; a.applied_at",
+            "         OR (r.review_status = 'closed' AND r.disposition = 'concession_release' AND r.closed_at &gt;= a.applied_at))",
+            "  </when>",
             "  <when test='viewStatus == \"VOIDED\"'>",
             "    AND ((r.review_status = 'closed' AND r.disposition = 'void' AND r.closed_at &gt;= a.applied_at)",
             "      OR (a.application_status = 'BATCH_VOIDED' AND EXISTS (",
@@ -487,6 +506,7 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
             "        (a.application_status = 'PQC_RELEASE_PENDING' AND a.id IN",
             "        <foreach collection='signedApplicationIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>) OR",
             "      </if>",
+            "      a.application_status = 'PQC_APPROVAL_REVOKED' OR",
             "      (a.application_status IN ('REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING', 'RELEASED')",
             "          AND (r.id IS NULL OR r.review_status &lt;&gt; 'closed' OR r.closed_at &lt; a.applied_at",
             "               OR (r.review_status = 'closed' AND r.disposition = 'concession_release' AND r.closed_at &gt;= a.applied_at)))",

@@ -662,6 +662,28 @@ public class MesActiveOrderHandoffService {
                 .eq(MesActiveOrderHandoffTaskDO::getStatus,"TODO")))
             close(task,actor,receiptId,"CANCELED",LocalDateTime.now(),"订单完工，终止未办理的执行交接。完工回执：" + receiptId);
     }
+    /** 只恢复本轮完工关闭、且仍指向有效执行来源的交接。先恢复订单，再按当前来源筛选。 */
+    public void resumeAfterWithdrawal(Long activeOrderId, Long completedBy, Long receiptId, LocalDateTime completedAt) {
+        audit.lock();
+        var canceled = tasks.selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
+                .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant())
+                .eq(MesActiveOrderHandoffTaskDO::getActiveOrderId, activeOrderId)
+                .eq(MesActiveOrderHandoffTaskDO::getCompletionSourceId, receiptId)
+                .eq(MesActiveOrderHandoffTaskDO::getCompletedBy, completedBy)
+                .ge(MesActiveOrderHandoffTaskDO::getCompletedAt, completedAt)
+                .eq(MesActiveOrderHandoffTaskDO::getNotificationOnly, false)
+                .eq(MesActiveOrderHandoffTaskDO::getStatus, "CANCELED")
+                .in(MesActiveOrderHandoffTaskDO::getTaskType, MesHandoffExecutionScope.EXECUTION_TYPES)
+                .apply(MesHandoffExecutionScope.CURRENT_SQL).last("FOR UPDATE"));
+        for (var task : canceled) {
+            require(tasks.resumeAfterWithdrawal(tenant(), task.getId(), task.getRowVersion(), receiptId) == 1,
+                    "交接任务已变化，请刷新订单");
+            audit.append("task-restored", MesActiveOrderHandoffService.class.getName() + "#resumeAfterWithdrawal",
+                    "MES_HANDOFF_TASK", task.getId(), task.getRowVersion() + 1, task, tasks.selectById(task.getId()),
+                    "撤销完工，恢复原执行交接。完工回执：" + receiptId);
+        }
+    }
+
     private void closeDecisionHandoff(Long activeOrderId,Long actor,Long source) {
         for(var task:tasks.selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
                 .eq(MesActiveOrderHandoffTaskDO::getActiveOrderId,activeOrderId).eq(MesActiveOrderHandoffTaskDO::getTaskType,"QA_DECISION_HANDOFF")

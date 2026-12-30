@@ -11,11 +11,15 @@ function office(onEvent) {
   const descriptor = parse(source).descriptor
   const props = vue.reactive({ baseUrl: 'https://office.example.test', documentUrl: 'https://doc.example.test/exact-1.docx?ticket=a', documentTitle: '正式.docx' })
   const configs = [], emitted = [], lifecycle = {}, destroyed = []
-  const host = { exports: {}, ...vue, Error, URL, clearTimeout, setTimeout: (callback, delay) => setTimeout(callback, delay).unref(), props, window: {
+  const host = { exports: {}, ...vue, performance, Error, URL, clearTimeout, setTimeout: (callback, delay) => setTimeout(callback, delay).unref(), props, window: {
     __dccOnlyOfficeScriptBaseUrl: props.baseUrl,
     DocsAPI: { DocEditor: class { constructor(id, config) { configs.push(config); this.id = configs.length } destroyEditor() { destroyed.push(this.id) } } },
     location: { origin: 'https://app.example.test' }, addEventListener() {}, removeEventListener() {}
   }, document: { createElement() { throw new Error('unexpected script load') } },
+    require(id) {
+      if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+      throw new Error(id)
+    },
     defineProps: () => props, defineEmits: () => (...args) => { emitted.push(args); onEvent?.(...args) },
     watch() {}, onMounted() {}, onBeforeUnmount: callback => { lifecycle.unmount = callback }
   }
@@ -36,8 +40,16 @@ test('actual Office editor receives only view permissions, with no persistence c
   assert.equal(config.document.url, r.props.documentUrl)
   assert.equal(config.editorConfig.callbackUrl, undefined)
   assert.equal(config.events.onRequestSaveAs, undefined)
+  const metric = 'dcc.office.document-ready'
+  performance.clearMeasures(metric)
+  assert.equal(performance.getEntriesByName(metric).length, 0)
   config.events.onDocumentReady()
   config.events.onDocumentReady()
+  const entries = performance.getEntriesByName(metric)
+  assert.equal(entries.length, 1)
+  assert.deepEqual(Object.keys(entries[0].detail), ['scriptMs', 'editorMs'])
+  assert.equal(entries[0].duration, entries[0].detail.scriptMs + entries[0].detail.editorMs)
+  performance.clearMeasures(metric)
   assert.equal(r.emitted.length, 1)
   assert.equal(r.emitted[0][1].documentUrl, r.props.documentUrl)
 })
@@ -103,7 +115,7 @@ test('Office document-service errors remain visible and never emit success', asy
   await r.api.mountEditor()
   r.configs[0].events.onError({ data: { errorCode: -4, errorDescription: 'exact permission denied' } })
   r.configs[0].events.onDocumentReady()
-  assert.match(r.api.errorMessage.value, /exact permission denied/)
+  assert.equal(r.api.errorMessage.value, 'OnlyOffice 文档加载失败：错误码 -4，操作失败，错误信息无法直接识别，请联系管理员查看详情')
   assert.equal(r.emitted.filter(event => event[0] === 'opened').length, 0)
   assert.deepEqual(r.destroyed, [1])
 })
@@ -116,13 +128,13 @@ test('Office real service error after opened emits the exact URL and displayed m
   config.events.onDocumentReady()
   assert.equal(r.emitted.length,1)
   assert.equal(r.emitted[0][0],'opened')
-  const failure={data:{errorCode:-4,errorDescription:'exact service failure after opened'}}
+  const failure={data:{errorCode:-4,errorDescription:'打开后服务中断'}}
   config.events.onError(failure)
   assert.equal(r.emitted.length,2,'the subscribed parent must receive the failure after a successful opened event')
   assert.equal(r.emitted[1][0],'error')
   assert.equal(r.emitted[1][1].documentUrl,documentUrl)
   assert.equal(r.emitted[1][1].message,r.api.errorMessage.value)
-  assert.match(r.api.errorMessage.value,/错误码 -4，exact service failure after opened/)
+  assert.match(r.api.errorMessage.value,/错误码 -4，打开后服务中断/)
   config.events.onError(failure)
   config.events.onDocumentReady()
   assert.equal(r.emitted.length,2,'failed generation cannot replay error or opened')
@@ -148,11 +160,11 @@ test('Office late old-URL errors before remount and late old-generation errors c
   assert.equal(r.emitted.length,0)
   assert.equal(r.api.errorMessage.value,'')
   assert.deepEqual(r.destroyed,[1,2])
-  r.configs[2].events.onError({data:{errorDescription:'current service failure'}})
+  r.configs[2].events.onError({data:{errorDescription:'当前文档服务异常'}})
   assert.equal(r.emitted.length,1)
   assert.equal(r.emitted[0][0],'error')
   assert.equal(r.emitted[0][1].documentUrl,r.props.documentUrl)
-  assert.match(r.emitted[0][1].message,/current service failure/)
+  assert.match(r.emitted[0][1].message,/当前文档服务异常/)
 })
 
 test('Office late service errors after unmount emit nothing and do not restore error state', async () => {
@@ -183,10 +195,10 @@ test('actual child service error composes with the subscribed real viewer handle
   await r.api.mountEditor()
   r.configs[0].events.onDocumentReady()
   assert.equal(registered.value,true)
-  r.configs[0].events.onError({data:{errorDescription:'actual Office body failed'}})
+  r.configs[0].events.onError({data:{errorDescription:'正文加载失败'}})
   assert.equal(registered.value,false)
   assert.equal(errorMessage.value,r.api.errorMessage.value)
-  assert.match(errorMessage.value,/actual Office body failed/)
+  assert.match(errorMessage.value,/正文加载失败/)
   documentUrl.value='https://doc.example.test/exact-2.docx?ticket=b'
   r.props.documentUrl=documentUrl.value
   await r.api.mountEditor()

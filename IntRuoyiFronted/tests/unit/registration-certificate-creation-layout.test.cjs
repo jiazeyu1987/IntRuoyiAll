@@ -15,7 +15,7 @@ const businessTime = {}
 new Function('exports', transpile(fs.readFileSync('src/utils/businessTime.ts', 'utf8')))(businessTime)
 const dates = {};new Function('exports',transpile(fs.readFileSync(root+'validityDates.ts','utf8')))(dates)
 const creationComponent = {}
-new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/validityDates' ? dates : id === '../shared/facts' ? facts : id === '@/utils/businessTime' ? businessTime : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
+new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '@/api/dcc/registrationCertificate' ? { getCertificateHolders: () => assert.fail('render must not query candidates') } : id === '../shared/validityDates' ? dates : id === '../shared/facts' ? facts : id === '@/utils/businessTime' ? businessTime : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
 async function render(model, section, inspectStatus, options = {}) {
   const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(creationComponent.default, { modelValue: model, section, ...options })) })
   if (inspectStatus) {
@@ -36,6 +36,8 @@ async function render(model, section, inspectStatus, options = {}) {
       }
     })
     app.component('el-date-picker', elementPlus.ElDatePicker)
+    app.component('el-select', elementPlus.ElSelect)
+    app.component('el-option', elementPlus.ElOption)
   } else {
     app.use(elementPlus.default)
   }
@@ -44,6 +46,15 @@ async function render(model, section, inspectStatus, options = {}) {
   return renderToString(app)
 }
 const labels = html => [...html.replace(/<button\b[^>]*>.*?<\/button>/gs, '').matchAll(/<label\b[^>]*>(.*?)<\/label>/gs)].map(match => match[1].replace(/<[^>]*>/g, '').trim().replace(/^\*/, ''))
+
+test('CE holder supports a single approved or manually entered name and preserves locked values', async () => {
+  const model = { ...facts.emptyFacts(), certificateType: 'CE', certificateHolder: 'Acme Medical' }
+  const html = await render(model, 'attributes')
+  assert.match(html, /data-field="certificateHolder".*is-filterable.*role="combobox"/)
+  assert.equal(model.certificateHolder, 'Acme Medical')
+  const locked = await render(model, 'attributes', null, { lockedFields: ['certificateHolder'] })
+  assert.match(locked, /data-field="certificateHolder".*<input(?=[^>]*role="combobox")(?=[^>]*disabled)/)
+})
 
 test('new and change forms render only the standard choices of the selected type', async () => {
   const options = {

@@ -332,7 +332,7 @@ public class MesActiveOrderSignatureEvidenceService {
                 || !"PQC_PRODUCTION_RELEASE".equals(task.getTaskType()) || !"DONE".equals(task.getStatus())
                 || !"APPROVE".equals(task.getReason()) || !"APPROVE".equals(application.getPqcDecision())
                 || application.getApplicationStatus() == null
-                || !Set.of("REPORT_UPLOAD_PENDING", "MANAGER_RELEASE_PENDING", "RELEASED", "NONCONFORMANCE_REWORK", "NONCONFORMANCE_VOID")
+                || !Set.of("REPORT_UPLOAD_PENDING", "MANAGER_RELEASE_PENDING", "RELEASED", "PQC_APPROVAL_REVOKED", "NONCONFORMANCE_REWORK", "NONCONFORMANCE_VOID")
                         .contains(application.getApplicationStatus())
                 || task.getCompletedAt() == null || !Objects.equals(task.getCompletedAt(), application.getPqcDecidedAt())
                 || !Objects.equals(task.getBatchExecutionId(), application.getBatchExecutionId())

@@ -54,9 +54,22 @@ const closePreview = () => {
   previewMetadata.value = undefined
   previewBlob.value = undefined
 }
-const open = async (title: string, params: Record<string, unknown>, published = false) => {
+const open = (title: string, params: Record<string, unknown>, published = false) => {
   const base = '/mes/pro/route-process-flow/'
   const endpoint = params.kind ? '/mes/version-file/' : published ? base + 'sop-library/' : base + 'sop-preview-'
+  return loadPreview(title, endpoint, params, published)
+}
+const openPqcRegulation = (applicationId: string, taskId: string) =>
+  loadPreview('检验规程', '/mes/pro/production-release/pqc/inspection-regulation/', { applicationId, taskId })
+const openPqcSop = (applicationId: string, eventId: string) =>
+  loadPreview('工艺文件', '/mes/pro/production-release/pqc/process-sop/', { applicationId, eventId })
+
+const loadPreview = async (
+  title: string,
+  endpoint: string,
+  params: Record<string, unknown>,
+  published = false
+) => {
   const sequence = ++previewSequence
   previewVisible.value = true
   previewLoading.value = true
@@ -99,5 +112,5 @@ const open = async (title: string, params: Record<string, unknown>, published = 
 }
 watch(authContextRevision, closePreview)
 onBeforeUnmount(closePreview)
-defineExpose({ open, closePreview })
+defineExpose({ open, openPqcRegulation, openPqcSop, closePreview })
 </script>

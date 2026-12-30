@@ -51,7 +51,14 @@ const handler = (text, name, scope) => Function(...Object.keys(scope), compile(`
 const pageAst = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
 let requestParams
 const findRequest = node => {
-  if (ts.isCallExpression(node) && node.expression.getText(pageAst) === 'getPqcProductionReleasePage') requestParams = node.arguments[0].getText(pageAst)
+  if (ts.isCallExpression(node) && node.expression.getText(pageAst) === 'getPqcProductionReleasePage') {
+    // 重置的是当前页查询，独立的待放行数量查询不会携带表格筛选条件。
+    const params = node.arguments[0]
+    if (ts.isObjectLiteralExpression(params) && params.properties.some(p => p.name?.getText(pageAst) === 'listFilters')) {
+      assert.equal(requestParams, undefined, 'expected a unique filtered page query')
+      requestParams = params.getText(pageAst)
+    }
+  }
   ts.forEachChild(node, findRequest)
 }
 findRequest(pageAst)
@@ -62,7 +69,8 @@ function setup(viewStatus) {
   const requests = []
   let fail = false
   const getList = async () => {
-    requests.push(Function('queryParams', 'activeView', 'exactContext', compile(`return (${requestParams})`))(queryParams, { value: viewStatus }, undefined))
+    requests.push(Function('queryParams', 'activeView', 'exactContext', 'PQC_RELEASE_VIEW_PENDING',
+      compile(`return (${requestParams})`))(queryParams, { value: viewStatus }, undefined, 'PENDING'))
     if (fail) throw new Error('reset query failed')
     return true
   }
@@ -81,7 +89,7 @@ function setup(viewStatus) {
   return { queryParams, requests, columnFilter, query: handleStandardFilterQuery, reset, fail: () => { fail = true } }
 }
 
-for (const status of ['PENDING', 'COMPLETED']) {
+for (const status of ['PENDING', 'PRODUCTION_RELEASED', 'COMPLETED']) {
   test(`${status}: query nonexistent batch then reset removes request filters and returns to page one`, async () => {
     const ctx = setup(status)
     await ctx.query()
@@ -100,6 +108,7 @@ for (const status of ['PENDING', 'COMPLETED']) {
     assert.equal(request.pageNo, 1)
     assert.equal(request.pageSize, 10)
     assert.equal(request.viewStatus, status)
+    assert.equal(request.includeReleaseRehearsals, status === 'PENDING')
     assert.equal(ctx.columnFilter.state.value.conditions.length, 0)
     assert.equal(ctx.columnFilter.active.value, false)
   })

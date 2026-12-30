@@ -86,7 +86,7 @@ class DccProjectFolderDeletionCombinationTest extends DccProjectFormalCombinatio
     }
     @Test void auditAppendFailureRestoresActualFolderAndCreatesNoDeletionEvent(){
         policy("dcc.project-folder.delete");var project=project("DELETE-APPEND-FAIL",7L);var folder=folder(project.getId(),"empty");
-        doThrow(new IllegalStateException("正式账本append失败")).when(ledger).append(argThat(command->command!=null && "dcc.project-folder.delete".equals(command.getOperationId())));
+        doThrow(new IllegalStateException("正式账本append失败")).when(org.springframework.test.util.AopTestUtils.<cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditServiceImpl>getUltimateTargetObject(ledger)).append(argThat(command->command!=null && "dcc.project-folder.delete".equals(command.getOperationId())));
         assertThrows(RuntimeException.class,()->folderMaintenance.delete(7L,project.getId(),folder.getId(),true,"空目录删除"));
         assertNotNull(folders.selectById(folder.getId()));assertTrue(folders.selectById(folder.getId()).getActive());
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_project_folder WHERE id=? AND deleted=1",Integer.class,folder.getId()));assertTrue(events.selectList().isEmpty());

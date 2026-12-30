@@ -34,3 +34,14 @@ test('conversion or transport failures remain failures without retrying or inven
   assert.equal(calls, 1)
   await assert.rejects(load(async () => ({ data: {} })).importControlledFile(new FormData()), /缺少正式文件身份/)
 })
+
+test('offline revisions never post to the ordinary import handler', async () => {
+  const data = new FormData()
+  data.append('predecessorId', '44')
+  const api = load(async command => {
+    assert.equal(command.url, '/dcc/controlled-file-imports/offline-revision')
+    assert.equal(command.signatureFields.signatureBusinessOccurredAt, '2026-01-01T12:00:00')
+    return { data: { id: '62', importSource: 'CONTROLLED_IMPORT' } }
+  })
+  await api.importControlledFile(data, { signatureBusinessOccurredAt: '2026-01-01T12:00:00' })
+})

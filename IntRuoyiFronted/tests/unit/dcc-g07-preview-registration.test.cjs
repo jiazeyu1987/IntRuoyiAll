@@ -15,7 +15,12 @@ function load({ kind='TEXT', metadataTime='2026-10-15T00:30:10Z', bodyGate, loca
   }).join('\n')
   const metadata={previewKind:kind,fileName:'selected-body',previewRegisteredAt:metadataTime,
     onlyofficeDocumentUrl:'signed-office-url',watermark:{timestamp:'1999-01-01T00:00:00Z'},watermarkTraceCode:'trace'}
-  const host={exports:{},...vue,toChineseErrorMessage,TextDecoder,Intl,Date,Number,URL:{createObjectURL:()=> 'blob:exact'},
+  const perf = require('node:perf_hooks').performance
+  const presentation = { exports: {}, performance: perf, require: () => ({ toChineseErrorMessage }) }
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/views/dcc/controlled-file/view/presentation.ts','utf8'), {
+    compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}
+  }).outputText,presentation)
+  const host={exports:{},...vue,...presentation.exports,toChineseErrorMessage,TextDecoder,Intl,Date,Number,URL:{createObjectURL:()=> 'blob:exact'},
     props:{title:'所选正文',...(local?{previewKind:kind,previewBlob:new Uint8Array([1,2])}: {})},
     previewUnmounted:false,renderVersion:vue.ref(0),loading:vue.ref(false),errorMessage:vue.ref(''),
     previewIdentitySnapshot:null,previewIdentityInvalidated:false,
@@ -79,4 +84,21 @@ test('PDF renders before showing registration, Office only its precise opened UR
   office.host.previewUnmounted=true;office.api.clearRegisteredPreview();office.api.handleOfficeOpened({documentUrl:'signed-office-url'})
   assert.equal(office.api.registeredPreviewVisible.value,false)
   const missing=load({metadataTime:null});await missing.api.loadPreview();assert.equal(missing.api.registeredPreviewLabel.value,'未记录')
+})
+
+test('PDF timing consumes only the matching click and keeps source identity out of metrics', async () => {
+  const r = load({kind:'PDF'})
+  const perf = require('node:perf_hooks').performance
+  const name = 'dcc.pdf.first-page'
+  r.host.startPreviewNavigation('910')
+  await r.api.loadPreview()
+  const [entry] = perf.getEntriesByName(name)
+  assert.ok(entry.detail.navigationMs > 0)
+  assert.deepEqual(Object.keys(entry.detail), ['navigationMs','setupMs','metadataMs','prepareMs','downloadMs','paintMs'])
+  assert.ok(Object.values(entry.detail).every(value => Number.isFinite(value) && value >= 0))
+  r.host.startPreviewNavigation('other')
+  await r.api.loadPreview()
+  assert.equal(perf.getEntriesByName(name).length, 1)
+  assert.equal(perf.getEntriesByName(name)[0].detail.navigationMs, 0)
+  perf.clearMeasures(name)
 })

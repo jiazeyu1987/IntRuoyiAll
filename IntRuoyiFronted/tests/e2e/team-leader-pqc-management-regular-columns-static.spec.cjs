@@ -30,12 +30,12 @@ const expectedBusinessPairs = [
   ['employeeUser', 'PQC检验员'],
   ['process', '工序'],
   ['inspectionItems', '检验项目'],
+  ['inspectionTask', '检验类型/轮次'],
   ['workOrder', '生产订单'],
   ['completionQuantity', '检验数量'],
   ['lossQuantity', '损耗数量'],
   ['pqcResult', '检验结果'],
-  ['product', '产品'],
-  ['inspectionTask', '检验类型/轮次']
+  ['product', '产品']
 ]
 
 assert.deepEqual(
@@ -93,17 +93,16 @@ const detailEnd = page.indexOf('</ContentWrap>', detailMarkerIndex)
 assert.ok(detailStart >= 0 && detailEnd > detailStart, 'PQC详情页签内容块必须可定位。')
 const detailBlock = page.slice(detailStart, detailEnd)
 
-for (const label of ['检验项目', '检验设备', '设备编号', '检验数量', '接收标准', '检验方法', '样本值', '判定']) {
-  assert.match(
-    detailBlock,
-    new RegExp(`label="${label}"`),
-    `PQC详情必须继续显示${label}。`
-  )
-}
-assert.match(
-  detailBlock,
-  /formatPqcSnapshotStandard\(row\)[\s\S]*formatPqcSnapshotSampleValues\(row\)/,
-  'PQC详情必须继续展示标准和样本值的正式格式化结果。'
+assert.match(detailBlock, /<PqcInspectionReviewTable\s+:detail="detail"/)
+const reviewTable = fs.readFileSync(
+  path.join(path.dirname(pagePath), 'components/PqcInspectionReviewTable.vue'), 'utf8'
 )
+for (const label of ['检验项目', '检验设备', '检验数量（支）', '检验方法 / 标准', '检验结果', '判定']) {
+  assert.ok(reviewTable.includes('label="' + label + '"'), 'PQC详情必须继续显示' + label)
+}
+assert.match(reviewTable, /row\.selectedEquipmentNumber/)
+assert.match(reviewTable, /row\.inspectionMethod/)
+assert.match(reviewTable, /formatPqcReviewStandard\(row\)/)
+assert.match(reviewTable, /<FrontlinePqcSampleResults\s+:values="row\.sampleValues"/)
 
 console.log('PASS: PQC管理列表显示检验结果和损耗数量，逐件明细留在详情页')

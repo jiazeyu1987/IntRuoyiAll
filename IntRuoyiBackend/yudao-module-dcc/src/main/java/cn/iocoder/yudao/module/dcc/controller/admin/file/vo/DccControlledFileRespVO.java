@@ -138,6 +138,7 @@ public class DccControlledFileRespVO {
     private LocalDateTime controlledTime;
     /** Original controlled import provenance, independent of historical control/effect dates. */
     private String importSource;
+    private Boolean changeFormIncluded;
     private Long importedBy;
     private LocalDateTime importedTime;
     @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")

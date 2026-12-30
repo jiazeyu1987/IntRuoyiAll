@@ -15,6 +15,8 @@ public interface DccRegistrationCertificateStatisticsMapper {
                JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.kpNumber')) AS kpNumber,
                COALESCE(NULLIF(TRIM(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.productNameEn')), 'null')), ''),
                         s.product_name) AS productName,
+               NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.tradeName')), 'null') AS tradeName,
+               NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates')), 'null') AS ceCertificates,
                CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateStatus')) IN ('REVOKED','SUSPENDED')
                       OR CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) <> 'null'
                               THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) AS DATE)

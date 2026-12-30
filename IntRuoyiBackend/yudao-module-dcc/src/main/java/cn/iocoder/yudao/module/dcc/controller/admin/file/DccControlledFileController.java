@@ -234,13 +234,13 @@ public class DccControlledFileController {
     }
 
     @GetMapping("/archive-projects")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:archive:query')")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:archive:query') or @ss.hasAnyRoles('super_admin','tenant_admin')")
     public CommonResult<java.util.List<java.util.Map<String,Object>>> archiveProjects() {
         return success(queryService.getArchiveProjects(getLoginUserId()));
     }
 
     @GetMapping("/archive-page")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:archive:query')")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:archive:query') or @ss.hasAnyRoles('super_admin','tenant_admin')")
     public CommonResult<PageResult<DccControlledFileRespVO>> getArchivePage(@Valid DccControlledFilePageReqVO request) {
         return success(queryService.getArchivePage(getLoginUserId(), request));
     }
@@ -856,7 +856,7 @@ public class DccControlledFileController {
 
     @DeleteMapping("/{id:\\d+}/browser-entry")
     @Operation(summary = "Delete a controlled file and all its versions from folders")
-    @PreAuthorize("@ss.hasAnyRoles('super_admin', 'tenant_admin')")
+    @PreAuthorize("@ss.hasAnyRoles('super_admin', 'tenant_admin', 'doc_control')")
     public CommonResult<Boolean> deleteControlledFileFromBrowser(@PathVariable("id") Long id) {
         workflowService.deleteControlledFileFromBrowser(id);
         return success(true);

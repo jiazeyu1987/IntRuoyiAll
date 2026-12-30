@@ -1,4 +1,5 @@
 import request from '@/config/axios'
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import type { ProjectFolder } from './projectAttributes'
 
 export interface ControlledImportProject {
@@ -41,10 +42,11 @@ export const getControlledImportOptions = async (
   return value
 }
 
-export const importControlledFile = async (data: FormData): Promise<ControlledImportResult> => {
+export const importControlledFile = async (data: FormData, signatureFields?: SignatureFields): Promise<ControlledImportResult> => {
   const result = await request.upload<{ data: ControlledImportResult }>({
     // Synchronous OnlyOffice conversion and PDF download each have a five-minute server bound.
-    url: '/dcc/controlled-file-imports', data, timeout: 2 * 300_000
+    url: data.has('predecessorId') ? '/dcc/controlled-file-imports/offline-revision' : '/dcc/controlled-file-imports',
+    data, signatureFields, timeout: 2 * 300_000
   })
   if (!result?.data?.id || result.data.importSource !== 'CONTROLLED_IMPORT') {
     throw new Error('已受控文件上传结果缺少正式文件身份或上传来源，请核对原提交记录')
@@ -59,3 +61,17 @@ export const getControlledImportLibrary = async (scope: 'QMS' | 'GENERAL'): Prom
   }
   return value
 }
+
+export interface RevisionSource {
+  id: number | string
+  fileName: string
+  fileNumber: string
+  versionNo: string
+  categoryId: number | string
+}
+
+export const getRevisionSources = (dccProjectCodeId: string, folderId: string) =>
+  request.get<RevisionSource[]>({
+    url: '/dcc/controlled-file-imports/revision-sources',
+    params: { dccProjectCodeId, folderId }
+  })

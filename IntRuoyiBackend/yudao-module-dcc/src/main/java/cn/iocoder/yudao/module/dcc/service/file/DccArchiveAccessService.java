@@ -13,6 +13,23 @@ import java.util.Set;
 public class DccArchiveAccessService {
     @Resource private PermissionApi permissionApi;
     @Resource private AdminUserApi adminUserApi;
+    @Resource private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    static final String ARCHIVE_FILES = """
+            SELECT l.controlled_file_id FROM dcc_project_file_placement l
+            JOIN dcc_project_folder d ON d.tenant_id=l.tenant_id AND d.id=l.project_folder_id
+              AND d.project_code_id=l.project_code_id AND d.deleted=0 AND d.active=1 AND d.in_archive=1
+            WHERE l.deleted=0 AND l.tenant_id=
+            """;
+
+    public boolean includes(DccControlledFileDO file) {
+        if (isArchived(file)) return true;
+        if (file==null || file.getDccProjectCodeId()==null || file.getId()==null) return false;
+        return DccReadRequestSnapshot.read("archive.location."+file.getId(), () ->
+                !jdbc.queryForList(ARCHIVE_FILES+"? AND l.controlled_file_id=?",Long.class,
+                        TenantContextHolder.getRequiredTenantId(),file.getId()).isEmpty());
+    }
+
     public static boolean isArchived(DccControlledFileDO file) {
         return file != null && file.getStatus()!=null && Set.of("SUPERSEDED", "OBSOLETE").contains(file.getStatus());
     }
@@ -21,14 +38,15 @@ public class DccArchiveAccessService {
     }
     private boolean loadCanQuery(Long actor) {
         return actor != null && DccAccessUserIdentity.isEnabledTenantUser(actor, adminUserApi.getUser(actor))
-                && permissionApi.hasAnyRoles(actor, "doc_control")
-                && permissionApi.hasAnyPermissions(actor, "dcc:controlled-file:archive:query");
+                && (permissionApi.hasAnyRoles(actor, "super_admin", "tenant_admin")
+                || permissionApi.hasAnyRoles(actor, "doc_control")
+                && permissionApi.hasAnyPermissions(actor, "dcc:controlled-file:archive:query"));
     }
     public boolean canDownload(Long actor, DccControlledFileDO file, Long attachmentId) {
         return canRead(actor, file);
     }
     public boolean canRead(Long actor, DccControlledFileDO file) {
-        return isArchived(file) && !Boolean.TRUE.equals(file.getDeleted())
+        return includes(file) && !Boolean.TRUE.equals(file.getDeleted())
                 && Objects.equals(file.getTenantId(), TenantContextHolder.getRequiredTenantId()) && canQuery(actor);
     }
 }

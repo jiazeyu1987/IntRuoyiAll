@@ -23,6 +23,24 @@ class MesPqcResubmissionEvidenceTest {
     @BeforeEach void tenant() { TenantContextHolder.setTenantId(1L); }
     @AfterEach void clear() { TenantContextHolder.clear(); }
 
+    @Test void resubmissionUsesOnlyItsOwnCompletionAndSigningTimes() {
+        var submission = new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail();
+        var original = new MesTeamLeaderActiveOrderDetail.SignatureDetail().setRole("PQC_SUBMIT")
+                .setSignedAt(REJECTED.minusDays(2)).setBusinessOccurredAt(REJECTED.minusDays(3));
+        for (var selected : new LocalDateTime[]{null, REJECTED.minusDays(1)}) {
+            var rows = MesPqcResubmissionEvidence.read(event(), 10L, List.of(revision(41L, null, 31L)),
+                    List.of(review(31L, "REJECTED")), revision -> {
+                        var result = verified(revision);
+                        when(result.evidence().businessOccurredAt()).thenReturn(selected);
+                        return result;
+                    });
+            var resubmitted = rows.get(0).signature();
+            submission.setSubmitterSignatures(List.of(original, resubmitted));
+            assertEquals(REJECTED.plusSeconds(1), resubmitted.getSignedAt());
+            assertEquals((selected == null ? REJECTED : selected).toLocalDate(), submission.getInspectionDate());
+        }
+    }
+
     @Test void rejectedResubmissionProjectsFreshSignatureAndOperationAndKeepsOriginalFacts() {
         var event = event();
         var rejected = review(31L, "REJECTED");

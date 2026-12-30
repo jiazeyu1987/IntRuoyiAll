@@ -22,7 +22,7 @@
           <div class="certificate-field-grid columns-3">
             <div class="field-wrap"><label for="change-ownership">产品归属</label><select id="change-ownership" class="form-control" v-model="facts.ownProduct" :disabled="!ownershipMissing || saving"><option v-if="ownershipMissing" :value="null" disabled>请选择产品归属</option><option :value="true">瑛泰产品</option><option :value="false">其他</option></select><small v-if="ownershipMissing">原记录缺少产品归属，请按证件实际情况补选；审批通过后生效。</small></div>
             <div class="field-wrap"><label>数据所属公司</label><input class="form-control" :value="detail.ownerCompanyName" readonly/></div>
-            <div v-if="filing || facts.ownProduct" class="field-wrap"><label>系统项目代码</label><input class="form-control" :value="detail.projectCode" readonly/></div>
+            <div v-if="filing || facts.ownProduct || facts.noProjectCode" class="field-wrap"><label>系统项目代码</label><input class="form-control" :value="systemProjectText(facts, detail.projectCode)" readonly/></div>
           </div>
           <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
             <div v-if="!filing && facts.ownProduct" class="certificate-product-code"><span>DCC产品编码</span><strong>{{ (facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : [])).map(p=>p.productCode).join('、') }}</strong></div>
@@ -136,7 +136,7 @@ import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildDccRegistrationCertificatePreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
 const previewOpen=ref(false),previewSource=ref<OnlineFilePreviewSource>()
 const previewFile=(id:number|string)=>{previewSource.value=buildDccRegistrationCertificatePreviewSource(id);previewOpen.value=true}
-import { filingFacts, isFiling, emptyFacts, classificationLabel, parseFacts, validateChangeFacts, is510k, isFdaExempt, requiresEnglishName, pmaMaterialLabel } from '../shared/facts'
+import { filingFacts, isFiling, emptyFacts, classificationLabel, parseFacts, validateChangeFacts, is510k, isFdaExempt, requiresEnglishName, pmaMaterialLabel, systemProjectText } from '../shared/facts'
 const props=defineProps<{modelValue:boolean;embedded?:boolean;certificate?:Pick<DccRegistrationCertificatePageItemVO,'certificateId'|'versionId'>;requestId?:number|string}>()
 const emit=defineEmits<{'update:modelValue':[boolean];saved:[];cancel:[];draftState:[DraftState]}>()
 const visible=computed({get:()=>props.modelValue,set:(v:boolean)=>emit('update:modelValue',v)})

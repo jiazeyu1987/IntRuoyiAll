@@ -38,7 +38,7 @@ def _relative_file(sql_root: Path, path: Path, file_prefix: str = "sql/mysql") -
     return f"{file_prefix.rstrip('/')}/{relative}"
 
 
-def _parse_metadata(path: Path) -> dict[str, list[str] | str | bool]:
+def _parse_metadata(path: Path) -> dict[str, list[str] | str | bool | int]:
     text = path.read_text(encoding="utf-8")
     match = METADATA_PATTERN.search(text)
     if not match:
@@ -50,7 +50,7 @@ def _parse_metadata(path: Path) -> dict[str, list[str] | str | bool]:
             "requiresTargetPreflight": False,
         }
 
-    metadata: dict[str, list[str] | str] = {
+    metadata: dict[str, list[str] | str | bool | int] = {
         "allowedEnvironments": DEFAULT_ALLOWED_ENVIRONMENTS,
         "dependsOn": [],
         "type": DEFAULT_TYPE,
@@ -73,6 +73,19 @@ def _parse_metadata(path: Path) -> dict[str, list[str] | str | bool]:
             metadata[key] = values
         elif key == "dependsOn":
             metadata[key] = values
+        elif key == "applyOrder":
+            if not re.fullmatch(r"[1-9][0-9]*", value):
+                raise MigrationManifestError(f"invalid applyOrder in {path}: {value}")
+            metadata[key] = int(value)
+        elif key == "sessionProfile":
+            if value != "workbench-s3-maintenance":
+                raise MigrationManifestError(f"invalid sessionProfile in {path}: {value}")
+            metadata[key] = value
+        elif key == "supersedes":
+            replaced = [item.strip() for item in value.split(",")]
+            if any(not re.fullmatch(r"20[0-9]{6}_[A-Za-z0-9_]+", item) for item in replaced):
+                raise MigrationManifestError(f"invalid supersedes in {path}: {value}")
+            metadata[key] = replaced
         elif key == "type":
             if len(values) != 1 or values[0] not in ALLOWED_TYPES:
                 raise MigrationManifestError(f"invalid type in {path}: {value}")
@@ -139,11 +152,7 @@ def build_migration_manifest(
                 "migrationId": migration_id,
                 "file": _relative_file(root, path, file_prefix),
                 "sha256": _sha256(path),
-                "type": metadata["type"],
-                "allowedEnvironments": metadata["allowedEnvironments"],
-                "dependsOn": metadata["dependsOn"],
-                "riskLevel": metadata["riskLevel"],
-                "requiresTargetPreflight": metadata["requiresTargetPreflight"],
+                **metadata,
             }
         )
 

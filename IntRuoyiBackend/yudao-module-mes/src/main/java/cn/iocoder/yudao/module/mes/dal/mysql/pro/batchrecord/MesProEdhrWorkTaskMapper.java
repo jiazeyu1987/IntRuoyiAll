@@ -512,7 +512,7 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                                 + " AND pa.pqc_decided_at = mes_pro_edhr_work_task.completed_at"
                                 + " AND CAST(pa.pqc_decision AS BINARY) = CAST(mes_pro_edhr_work_task.reason AS BINARY)"
                                 + " AND ((pa.pqc_decision = 'APPROVE' AND pa.application_status IN"
-                                + " ('REPORT_UPLOAD_PENDING','MANAGER_RELEASE_PENDING','RELEASED','NONCONFORMANCE_REWORK','NONCONFORMANCE_VOID'))"
+                                + " ('REPORT_UPLOAD_PENDING','MANAGER_RELEASE_PENDING','RELEASED','PQC_APPROVAL_REVOKED','NONCONFORMANCE_REWORK','NONCONFORMANCE_VOID'))"
                                 + " OR (pa.pqc_decision = 'REJECT' AND pa.application_status IN ('PQC_RELEASE_REJECTED','NONCONFORMANCE_REWORK','NONCONFORMANCE_VOID')"
                                 + " AND pa.pqc_reject_reason IS NOT NULL AND TRIM(pa.pqc_reject_reason) <> ''))"
                                 + " AND (pa.application_status NOT IN ('NONCONFORMANCE_REWORK','NONCONFORMANCE_VOID') OR EXISTS"

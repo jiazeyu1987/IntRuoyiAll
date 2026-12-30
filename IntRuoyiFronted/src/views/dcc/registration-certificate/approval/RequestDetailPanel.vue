@@ -28,7 +28,7 @@
         <el-descriptions-item label="申请时间（北京时间）">{{ formatRegistrationCertificateDateTime(detail.requestedAt) }}</el-descriptions-item>
         <el-descriptions-item v-if="!isFiling(facts)" label="所属公司">{{ detail.submission?.ownerCompanyName || '未填写' }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" :label="'申请时的' + productNameLabel">{{ detail.submission.productName || '未记录' }}</el-descriptions-item>
-        <el-descriptions-item v-if="!isFiling(facts) && detail.submission?.projectCodes?.length" label="系统项目代码">{{ detail.submission.projectCodes.join('、') }}</el-descriptions-item>
+        <el-descriptions-item v-if="!isFiling(facts) && projectText" label="系统项目代码">{{ projectText }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.requestType === 'DOWNLOAD_FILE'" label="注册证名称">{{ detail.submission?.certificateName }}</el-descriptions-item>
         <el-descriptions-item label="申请说明">{{ detail.purpose || '未填写' }}</el-descriptions-item>
         <el-descriptions-item v-if="disposition" label="延续生效规则" :span="2">{{ disposition }}</el-descriptions-item>
@@ -107,7 +107,7 @@ import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
 import { approvalSnapshotFields, filingSubmissionFields, renewalDisposition } from './fields'
-import { certificateFactLabel, formatAttributeValue, isFiling, parseFacts, factLabels, factOptions, certificateMaterialLabel, type CertificateType } from '../shared/facts'
+import { certificateFactLabel, formatAttributeValue, isFiling, parseFacts, factLabels, factOptions, certificateMaterialLabel, type CertificateType, systemProjectText } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, resolveRegistrationCertificateUserMessage } from '../shared/state'
 import { ElMessageBox } from 'element-plus'
@@ -133,6 +133,7 @@ const facts = computed(() => {
   const json = draft.value?.factsJson || detail.value?.submission?.factsJson
   return json ? parseFacts(json) : undefined
 })
+const projectText = computed(() => systemProjectText(facts.value, detail.value?.submission?.projectCodes?.join('、')))
 const catalogSummary = computed(() => {
   const before = facts.value?.catalogDetailIds
   const after: (number | string)[] | undefined = detail.value?.submission?.input?.factsChanges?.catalogDetailIds

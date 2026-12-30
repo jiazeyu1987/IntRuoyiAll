@@ -57,7 +57,7 @@ function load({kind='TEXT', source, local=false, bodyGate, metadataGate, pdfGate
     }}
     vm.runInNewContext(compile(fs.readFileSync(path.join(root,file),'utf8')),c);return modules[file]=c.exports
   }
-  const host={exports:{},...vue,Blob,Uint8Array,TextDecoder,Date,Intl,Number,Object,Error,Promise,JSON,document,window,HTMLElement:Element,HTMLCanvasElement:Canvas,
+  const host={exports:{},setTimeout,clearTimeout,...vue,Blob,Uint8Array,TextDecoder,Date,Intl,Number,Object,Error,Promise,JSON,document,window,HTMLElement:Element,HTMLCanvasElement:Canvas,
     ResizeObserver:class{observe(){}disconnect(){}},
     URL:{createObjectURL:()=> 'blob:reading-body',revokeObjectURL(){}},
     crypto:httpCrypto,console:{error:(...args)=>errors.push(args.join(' '))},

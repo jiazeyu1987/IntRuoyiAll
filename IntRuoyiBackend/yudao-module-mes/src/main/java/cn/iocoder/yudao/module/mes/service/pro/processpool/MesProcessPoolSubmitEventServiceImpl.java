@@ -5,10 +5,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.service.pro.processpool.dto.MesProcessPoolCreateEventReqDTO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.dto.MesProcessPoolQuantityFragmentCreateDTO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationCommandService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPqcProjectNotificationAfterCommit;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSignatureEvidenceService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSubmitSignatureContext;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
@@ -29,14 +31,17 @@ public class MesProcessPoolSubmitEventServiceImpl implements MesProcessPoolSubmi
 
     private final MesProcessPoolEventService eventService;
     private final MesReportAllocationCommandService reportAllocationCommandService;
+    private final MesPqcProjectNotificationAfterCommit pqcNotifications;
 
     @Resource
     private MesProductionSignatureEvidenceService productionSignatureEvidenceService;
 
     public MesProcessPoolSubmitEventServiceImpl(MesProcessPoolEventService eventService,
-                                                MesReportAllocationCommandService reportAllocationCommandService) {
+                                                MesReportAllocationCommandService reportAllocationCommandService,
+                                                MesPqcProjectNotificationAfterCommit pqcNotifications) {
         this.eventService = eventService;
         this.reportAllocationCommandService = reportAllocationCommandService;
+        this.pqcNotifications = pqcNotifications;
     }
 
     @Override
@@ -45,8 +50,11 @@ public class MesProcessPoolSubmitEventServiceImpl implements MesProcessPoolSubmi
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long createSubmitEvent(MesProcessPoolSubmitEventCreateReqBO reqBO) {
-        return eventService.createEvent(toCreateEventReq(reqBO));
+        Long eventId = eventService.createEvent(toCreateEventReq(reqBO));
+        pqcNotifications.schedule(reqBO.getActiveOrderId(), eventId);
+        return eventId;
     }
 
     @Override

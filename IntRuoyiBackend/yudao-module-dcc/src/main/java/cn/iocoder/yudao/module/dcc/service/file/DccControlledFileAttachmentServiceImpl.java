@@ -313,7 +313,7 @@ public class DccControlledFileAttachmentServiceImpl implements DccControlledFile
         for (var row : rows) {
             if (!Objects.equals(row.getTenantId(), file.getTenantId()) || !Objects.equals(row.getControlledFileId(), file.getId())
                     || Boolean.TRUE.equals(row.getDeleted()) || row.getId() == null || row.getId() <= 0
-                    || !java.util.Set.of("ATTACHMENT", "TRAINING_RECORD").contains(String.valueOf(row.getAttachmentPurpose())))
+                    || !java.util.Set.of("ATTACHMENT", "TRAINING_RECORD", "CHANGE_FORM").contains(String.valueOf(row.getAttachmentPurpose())))
                 throw new IllegalArgumentException("附件清单含错误版本、租户或未记录用途的事实");
         }
         return rows.stream().filter(row -> "ATTACHMENT".equals(row.getAttachmentPurpose())).toList();

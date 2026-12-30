@@ -334,6 +334,23 @@ class MesProductionReleaseApplySp1Test {
     }
 
     @Test
+    void withdrawnRequestCannotReplayButCompletedInspectionCanStartANewRound() {
+        var old = existingApplication().setId(6999L).setApplicationStatus("PQC_RELEASE_WITHDRAWN")
+                .setRequestIdempotencyKey("withdrawn-request");
+        when(applicationMapper.selectLastWithdrawnId(ACTIVE_ORDER_ID)).thenReturn(java.util.Optional.of(old.getId()));
+        when(applicationMapper.selectByRequestIdempotencyKey(ACTIVE_ORDER_ID, "withdrawn-request")).thenReturn(old);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> generationService.replayExisting(LEADER_USER_ID, command("withdrawn-request")));
+        assertEquals(APPLICATION_ID, generationService.generate(LEADER_USER_ID, command("completed-again")).getApplicationId());
+        var next = ArgumentCaptor.forClass(MesProcessPoolActiveOrderReleaseApplicationDO.class);
+        verify(applicationMapper).insert(next.capture());
+        assertEquals(DigestUtil.sha256Hex("PQC_RELEASE|1|2001|3001|BATCH-001|4001|4002|WITHDRAWN:6999"),
+                next.getValue().getBusinessIdempotencyKey());
+        verify(workTaskMapper).insert(any(MesProEdhrWorkTaskDO.class));
+        assertEquals("PQC_RELEASE_WITHDRAWN", old.getApplicationStatus());
+    }
+
+    @Test
     void ordinaryApplyReadsLatestCorrectionRoundInsteadOfOriginalBusinessKey() {
         var current = existingApplication().setId(7002L).setRequestIdempotencyKey("correction-new-round");
         when(applicationMapper.selectLatestByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(current);

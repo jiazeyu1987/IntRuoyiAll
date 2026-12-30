@@ -64,7 +64,7 @@ test('submit payload refuses missing, expired or conflicting upload identities b
 function typeState() {
   const calls = []
   const c = { formData: { fileTypeTaxonomyId: 'NEW', fileNumber: 'KEEP', selectedSignoffDepartmentIds: ['8'] },
-    fileTypeTaxonomyPathMap: ref(new Map([['NEW',{approvalSourceMode:'PUBLIC_MATRIX'}],['NEWER',{approvalSourceMode:'PUBLIC_MATRIX'}]])),
+    uploadFileTypeOptions: ref(['NEW', 'NEWER'].map(id => ({ id, canUpload: true, approvalSourceMode: 'PUBLIC_MATRIX' }))),
     acceptedFileTypeTaxonomyId: ref('OLD'), submitLoading: ref(false), projectAttributesLoading: ref(false), fileTypeChangeRequestSequence: 0,
     hasUploadApplicationInput: () => true, message: { confirm: async () => { calls.push('confirm'); throw 'cancel' }, error: value => calls.push(value) },
     cleanupCurrentUploadSession: async () => { calls.push('cleanup'); return true },

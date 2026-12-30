@@ -105,7 +105,10 @@
         {{ file?.fileName || '-' }}
       </el-descriptions-item>
       <template v-if="file?.importSource === 'CONTROLLED_IMPORT'">
-        <el-descriptions-item label="上传来源">已受控文件上传</el-descriptions-item>
+        <el-descriptions-item label="上传来源">{{ file.revisionChangeType === 'OFFLINE' ? '线下升版提交' : '已受控文件上传' }}</el-descriptions-item>
+        <el-descriptions-item v-if="file.revisionChangeType === 'OFFLINE'" label="文件变更单">
+          {{ file.changeFormIncluded === true ? '正文已包含' : file.changeFormIncluded === false ? '单独上传，见附件' : '未记录' }}
+        </el-descriptions-item>
         <el-descriptions-item label="原受控时间">{{ formatControlledFileDateTime(file.controlledTime) }}</el-descriptions-item>
         <el-descriptions-item label="原生效时间">{{ formatControlledFileDateTime(file.effectiveTime) }}</el-descriptions-item>
         <el-descriptions-item label="本次上传人">{{ file.importedBy || '未记录' }}</el-descriptions-item>

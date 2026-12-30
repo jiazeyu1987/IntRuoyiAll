@@ -97,7 +97,7 @@ public class DccControlledFilePrintServiceImpl implements DccControlledFilePrint
 
     @Override
     public DccControlledFilePrintHtmlRespVO getPrintHtml(Long userId, Long controlledFileId, Long printRecordId, DccRequestAuditContext auditContext) {
-        validatePrintableFile(userId, controlledFileId, auditContext);
+        var printable=validatePrintableFile(userId, controlledFileId, auditContext);
         DccControlledFilePrintRecordDO record = printRecordMapper.selectByIdAndControlledFileId(printRecordId,
                 controlledFileId);
         if (record == null) {
@@ -106,7 +106,10 @@ public class DccControlledFilePrintServiceImpl implements DccControlledFilePrint
         DccControlledFilePrintHtmlRespVO respVO = new DccControlledFilePrintHtmlRespVO();
         respVO.setPrintRecordId(record.getId());
         respVO.setPrintNo(record.getPrintNo());
-        respVO.setHtml(buildControlledPrintHtml(record));
+        String html=buildControlledPrintHtml(record);
+        if (archiveAccess.includes(printable)) html=html.replace("<body>",
+                "<body><strong style='position:fixed;top:12px;right:12px;color:red;border:3px solid red;padding:6px 14px;font-size:30px'>作废</strong>");
+        respVO.setHtml(html);
         return respVO;
     }
 
@@ -198,6 +201,8 @@ public class DccControlledFilePrintServiceImpl implements DccControlledFilePrint
         }
         return StrUtil.blankToDefault(nickname, StrUtil.blankToDefault(username, "用户#" + userId));
     }
+
+    @jakarta.annotation.Resource private DccArchiveAccessService archiveAccess;
 
     private String buildControlledPrintHtml(DccControlledFilePrintRecordDO record) {
         String printTimeText = record.getPrintTime() == null ? "-" : PRINT_TIME_FORMATTER.format(record.getPrintTime());

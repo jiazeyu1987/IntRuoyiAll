@@ -427,7 +427,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
             var source = validDraft();
             var draft = new DccRegistrationCertificateDraftData(10L, null, "Product A", 40L,
                     source.firstObtainedDate(), source.certificateNo(), source.approvalDate(),
-                    LocalDate.of(2026, 8, 1), source.expiryDate(), source.classification(),
+                    LocalDate.of(2026, 8, 1), LocalDate.of(2031, 7, 31), source.classification(),
                     source.registrantName(), source.modelSpecification(), source.structureComposition(),
                     source.intendedUse(), source.technicalRequirements(), source.residenceAddress(),
                     source.productionAddress(), false, true, List.of(), source.remark(),
@@ -478,6 +478,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
     private static String catalogFacts(DccRegistrationCertificateDraftData source) {
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(source.factsJson());
         facts.setEffectiveDate(LocalDate.of(2026, 8, 1));
+        facts.setExpiryDate(LocalDate.of(2031, 7, 31));
         facts.setProjectProduct(new DccRegistrationCertificateProjectProduct(40L,663L,"0313170202","Product A",List.of(new DccRegistrationCertificateProjectProduct.Binding("CONFIRMED",56L))));
         facts.setProjectProducts(List.of(facts.getProjectProduct()));
         return facts.toJson();
@@ -602,7 +603,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         DraftFixture fixture = seedDraft(LocalDate.of(2026, 9, 1));
         DccRegistrationCertificateDraftData update = copyDraft(
                 validDraft(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1),
-                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 1, 31), 40L,
+                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 8, 31), 40L,
                 "CERT-CHANGED", true, false, List.of(30L));
         when(dbProjectCodeService.getProjectCode(99L, 40L))
                 .thenReturn(projectCode(1L, 20L, DccProjectCodeStatusConstants.DISABLE));
@@ -631,7 +632,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         when(dbEnterpriseApi.getEnabledEnterprises(eq(List.of(11L)), any())).thenReturn(
                 List.of(MdmEnterpriseRespDTO.builder().id(11L).tenantId(1L).name("Owner Company B").build()));
         DccRegistrationCertificateDraftData reassigned = copyDraft(validDraft(), LocalDate.of(2026,1,1), LocalDate.of(2026,2,1),
-                LocalDate.of(2026,9,1), LocalDate.of(2031,1,31), null,"CERT-REASSIGNED",true,false,List.of(30L),11L);
+                LocalDate.of(2026,9,1), LocalDate.of(2031,8,31), null,"CERT-REASSIGNED",true,false,List.of(30L),11L);
         assertDoesNotThrow(() -> dbCommandService.updateDraft(1L,99L,"update-owner","trace-update-owner",fixture.certificateId(),1,1,reassigned));
         assertEquals(11L,dbCertificateMapper.selectById(fixture.certificateId()).getOwnerCompanyId());
         org.mockito.Mockito.verifyNoInteractions(dbCompanyScopeApi);
@@ -762,12 +763,13 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
     @Test
     void immediateAndFutureFormalizationPersistCompleteRealTransactionOutcomes() {
         configureDbValidDependencies();
-        DraftFixture immediate = seedDraft(LocalDate.of(2026, 8, 1));
+        DraftFixture immediate = seedDraft(LocalDate.of(2026, 8, 1), LocalDate.of(2031, 1, 31));
 
         Long immediateResult = dbCommandService.formalizeApprovedUpload(1L, 99L, 99L, "formalize-immediate",
                 "trace-formalize-immediate", immediate.certificateId(), 1, 1, immediate.fileId());
 
         assertEquals(immediate.certificateId(), immediateResult);
+        assertEquals(LocalDate.of(2031, 1, 31), dbVersionMapper.selectById(immediate.versionId()).getExpiryDate());
         DccRegistrationCertificateDO immediateMaster = dbCertificateMapper.selectById(immediate.certificateId());
         assertEquals("ACTIVE", immediateMaster.getStatus());
         assertEquals(immediate.versionId(), immediateMaster.getCurrentVersionId());
@@ -790,6 +792,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
                 "trace-formalize-future", future.certificateId(), 1, 1, future.fileId());
 
         assertEquals(future.certificateId(), futureResult);
+        assertEquals(LocalDate.of(2031, 8, 31), dbVersionMapper.selectById(future.versionId()).getExpiryDate());
         DccRegistrationCertificateDO futureMaster = dbCertificateMapper.selectById(future.certificateId());
         assertEquals("PENDING_FIRST_EFFECTIVE", futureMaster.getStatus());
         assertNull(futureMaster.getCurrentVersionId());
@@ -839,7 +842,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         org.springframework.test.util.ReflectionTestUtils.setField(worker,"productBindings",productBindings);
         DccRegistrationCertificateDraftData updated = copyDraft(
                 validDraft(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1),
-                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 1, 31), null, "CERT-001",
+                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 8, 31), null, "CERT-001",
                 true, false, List.of(30L), 11L);
         DccRegistrationCertificateDraftState state = draftState(10L, "DRAFT");
         DccRegistrationCertificateCommandContext context =
@@ -890,7 +893,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
             context.resolveTrustedIdentity(10L, 1001L);
             return state;
         });
-        when(validator.validate(eq(1L), eq(22L), any(DccRegistrationCertificateDraftData.class)))
+        when(validator.validateSubmittedUpload(eq(1L), eq(22L), any(DccRegistrationCertificateDraftData.class)))
                 .thenReturn(resolved);
         when(formalization.formalize(state, resolved, 1L, 99L, 1, 5001L))
                 .thenReturn(new DccRegistrationCertificateFormalizationResult(1001L, 2001L, 3001L, 5001L));
@@ -898,7 +901,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         Long result = worker.formalize(metadata, context, 1001L, 1, 1, 5001L, 22L);
 
         assertEquals(1001L, result);
-        verify(validator).validate(eq(1L), eq(22L), any(DccRegistrationCertificateDraftData.class));
+        verify(validator).validateSubmittedUpload(eq(1L), eq(22L), any(DccRegistrationCertificateDraftData.class));
         verify(formalization).formalize(state, resolved, 1L, 99L, 1, 5001L);
         verify(audit).recordSuccess(metadata, context, 2001L, 3001L, 5001L);
     }
@@ -935,15 +938,15 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
 
         ServiceException order = assertThrows(ServiceException.class, () -> validator.validate(1L, 99L,
                 copyDraft(base, LocalDate.of(2026, 2, 2), LocalDate.of(2026, 2, 1),
-                        LocalDate.of(2026, 9, 1), LocalDate.of(2031, 1, 31), null, "CERT-001",
+                        LocalDate.of(2026, 9, 1), LocalDate.of(2031, 8, 31), null, "CERT-001",
                         true, false, List.of(30L))));
         ServiceException firstFuture = assertThrows(ServiceException.class, () -> validator.validate(1L, 99L,
                 copyDraft(base, LocalDate.of(2026, 8, 18), LocalDate.of(2026, 8, 18),
-                        LocalDate.of(2026, 8, 19), LocalDate.of(2031, 8, 17), null, "CERT-001",
+                        LocalDate.of(2026, 8, 19), LocalDate.of(2031, 8, 18), null, "CERT-001",
                         true, false, List.of(30L))));
         ServiceException approvalFuture = assertThrows(ServiceException.class, () -> validator.validate(1L, 99L,
                 copyDraft(base, LocalDate.of(2026, 8, 17), LocalDate.of(2026, 8, 18),
-                        LocalDate.of(2026, 8, 19), LocalDate.of(2031, 8, 17), null, "CERT-001",
+                        LocalDate.of(2026, 8, 19), LocalDate.of(2031, 8, 18), null, "CERT-001",
                         true, false, List.of(30L))));
 
         assertEquals(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), order.getCode());
@@ -953,11 +956,21 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void newDraftRejectsExpiryBasedOnApprovalDate() {
+        var validator = validatorAt("2026-08-17T01:00:00Z");
+        var base = validDraft();
+        var oldFormula = copyDraft(base, base.firstObtainedDate(), base.approvalDate(), base.effectiveDate(),
+                LocalDate.of(2031, 1, 31), null, "CERT-001", true, false, List.of(30L));
+        var error = assertThrows(ServiceException.class, () -> validator.validate(1L, 99L, oldFormula));
+        assertEquals(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), error.getCode());
+    }
+
+    @Test
     void validatorIdentifiesApprovalAfterEffectiveDate() {
         var validator = validatorAt("2026-08-17T01:00:00Z");
         var error = assertThrows(ServiceException.class, () -> validator.validate(1L, 99L,
                 copyDraft(validDraft(), LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 3),
-                        LocalDate.of(2026, 2, 2), LocalDate.of(2031, 2, 2), null, "CERT-001",
+                        LocalDate.of(2026, 2, 2), LocalDate.of(2031, 2, 1), null, "CERT-001",
                         true, false, List.of(30L))));
         assertEquals(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), error.getCode());
         assertEquals("批准日期不能晚于生效日期", error.getMessage());
@@ -983,7 +996,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         DccRegistrationCertificatePrerequisiteValidator validator = validValidator();
         DccRegistrationCertificateDraftData draft = copyDraft(
                 validDraft(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1),
-                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 1, 31), 40L, "CERT-001",
+                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 8, 31), 40L, "CERT-001",
                 true, false, List.of(30L));
         DccProjectCodeDO code = projectCode(1L, null, DccProjectCodeStatusConstants.ENABLE);
         when(projectCodeService.getProjectCode(99L, 40L)).thenReturn(code);
@@ -1121,7 +1134,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         DccRegistrationCertificatePrerequisiteValidator validator = validValidator();
         DccRegistrationCertificateDraftData draft = copyDraft(
                 validDraft(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1),
-                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 1, 31), 40L, "CERT-001",
+                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 8, 31), 40L, "CERT-001",
                 true, false, List.of(30L));
         DccProjectCodeDO code = projectCode(1L, 20L, DccProjectCodeStatusConstants.DISABLE);
         when(projectCodeService.getProjectCode(99L, 40L)).thenReturn(code);
@@ -1148,7 +1161,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         org.mockito.Mockito.verifyNoInteractions(companyScopeApi);
         DccRegistrationCertificateDraftData neitherProductionMode = copyDraft(
                 validDraft(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1),
-                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 1, 31), null, "CERT-001",
+                LocalDate.of(2026, 9, 1), LocalDate.of(2031, 8, 31), null, "CERT-001",
                 true, false, List.of());
         ServiceException invalidRelation = assertThrows(ServiceException.class,
                 () -> validator.validate(1L, 99L, neitherProductionMode));
@@ -1258,6 +1271,10 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
     }
 
     private DraftFixture seedDraft(LocalDate effectiveDate) {
+        return seedDraft(effectiveDate, effectiveDate.plusYears(5).minusDays(1));
+    }
+
+    private DraftFixture seedDraft(LocalDate effectiveDate, LocalDate expiryDate) {
         DccRegistrationCertificateDO certificate = DccRegistrationCertificateDO.builder()
                 .ownerCompanyId(10L)
                 .productMasterId(20L).projectCodeId(40L)
@@ -1275,7 +1292,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
                 .certificateNo("CERT-001")
                 .approvalDate(LocalDate.of(2026, 2, 1))
                 .effectiveDate(effectiveDate)
-                .expiryDate(LocalDate.of(2031, 1, 31))
+                .expiryDate(expiryDate)
                 .classification("II")
                 .categoryChanged(false)
                 .status("DRAFT")
@@ -1473,7 +1490,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         return withProducts(new DccRegistrationCertificateDraftData(
                 10L, 20L, null,
                 LocalDate.of(2026, 1, 1), "CERT-001",
-                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 9, 1), LocalDate.of(2031, 1, 31),
+                LocalDate.of(2026, 2, 1), LocalDate.of(2026, 9, 1), LocalDate.of(2031, 8, 31),
                 "II", "Registrant", "Model", "Structure", "Use", "Requirements",
                 "Residence", "Production", true, false, List.of(30L), "Draft remark"));
     }

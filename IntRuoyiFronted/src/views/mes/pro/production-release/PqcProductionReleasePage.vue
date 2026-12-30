@@ -31,7 +31,45 @@
         :pqc-release-application-id="detailApplicationId"
         :read-only="detailReadOnly"
         @retry="retryOrderDetail"
-      />
+      >
+        <template #inspection-regulations>
+          <div v-if="detailApplicationId && orderDetail" class="pqc-regulations">
+            <span>检验依据</span>
+            <span v-if="!orderDetail.inspectionRegulations?.length">未找到本次检验的规程记录</span>
+            <div v-for="(link, index) in orderDetail.inspectionRegulations" :key="link.taskId">
+              <el-button
+                v-if="link.available"
+                link
+                type="primary"
+                class="pqc-regulations__link"
+                @click="regulationViewer?.openPqcRegulation(detailApplicationId, link.taskId)"
+              >
+                检验规程{{ orderDetail.inspectionRegulations.length > 1 ? index + 1 : '' }}
+              </el-button>
+              <span v-else>未找到关联的检验规程原件</span>
+              <span v-if="orderDetail.inspectionRegulations.length > 1">
+                （{{ link.processNames.join('、') }}）
+              </span>
+            </div>
+            <RouteSopPreviewDialog :key="detailApplicationId" ref="regulationViewer" />
+            <span>工艺文件</span>
+            <span v-if="!orderDetail.processSops?.length">未找到本次生产的工序执行记录</span>
+            <div v-for="(link, index) in orderDetail.processSops" :key="link.eventId || `missing-${index}`">
+              <el-button
+                v-if="link.available && link.eventId"
+                link
+                type="primary"
+                class="pqc-regulations__link"
+                @click="regulationViewer?.openPqcSop(detailApplicationId, link.eventId)"
+              >
+                工艺文件{{ orderDetail.processSops.length > 1 ? index + 1 : '' }}
+              </el-button>
+              <span v-else>{{ link.missingReason }}</span>
+              <span>（{{ link.processNames.join('、') }}）</span>
+            </div>
+          </div>
+        </template>
+      </ActiveOrderSubmissionDetailPanel>
       <el-button data-pqc-production-release-detail-back @click="handleDetailBack">
         返回
       </el-button>
@@ -39,6 +77,7 @@
     <div v-show="!detailVisible" class="pqc-release-page" data-pqc-production-release-page>
       <el-tabs v-model="activeView" @update:model-value="rememberPreference('record.releaseView', String($event))" class="pqc-release-page__tabs" @tab-change="handleTabChange">
         <el-tab-pane :label="pendingCount == null ? '待放行' : `待放行（${pendingCount}）`" :name="PQC_RELEASE_VIEW_PENDING" />
+        <el-tab-pane label="已放行" :name="PQC_RELEASE_VIEW_PRODUCTION_RELEASED" />
         <el-tab-pane label="已处理" :name="PQC_RELEASE_VIEW_COMPLETED" />
       </el-tabs>
 
@@ -88,11 +127,17 @@
               </template>
             </el-table-column>
             <el-table-column
-              :label="activeView === PQC_RELEASE_VIEW_COMPLETED ? '放行结果' : '状态'"
+              :label="activeView !== PQC_RELEASE_VIEW_PENDING ? '放行结果' : '状态'"
               width="150"
             >
               <template #default="{ row }">
                 <el-tag :type="resolveStatusTagType(row)">{{ resolveStatusLabel(row) }}</el-tag>
+                <div
+                  v-if="activeView === PQC_RELEASE_VIEW_PRODUCTION_RELEASED && row.decidedAt != null"
+                  class="pqc-release-page__secondary"
+                >
+                  放行时间 {{ formatDateTime(row.decidedAt) }}
+                </div>
                 <div v-if="row.underReview" class="pqc-release-page__secondary">QA评审中</div>
               </template>
             </el-table-column>
@@ -128,6 +173,17 @@
                   >
                     详情
                   </el-button>
+                  <el-button
+                    v-if="canRevoke(row)"
+                    v-hasPermi="['mes:pro-production-release:pqc-approve']"
+                    link
+                    type="danger"
+                    data-pqc-production-release-revoke
+                    :disabled="revoking"
+                    @click="openRevocation(row)"
+                  >
+                    撤销生产放行
+                  </el-button>
                   <template v-if="activeView === PQC_RELEASE_VIEW_PENDING">
                     <el-button
                       v-hasPermi="['mes:pro-production-release:pqc-approve']"
@@ -160,6 +216,29 @@
       </UnifiedListTemplate>
 
     </div>
+
+    <el-dialog
+      v-model="revokeVisible"
+      title="撤销生产放行"
+      width="480px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!revoking"
+      :show-close="!revoking"
+      destroy-on-close
+    >
+      <p>订单 {{ revokeRow?.workOrderCode }}，批次 {{ revokeRow?.batchCode }}</p>
+      <p>撤销后将取消本轮上市放行和未完成的放行资料待办，订单回到待生产放行。原签名和已上传资料将保留。</p>
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item label="撤销原因" required :error="revokeError">
+          <el-input v-model="revokeReason" type="textarea" :rows="3" :maxlength="200"
+            placeholder="请填写撤销原因" show-word-limit :disabled="revoking" @input="revokeError = ''" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="revoking" @click="revokeVisible = false">取消</el-button>
+        <el-button type="danger" :loading="revoking" @click="submitRevocation">确认撤销</el-button>
+      </template>
+    </el-dialog>
 
     <ElectronicSignatureDialog
       v-model="releaseDialogVisible"
@@ -251,16 +330,19 @@ import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import CryptoJS from 'crypto-js'
 import { createSecureUuid } from '@/utils/uuid'
 import ActiveOrderSubmissionDetailPanel from '../processpool/components/ActiveOrderSubmissionDetailPanel.vue'
+import RouteSopPreviewDialog from '../route/components/RouteSopPreviewDialog.vue'
 import ReleaseOrderExceptions from './components/ReleaseOrderExceptions.vue'
 import ActiveOrderDetailLayout from '../processpool/components/ActiveOrderDetailLayout.vue'
 import {
   PQC_RELEASE_VIEW_CONCESSION_RELEASED,
   PQC_RELEASE_VIEW_COMPLETED,
   PQC_RELEASE_VIEW_PENDING,
+  PQC_RELEASE_VIEW_PRODUCTION_RELEASED,
   PQC_RELEASE_VIEW_RELEASED,
   PQC_RELEASE_VIEW_REWORKED,
   PQC_RELEASE_VIEW_VOIDED,
   approvePqcProductionRelease,
+  revokePqcProductionRelease,
   getPqcProductionRelease,
   getPqcProductionReleaseOrderDetail,
   getPqcProductionReleasePage,
@@ -289,14 +371,20 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detailRow = ref<MesPqcProductionReleasePageItemRespVO>()
 const detailApplicationId = ref<string>()
+const regulationViewer = ref<InstanceType<typeof RouteSopPreviewDialog>>()
 const detailReadOnly = ref(false)
 const rejectedDecision = ref<MesPqcProductionReleaseDecisionRespVO>()
 const orderDetail = ref<Awaited<ReturnType<typeof getPqcProductionReleaseOrderDetail>>>()
 let detailRequestSequence = 0
 const activeView = ref<MesPqcProductionReleasePageReqVO['viewStatus']>(Object.keys(route.query).length
   ? PQC_RELEASE_VIEW_PENDING
-  : preferredOption('record.releaseView', [PQC_RELEASE_VIEW_PENDING, PQC_RELEASE_VIEW_COMPLETED] as const, PQC_RELEASE_VIEW_PENDING))
+  : preferredOption('record.releaseView', [PQC_RELEASE_VIEW_PENDING, PQC_RELEASE_VIEW_PRODUCTION_RELEASED, PQC_RELEASE_VIEW_COMPLETED] as const, PQC_RELEASE_VIEW_PENDING))
 const pendingCount = ref<number>()
+const revokeVisible = ref(false)
+const revokeRow = ref<MesPqcProductionReleasePageItemRespVO>()
+const revokeReason = ref('')
+const revokeError = ref('')
+const revoking = ref(false)
 const releaseDialogVisible = ref(false)
 const releaseSubmitting = ref(false)
 const releaseError = ref('')
@@ -392,7 +480,7 @@ const getList = async (
     }
     list.value = data.list || []
     total.value = data.total || 0
-    if (!exactContext && activeView.value === PQC_RELEASE_VIEW_COMPLETED) {
+    if (!exactContext && activeView.value !== PQC_RELEASE_VIEW_PENDING) {
       void getPqcProductionReleasePage({ pageNo: 1, pageSize: 1, viewStatus: PQC_RELEASE_VIEW_PENDING, includeReleaseRehearsals: true },
         { ignoreErrorMessage: true, isRequestContextCurrent: current }).then(page => {
           if (current()) pendingCount.value = page.total
@@ -459,6 +547,9 @@ const requirePqcReleaseAuthority = (
     String(result.applicationId) !== context.applicationId || String(result.pqcReleaseWorkTaskId) !== context.pqcReleaseWorkTaskId) {
     throw new Error('正式生产放行回执与当前申请或工作任务不一致。')
   }
+  if (result.status === 'PQC_RELEASE_WITHDRAWN') {
+    throw new Error('该订单已撤销完工，本次放行申请已取消。请刷新待放行列表。')
+  }
   if (result.status === 'PQC_RELEASE_PENDING' && result.decision == null) return 'PENDING'
   // The persisted rejection receipt has no production approval signature.
   if (result.decision === 'REJECT') {
@@ -470,7 +561,7 @@ const requirePqcReleaseAuthority = (
     }
     return 'REJECTED'
   }
-  if (result.decision !== 'APPROVE' || !['REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING', 'RELEASED'].includes(result.status) ||
+  if (result.decision !== 'APPROVE' || !['REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING', 'RELEASED', 'PQC_APPROVAL_REVOKED'].includes(result.status) ||
     !isExactPositiveId(result.signatureId) || !isExactPositiveId(result.decidedBy) || !isExactPositiveId(result.batchExecutionId) ||
     !isFormalSignedTime(result.decidedAt) || !Number.isSafeInteger(result.version) || result.version <= 0 ||
     !/^[a-f0-9]{64}$/.test(result.sourceSnapshotHash)) {
@@ -496,11 +587,10 @@ const requireCompletedPqcReleaseDetail = (
   }
   const dimensions = [verification.digestStatus, verification.timeConsistencyStatus, verification.auditBindingStatus]
   const auditDisabled = verification.auditBindingStatus === 'DEVELOPMENT_DISABLED'
-  // V2 treats missing evidence as a mismatch; V1 retains its INCOMPLETE result.
-  const overall = verification.evidenceFormatVersion === 'V2'
-    ? verification.digestStatus === 'CONSISTENT' && verification.timeConsistencyStatus === 'CONSISTENT' &&
-      (verification.auditBindingStatus === 'CONSISTENT' || auditDisabled) ? 'VALID' : 'MISMATCH'
-    : dimensions.includes('MISMATCH') ? 'MISMATCH' : dimensions.includes('MISSING') ? 'INCOMPLETE' : 'VALID'
+  // Match ElectronicSignatureVerificationDTO.overallStatus for all supported evidence versions.
+  const overall = dimensions.includes('MISMATCH') ? 'MISMATCH'
+    : verification.digestStatus === 'CONSISTENT' && verification.timeConsistencyStatus === 'CONSISTENT' &&
+      (verification.auditBindingStatus === 'CONSISTENT' || auditDisabled) ? 'VALID' : 'INCOMPLETE'
   if ([verification.digestStatus, verification.timeConsistencyStatus].some((status) => !['CONSISTENT', 'MISSING', 'MISMATCH'].includes(status)) ||
     !['CONSISTENT', 'MISSING', 'MISMATCH', 'DEVELOPMENT_DISABLED'].includes(verification.auditBindingStatus) ||
     !Array.isArray(verification.reasonCodes) ||
@@ -594,7 +684,8 @@ const openPqcReleaseFromRoute = async () => {
       }
       if (state === 'APPROVED') {
         loading.value = false
-        await openCompletedPqcReleaseDetail(context, decision, isCurrent, route.query.releaseMode !== 'detail')
+        await openCompletedPqcReleaseDetail(context, decision, isCurrent,
+          decision.status === 'PQC_APPROVAL_REVOKED' || route.query.releaseMode !== 'detail')
         return
       }
       if (route.query.releaseMode === 'detail') {
@@ -663,6 +754,56 @@ const handleDetailBack = async () => {
   clearOrderDetail()
   await openPqcReleaseFromRoute()
 }
+const canRevoke = (row: MesPqcProductionReleasePageItemRespVO) =>
+  !row.signatureFlow && !row.underReview && isExactPositiveId(row.decidedBy) &&
+  String(row.decidedBy) === String(userStore.getUser.id) &&
+  ['REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING'].includes(row.applicationStatus)
+
+const openRevocation = (row: MesPqcProductionReleasePageItemRespVO) => {
+  revokeRow.value = row
+  revokeReason.value = ''
+  revokeError.value = ''
+  revokeVisible.value = true
+}
+
+const submitRevocation = async () => {
+  const row = revokeRow.value
+  if (!row || !canRevoke(row) || revoking.value) return
+  const reason = revokeReason.value.trim()
+  if (!reason || revokeReason.value.length > 200) {
+    revokeError.value = '请填写撤销原因，最多200字'
+    return
+  }
+  const session = approvalInvalidation.syncSession()
+  const current = () => revokeRow.value === row && approvalInvalidation.isCurrent(session.key)
+  const event = approvalInvalidation.captureEdhrSuccess({
+    sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(row.pqcReleaseWorkTaskId)
+  })
+  revoking.value = true
+  try {
+    const nextId = await revokePqcProductionRelease({
+      applicationId: String(row.applicationId),
+      pqcReleaseWorkTaskId: String(row.pqcReleaseWorkTaskId),
+      expectedVersion: row.version,
+      reason
+    }, current)
+    if (!current()) return
+    if (!isExactPositiveId(nextId) || String(nextId) === String(row.applicationId)) {
+      throw new Error('未确认新的待放行申请，请刷新列表核对')
+    }
+    approvalInvalidation.publishEdhrSuccess(event)
+    revokeVisible.value = false
+    message.success(`已撤销生产放行，新申请 ${nextId} 已转入待放行`)
+    activeView.value = PQC_RELEASE_VIEW_PENDING
+    queryParams.pageNo = 1
+    await getList()
+  } catch (error) {
+    if (current()) revokeError.value = resolveErrorMessage(error, '未确认撤销结果，请刷新列表核对')
+  } finally {
+    if (current()) revoking.value = false
+  }
+}
+
 const handleTabChange = () => {
   queryParams.pageNo = 1
   getList()
@@ -689,6 +830,7 @@ const resolveStatusLabel = (row: MesPqcProductionReleasePageItemRespVO) => {
     return '待让步签字'
   }
   return {
+    PQC_APPROVAL_REVOKED: '已撤销生产放行',
     SIGNATURE_FLOW_COMPLETED: '流程结束',
     [PQC_RELEASE_VIEW_PENDING]: '待放行',
     [PQC_RELEASE_VIEW_RELEASED]: '已放行',
@@ -706,7 +848,7 @@ const resolveStatusTagType = (row: MesPqcProductionReleasePageItemRespVO) => {
   ) {
     return 'success'
   }
-  if (row.viewStatus === PQC_RELEASE_VIEW_VOIDED) return 'info'
+  if (row.viewStatus === PQC_RELEASE_VIEW_VOIDED || row.viewStatus === 'PQC_APPROVAL_REVOKED') return 'info'
   if (row.viewStatus === PQC_RELEASE_VIEW_REWORKED) return 'warning'
   return 'primary'
 }
@@ -725,6 +867,9 @@ const captureReleaseContext = () => {
     key === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, selectedRow.value?.applicationId, selectedRow.value?.pqcReleaseWorkTaskId, selectedRow.value?.version])
 }
 const invalidatePqcReleasePage = () => {
+  revokeVisible.value = false
+  revokeRow.value = undefined
+  revoking.value = false
   selectionNavigationGeneration++
   selectionNavigationPending = false
   pqcReleaseRouteGeneration++
@@ -875,7 +1020,7 @@ const confirmedReleaseRejection = (error: unknown, request: FrozenPqcReleaseRequ
 }
 
 const assertReleasedReceipt = (result: MesPqcProductionReleaseDecisionRespVO, request: FrozenPqcReleaseRequest) => {
-  if (requirePqcReleaseAuthority(result, request) !== 'APPROVED' ||
+  if (result.status === 'PQC_APPROVAL_REVOKED' || requirePqcReleaseAuthority(result, request) !== 'APPROVED' ||
     result.decisionIdempotencyKey !== request.idempotencyKey ||
     !/^[a-f0-9]{64}$/.test(result.decisionPayloadHash ?? '') || result.decisionPayloadHash !== request.payloadHash ||
     String(result.decidedBy) !== request.actorId) {
@@ -1069,8 +1214,7 @@ const openNonconformanceReview = (row: MesPqcProductionReleasePageItemRespVO) =>
 }
 
 const hasActiveOrderDetail = (row: MesPqcProductionReleasePageItemRespVO) =>
-  /^[1-9]\d*$/.test(String(row.activeOrderId)) &&
-  Number.isSafeInteger(Number(row.activeOrderId))
+  isExactPositiveId(row.activeOrderId) && BigInt(String(row.activeOrderId)) <= 9223372036854775807n
 
 const openActiveOrderDetail = async (row: MesPqcProductionReleasePageItemRespVO) => {
   if (!hasActiveOrderDetail(row)) {
@@ -1078,7 +1222,7 @@ const openActiveOrderDetail = async (row: MesPqcProductionReleasePageItemRespVO)
     return
   }
   if (navigatePqcReleaseSelection(row, 'detail')) return
-  await loadActiveOrderDetail(row.applicationId, row)
+  await openPqcReleaseFromRoute()
 }
 
 const loadActiveOrderDetail = async (applicationId: string, row?: MesPqcProductionReleasePageItemRespVO) => {
@@ -1117,7 +1261,7 @@ onMounted(() => openPqcReleaseFromRoute())
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
   {
     key: 'releaseStatusDisplay',
-    label: activeView.value === PQC_RELEASE_VIEW_COMPLETED ? '放行结果' : '状态',
+    label: activeView.value !== PQC_RELEASE_VIEW_PENDING ? '放行结果' : '状态',
     type: 'text',
     getValue: (row) => [resolveStatusLabel(row), row.underReview ? 'QA评审中' : ''].join(' ')
   },
@@ -1194,6 +1338,20 @@ const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
 </script>
 
 <style scoped>
+.pqc-regulations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 0 10px;
+  color: var(--el-text-color-regular);
+}
+
+.pqc-regulations__link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .pqc-release-page {
   display: flex;
   flex-direction: column;

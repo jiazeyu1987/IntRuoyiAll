@@ -65,10 +65,17 @@ public interface DccControlledFileNameClaimMapper extends BaseMapperX<DccControl
 
     @Select("""
             SELECT * FROM dcc_controlled_file_name_claim
-            WHERE tenant_id=#{tenant} AND master_id=#{master} AND import_master_id=#{master}
+            WHERE tenant_id=#{tenant} AND master_id=#{master} AND import_master_id=#{master} AND archived_version_id=0
               AND deleted=0 FOR UPDATE
             """)
     DccControlledFileNameClaimDO lockImportClaim(@Param("tenant") Long tenant, @Param("master") Long master);
+
+    @Update("""
+            UPDATE dcc_controlled_file_name_claim SET archived_version_id=#{version}
+            WHERE tenant_id=#{tenant} AND master_id=#{master} AND import_master_id=#{master}
+              AND archived_version_id=0 AND obsolete_time IS NOT NULL AND deleted=0
+            """)
+    int archiveImportClaim(@Param("tenant") Long tenant, @Param("master") Long master, @Param("version") Long version);
 
     // Retained identifiers remain occupied until explicit release; project/type changes cannot bypass them.
     @Select("SELECT id FROM dcc_controlled_file_name_claim WHERE tenant_id=#{tenantId} AND number_key=#{numberKey} AND master_id<>#{masterId} AND obsolete_time IS NOT NULL AND deleted=0 ORDER BY id FOR UPDATE")

@@ -17,6 +17,7 @@ assert.ok(statement)
 const BASE='9223372036854775701',CHILD='9223372036854775702',MASTER='9223372036854775700'
 function open(query,file={id:CHILD,status:'WORKING',versionNo:'A/1-1'}){
  const calls=[],context={...body,...navigation,exports:{},browserMode:{value:'working'},route:{query},message:{error:value=>{throw Error(value)}},
+  startPreviewNavigation:id=>assert.equal(id,file.id),
   buildBrowserReturnPath:()=>'/dcc/controlled-file/browser',
   buildControlledFileViewerPath:(id,from,returnTo,wire)=>{calls.push({id,from,returnTo,context:JSON.parse(Buffer.from(wire,'base64url').toString('utf8'))});return '/actual-preview'},
   router:{push:target=>assert.equal(target,'/actual-preview')},

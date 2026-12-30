@@ -37,6 +37,24 @@ class DccPdfStampServiceTest {
         }
     }
 
+    @Test
+    void archiveStampIsAppliedOncePerPageWithoutChangingOriginal() throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var pdf=PDDocument.load(buildSimplePdf("original"))) {
+            pdf.addPage(new PDPage());
+            pdf.save(out);
+        }
+        byte[] original=out.toByteArray();
+        for (int i=0;i<2;i++) {
+            try (var copy=PDDocument.load(new DccPdfStampService().obsolete(original))) {
+                assertEquals(2,new PDFTextStripper().getText(copy).split("作废",-1).length-1);
+            }
+        }
+        try (var pdf=PDDocument.load(original)) {
+            assertEquals("original",new PDFTextStripper().getText(pdf).trim());
+        }
+    }
+
     private static byte[] buildSimplePdf(String text) throws Exception {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PDPage page = new PDPage();

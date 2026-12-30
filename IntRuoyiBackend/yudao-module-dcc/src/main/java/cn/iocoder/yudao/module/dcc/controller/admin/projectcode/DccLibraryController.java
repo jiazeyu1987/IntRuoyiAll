@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderDownloadGrantService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccLibraryTreeService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +18,21 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @RequestMapping("/dcc/project-codes/library")
 @Validated
 public class DccLibraryController {
+    @Resource private DccLibraryTreeService tree;
+
+    @GetMapping("/tree")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<java.util.List<DccLibraryTreeService.Node>> tree() {
+        return success(tree.tree(getLoginUserId()));
+    }
+
+    @PostMapping("/tree/change")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<Boolean> change(@RequestBody DccLibraryTreeService.Change input) {
+        tree.change(getLoginUserId(), input);
+        return success(true);
+    }
+
     @Resource private DccProjectCodeMapper projects;
     @Resource private DccProjectAccessService access;
     @Resource private DccQmsFolderDownloadGrantService qmsAccess;

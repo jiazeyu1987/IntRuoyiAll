@@ -72,6 +72,15 @@ public class DccRegistrationCertificateUploadController {
         return success(entrustedNames.candidates(TenantContextHolder.getRequiredTenantId(),certificateType,keyword));
     }
 
+    @GetMapping("/certificate-holders")
+    @Operation(summary = "获得注册证上传持证主体候选")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create') or @ss.hasPermission('dcc:registration-certificate:change:submit') or @ss.hasAnyRoles('super_admin', 'tenant_admin')")
+    public CommonResult<List<java.util.Map<String,Object>>> listCertificateHolders(
+            @RequestParam("certificateType") String certificateType,
+            @RequestParam(value="keyword", required=false) String keyword) {
+        return success(entrustedNames.holderCandidates(TenantContextHolder.getRequiredTenantId(),certificateType,keyword));
+    }
+
     @GetMapping("/owner-companies")
     @Operation(summary = "获得注册证上传公司候选")
     @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")

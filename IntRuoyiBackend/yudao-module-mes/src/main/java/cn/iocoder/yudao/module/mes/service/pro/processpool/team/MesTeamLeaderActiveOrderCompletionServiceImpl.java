@@ -233,7 +233,8 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 receiptMapper.selectByIdempotencyKey(command.getIdempotencyKey());
         if (existingByOrder != null || existingByKey != null) {
             MesProcessPoolActiveOrderCompletionReceiptDO existing = existingByOrder != null ? existingByOrder : existingByKey;
-            if (java.util.Objects.equals(existing.getActiveOrderId(), activeOrder.getId())
+            // 撤销后原请求键仍被保留，不能仅凭历史请求键恢复已经失效的回执。
+            if (existingByOrder != null && java.util.Objects.equals(existing.getActiveOrderId(), activeOrder.getId())
                     && java.util.Objects.equals(existing.getRequestIdempotencyKey(), command.getIdempotencyKey())
                     && java.util.Objects.equals(existing.getRequestPayloadHash(), requestPayloadHash)) {
                 if (!backfillPort.matchesReceiptSources(leaderUserId, activeOrder, command, existing)) {

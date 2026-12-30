@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upload.vo.DccRegistrationCertificateUploadSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateMaterialValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -99,6 +100,11 @@ public class DccRegistrationCertificateUploadDraftService {
             throw invalidParamException("草稿编号、版本或表单长度无效");
         Form form = JsonUtils.parseObject(formJson, Form.class);
         validateScope(tenant, actor, form);
+        var facts = form.facts();
+        if (DccRegistrationCertificateClassification.isDomesticRegistration(facts.getCertificateType(), facts.getClassification())) {
+            facts.setExpiryDate(facts.getEffectiveDate() == null ? null
+                    : DccRegistrationCertificateFacts.initialExpiry(facts.getEffectiveDate()));
+        }
         String key = id.toString();
         if (revision == 0) {
             try {

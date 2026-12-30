@@ -36,6 +36,38 @@ class MesVersionFileServiceTest {
 
     @AfterEach void clear() { TenantContextHolder.clear(); }
 
+    @Test void submittedInspectionOpensOnlyTheOriginalFormalTenantFile() {
+        TenantContextHolder.setTenantId(4L);
+        var retired = qa(1L, "RETIRED", "10");
+        var published = qa(2L, "PUBLISHED", "20");
+        var draft = qa(3L, "DRAFT", "30");
+        var unbound = qa(4L, "PUBLISHED", "");
+        var ids = List.of(1L, 2L, 3L, 4L);
+        when(versions.selectBatchIds(ids)).thenReturn(List.of(retired, published, draft, unbound));
+        assertEquals(java.util.Map.of(1L, "10", 2L, "20"), service.inspectionFileIds(ids));
+        when(versions.selectById(1L)).thenReturn(retired);
+        when(versions.selectById(2L)).thenReturn(published);
+        when(versions.selectById(3L)).thenReturn(draft);
+        when(versions.selectById(4L)).thenReturn(unbound);
+        var regulation = MesQaInspectionRegulationDO.builder().id(6L).ownerModule("MES_QA").currentVersionId(2L).build();
+        when(regulations.selectById(6L)).thenReturn(regulation);
+        var original = FileDO.builder().id(10L).path("mes/edhr-document/4/inspection/old.pdf").build();
+        when(files.getFile(10L)).thenReturn(original);
+        assertSame(original, service.readSubmittedInspection(6L, 1L));
+        assertThrows(AccessDeniedException.class, () -> service.readSubmittedInspection(7L, 1L));
+        assertThrows(AccessDeniedException.class, () -> service.readSubmittedInspection(6L, 3L));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.readSubmittedInspection(6L, 4L));
+        verify(files, never()).getFile(20L);
+        regulation.setOwnerModule("MES_QA_COMMON");
+        assertThrows(AccessDeniedException.class, () -> service.readSubmittedInspection(6L, 1L));
+        var common = FileDO.builder().id(20L).path("mes/edhr-document/4/common/pack.docx").build();
+        when(files.getFile(20L)).thenReturn(common);
+        assertSame(common, service.readSubmittedInspection(6L, 2L));
+        TenantContextHolder.setTenantId(5L);
+        assertThrows(AccessDeniedException.class, () -> service.readSubmittedInspection(6L, 2L));
+    }
+
     @Test void uploadAcceptsNonPreviewableFormatAndKeepsTenantAndKindSeparate() throws Exception {
         TenantContextHolder.setTenantId(4L);
         var upload = new org.springframework.mock.web.MockMultipartFile(

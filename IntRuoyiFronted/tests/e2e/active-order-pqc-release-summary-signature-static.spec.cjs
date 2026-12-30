@@ -72,8 +72,8 @@ assert.match(
 )
 assert.match(
   releaseDetailService,
-  /setStatus\(decision\.getStatus\(\)\)[\s\S]*setStatusLabel\("已生产放行"\)/,
-  'PQC 放行成功后的总表状态必须保留正式回执状态并提供“已生产放行”文案。'
+  /setStatus\(decision\.getStatus\(\)\)[\s\S]*setStatusLabel\(MesReleaseFlowStatus\.PQC_APPROVAL_REVOKED\.equals\(decision\.getStatus\(\)\)\s*\? "已撤销生产放行" : "已生产放行"\)/,
+  '放行总表须保留正式回执状态，已撤销的历史回执须与已生产放行区分。'
 )
 
 assert.match(

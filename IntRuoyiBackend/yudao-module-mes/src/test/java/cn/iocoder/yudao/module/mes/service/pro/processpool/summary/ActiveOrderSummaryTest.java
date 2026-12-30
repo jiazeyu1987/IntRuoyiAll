@@ -86,6 +86,35 @@ class ActiveOrderSummaryTest {
     }
 
     @Test
+    void onlyApplicantGetsWithdrawalOnExistingSummaryWhilePendingAndIncomplete() {
+        sql.execute("""
+                CREATE TABLE mes_pro_process_pool_active_order_release_application(
+                  id BIGINT, active_order_id BIGINT, tenant_id BIGINT, applied_by BIGINT, version INT,
+                  application_status VARCHAR, pqc_decision VARCHAR, release_transaction_id BIGINT,
+                  pqc_release_work_task_id BIGINT,batch_execution_id BIGINT,deleted INT)
+                """);
+        sql.update("""
+                INSERT INTO mes_pro_process_pool_active_order_release_application VALUES
+                (701,102,1,11,2,'PQC_RELEASE_PENDING',NULL,NULL,801,501,0),
+                (702,102,2,12,2,'PQC_RELEASE_PENDING',NULL,NULL,802,502,0),
+                (700,102,1,11,3,'PQC_RELEASE_WITHDRAWN',NULL,NULL,800,500,0)
+                """);
+        var row = new MesTeamLeaderActiveOrderRow().setId(102L).setReleaseApplicationId(701L)
+                .setReleaseApplicationVersion(2).setReleaseApplicationStatus("PQC_RELEASE_PENDING")
+                .setInspectionProgressPercent(new BigDecimal("17.8"));
+        String update = "UPDATE mes_pro_active_order_summary SET leader_payload=? WHERE active_order_id=102";
+        sql.update(update, JsonUtils.toJsonString(row));
+        assertTrue(reader.leaderList(11L).get(0).getCompletionWithdrawable());
+        when(access.isPackagingLeader(12L)).thenReturn(true);
+        assertNotEquals(Boolean.TRUE, reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update(update, JsonUtils.toJsonString(row.setInspectionProgressPercent(BigDecimal.valueOf(100))));
+        assertNotEquals(Boolean.TRUE, reader.leaderList(11L).get(0).getCompletionWithdrawable());
+        sql.update(update, JsonUtils.toJsonString(row.setInspectionProgressPercent(BigDecimal.ZERO)));
+        sql.update("UPDATE mes_pro_process_pool_active_order_release_application SET pqc_decision='APPROVE' WHERE id=701");
+        assertNotEquals(Boolean.TRUE, reader.leaderList(11L).get(0).getCompletionWithdrawable());
+    }
+
+    @Test
     void readsOnlySummaryTablesWithRoleSpecificVisibilityQuantitiesAndOrder() {
         assertEquals(List.of(102L, 101L), reader.leaderList(11L).stream().map(MesTeamLeaderActiveOrderRow::getId).toList());
         var production = reader.production(11L);

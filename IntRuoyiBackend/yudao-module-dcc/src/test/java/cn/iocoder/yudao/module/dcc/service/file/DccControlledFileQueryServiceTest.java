@@ -449,6 +449,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 directoryAccessPermissionService);
         ReflectionTestUtils.setField(detailAuthorizationGuard, "permissionSupport", permissionSupport);
         ReflectionTestUtils.setField(detailAuthorizationGuard,"archiveAccess",archiveAccess);
+        lenient().when(archiveAccess.includes(any())).thenAnswer(call -> DccArchiveAccessService.isArchived(call.getArgument(0)));
         lenient().when(archiveAccess.canRead(eq(99L),any())).thenReturn(true);
         ReflectionTestUtils.setField(detailAuthorizationGuard, "viewMatrixAccessService", viewMatrixAccessService);
         ReflectionTestUtils.setField(detailAuthorizationGuard, "distributionRecipientMapper",
@@ -1909,7 +1910,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(projectAccessService.hasProjectEditorOrOwner(99L, 300L)).thenReturn(true);
         var options = queryService.getRevisionOptions(99L, 900L);
         assertEquals(900L, options.controlledBaselineId());
-        assertEquals("B/1", options.partialTarget().versionNo()); assertEquals("B/1", options.replacementTarget().versionNo());
+        assertEquals("B/0", options.partialTarget().versionNo()); assertEquals("B/0", options.replacementTarget().versionNo());
         assertEquals(List.of(902L, 901L), options.iterations().stream().map(DccControlledFileRevisionOptions.Iteration::id).toList());
         assertTrue(options.iterations().get(0).canPartial()); assertTrue(options.iterations().get(0).canReplacement());
         assertTrue(options.iterations().get(1).canPartial()); assertTrue(options.iterations().get(1).canReplacement());
@@ -1947,7 +1948,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         verifyNoRevisionPreparationWrites();
     }
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"Z/8,Z/9,AA/1", "Z/9,AA/1,AA/1", "AA/8,AA/9,AB/1", "AZ/9,BA/1,BA/1", "ZZ/9,AAA/1,AAA/1"})
+    @org.junit.jupiter.params.provider.CsvSource({"Z/8,Z/9,AA/0", "Z/9,AA/0,AA/0", "AA/8,AA/9,AB/0", "AZ/9,BA/0,BA/0", "ZZ/9,AAA/0,AAA/0"})
     void revisionOptionsExposeConfirmedReplacementAfterZ(String from,String partial,String replacement) {
         var baseline = prepareRevisionOptions(from);
         var selected = lifecycleFile(901L, from+"-2", "WORKING");
@@ -3138,6 +3139,12 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void readPreviewFile_activeAndSupersededUseProtectedPublishedBinary() throws Exception {
+        var source=new java.io.ByteArrayOutputStream();
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(source);
+        }
+        ReflectionTestUtils.setField(queryService,"archiveStamp",new DccPdfStampService());
         stubFilePermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW, true, 991L);
         when(fileMapper.selectById(501L)).thenReturn(FileDO.builder()
                 .id(501L)
@@ -3145,8 +3152,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .path("dcc/published/sample.pdf")
                 .name("sample.pdf")
                 .type("application/pdf")
-                .size((long)"pdf".getBytes(StandardCharsets.UTF_8).length).build());
-        when(fileService.getFileContent(1L, "dcc/published/sample.pdf")).thenReturn("pdf".getBytes());
+                .size((long)source.size()).build());
+        when(fileService.getFileContent(1L, "dcc/published/sample.pdf")).thenReturn(source.toByteArray());
         when(watermarkService.build(99L, "preview", "sample.pdf"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
                         .label("受控预览")
@@ -3184,7 +3191,10 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
             assertEquals("sample.pdf", binary.fileName());
             assertEquals("application/pdf", binary.contentType());
-            assertArrayEquals("pdf".getBytes(), binary.bytes());
+            if ("ACTIVE".equals(status)) assertArrayEquals(source.toByteArray(), binary.bytes());
+            else try (var pdf=org.apache.pdfbox.pdmodel.PDDocument.load(binary.bytes())) {
+                assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf).contains("作废"));
+            }
             assertEquals("preview", binary.watermark().getPurpose());
         }
     }
@@ -4156,11 +4166,20 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(archiveAccess.canDownload(99L,file,null)).thenReturn(true);
         when(fileMapper.selectById(502L)).thenReturn(FileDO.builder().id(502L).configId(1L)
                 .path("dcc/published/archived.pdf").name("archived.pdf").type("application/pdf").build());
-        byte[] signedBytes="%PDF original stamp".getBytes(StandardCharsets.UTF_8);
+        var original=new java.io.ByteArrayOutputStream();
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            pdf.save(original);
+        }
+        byte[] signedBytes=original.toByteArray();
+        ReflectionTestUtils.setField(queryService,"archiveStamp",new DccPdfStampService());
         when(fileService.getFileContent(1L,"dcc/published/archived.pdf")).thenReturn(signedBytes);
         stubDownloadAccessEventInsert(88018L);stubDownloadRecordInsert(98018L);
         var result=queryService.readDownloadFile(99L,901L,true,DOWNLOAD_REQUEST_ID,auditContext(DOWNLOAD_REQUEST_ID));
-        assertArrayEquals(signedBytes,result.bytes());verify(fileMapper,never()).selectById(503L);
+        try(var pdf=org.apache.pdfbox.pdmodel.PDDocument.load(result.bytes())) {
+            assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf).contains("作废"));
+        }
+        verify(fileMapper,never()).selectById(503L);
         verify(archiveAccess).canDownload(99L,file,null);
     }
 

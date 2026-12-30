@@ -36,9 +36,13 @@ class RegistrationApprovalPreflightTest(unittest.TestCase):
 
         blocked = f"TARGET_PREFLIGHT_BLOCKED:{MIGRATION}:"
         self.assertEqual(preflight(), blocked + "MISSING_ROLE_TABLE")
-        query(b"CREATE TABLE system_user_role (id BIGINT PRIMARY KEY, user_id BIGINT, role_id BIGINT)")
+        query(b"CREATE TABLE system_user_role (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL, role_id BIGINT NOT NULL) ENGINE=InnoDB")
         self.assertEqual(preflight(), blocked + "MISSING_ROLE_COLUMNS")
-        query(b"ALTER TABLE system_user_role ADD tenant_id BIGINT")
+        query(b"ALTER TABLE system_user_role ADD tenant_id BIGINT NOT NULL")
+        self.assertEqual(preflight(), blocked + "UNSUPPORTED_COLUMNS")
+        query(b"ALTER TABLE system_user_role ADD deleted BIT(1), ENGINE=MyISAM")
+        self.assertEqual(preflight(), blocked + "UNSUPPORTED_TABLE")
+        query(b"ALTER TABLE system_user_role ENGINE=InnoDB")
         self.assertEqual(preflight(), f"TARGET_PREFLIGHT_PASS:{MIGRATION}")
         query(migration)
         self.assertEqual(preflight(), blocked + "REGISTRATION_TYPES_EXISTS")

@@ -11,6 +11,7 @@ public interface DccProjectFolderMapper extends BaseMapperX<DccProjectFolderDO> 
         return selectList(new LambdaQueryWrapperX<DccProjectFolderDO>()
                 .eq(DccProjectFolderDO::getTenantId, cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())
                 .eq(DccProjectFolderDO::getProjectCodeId, projectId)
+                .eq(DccProjectFolderDO::getInArchive, false)
                 .orderByAsc(DccProjectFolderDO::getSortOrder, DccProjectFolderDO::getId).last("FOR UPDATE"));
     }
     default DccProjectFolderDO selectByIdForUpdate(Long projectId, Long folderId) {
@@ -23,6 +24,7 @@ public interface DccProjectFolderMapper extends BaseMapperX<DccProjectFolderDO> 
         return selectList(new LambdaQueryWrapperX<DccProjectFolderDO>()
                 .eq(DccProjectFolderDO::getTenantId, cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())
                 .eq(DccProjectFolderDO::getProjectCodeId, projectId)
+                .eq(DccProjectFolderDO::getInArchive, false)
                 .orderByAsc(DccProjectFolderDO::getSortOrder, DccProjectFolderDO::getId));
     }
 }

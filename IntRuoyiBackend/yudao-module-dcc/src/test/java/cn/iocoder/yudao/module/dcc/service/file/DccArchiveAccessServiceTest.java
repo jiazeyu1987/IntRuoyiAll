@@ -22,7 +22,13 @@ class DccArchiveAccessServiceTest extends BaseMockitoUnitTest {
         var file=DccControlledFileDO.builder().id(10L).status("OBSOLETE").versionNo("A.0").build();
         file.setTenantId(1L);return file;
     }
+    @Test void tenantAdministratorCanUseArchive() {
+        actor();
+        when(permissionApi.hasAnyRoles(99L,"super_admin","tenant_admin")).thenReturn(true);
+        assertTrue(service.canRead(99L,archived()));
+    }
     private void actor() {
+        lenient().when(permissionApi.hasAnyRoles(99L,"super_admin","tenant_admin")).thenReturn(false);
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0));
     }
     private void documentControl() {

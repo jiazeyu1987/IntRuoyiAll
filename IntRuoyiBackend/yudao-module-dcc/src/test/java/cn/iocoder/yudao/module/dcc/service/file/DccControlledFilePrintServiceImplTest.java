@@ -60,6 +60,7 @@ class DccControlledFilePrintServiceImplTest extends BaseMockitoUnitTest {
     @Mock
     private BusinessFileAccessService businessFileAccessService;
 
+    @Mock private DccArchiveAccessService archiveAccess;
     @InjectMocks
     private DccControlledFilePrintServiceImpl printService;
 

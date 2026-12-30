@@ -65,3 +65,15 @@ test('FDA exemption and customer ownership follow the application conditions', a
     assert.ok(html.includes('工厂登记状态'))
   }
 })
+
+test('国内注册证审批和变更展示提交快照，不按当前公式改写日期',async()=>{
+  for(const operation of ['UPLOAD_CERTIFICATE','CHANGE_CERTIFICATE']){
+    for(const expiryDate of ['2030-06-29','2031-06-18']){
+      const model={certificateType:'DOMESTIC',classification:'第三类',ownProduct:false,
+        approvalDate:'2025-06-30',effectiveDate:'2026-06-19',expiryDate}
+      const html=await render(model,operation)
+      for(const value of [model.approvalDate,model.effectiveDate,expiryDate]) assert.ok(html.includes(value),value)
+      assert.ok(!html.includes(expiryDate==='2030-06-29'?'2031-06-18':'2030-06-29'))
+    }
+  }
+})

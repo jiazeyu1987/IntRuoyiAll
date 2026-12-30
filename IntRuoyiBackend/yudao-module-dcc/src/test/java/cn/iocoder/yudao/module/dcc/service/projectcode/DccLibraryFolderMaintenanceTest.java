@@ -54,8 +54,9 @@ class DccLibraryFolderMaintenanceTest {
     @ParameterizedTest
     @ValueSource(strings={"deleted", "placement", "storage", "missing", "reference", "child"})
     void folderDeletionChecksRealOccupancy(String scenario) {
-        project.setLibraryScope("QMS");
-        when(permissions.hasAnyPermissions(7L,"dcc:library:qms:edit")).thenReturn(true);
+        project.setLibraryScope("PROJECT");
+        project.setProjectLeaderUserId(7L);
+        ReflectionTestUtils.setField(service,"access",mock(cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService.class));
         var folder = new DccProjectFolderDO();
         folder.setId(20L); folder.setTenantId(1L); folder.setProjectCodeId(10L); folder.setActive(true);
         when(folders.selectByIdForUpdate(10L,20L)).thenReturn(folder);
@@ -93,21 +94,23 @@ class DccLibraryFolderMaintenanceTest {
     }
 
     @ParameterizedTest @ValueSource(strings={"QMS","GENERAL"})
-    void editAloneCreatesAndDeletesWithAudit(String scope) {
+    void documentControlCanCreateButCannotDeleteWithoutSignature(String scope) {
         project.setLibraryScope(scope);
         when(permissions.hasAnyPermissions(7L,"dcc:library:"+scope.toLowerCase(Locale.ROOT)+":edit")).thenReturn(true);
         var row = new DccProjectFolderDO();row.setId(20L);row.setTenantId(1L);row.setProjectCodeId(10L);row.setActive(true);
         when(folders.listByProjectForUpdate(10L)).thenReturn(List.of());
         when(folders.insert(any(DccProjectFolderDO.class))).thenAnswer(call -> {call.<DccProjectFolderDO>getArgument(0).setId(20L);return 1;});
         when(folders.selectById(20L)).thenReturn(row);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->service.save(7L,10L,input()));
+        when(permissions.hasAnyRoles(7L,"doc_control","super_admin","tenant_admin")).thenReturn(true);
         assertSame(row,service.save(7L,10L,input()));
         when(jdbc.queryForList(anyString(),eq(Long.class),eq(1L),eq(10L),eq(20L)))
                 .thenReturn(List.of(20L),List.of(),List.of(),List.of());
         when(folders.selectByIdForUpdate(10L,20L)).thenReturn(row);
         when(jdbc.update(anyString(),eq(1L),eq(10L),eq(20L))).thenReturn(1);
         when(jdbc.queryForMap(anyString(),eq(1L),eq(10L),eq(20L))).thenReturn(Map.of("deleted",1));
-        assertDoesNotThrow(()->service.delete(7L,10L,20L,true,"删除空目录"));
-        verify(audit,times(2)).append(any());
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->service.delete(7L,10L,20L,true,"删除空目录"));
+        verify(audit).append(any());
         verify(permissions,never()).hasAnyPermissions(7L,"dcc:project-code:update");
     }
     @ParameterizedTest @ValueSource(strings={"QMS","GENERAL"})

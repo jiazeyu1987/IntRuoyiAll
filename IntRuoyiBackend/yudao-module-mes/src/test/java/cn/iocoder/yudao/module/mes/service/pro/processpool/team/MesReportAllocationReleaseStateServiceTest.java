@@ -61,6 +61,18 @@ class MesReportAllocationReleaseStateServiceTest {
         assertEquals(Set.of(8101L, 8102L), service.findReleaseApplicationLockedActiveOrderIdsForUpdate(ids));
     }
 
+    @Test
+    void withdrawnLocksNeitherPickerNorSubmissionButNextRoundLocksBoth() {
+        List<Long> ids = List.of(8101L, 8102L);
+        var rounds = List.of(application(8101L, null).setApplicationStatus("PQC_RELEASE_WITHDRAWN"),
+                application(8102L, null).setApplicationStatus("PQC_RELEASE_WITHDRAWN"),
+                application(8102L, null).setApplicationStatus("PQC_RELEASE_PENDING"));
+        when(applicationMapper.selectListByActiveOrderIds(ids)).thenReturn(rounds);
+        when(applicationMapper.selectListByActiveOrderIdsForUpdate(ids)).thenReturn(rounds);
+        assertEquals(Set.of(8102L), service.findReleaseApplicationLockedActiveOrderIds(ids));
+        assertEquals(Set.of(8102L), service.findReleaseApplicationLockedActiveOrderIdsForUpdate(ids));
+    }
+
     private static MesProcessPoolActiveOrderReleaseApplicationDO application(Long activeOrderId, Long transactionId) {
         return MesProcessPoolActiveOrderReleaseApplicationDO.builder()
                 .activeOrderId(activeOrderId).releaseTransactionId(transactionId).build();

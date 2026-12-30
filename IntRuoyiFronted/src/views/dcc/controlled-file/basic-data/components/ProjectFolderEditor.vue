@@ -4,7 +4,7 @@
     <el-form v-loading="loading" label-width="110px" :disabled="saving">
       <el-form-item label="文件夹名称" required><el-input v-model="form.name" :disabled="deleteMode" maxlength="128" /></el-form-item>
       <el-form-item label="上级文件夹" required>
-        <el-select v-model="form.parentId" :disabled="deleteMode" filterable>
+        <el-select v-model="form.parentId" :disabled="deleteMode || Boolean(libraryScope && form.id)" filterable>
           <el-option value="0" :label="libraryScope ? '文件库根目录' : '项目根目录'" />
           <el-option v-for="row in parentOptions" :key="String(row.id)" :value="String(row.id)" :label="row.name" />
         </el-select>
@@ -20,7 +20,7 @@
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { getProjectFolders, saveProjectFolder, deleteProjectFolder, saveLibraryFolder, deleteLibraryFolder, type ProjectFolder, type ProjectFolderSave } from '@/api/dcc/controlledFile/projectAttributes'
+import { getProjectFolders, saveProjectFolder, deleteProjectFolder, saveLibraryFolder, type ProjectFolder, type ProjectFolderSave } from '@/api/dcc/controlledFile/projectAttributes'
 import { checkPermi } from '@/utils/permission'
 import { ElMessageBox } from 'element-plus'
 import { buildProjectFolderTree } from './project-folder-tree'
@@ -67,6 +67,7 @@ const open = async (id: number | string, folderId?: number | string, parentId: n
   finally { if (current === revision) loading.value = false }
 }
 const openDelete = async (id: number | string, folderId: number | string) => {
+  if (props.libraryScope) throw new Error("文件库删除必须通过电子签名")
   const pending = open(id, folderId), current = revision
   await pending
   if (current === revision && ready.value) deleteMode.value = true
@@ -79,9 +80,7 @@ const remove = async () => {
     if (!reason || reason.length > 500) throw new Error('请填写有效删除原因')
     await ElMessageBox.confirm(`确认删除${props.libraryScope ? '当前文件库' : '当前项目'}的文件夹“${name}”？`, '再次确认删除', { type: 'warning' })
     if (current !== revision) return
-    const result = props.libraryScope
-      ? await deleteLibraryFolder(props.libraryScope, folderId, { confirmed: true, changeReason: reason })
-      : await deleteProjectFolder(id, folderId, { confirmed: true, changeReason: reason })
+    const result = await deleteProjectFolder(id, folderId, { confirmed: true, changeReason: reason })
     if (result !== true) throw new Error('目录删除未确认成功，请重新读取核对')
     emit('deleted', id, folderId)
     if (current === revision) { visible.value = false; ready.value = false }

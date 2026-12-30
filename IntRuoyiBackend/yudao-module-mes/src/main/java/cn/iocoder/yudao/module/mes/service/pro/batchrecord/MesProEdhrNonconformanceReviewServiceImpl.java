@@ -488,6 +488,11 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
 
     private MesProEdhrBatchExecutionDO resolveUniqueActiveOrderBatchExecution(
             MesProcessPoolActiveOrderDO activeOrder) {
+        // 追溯保留每次完工的来源，但已撤销申请的空批次不能作为新评审的对象。
+        var withdrawnBatches = releaseApplicationMapper.selectListByActiveOrderIds(List.of(activeOrder.getId())).stream()
+                .filter(app -> MesReleaseFlowStatus.PQC_RELEASE_WITHDRAWN.equals(app.getApplicationStatus()))
+                .map(MesProcessPoolActiveOrderReleaseApplicationDO::getBatchExecutionId)
+                .collect(java.util.stream.Collectors.toSet());
         List<Long> batchExecutionIds = batchExecutionOriginMapper
                 .selectListByTraceFilter(activeOrder.getId(), activeOrder.getWorkOrderId(), null, null)
                 .stream()
@@ -495,6 +500,7 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                         .isActiveOrderEntryType(origin.getEntryType()))
                 .map(MesProEdhrBatchExecutionOriginDO::getBatchExecutionId)
                 .filter(Objects::nonNull)
+                .filter(id -> !withdrawnBatches.contains(id))
                 .distinct()
                 .toList();
         if (batchExecutionIds.isEmpty() && "ACTIVE".equals(activeOrder.getBusinessStatus())) {

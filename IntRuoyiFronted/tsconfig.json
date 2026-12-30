@@ -21,7 +21,8 @@
     "noImplicitAny": false,
     "skipLibCheck": true,
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@quirekit/lit-doc/conversion": ["node_modules/@quirekit/lit-doc/dist/conversion.mjs"]
     },
     "types": [
       // "@intlify/unplugin-vue-i18n/types",

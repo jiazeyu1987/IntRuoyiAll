@@ -15,10 +15,10 @@ function harness() {
   const calls = []
   const rows = ['RELEASED', 'VOIDED', 'REWORKED', 'CONCESSION_RELEASED'].map((viewStatus, i) => ({ applicationId: String(i + 1), viewStatus }))
   const context = {
-    PQC_RELEASE_VIEW_PENDING: 'PENDING', PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', PQC_RELEASE_VIEW_RELEASED: 'RELEASED',
+    PQC_RELEASE_VIEW_PENDING: 'PENDING', PQC_RELEASE_VIEW_PRODUCTION_RELEASED: 'PRODUCTION_RELEASED', PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', PQC_RELEASE_VIEW_RELEASED: 'RELEASED',
     PQC_RELEASE_VIEW_VOIDED: 'VOIDED', PQC_RELEASE_VIEW_REWORKED: 'REWORKED', PQC_RELEASE_VIEW_CONCESSION_RELEASED: 'CONCESSION_RELEASED',
     activeView: ref('COMPLETED'), queryParams: reactive({ pageNo: 3, pageSize: 10, workOrderCode: 'WO-1', batchCode: 'B-1' }),
-    loading: ref(false), loadError: ref(''), list: ref([]), total: ref(0), listRequestSequence: 0,
+    loading: ref(false), loadError: ref(''), list: ref([]), total: ref(0), pendingCount: ref(), listRequestSequence: 0,
     approvalInvalidation: { syncSession: () => ({ key: 'session' }) }, route: { fullPath: '/pqc' },
     resolveErrorMessage: e => e.message, getPqcProductionReleasePage: async query => { calls.push(query); return { list: rows, total: 42 } },
     releaseIdempotencyKeys: new Map(), releaseForm: reactive({ signaturePassword: 'secret', udiControlDocumentNo: 'UDI' }),
@@ -30,7 +30,8 @@ function harness() {
 test('merged results use one server page and distinguish all four outcomes', async () => {
   const h = harness()
   await h.getList()
-  assert.equal(h.calls.length, 1)
+  assert.equal(h.calls.length, 2)
+  assert.equal(h.calls[1].viewStatus, 'PENDING')
   assert.equal(h.calls[0].viewStatus, 'COMPLETED')
   assert.equal(h.calls[0].pageNo, 3)
   assert.equal(h.calls[0].workOrderCode, 'WO-1')
@@ -63,8 +64,9 @@ test('normal and concession approval both navigate to merged results', async () 
     assert.equal(h.releaseForm.signaturePassword, '')
   }
 })
-test('template compiles with two tabs and the result column', () => {
+test('template compiles with released, completed and pending tabs and the result column', () => {
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename, id: 'pqc-completed' }).errors, [])
-  assert.equal((descriptor.template.content.match(/<el-tab-pane/g) || []).length, 2)
+  assert.ok(descriptor.template.content.includes('label="已放行" :name="PQC_RELEASE_VIEW_PRODUCTION_RELEASED"'))
+  assert.ok(descriptor.template.content.includes('label="已处理" :name="PQC_RELEASE_VIEW_COMPLETED"'))
   assert.ok(descriptor.template.content.includes('放行结果'))
 })

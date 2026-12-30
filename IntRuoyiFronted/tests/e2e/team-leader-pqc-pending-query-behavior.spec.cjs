@@ -9,8 +9,6 @@ const source = readFileSync(path.resolve(__dirname,
 const queryBuilder = source.match(/const buildSubmissionParams = [\s\S]*?\n}\n/)[0]
 const context = {
   showProductionReportModule: { value: false },
-  requiresPqcOrderSelection: { value: false },
-  selectedPqcReviewOrder: { value: undefined },
   queryParams: { pageNo: 2, pageSize: 20, submissionReviewStatus: 'APPROVED' },
   activeLeaderTab: { value: 'PQC' },
   isPqcFormHistoryTab: { value: false },
@@ -32,6 +30,15 @@ for (const savedStatus of [undefined, 'PENDING', 'APPROVED', 'REJECTED']) {
   assert.equal(params.pageNo, 2)
   assert.equal(params.pageSize, 20)
 }
+assert.doesNotMatch(source, /选择待审查订单|data-pqc-review-order-selection|data-pqc-review-order-dialog/)
+assert.equal(context.build().activeOrderId, undefined)
+assert.equal(context.build().workOrderId, undefined)
+assert.equal(context.build().workOrderCode, undefined)
+assert.equal(context.build().submitDate, undefined, 'Old pending orders have no default date restriction')
+context.queryParams.workOrderCode = ' WO-42 '
+assert.equal(context.build().workOrderCode, 'WO-42')
+context.queryParams.workOrderCode = ''
+assert.equal(context.build().workOrderCode, undefined, 'Clearing the standard order filter shows all pending orders')
 context.isPqcFormHistoryTab.value = true
 assert.equal(context.build().submissionReviewStatus, 'APPROVED')
 assert.equal(context.build().pqcFormView, 'HISTORY')
@@ -44,9 +51,3 @@ assert.equal(context.build().allocationView, 'WORKBENCH')
 context.isProductionReportHistoryTab.value = true
 assert.equal(context.build().allocationView, 'HISTORY')
 console.log('PASS PQC pending query scope, saved filters, pagination and tab switching')
-
-context.requiresPqcOrderSelection.value = true
-context.selectedPqcReviewOrder.value = { activeOrderId: '9007199254740993', workOrderId: 42 }
-assert.equal(context.build().activeOrderId, '9007199254740993')
-assert.equal(context.build().workOrderId, 42)
-assert.equal(context.build().submitDate, undefined, 'Old pending orders have no default date restriction')

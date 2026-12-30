@@ -21,7 +21,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -107,6 +110,45 @@ public class MesVersionFileService {
         JSONObject snapshot = JSON.parseObject(version.getSnapshotJson());
         if (snapshot == null) throw invalidParamException("规程版本快照缺失");
         return snapshot.getObject("regulationFile", MesVersionFile.class);
+    }
+
+    private static boolean isFormalInspection(MesQaInspectionRegulationVersionDO version) {
+        return version != null && ("PUBLISHED".equals(version.getLifecycleStatus())
+                || "RETIRED".equals(version.getLifecycleStatus()));
+    }
+
+    public Map<Long, String> inspectionFileIds(Collection<Long> versionIds) {
+        Map<Long, String> ids = new HashMap<>();
+        if (versionIds.isEmpty()) return ids;
+        for (var version : versions.selectBatchIds(versionIds)) {
+            if (!isFormalInspection(version)) continue;
+            var file = inspectionOf(version);
+            if (file != null && file.getFileId() != null && !file.getFileId().isBlank()) {
+                ids.put(version.getId(), file.getFileId());
+            }
+        }
+        return ids;
+    }
+
+    /** 仅供已通过放行申请、订单和提交任务归属校验的预览调用。 */
+    public FileDO readSubmittedInspection(Long regulationId, Long versionId) {
+        var version = versions.selectById(versionId);
+        if (!isFormalInspection(version) || !Objects.equals(version.getRegulationId(), regulationId)) throw denied();
+        var regulation = regulations.selectById(regulationId);
+        if (regulation == null) throw denied();
+        String kind;
+        if (MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA.equals(regulation.getOwnerModule())) {
+            kind = "inspection";
+        } else if (MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON.equals(regulation.getOwnerModule())) {
+            kind = "common";
+        } else {
+            throw denied();
+        }
+        var file = inspectionOf(version);
+        if (file == null || file.getFileId() == null || file.getFileId().isBlank()) {
+            throw invalidParamException("本次检验依据的规程未关联原件");
+        }
+        return original(kind, file.getFileId());
     }
 
     private static void add(List<Row> rows, String kind, Long id, String version, MesVersionFile file) {

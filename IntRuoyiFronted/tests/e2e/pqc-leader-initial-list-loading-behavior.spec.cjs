@@ -23,7 +23,6 @@ const requests = []
 const context = {
   ref, computed, watch,
   pqcDetailFullyReviewed: ref(false),
-  requiresPqcOrderSelection: ref(false), selectedPqcReviewOrder: ref(),
   props: { leaderType: 'PQC' }, route: { query: {} },
   isProductionLeader: { value: false }, showPqcModuleTabs: { value: true },
   activePqcModuleTab: ref('management'), activeLeaderTab: { value: 'PQC' },
@@ -89,12 +88,14 @@ async function main() {
   const before = { ...context.queryParams }
   const originalResets = resets
   for (let id = 1; id <= 100; id++) {
-    const opening = run('openDetail({ id: ' + id + ', groupedEventIds: [1, 2] })')
+    const row = { id, activeOrderId: id + 100, workOrderId: id + 200, groupedEventIds: [1, 2] }
+    const opening = run('openDetail')(row)
     const request = requests.shift()
     assert.equal(request.id, id, 'Grouped submissions also load the complete process from the server')
     assert.equal(request.history, false)
-    request.resolve({ id })
+    request.resolve({ ...row })
     await opening
+    assert.equal(context.detail.value.workOrderId, row.workOrderId)
     assert.equal(context.activePqcModuleTab.value, 'detail')
     assert.equal(run('showPqcManagementModule.value'), true, 'Keep the existing table mounted')
     run('backToPqcManagement()')
@@ -105,17 +106,19 @@ async function main() {
   assert.deepEqual(context.queryParams, before)
   assert.equal(resets, originalResets, 'Keep the inspection range and batch selection')
 
-  const first = run('openDetail({ id: 101 })')
+  const firstRow = { id: 101, activeOrderId: 1, workOrderId: 2 }
+  const secondRow = { id: 102, activeOrderId: 3, workOrderId: 4 }
+  const first = run('openDetail')(firstRow)
   await nextTick()
   run('backToPqcManagement()')
   await nextTick()
-  const second = run('openDetail({ id: 102 })')
+  const second = run('openDetail')(secondRow)
   await nextTick()
-  requests[0].resolve({ id: 101 })
+  requests[0].resolve(firstRow)
   await first
   assert.equal(context.detail.value, undefined)
   assert.equal(context.detailLoading.value, true)
-  requests[1].resolve({ id: 102 })
+  requests[1].resolve(secondRow)
   await second
   assert.equal(context.detail.value.id, 102)
   await changeTab('management')

@@ -65,7 +65,8 @@ final class MesPqcResubmissionEvidence {
                     && !Objects.equals(event.getSignatureId(), evidence.id())
                     && reviews.stream().noneMatch(r -> Objects.equals(r.getReviewSignatureId(), evidence.id())));
             var signature = new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignatureId(evidence.id())
-                    .setSignerName(verified.signerName()).setSignedAt(evidence.signedAt()).setRole("PQC_RESUBMIT");
+                    .setSignerName(verified.signerName()).setSignedAt(evidence.signedAt())
+                    .setBusinessOccurredAt(evidence.businessOccurredAt()).setRole("PQC_RESUBMIT");
             var fact = MesActiveOrderExecutionOperationFacts.fact("PROCESS_POOL_EVENT_REVISION", revision.getId(),
                     "PQC_RESUBMIT", "重新提交过程检验记录", evidence.actorId(), verified.signerName(),
                     revision.getServerRevisionTime(), "SUCCESS")

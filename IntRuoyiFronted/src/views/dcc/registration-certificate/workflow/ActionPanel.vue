@@ -32,10 +32,11 @@
             <el-form-item label="所属公司"><el-input v-model="draftForm.ownerCompanyId" aria-label="公司 ID" /></el-form-item>
             <el-form-item label="产品"><el-input v-model="draftForm.productMasterId" aria-label="产品 ID" /></el-form-item>
             <el-form-item label="项目代码"><el-input v-model="draftForm.projectCodeId" aria-label="项目代码 ID（可选）" /></el-form-item>
-            <el-form-item label="首次获证"><el-date-picker v-model="draftForm.firstObtainedDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+            <el-form-item v-if="!draftFiling" label="首次获证"><el-date-picker v-model="draftForm.firstObtainedDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
             <el-form-item label="注册证号"><el-input v-model="draftForm.certificateNo" /></el-form-item>
-            <el-form-item label="生效日期"><el-date-picker v-model="draftForm.effectiveDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
-            <el-form-item label="有效期至"><el-date-picker v-model="draftForm.expiryDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+            <el-form-item label="批准日期"><el-date-picker v-model="draftForm.approvalDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+            <el-form-item v-if="!draftFiling" label="生效日期"><el-date-picker v-model="draftForm.effectiveDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+            <el-form-item v-if="!draftFiling" label="有效期至"><el-date-picker disabled :model-value="draftExpiry" type="date" value-format="YYYY-MM-DD" /></el-form-item>
             <el-form-item label="类别"><el-select v-model="draftForm.classification" placeholder="请选择产品分类">
               <el-option v-for="value in classificationOptions('DOMESTIC')" :key="value" :label="value" :value="value" />
             </el-select></el-form-item>
@@ -79,7 +80,8 @@
 import { computed, reactive, ref } from 'vue'
 import DownloadRequest from '../download/DownloadRequest.vue'
 import type { Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
-import { classificationOptions } from '../shared/facts'
+import { initialExpiryFromEffectiveDate } from '../shared/validityDates'
+import { classificationOptions, isDomesticRegistration } from '../shared/facts'
 import { resolveRegistrationCertificateUserMessage } from '../shared/state'
 import {
   createRegistrationCertificateDraft,
@@ -170,8 +172,13 @@ const selectedDownloadBusinessFileIds = computed(() => {
   return [...visible, ...selected]
 })
 
+const draftFiling = computed(() => draftForm.classification === '第一类')
+const draftExpiry = computed(() => isDomesticRegistration({ certificateType: 'DOMESTIC', classification: draftForm.classification }) && draftForm.effectiveDate ? initialExpiryFromEffectiveDate(draftForm.effectiveDate) : '')
 const draftPayload = (): DccRegistrationCertificateDraftReqVO => ({
   ...draftForm,
+  firstObtainedDate: draftFiling.value ? '' : draftForm.firstObtainedDate,
+  effectiveDate: draftFiling.value ? '' : draftForm.effectiveDate,
+  expiryDate: draftExpiry.value,
   projectCodeId: draftForm.projectCodeId || undefined,
   remark: (draftForm.remark ?? '').trim() || undefined
 })

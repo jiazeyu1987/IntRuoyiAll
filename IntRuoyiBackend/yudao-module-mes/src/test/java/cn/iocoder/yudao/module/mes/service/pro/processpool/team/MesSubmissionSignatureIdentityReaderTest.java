@@ -61,7 +61,42 @@ class MesSubmissionSignatureIdentityReaderTest {
         when(events.selectById(11L)).thenReturn(event("PQC_SUBMIT"));
         when(signatures.getById(70L)).thenReturn(evidence("PQC_SUBMIT", "SYSTEM_USER",1L,7L,99L,"Frozen PQC B"));
         valid();
-        assertEquals("Frozen PQC B",reader.read(70L,11L,100L,"PQC_SUBMIT").getSignerName());
+        var signature = reader.read(70L,11L,100L,"PQC_SUBMIT");
+        assertEquals("Frozen PQC B", signature.getSignerName());
+        var submission = new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
+                .setBusinessDate(signedAt.minusDays(2).toLocalDate()).setSubmitterSignatures(List.of(signature));
+        assertEquals(signedAt.toLocalDate(), submission.getInspectionDate());
+    }
+
+    @Test void selectedInspectionDateSurvivesProjectionWithoutChangingProductionOrSigningTime() throws Exception {
+        var completedAt = signedAt.minusDays(1).withHour(23).withMinute(59);
+        var productionDate = signedAt.minusDays(2).toLocalDate();
+        var row = spy(evidence("PQC_SUBMIT", "SYSTEM_USER", 1L, 7L, 99L, "Frozen PQC B"));
+        doReturn(completedAt).when(row).businessOccurredAt();
+        when(events.selectById(11L)).thenReturn(event("PQC_SUBMIT"));
+        when(signatures.getById(70L)).thenReturn(row);
+        valid();
+        var submission = new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
+                .setBusinessDate(productionDate)
+                .setSubmitterSignatures(List.of(reader.read(70L, 11L, 100L, "PQC_SUBMIT")))
+                .setReviewerSignatures(List.of(new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                        .setSignedAt(signedAt.plusDays(1))));
+        var detail = new MesTeamLeaderActiveOrderDetail().setPqcSubmissions(List.of(submission));
+        var response = cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team
+                .MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(detail).getPqcSubmissions().get(0);
+        assertEquals(signedAt, response.getSubmitterSignatures().get(0).getSignedAt());
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                .enable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        var json = mapper.readTree(mapper.writeValueAsString(response));
+        assertEquals("2026-10-03", json.get("inspectionDate").asText());
+        assertEquals("2026-10-02", json.get("businessDate").asText());
+    }
+
+    @Test void taskDateAloneCannotEstablishInspectionDate() {
+        var submission = new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
+                .setBusinessDate(signedAt.toLocalDate());
+        assertNull(submission.getInspectionDate());
     }
     @Test void wrongTenantDomainSignerAndOperatorRemainRejected() {
         valid();

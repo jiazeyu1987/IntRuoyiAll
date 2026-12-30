@@ -21,7 +21,13 @@
           <span class="zoom-label">{{ Math.round(zoom) }}%</span>
           <el-button size="small" aria-label="放大正文" :disabled="!ready || zoom >= 300" @click="changeZoom(25)">+</el-button>
         </div>
-        <div v-if="kind !== 'image'" class="toolbar-group">
+        <label v-if="kind === 'excel'" class="toolbar-group">
+          工作表
+          <select v-model="sheetName" aria-label="工作表" :disabled="!sheetNames.length">
+            <option v-for="name in sheetNames" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </label>
+        <div v-else-if="kind !== 'image'" class="toolbar-group">
           <el-button size="small" :disabled="!ready || pageNumber <= 1" @click="pageNumber--">上一页</el-button>
           <span>页码</span>
           <el-input-number v-model="pageNumber" size="small" aria-label="正文页码" :min="1" :max="pageCount || 1" :controls="false" :disabled="!ready" @change="normalizePage" />
@@ -33,21 +39,39 @@
           {{ expanded ? '收起预览' : '放大预览' }}
         </el-button>
       </div>
-      <div v-if="kind === 'pdf' || kind === 'text' || kind === 'docx'" class="preview-search">
+      <div v-if="kind === 'pdf' || kind === 'text' || kind === 'word'" class="preview-search">
         <el-input v-model="query" size="small" placeholder="搜索正文" aria-label="正文搜索关键词" clearable @keyup.enter="search" />
         <el-button size="small" :disabled="!ready || searching || !query.trim()" @click="search">搜索</el-button>
         <el-button size="small" :disabled="!matches.length || searching" @click="navigateMatch(-1)">上一处</el-button>
         <el-button size="small" :disabled="!matches.length || searching" @click="navigateMatch(1)">下一处</el-button>
         <span role="status">{{ searchStatus }}</span>
       </div>
+      <p v-if="ready && conversionWarning" role="note" class="conversion-warning">
+        旧版 Word 预览可能有排版或图片差异，请以原件为准。上传时保留原始 DOC 文件。
+      </p>
       <div ref="viewport" class="preview-viewport" :aria-busy="busy">
         <p v-if="!file" class="preview-message">选择受控主文件后查看正文</p>
-        <p v-else-if="!supported" class="preview-message">{{ file.name.toLowerCase().endsWith('.doc') ? '旧版 DOC 格式不支持本地预览，请另存为 DOCX 后选择文件。' : '该格式暂不支持本地正文预览，请在上传前使用对应软件核对文件。' }}</p>
+        <p v-else-if="!supported" class="preview-message">该格式暂不支持本地正文预览，请在上传前使用对应软件核对文件。</p>
         <p v-else-if="error" class="preview-message preview-error" role="alert">{{ error }}</p>
         <template v-else>
           <p v-if="busy" class="preview-message" role="status">正在加载正文…</p>
           <canvas v-if="kind === 'pdf'" v-show="ready" ref="canvas" aria-label="PDF 正文"></canvas>
-          <div v-else-if="kind === 'docx'" ref="wordContainer" class="word-document" :style="{ zoom: zoom / 100 }"></div>
+          <div v-else-if="kind === 'word'" ref="wordContainer" class="word-document" :style="{ zoom: zoom / 100 }"></div>
+          <template v-else-if="kind === 'excel' && sheet">
+            <table v-if="sheet.rows.length" class="excel-sheet" :aria-label="sheetName"
+              :style="{ width: sheet.width + 'px', zoom: zoom / 100 }">
+              <colgroup>
+                <col v-for="(width, i) in sheet.widths" :key="i" :style="{ width: width + 'px' }" />
+              </colgroup>
+              <tbody>
+                <tr v-for="row in sheet.rows" :key="row.index" :style="{ height: row.height + 'px' }">
+                  <td v-for="cell in row.cells" :key="cell.address" :style="cell.style"
+                    :rowspan="cell.rowspan" :colspan="cell.colspan">{{ cell.text }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="preview-message">当前工作表没有可显示的单元格</p>
+          </template>
           <pre v-else-if="kind === 'text'" class="text-page" :style="{ fontSize: `${14 * zoom / 100}px` }"><template v-for="(part, index) in textParts" :key="index"><mark v-if="part.match" :class="{ 'active-match': part.index === activeTextMatch }">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></pre>
           <img v-else-if="imageUrl" :key="imageUrl" :src="imageUrl" :alt="file.name" :style="{ width: `${imageWidth * zoom / 100}px` }" @load="onImageLoad" @error="onImageError" />
         </template>
@@ -58,7 +82,8 @@
 
 <script setup lang="ts">
 import { toChineseErrorMessage } from '@/utils/errorMessage'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import type { ExcelPreview, SheetPreview } from './excelPreview'
 import { getDocument, GlobalWorkerOptions, type PdfDocumentProxyLike, type PdfPageProxyLike } from '../view/vendor/pdf.min.mjs'
 
 const props = defineProps<{ file?: File }>()
@@ -67,7 +92,8 @@ GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL.replace(/\/?$/, '/')
 const kind = computed(() => {
   const extension = props.file?.name.split('.').pop()?.toLowerCase()
   if (extension === 'pdf') return 'pdf'
-  if (extension === 'docx') return 'docx'
+  if (extension === 'doc' || extension === 'docx') return 'word'
+  if (extension === 'xlsx' || extension === 'xls') return 'excel'
   if (extension === 'txt') return 'text'
   if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif'].includes(extension || '')) return 'image'
   return 'unsupported'
@@ -77,6 +103,11 @@ const panel = ref<HTMLElement>()
 const viewport = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const wordContainer = ref<HTMLElement>()
+let workbook: ExcelPreview | undefined
+const sheetNames = ref<string[]>([])
+const sheetName = ref('')
+const sheet = shallowRef<SheetPreview>()
+const conversionWarning = ref(false)
 let wordPages: HTMLElement[] = []
 let wordText: string[] = []
 const imageUrl = ref('')
@@ -159,7 +190,7 @@ const search = async () => {
   const found: Array<{ page: number; offset: number }> = []
   try {
     for (let page = 1; page <= pageCount.value; page++) {
-      const text = kind.value === 'text' ? textPages.value[page - 1] : kind.value === 'docx' ? wordText[page - 1]
+      const text = kind.value === 'text' ? textPages.value[page - 1] : kind.value === 'word' ? wordText[page - 1]
         : (await (await document!.getPage(page)).getTextContent()).items.map(item => item.str || '').join(' ')
       if (current !== searchSequence) return
       let offset = text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase())
@@ -227,9 +258,76 @@ const renderPage = async () => {
 const fitImage = () => {
   if (viewport.value && imageWidth.value) zoom.value = Math.max(1, (viewport.value.clientWidth - 32) / imageWidth.value * 100)
 }
-const showWordPage = () => {
-  wordPages.forEach((page, index) => { page.style.display = index === pageNumber.value - 1 ? '' : 'none' })
+// docx-preview normally waits for every embedded image before returning any page.
+// Keep the original package reader and resolve its relationships only on the selected page.
+type WordImageReader = { loadDocumentImage(id: string, part: unknown): Promise<string | null> }
+type WordImage = { node: Element; attribute: string; read: () => Promise<string | null> }
+let wordImages = new Map<HTMLElement, WordImage[]>()
+let visibleWordPage: HTMLElement | undefined
+let wordPageRequest = 0
+
+const renderWordLayout = async (bytes: ArrayBuffer | Uint8Array, current: number) => {
+  const { parseAsync, renderDocument } = await import('docx-preview')
+  if (current !== sequence) return
+  const options = {
+    className: 'upload-docx', inWrapper: false, breakPages: true,
+    ignoreLastRenderedPageBreak: false, renderAltChunks: false, useBase64URL: true
+  }
+  const doc: WordImageReader = await parseAsync(bytes, options)
+  if (current !== sequence) return
+  const readers = new Map<string, WordImage['read']>()
+  const layout = Object.create(doc) as WordImageReader
+  layout.loadDocumentImage = async (id, part) => {
+    const key = 'data:application/x-docx-image,' + readers.size
+    readers.set(key, () => doc.loadDocumentImage(id, part))
+    return key
+  }
+  const nodes = await renderDocument(layout, options)
+  if (current !== sequence) return
+  const stage = document.createElement('div')
+  stage.append(...nodes)
+  const images = new Map<HTMLElement, WordImage[]>()
+  for (const node of Array.from(stage.querySelectorAll('img, svg image'))) {
+    const attribute = node.localName === 'img' ? 'src' : 'href'
+    const key = node.getAttribute(attribute) || ''
+    node.removeAttribute(attribute)
+    const read = readers.get(key)
+    const page = node.closest<HTMLElement>('section.upload-docx')
+    if (!read || !page) continue
+    const group = images.get(page) || []
+    group.push({ node, attribute, read })
+    images.set(page, group)
+  }
+  return { stage, images }
+}
+
+const showWordPage = async () => {
+  const page = wordPages[pageNumber.value - 1]
+  if (!page || page === visibleWordPage) return
+  const request = ++wordPageRequest
+  if (visibleWordPage) {
+    visibleWordPage.style.display = 'none'
+    for (const image of wordImages.get(visibleWordPage) || []) image.node.removeAttribute(image.attribute)
+  }
+  visibleWordPage = page
+  page.style.display = ''
   if (viewport.value) viewport.value.scrollTop = 0
+  if (fit) fitWord()
+  const images = wordImages.get(page) || []
+  busy.value = images.length > 0
+  try {
+    await Promise.all(images.map(async ({ node, attribute, read }) => {
+      const url = await read()
+      if (request !== wordPageRequest) return
+      if (!url?.startsWith('data:')) throw new Error('无法读取 Word 内嵌图片')
+      node.setAttribute(attribute, url)
+      if (node instanceof HTMLImageElement) await node.decode()
+    }))
+  } catch (cause) {
+    if (request === wordPageRequest) fail(cause)
+  } finally {
+    if (request === wordPageRequest) busy.value = false
+  }
 }
 const fitWord = () => {
   const page = wordPages[pageNumber.value - 1]
@@ -239,9 +337,25 @@ const fitWidth = () => {
   fit = true
   if (kind.value === 'pdf') void renderPage()
   else if (kind.value === 'image') fitImage()
-  else if (kind.value === 'docx') fitWord()
+  else if (kind.value === 'word') fitWord()
+  else if (sheet.value?.width && viewport.value) {
+    zoom.value = Math.max(1, Math.min(100, (viewport.value.clientWidth - 32) / sheet.value.width * 100))
+  }
   else zoom.value = 100
 }
+watch(sheetName, name => {
+  if (!name || !workbook) return
+  error.value = ''
+  sheet.value = undefined
+  try {
+    sheet.value = workbook.preview(name)
+    if (viewport.value) viewport.value.scrollTop = viewport.value.scrollLeft = 0
+    ready.value = true
+    if (fit) fitWidth()
+  } catch (cause) {
+    fail(cause)
+  }
+})
 const changeZoom = (delta: number) => {
   fit = false
   zoom.value = Math.min(300, Math.max(25, zoom.value + delta))
@@ -250,7 +364,7 @@ const changeZoom = (delta: number) => {
 const normalizePage = () => { if (!pageNumber.value) pageNumber.value = 1 }
 watch(pageNumber, () => {
   if (kind.value === 'pdf' && pageNumber.value) void renderPage()
-  else if (kind.value === 'docx') { showWordPage(); if (fit) fitWord() }
+  else if (kind.value === 'word') void showWordPage()
   else if (viewport.value) viewport.value.scrollTop = 0
 })
 const onImageLoad = (event: Event) => {
@@ -275,7 +389,7 @@ const onPanelKeydown = (event: KeyboardEvent) => {
   if (!expanded.value) return
   if (event.key === 'Escape') { event.preventDefault(); void toggleExpanded() }
   if (event.key !== 'Tab') return
-  const elements = panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')
+  const elements = panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)')
   if (!elements?.length) return
   const first = elements[0], last = elements[elements.length - 1]
   if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.value)) {
@@ -284,6 +398,22 @@ const onPanelKeydown = (event: KeyboardEvent) => {
     event.preventDefault(); first.focus()
   }
 }
+// 仅转换内存中的预览副本，提交仍使用父组件持有的原文件。
+async function prepareWordPreview(name: string, bytes: ArrayBuffer, current: number) {
+  if (!/\.doc$/i.test(name)) return bytes
+  const { convertDocToDocx } = await import('@quirekit/lit-doc/conversion')
+  if (current !== sequence) return
+  try {
+    const result = await convertDocToDocx(new Uint8Array(bytes))
+    if (current !== sequence) return
+    conversionWarning.value = result.report.lossy
+    return result.docx
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause)
+    throw new Error('旧版 DOC 转换失败，请检查文件格式及加密状态。' + reason, { cause })
+  }
+}
+
 const release = () => {
   renderSequence++
   renderTask?.cancel()
@@ -294,9 +424,17 @@ const release = () => {
   if (task) void Promise.resolve(task.destroy?.()).catch((cause: unknown) => console.error('释放本地 PDF 预览失败', cause))
   if (imageUrl.value) URL.revokeObjectURL(imageUrl.value)
   imageUrl.value = ''
+  conversionWarning.value = false
+  wordPageRequest++
+  visibleWordPage = undefined
+  wordImages.clear()
   wordPages = []
   wordText = []
   wordContainer.value?.replaceChildren()
+  workbook = undefined
+  sheetNames.value = []
+  sheetName.value = ''
+  sheet.value = undefined
 }
 watch(() => props.file, async (file) => {
   const current = ++sequence
@@ -327,32 +465,40 @@ watch(() => props.file, async (file) => {
     }
     const bytes = await file.arrayBuffer()
     if (current !== sequence) return
-    if (kind.value === 'docx') {
-      const { renderAsync } = await import('docx-preview')
+    if (kind.value === 'excel') {
+      const { openExcel } = await import('./excelPreview')
       if (current !== sequence) return
-      const stage = window.document.createElement('div')
-      await renderAsync(bytes, stage, stage, {
-        className: 'upload-docx', inWrapper: false, breakPages: true,
-        ignoreLastRenderedPageBreak: false, renderAltChunks: false, useBase64URL: true
-      })
-      if (current !== sequence) return
+      workbook = openExcel(bytes, file.name)
+      sheetNames.value = workbook.names
+      sheetName.value = workbook.names[0]
+      busy.value = false
+      return
+    }
+    if (kind.value === 'word') {
+      const documentBytes = await prepareWordPreview(file.name, bytes, current)
+      if (current !== sequence || !documentBytes) return
+      const layout = await renderWordLayout(documentBytes, current)
+      if (!layout || current !== sequence) return
+      const { stage, images } = layout
       const pages = Array.from(stage.querySelectorAll<HTMLElement>('section.upload-docx'))
-      if (!pages.length) throw new Error('DOCX 中没有可显示的正文页面')
+      if (!pages.length) throw new Error('Word 文件中没有可显示的正文页面')
       // 本地只读预览不打开文档内链接，也不保留任何外部图片地址。
       stage.querySelectorAll('a').forEach(link => link.removeAttribute('href'))
-      stage.querySelectorAll('img').forEach(image => {
-        if (!image.src.startsWith('data:')) image.removeAttribute('src')
+      // docx-preview 0.4.1 把 Word 横排 lrTb 映射成 vertical-lr，导致表格横向溢出。
+      // 真正的竖排 tbRl、btLr 使用 vertical-rl，保持不变。
+      stage.querySelectorAll('td').forEach(cell => {
+        if (cell.style.writingMode === 'vertical-lr') cell.style.writingMode = 'horizontal-tb'
       })
+      wordImages = images
+      pages.forEach(page => { page.style.display = 'none' })
       wordPages = pages
       wordText = pages.map(page => page.textContent || '')
       pageCount.value = pages.length
       await nextTick()
       if (current !== sequence) return
       wordContainer.value!.replaceChildren(...Array.from(stage.childNodes))
-      showWordPage()
-      fitWord()
       ready.value = true
-      busy.value = false
+      await showWordPage()
       return
     }
     if (kind.value === 'text') {
@@ -381,11 +527,25 @@ watch(() => props.file, async (file) => {
     if (current === sequence) fail(cause)
   }
 }, { immediate: true })
+let wordPreload: number | undefined
 onMounted(() => {
+  if (window.requestIdleCallback) {
+    wordPreload = window.requestIdleCallback(() => {
+      if (document.visibilityState === 'visible' && !props.file) {
+        void import('docx-preview').catch(cause => console.error('Word 预览引擎预加载失败', cause))
+      }
+    })
+  }
   observer = new ResizeObserver(() => { if (ready.value && fit) fitWidth() })
   if (viewport.value) observer.observe(viewport.value)
 })
-onBeforeUnmount(() => { sequence++; searchSequence++; observer?.disconnect(); release() })
+onBeforeUnmount(() => {
+  if (wordPreload !== undefined) window.cancelIdleCallback(wordPreload)
+  sequence++
+  searchSequence++
+  observer?.disconnect()
+  release()
+})
 </script>
 
 <style scoped>
@@ -450,7 +610,35 @@ onBeforeUnmount(() => { sequence++; searchSequence++; observer?.disconnect(); re
 }
 .text-page mark { background: var(--el-color-warning-light-7); }
 .text-page .active-match { outline: 2px solid var(--el-color-primary); }
+.conversion-warning {
+  margin: 0 14px 10px;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+}
 .word-document { width: max-content; margin: 0 auto; }
+.toolbar-group select {
+  max-width: 180px;
+  height: 24px;
+  color: inherit;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+}
+.excel-sheet {
+  margin: 0 auto;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: white;
+  color: #222;
+  font: 11pt/1.25 Calibri, sans-serif;
+}
+.excel-sheet td {
+  padding: 1px 3px;
+  border: 1px solid #d4d9df;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  vertical-align: bottom;
+}
 .word-document :deep(section.upload-docx) {
   background: white;
   box-shadow: 0 2px 8px rgb(0 0 0 / 12%);

@@ -921,6 +921,10 @@
                                 <testInclude>**/MesQaPqcSchemaTest.java</testInclude>
                                 <testInclude>**/MesFrontlinePqcContextServiceTest.java</testInclude>
                                 <testInclude>**/MesProcessPoolPqcEventTest.java</testInclude>
+                                <testInclude>**/MesPqcProjectNotificationServiceTest.java</testInclude>
+                                <testInclude>**/MesPqcProjectNotificationAfterCommitTest.java</testInclude>
+                                <testInclude>**/MesPqcLeaderPersonnelServiceTest.java</testInclude>
+                                <testInclude>**/MesProcessPoolSubmitEventServiceAdapterTest.java</testInclude>
                             </testIncludes>
                         </configuration>
                     </plugin>
@@ -932,6 +936,10 @@
                                 <include>**/MesQaPqcSchemaTest.java</include>
                                 <include>**/MesFrontlinePqcContextServiceTest.java</include>
                                 <include>**/MesProcessPoolPqcEventTest.java</include>
+                                <include>**/MesPqcProjectNotificationServiceTest.java</include>
+                                <include>**/MesPqcProjectNotificationAfterCommitTest.java</include>
+                                <include>**/MesPqcLeaderPersonnelServiceTest.java</include>
+                                <include>**/MesProcessPoolSubmitEventServiceAdapterTest.java</include>
                             </includes>
                             <systemPropertyVariables>
                                 <yudao.info.base-package>cn.iocoder.yudao.module.mes</yudao.info.base-package>

@@ -11,7 +11,8 @@ public interface MesProcessPoolActiveOrderCompletionReceiptMapper
 
     default MesProcessPoolActiveOrderCompletionReceiptDO selectByActiveOrderId(Long activeOrderId) {
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderCompletionReceiptDO>()
-                .eq(MesProcessPoolActiveOrderCompletionReceiptDO::getActiveOrderId, activeOrderId));
+                .eq(MesProcessPoolActiveOrderCompletionReceiptDO::getActiveOrderId, activeOrderId)
+                .apply("withdrawn_application_id = 0"));
     }
 
     default MesProcessPoolActiveOrderCompletionReceiptDO selectFirstByWorkOrderIdForUpdate(Long workOrderId) {
@@ -27,6 +28,7 @@ public interface MesProcessPoolActiveOrderCompletionReceiptMapper
         }
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderCompletionReceiptDO>()
                 .eq(MesProcessPoolActiveOrderCompletionReceiptDO::getActiveOrderId, activeOrderId)
+                .apply("withdrawn_application_id = 0")
                 .last("FOR UPDATE"));
     }
 
@@ -37,6 +39,7 @@ public interface MesProcessPoolActiveOrderCompletionReceiptMapper
         }
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderCompletionReceiptDO>()
                 .eq(MesProcessPoolActiveOrderCompletionReceiptDO::getActiveOrderId, activeOrderId)
+                .apply("withdrawn_application_id = 0")
                 .eq(MesProcessPoolActiveOrderCompletionReceiptDO::getTenantId, tenantId)
                 .last("FOR UPDATE"));
     }

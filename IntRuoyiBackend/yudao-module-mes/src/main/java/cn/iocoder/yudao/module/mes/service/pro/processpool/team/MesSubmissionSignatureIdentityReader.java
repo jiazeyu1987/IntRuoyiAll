@@ -99,7 +99,8 @@ public class MesSubmissionSignatureIdentityReader {
                 && Objects.equals(evidence.evidenceHash(), verification.storedEvidenceHash())
                 && Objects.equals(evidence.evidenceHash(), verification.calculatedEvidenceHash()));
         return new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignatureId(signatureId)
-                .setSignerName(name).setSignedAt(evidence.signedAt()).setRole(action);
+                .setSignerName(name).setSignedAt(evidence.signedAt())
+                .setBusinessOccurredAt(evidence.businessOccurredAt()).setRole(action);
     }
 
     private MesTeamLeaderActiveOrderDetail.SignatureDetail readSimulation(MesProProcessPoolEventDO event,

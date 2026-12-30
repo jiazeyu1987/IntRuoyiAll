@@ -416,6 +416,15 @@
           <Icon icon="ep:plus" class="mr-5px" />
           新增
         </el-button>
+        <el-button
+          v-if="currentUser.getRoles.some(role => ['pqc_leader_permission', 'pqc_packaging_leader_permission'].includes(role))"
+          v-hasPermi="['mes:pro-process-pool-team-leader:maintain']"
+          data-pqc-project-notifications
+          @click="pqcProjectNotificationsVisible = true"
+        >
+          <Icon icon="ep:bell" class="mr-5px" />
+          项目通知设置
+        </el-button>
         <el-button :loading="pqcPersonnelLoading" @click="refreshPqcPersonnel">
           <Icon v-if="!pqcPersonnelLoading" icon="ep:refresh" class="mr-5px" />
           刷新
@@ -464,6 +473,10 @@
       </template>
     </UnifiedListTemplate>
 
+    <PqcProjectNotificationsDialog
+      v-if="pqcProjectNotificationsVisible"
+      @closed="pqcProjectNotificationsVisible = false"
+    />
     <el-dialog
       v-model="pqcPersonnelAddDialogVisible"
       data-pqc-personnel-add-dialog
@@ -577,37 +590,7 @@
         <div class="team-leader-workbench__section-title">报工确认工作台</div>
       </div>
     </div>
-    <div v-if="requiresPqcOrderSelection" class="mb-12px" data-pqc-review-order-selection>
-      <el-button type="primary" @click="openPqcReviewOrderSelection">选择待审查订单</el-button>
-      <el-descriptions v-if="selectedPqcReviewOrder" class="mt-12px" :column="3" border>
-        <el-descriptions-item label="生产订单">{{ selectedPqcReviewOrder.workOrderCode }}</el-descriptions-item>
-        <el-descriptions-item label="生产批号">{{ selectedPqcReviewOrder.batchCode }}</el-descriptions-item>
-        <el-descriptions-item label="产品">{{ selectedPqcReviewOrder.productName }}</el-descriptions-item>
-      </el-descriptions>
-      <el-alert v-else class="mt-12px" title="请先选择待审查订单，再查看该订单的检验记录" type="info" :closable="false" />
-    </div>
-    <el-dialog v-model="pqcReviewOrderDialogVisible" title="选择待审查订单" width="900px" data-pqc-review-order-dialog>
-      <el-form inline @submit.prevent="searchPqcReviewOrders">
-        <el-form-item label="生产订单号">
-          <el-input v-model="pqcReviewOrderQuery.workOrderCode" clearable placeholder="输入订单号" @keyup.enter="searchPqcReviewOrders" />
-        </el-form-item>
-        <el-form-item><el-button type="primary" :loading="pqcReviewOrdersLoading" @click="searchPqcReviewOrders">查询</el-button></el-form-item>
-      </el-form>
-      <el-alert v-if="pqcReviewOrdersError" :title="pqcReviewOrdersError" type="error" :closable="false" class="mb-12px" />
-      <el-table v-else v-loading="pqcReviewOrdersLoading" :data="pqcReviewOrders" row-key="activeOrderId" border empty-text="当前查询范围没有待审查订单">
-        <el-table-column label="生产订单" prop="workOrderCode" min-width="180" />
-        <el-table-column label="生产批号" prop="batchCode" min-width="130" />
-        <el-table-column label="产品" prop="productName" min-width="160" />
-        <el-table-column label="待审查提交" prop="pendingReviewCount" width="110" />
-        <el-table-column label="操作" width="100">
-          <template #default="{ row }"><el-button link type="primary" :disabled="pqcReviewOrdersLoading" @click="selectPqcReviewOrder(row)">选择订单</el-button></template>
-        </el-table-column>
-      </el-table>
-      <el-pagination class="mt-12px" v-model:current-page="pqcReviewOrderQuery.pageNo" :page-size="pqcReviewOrderQuery.pageSize"
-        :total="pqcReviewOrdersTotal" layout="total, prev, pager, next" @current-change="loadPqcReviewOrders" />
-    </el-dialog>
     <UnifiedListTemplate
-      v-if="!requiresPqcOrderSelection || selectedPqcReviewOrder"
       :key="isPqcFormHistoryTab ? 'pqc-history' : 'submissions'"
       table-key="mes.processPool.teamLeader.submissions"
       :query-model="queryParams"
@@ -1813,7 +1796,7 @@
               <template #default="{ row }">{{ formatDateTime(row.joinedAt) }}</template>
             </el-table-column>
           </template>
-          <el-table-column label="操作" width="250" fixed="right">
+          <el-table-column label="操作" width="280" fixed="right">
             <template #default="{ row }">
               <div v-if="row.readBlocked" data-active-order-read-error>
                 订单数据异常<span v-if="row.readBlockReason">：{{ row.readBlockReason }}</span>
@@ -1864,6 +1847,19 @@
                 异常
               </el-button>
               <el-button
+                v-if="canWithdrawActiveOrderRelease(row)"
+                v-hasPermi="['mes:pro-process-pool-team-leader:release-apply']"
+                link
+                type="warning"
+                :disabled="isActiveOrderReleaseApplicationLocked(row.id) || releaseApplicationSubmittingId !== undefined
+                  || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined"
+                :loading="releaseApplicationSubmittingId === row.id"
+                data-team-leader-active-order-release-withdraw
+                @click="withdrawActiveOrderRelease(row)"
+              >
+                撤销完工
+              </el-button>
+              <el-button
                 link
                 type="primary"
                 :disabled="
@@ -1873,7 +1869,7 @@
                 "
                 :loading="releaseApplicationSubmittingId === row.id"
                 :title="resolveActiveOrderReleaseApplyDisabledReason(row)"
-                v-if="!handoffReadOnly"
+                v-else-if="!handoffReadOnly"
                 v-hasPermi="['mes:pro-process-pool-team-leader:release-apply']"
                 data-team-leader-active-order-release-apply
                 @click="submitActiveOrderReleaseApplication(row)"
@@ -4125,6 +4121,7 @@ import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/Ele
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import PqcReviewOrderContext from './components/PqcReviewOrderContext.vue'
+import PqcProjectNotificationsDialog from './components/PqcProjectNotificationsDialog.vue'
 import PqcReviewProductionOverview from './components/PqcReviewProductionOverview.vue'
 import PqcInspectionReviewTable from './components/PqcInspectionReviewTable.vue'
 import { pqcReviewContextKey, formatPqcReviewStandard, formatPqcReviewJudgement } from './components/pqcInspectionReview'
@@ -4163,6 +4160,7 @@ import {
 import {
   addTeamLeaderActiveOrder,
   applyTeamLeaderActiveOrderRelease,
+  withdrawTeamLeaderActiveOrderRelease,
   pushGeneratedTeamLeaderActiveOrderRelease,
   approveTeamLeaderProductionReport,
   createTemporaryTeamEmployee,
@@ -4185,8 +4183,6 @@ import {
   getTeamLeaderSubmissionDetail,
   getTeamLeaderPqcProcessDetail,
   getTeamLeaderSubmissionPage,
-  getPqcReviewOrderPage,
-  type PqcReviewOrderVO,
   linkPqcFormalEmployee,
   linkFormalTeamEmployee,
   markAndReportWorkOrderAbnormal,
@@ -4718,6 +4714,7 @@ const productionPersonnelRows = ref<TeamProductionEmployeeRespVO[]>([])
 const foldedProductionPersonnelIds = ref(new Set<string>())
 const formalEmployeeCandidateOptions = ref<TeamFormalEmployeeCandidateRespVO[]>([])
 const pqcPersonnelAddDialogVisible = ref(false)
+const pqcProjectNotificationsVisible = ref(false)
 const pqcPersonnelLoading = ref(false)
 const pqcPersonnelSubmitting = ref(false)
 const pqcCandidateLoading = ref(false)
@@ -5977,6 +5974,14 @@ const isActiveOrderReleaseApplicationLocked = (activeOrderId: number | string) =
   releaseApplicationLocks.has(activeOrderId)
 
 const missingProductionBatchHint = '缺少正式生产批号，请到「数据同步 → 生产订单」补录批号后刷新。'
+
+const canWithdrawActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
+  const percent = row.inspectionProgressPercent
+  return !handoffReadOnly.value && !row.readBlocked && !row.temporaryFrozen &&
+    !row.pendingNonconformanceReviews?.length && row.completionWithdrawable === true &&
+    row.releaseApplicationStatus === 'PQC_RELEASE_PENDING' &&
+    percent != null && String(percent).trim() !== '' && Number(percent) >= 0 && Number(percent) < 100
+}
 
 const canApplyActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
   if (handoffReadOnly.value || row.readBlocked || row.abnormal) return false
@@ -8780,73 +8785,6 @@ const resolveSubmissionReviewTagType = (status?: string) => {
   return 'info'
 }
 
-const selectedPqcReviewOrder = ref<PqcReviewOrderVO>()
-const pqcReviewOrderDialogVisible = ref(false)
-const pqcReviewOrders = ref<PqcReviewOrderVO[]>([])
-const pqcReviewOrdersTotal = ref(0)
-const pqcReviewOrdersLoading = ref(false)
-const pqcReviewOrdersError = ref('')
-const pqcReviewOrderQuery = reactive({ pageNo: 1, pageSize: 10, workOrderCode: '' })
-const requiresPqcOrderSelection = computed(() => activeLeaderTab.value === 'PQC' &&
-  !isPqcFormHistoryTab.value && route.query.handoffTaskId === undefined && !handoffReadOnly.value)
-let pqcReviewOrderGeneration = 0
-const loadPqcReviewOrders = async () => {
-  const generation = ++pqcReviewOrderGeneration
-  pqcReviewOrdersLoading.value = true
-  pqcReviewOrdersError.value = ''
-  pqcReviewOrders.value = []
-  pqcReviewOrdersTotal.value = 0
-  try {
-    const result = await getPqcReviewOrderPage({ ...pqcReviewOrderQuery, workOrderCode: pqcReviewOrderQuery.workOrderCode.trim() || undefined })
-    if (generation !== pqcReviewOrderGeneration) return
-    pqcReviewOrders.value = result.list
-    pqcReviewOrdersTotal.value = result.total
-  } catch (error) {
-    if (generation === pqcReviewOrderGeneration) pqcReviewOrdersError.value = resolveErrorMessage(error, '待审查订单加载失败')
-  } finally {
-    if (generation === pqcReviewOrderGeneration) pqcReviewOrdersLoading.value = false
-  }
-}
-const searchPqcReviewOrders = async () => {
-  pqcReviewOrderQuery.pageNo = 1
-  await loadPqcReviewOrders()
-}
-const openPqcReviewOrderSelection = async () => {
-  pqcReviewOrderDialogVisible.value = true
-  await searchPqcReviewOrders()
-}
-const selectPqcReviewOrder = async (order: PqcReviewOrderVO) => {
-  requirePositiveNumber(order.activeOrderId, '待审查订单缺少活跃订单编号')
-  requirePositiveNumber(order.workOrderId, '待审查订单缺少生产订单编号')
-  ++submissionReadGeneration
-  submissionList.value = []
-  submissionTotal.value = 0
-  clearApprovalSelection()
-  resetBatchApproval()
-  pqcDetailFullyReviewed.value = false
-  reviewEvent.value = undefined
-  selectedPqcReviewOrder.value = { ...order }
-  pqcReviewOrderDialogVisible.value = false
-  ++submissionDetailReadGeneration
-  detail.value = undefined
-  detailLoading.value = false
-  reviewVisible.value = false
-  queryParams.pageNo = 1
-  queryParams.submitDate = undefined
-  queryParams.listFilters = undefined
-  clearSubmissionFilterParams()
-  clearSubmissionVisibleFilterState()
-  await refreshSubmissionList()
-}
-watch(() => approvalInvalidation.syncSession().key, () => {
-  selectedPqcReviewOrder.value = undefined
-  pqcReviewOrderDialogVisible.value = false
-  pqcReviewOrders.value = []
-  pqcReviewOrdersTotal.value = 0
-  ++pqcReviewOrderGeneration
-  pqcReviewOrdersLoading.value = false
-}, { flush: 'sync' })
-
 const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
   return {
     listFilters: queryParams.listFilters,
@@ -8861,8 +8799,7 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
     processId: normalizePositiveNumber(queryParams.processId),
     deviceId: normalizePositiveNumber(queryParams.deviceId),
     templateType: queryParams.templateType || undefined,
-    activeOrderId: requiresPqcOrderSelection.value ? selectedPqcReviewOrder.value?.activeOrderId : undefined,
-    workOrderId: requiresPqcOrderSelection.value ? selectedPqcReviewOrder.value?.workOrderId : normalizePositiveNumber(queryParams.workOrderId),
+    workOrderId: normalizePositiveNumber(queryParams.workOrderId),
     workOrderCode: queryParams.workOrderCode?.trim() || undefined,
     productId: normalizePositiveNumber(queryParams.productId),
     productKeyword: queryParams.productKeyword?.trim() || undefined,
@@ -8920,14 +8857,6 @@ function refreshSubmissionList() {
 }
 
 async function getSubmissionList() {
-  if (requiresPqcOrderSelection.value && !selectedPqcReviewOrder.value) {
-    ++submissionReadGeneration
-    submissionList.value = []
-    submissionTotal.value = 0
-    loading.value = false
-    clearApprovalSelection()
-    return false
-  }
   clearApprovalSelection()
   const generation = ++submissionReadGeneration
   // 切换到报工/检验列表时，分页组件挂载后才会回填每页条数。用最终分页参数发起查询。
@@ -9161,20 +9090,24 @@ const handleLeaderTypeChange = async (value: string | number) => {
   await resetSubmissionMultiFilter()
 }
 
-const loadSubmissionDetail = async (eventId: number, pqcHistory?: boolean) => {
+const loadSubmissionDetail = async (
+  eventId: number,
+  pqc?: { history: boolean; row: ProcessPoolTimelineEventVO }
+) => {
   const generation = ++submissionDetailReadGeneration
   detailLoading.value = true
   detail.value = undefined
   pqcDetailQuery.pageNo = 1
   try {
-    const result = pqcHistory === undefined
-      ? await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
-      : await getTeamLeaderPqcProcessDetail(eventId, pqcHistory)
+    const result = pqc
+      ? await getTeamLeaderPqcProcessDetail(eventId, pqc.history)
+      : await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
     if (generation === submissionDetailReadGeneration) {
-      if (pqcHistory === false && requiresPqcOrderSelection.value && selectedPqcReviewOrder.value &&
-        (String(result.activeOrderId) !== String(selectedPqcReviewOrder.value.activeOrderId) ||
-         String(result.workOrderId) !== String(selectedPqcReviewOrder.value.workOrderId))) {
-        throw new Error('检验记录与当前选择的订单不一致，请重新选择订单')
+      if (pqc && !pqc.history &&
+          (pqc.row.activeOrderId == null || pqc.row.workOrderId == null ||
+           String(result.activeOrderId) !== String(pqc.row.activeOrderId) ||
+           String(result.workOrderId) !== String(pqc.row.workOrderId))) {
+        throw new Error('检验详情与所选记录的订单信息不一致，请刷新列表后重试')
       }
       detail.value = result
     }
@@ -9201,7 +9134,7 @@ const openDetail = async (event: ProcessPoolTimelineEventVO) => {
     const history = isPqcFormHistoryTab.value
     detailVisible.value = false
     activePqcModuleTab.value = 'detail'
-    await loadSubmissionDetail(eventId, history)
+    await loadSubmissionDetail(eventId, { history, row: event })
     return
   }
   detailVisible.value = true
@@ -10389,6 +10322,65 @@ const assertActiveOrderReleaseApplicationReceipt = (
   if (!result.appliedAt) throw new Error('放行申请回执缺少申请时间')
 }
 
+const withdrawActiveOrderRelease = async (row: TeamLeaderActiveOrderRespVO) => {
+  if (!requireWritableHandoff() || releaseApplicationSubmittingId.value !== undefined) return
+  const available = () => canWithdrawActiveOrderRelease(row) && !isActiveOrderReleaseApplicationLocked(row.id) &&
+    !activeOrderTestResetSubmitting.value && activeOrderSimulationSubmittingId.value === undefined
+  if (!available()) return
+  leaderReleaseGuard.invalidate()
+  const isCurrent = leaderReleaseGuard.capture()
+  const session = approvalInvalidation.syncSession()
+  const { id, releaseApplicationId, releaseApplicationVersion } = row
+  const readGeneration = activeOrderReadGeneration
+  releaseApplicationSubmittingId.value = id
+  let submitted = false
+  let withdrawn = false
+  try {
+    const activeOrderId = requireActiveOrderReleaseIdentity(id, '活跃订单编号不完整，请刷新')
+    const applicationId = requireActiveOrderReleaseIdentity(releaseApplicationId, '放行申请编号不完整，请刷新')
+    if (releaseApplicationVersion == null || releaseApplicationVersion < 1 || !Number.isSafeInteger(releaseApplicationVersion)) {
+      throw new Error('放行申请版本不完整，请刷新')
+    }
+    const event = approvalInvalidation.captureHandoffReceiptSuccess(session, 'ACTIVE_ORDER', activeOrderId)
+    const { value } = await ElMessageBox.prompt(
+      `订单 ${row.workOrderCode}（批次 ${row.batchCode}）检验进度为 ${formatActiveOrderProgressPercent(row.inspectionProgressPercent)}。` +
+      '撤销后将收回 PQC 放行待办，保留已报工和已检验的记录。补检后请重新点击「完工」。',
+      '撤销完工',
+      {
+        type: 'warning',
+        confirmButtonText: '确认撤销完工',
+        cancelButtonText: '取消',
+        inputType: 'textarea',
+        inputPlaceholder: '请填写撤销原因，最多 200 字',
+        inputValidator: (text: string) => (!!text?.trim() && text.trim().length <= 200) || '请填写 1 至 200 字的撤销原因'
+      }
+    )
+    if (!isCurrent()) return
+    if (!available() || row.id !== id || row.releaseApplicationId !== releaseApplicationId ||
+      row.releaseApplicationVersion !== releaseApplicationVersion || readGeneration !== activeOrderReadGeneration) {
+      ElMessage.warning('订单已变化，请刷新后重新确认')
+      return
+    }
+    submitted = true
+    const result = await withdrawTeamLeaderActiveOrderRelease({
+      activeOrderId, applicationId, expectedVersion: releaseApplicationVersion, reason: value.trim()
+    }, { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(session.key) })
+    if (result !== true) throw new Error('未收到撤销成功回执，请刷新核对')
+    withdrawn = true
+    approvalInvalidation.publishEdhrSuccess(event)
+    if (!isCurrent()) return
+    releaseApplicationIdempotencyKeys.delete(id)
+    ElMessage.success('已撤销完工，可继续检验')
+    await loadActiveOrders()
+  } catch (error) {
+    if (!isCurrent() || (!submitted && (error === 'cancel' || error === 'close'))) return
+    const message = resolveErrorMessage(error, '请刷新订单核对')
+    ElMessage.error(withdrawn ? `已撤销完工，列表刷新失败：${message}` : message)
+  } finally {
+    if (isCurrent()) releaseApplicationSubmittingId.value = undefined
+  }
+}
+
 const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff()) return
   if (activeOrderTestResetSubmitting.value || releaseApplicationSubmittingId.value !== undefined) return
@@ -10565,8 +10557,11 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     await loadActiveOrders()
     if (!isCurrent()) return
     const refreshedReceipt = activeOrderOptions.value.find((candidate) => String(candidate.id) === request.activeOrderId)
-    if (refreshedReceipt) applyActiveOrderReleaseReceiptToRow(refreshedReceipt, result)
-    // A successfully completed order may no longer be on this page.
+    // 只补充提交前同一版本的旧汇总。撤销会递增订单版本，不能用旧回执盖掉撤销或审批结果。
+    if (refreshedReceipt && row.version != null && refreshedReceipt.version === row.version &&
+      !refreshedReceipt.releaseApplicationId && !refreshedReceipt.releaseApplicationStatus) {
+      applyActiveOrderReleaseReceiptToRow(refreshedReceipt, result)
+    }
     releaseApplicationLocks.delete(row.id)
     releaseApplicationUncertainMessage.value = ''
   } catch (refreshError) {

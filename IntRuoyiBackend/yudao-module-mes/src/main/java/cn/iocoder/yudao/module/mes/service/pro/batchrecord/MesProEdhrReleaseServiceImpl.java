@@ -465,6 +465,52 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         return toResp(batch, transaction);
     }
 
+    /** PQC 撤销使尚未决定的上市审批失效，不生成原申请人的上市补正任务。 */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, rollbackFor = Exception.class)
+    public void withdrawPendingMarketForPqc(MesProcessPoolActiveOrderReleaseApplicationDO app,
+                                            MesProEdhrBatchExecutionDO batch, Long actor, String reason) {
+        if (!"MANAGER_RELEASE_PENDING".equals(app.getApplicationStatus()) || !"APPROVE".equals(app.getPqcDecision())
+                || actor == null || !actor.equals(app.getPqcDecidedBy()) || !actor.equals(SecurityFrameworkUtils.getLoginUserId())
+                || app.getReleaseTransactionId() == null || app.getReleaseApprovalWorkTaskId() == null) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
+        reportManagementSummaryService.lockProductionEventsByReleaseTransactionId(app.getReleaseTransactionId());
+        var tx = requireTransactionForUpdate(app.getReleaseTransactionId());
+        requirePendingApproval(tx);
+        var task = workTaskMapper.selectByIdAndTenantForUpdate(app.getReleaseApprovalWorkTaskId(), app.getTenantId());
+        cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseSignoffService
+                .requireBinding(task, app, tx, batch);
+        if (tx.getVersion() == null || tx.getReleaseDecisionId() != null || tx.getApprovedAt() != null
+                || tx.getApprovalSignatureId() != null || Boolean.TRUE.equals(task.getDeleted())
+                || !java.util.List.of("TODO", "DOING", "OVERDUE").contains(task.getStatus())) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
+        var key = "PQC_REVOKE:" + app.getId();
+        var command = new MesReleaseFinalizationCommand().setAction(MesReleaseFinalizationAction.WITHDRAW)
+                .setOrigin(MesReleaseOrigin.ACTIVE_ORDER).setActiveOrderId(app.getActiveOrderId())
+                .setReleaseApplicationId(app.getId()).setReleaseTransactionId(tx.getId()).setBatchExecutionId(batch.getId())
+                .setWorkTaskId(task.getId()).setExpectedVersion(tx.getVersion()).setActorUserId(actor)
+                .setIdempotencyKey(key).setDecisionReason(reason);
+        var hash = finalizationPayloadHash(command);
+        var at = now();
+        persistNegativeTransaction(tx, new MesProEdhrReleaseTransactionDO().setId(tx.getId())
+                        .setReleaseStatus(STATUS_WITHDRAWN).setWithdrawnBy(actor).setWithdrawnAt(at).setWithdrawReason(reason),
+                new MesProductionReleaseManagerApprovalResult().setApplication(app).setReleaseTransaction(tx)
+                        .setBatchExecution(batch).setWorkTask(task));
+        var withdrawn = releaseTransactionMapper.selectById(tx.getId());
+        var decision = recordFinalizationDecision(command, withdrawn, STATUS_WITHDRAWN, hash, null, reason, at);
+        if (decision.getId() == null || releaseTransactionMapper.updateById(new MesProEdhrReleaseTransactionDO()
+                .setId(tx.getId()).setReleaseDecisionId(decision.getId()).setFinalizationPayloadHash(hash)) != 1) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
+        workTaskService.cancelReleaseApprovalTaskById(task.getId(), reason);
+        if (!"CANCELED".equals(workTaskMapper.selectById(task.getId()).getStatus())) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
+        recordTransactionEvent(withdrawn, EVENT_TYPE_WITHDRAW, STATUS_PENDING_APPROVAL, STATUS_WITHDRAWN,
+                actor, reason, null, key, null, at, hash);
+    }
+
     private void persistNegativeTransaction(MesProEdhrReleaseTransactionDO current,
             MesProEdhrReleaseTransactionDO patch, MesProductionReleaseManagerApprovalResult managed) {
         int updated;

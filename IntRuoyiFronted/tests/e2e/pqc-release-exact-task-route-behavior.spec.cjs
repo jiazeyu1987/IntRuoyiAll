@@ -27,7 +27,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
   const { descriptor } = parse(source)
   const ast = ts.createSourceFile('page.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const names = new Set(['loading', 'loadError', 'list', 'total', 'activeView', 'releaseDialogVisible', 'releaseSubmitting', 'releaseError', 'selectedRow', 'releaseResult', 'releaseOutcomeUncertain', 'releaseIdempotencyKeys', 'listRequestSequence', 'queryParams', 'releaseForm', 'resolveErrorMessage', 'getList', 'releaseDialogGeneration', 'openReleaseDialog', 'resetReleaseDialog', 'readPqcReleaseRouteContext', 'openPqcReleaseFromRoute', 'pqcReleaseRouteGeneration', 'detailVisible', 'detailLoading', 'detailError', 'detailRow', 'detailApplicationId', 'detailReadOnly', 'orderDetail', 'detailRequestSequence', 'clearOrderDetail', 'isExactPositiveId', 'isFormalSignedTime', 'requirePqcReleaseAuthority', 'requireCompletedPqcReleaseDetail', 'openCompletedPqcReleaseDetail', 'hasActiveOrderDetail', 'openActiveOrderDetail', 'retryOrderDetail', 'invalidatePqcReleasePage', 'navigatePqcReleaseSelection', 'selectionNavigationGeneration', 'selectionNavigationPending', 'loadActiveOrderDetail'])
-  for (const name of ['handleTabChange', 'handleQuery', 'resetQuery', 'handleDetailBack', 'rejectedDecision', 'listReturnState', 'pendingCount', 'selectReleaseForApproval']) names.add(name)
+  for (const name of ['revokeVisible', 'revokeRow', 'revoking', 'canRevoke', 'handleTabChange', 'handleQuery', 'resetQuery', 'handleDetailBack', 'rejectedDecision', 'listReturnState', 'pendingCount', 'selectReleaseForApproval']) names.add(name)
   const statements = ast.statements.filter(statement => ts.isVariableStatement(statement)
     ? statement.declarationList.declarations.some(declaration => names.has(declaration.name.getText(ast)) || ['releaseRequestStates', 'releaseRequestScopeKey'].includes(declaration.name.getText(ast)))
     : ts.isExpressionStatement(statement) && /^(onMounted|watch|onBeforeUnmount|onDeactivated)\(/.test(statement.getText(ast)))
@@ -44,12 +44,12 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
     getPqcProductionReleaseOrderDetail: async applicationId => { detailReads.push(applicationId); return formalDetail() },
     getPqcProductionReleasePage: async query => { reads.push(query); return { list: [formalRow()], total: 1 } },
     approvePqcProductionRelease: async request => { writes.push(request); throw Error('route entry must never approve') },
-    PQC_RELEASE_VIEW_PENDING: 'PENDING', PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', PQC_RELEASE_VIEW_RELEASED: 'RELEASED', PQC_RELEASE_VIEW_VOIDED: 'VOIDED', PQC_RELEASE_VIEW_REWORKED: 'REWORKED', PQC_RELEASE_VIEW_CONCESSION_RELEASED: 'CONCESSION_RELEASED',
+    PQC_RELEASE_VIEW_PENDING: 'PENDING', PQC_RELEASE_VIEW_PRODUCTION_RELEASED: 'PRODUCTION_RELEASED', PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', PQC_RELEASE_VIEW_RELEASED: 'RELEASED', PQC_RELEASE_VIEW_VOIDED: 'VOIDED', PQC_RELEASE_VIEW_REWORKED: 'REWORKED', PQC_RELEASE_VIEW_CONCESSION_RELEASED: 'CONCESSION_RELEASED',
     message: { error() {}, warning() {}, success() {} },
     onMounted: fn => mounted.push(fn), onBeforeUnmount: fn => unmounted.push(fn), onDeactivated() {}, ...overrides
   }
   const code = ts.transpileModule(statements.map(statement => statement.getText(ast)).join('\n'), { compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 } }).outputText
-  const page = Function(...Object.keys(context), `${code}; return { loading, loadError, list, total, selectedRow, releaseDialogVisible, releaseForm, getList, activeView, queryParams, handleTabChange, handleQuery, resetQuery, handleDetailBack, detailVisible, detailLoading, detailError, detailApplicationId, detailReadOnly, rejectedDecision, orderDetail, openPqcReleaseFromRoute, selectReleaseForApproval, openActiveOrderDetail, retryOrderDetail };`)(...Object.values(context))
+  const page = Function(...Object.keys(context), `${code}; return { canRevoke, loading, loadError, list, total, selectedRow, releaseDialogVisible, releaseForm, getList, activeView, queryParams, handleTabChange, handleQuery, resetQuery, handleDetailBack, detailVisible, detailLoading, detailError, detailApplicationId, detailReadOnly, rejectedDecision, orderDetail, openPqcReleaseFromRoute, selectReleaseForApproval, openActiveOrderDetail, retryOrderDetail };`)(...Object.values(context))
   return { page, route, reads, authorityReads, detailReads, writes, mount: async () => { for (const fn of mounted) await fn(); await tick() }, unmount: () => unmounted.forEach(fn => fn()) }
 }
 
@@ -354,6 +354,54 @@ test('DONE candidate may read a different candidate signer without approval perm
   assert.equal(h.writes.length, 0)
 })
 
+test('released tab uses a server page and preserves its filters on detail return', async () => {
+  const h = doneHarness({}, {})
+  await h.mount()
+  h.page.activeView.value = 'PRODUCTION_RELEASED'
+  Object.assign(h.page.queryParams, { pageNo: 2, workOrderCode: 'WO-HISTORY', batchCode: 'B-HISTORY' })
+  await h.page.getList()
+  assert.equal(h.reads.at(-2).viewStatus, 'PRODUCTION_RELEASED')
+  assert.equal(h.reads.at(-2).pageNo, 2)
+  await h.page.openActiveOrderDetail(formalRow({ viewStatus: 'RELEASED' }))
+  await tick()
+  assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.signerName, '正式签署人')
+  assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.signedAt, 1791232971334)
+  await h.page.handleDetailBack()
+  await tick()
+  assert.equal(h.reads.at(-2).viewStatus, 'PRODUCTION_RELEASED')
+  assert.equal(h.reads.at(-2).pageNo, 2)
+  assert.equal(h.reads.at(-2).workOrderCode, 'WO-HISTORY')
+  assert.equal(h.reads.at(-2).batchCode, 'B-HISTORY')
+  assert.equal(h.writes.length, 0)
+})
+
+test('released orders keep exact long identifiers when opening their details', async () => {
+  const activeOrderId = '9007199254740993'
+  const h = doneHarness({ getPqcProductionReleaseOrderDetail: async () => formalDetail({ activeOrderId }) }, {})
+  await h.mount()
+  await h.page.openActiveOrderDetail(formalRow({ viewStatus: 'RELEASED', activeOrderId }))
+  await tick()
+  assert.equal(h.page.orderDetail.value.detail.activeOrderId, activeOrderId)
+  assert.equal(h.writes.length, 0)
+})
+
+test('reopening the same released detail rechecks receipt and signature while retaining dossier editing', async () => {
+  let valid = true
+  const h = doneHarness({ getPqcProductionReleaseOrderDetail: async () => formalDetail(valid ? {} : {
+    pqcProductionRelease: { status: 'MANAGER_RELEASE_PENDING', signature: formalSignature({ signatureId: 29025 }) }
+  }) }, { applicationId: '224', workTaskId: '2734', releaseMode: 'detail' })
+  await h.mount()
+  assert.equal(h.page.detailReadOnly.value, false)
+  assert.ok(h.page.orderDetail.value)
+  valid = false
+  await h.page.openActiveOrderDetail(formalRow({ viewStatus: 'RELEASED' }))
+  assert.equal(h.authorityReads.length, 2)
+  assert.equal(h.page.orderDetail.value, undefined)
+  assert.match(h.page.detailError.value, /签名.*不一致/)
+  assert.equal(h.page.releaseDialogVisible.value, false)
+  assert.equal(h.writes.length, 0)
+})
+
 test('query-only permission retains the exact pending row without opening the approval dialog', async () => {
   const h = pageHarness({ userStore: { permissions: new Set(['mes:pro-production-release:query']) } })
   await h.mount()
@@ -522,17 +570,48 @@ test('V2 detail rejects unknown versions, unbound development status, altered ha
   }
 })
 
-test('V2 missing evidence remains readable as mismatch with an unverified name', async () => {
+test('V2 missing evidence matches the server INCOMPLETE result and retains an unverified name', async () => {
   const verification = formalVerification({ evidenceFormatVersion: 'V2', keyVersion: 'digest-format-v2',
-    auditBindingStatus: 'MISSING', verificationStatus: 'MISMATCH', reasonCodes: ['AUDIT_LINK_MISSING'] })
+    auditBindingStatus: 'MISSING', verificationStatus: 'INCOMPLETE', reasonCodes: ['AUDIT_LINK_MISSING'] })
   const h = doneHarness({ getPqcProductionReleaseOrderDetail: async () => formalDetail({
     pqcProductionRelease: { status: 'MANAGER_RELEASE_PENDING', signature: formalSignature({ verification,
       signerNameStatus: 'UNVERIFIED_SNAPSHOT', signerName: '签时姓名未核验' }) }
   }) })
   await h.mount()
   assert.equal(h.page.detailError.value, '')
-  assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.verification.verificationStatus, 'MISMATCH')
+  assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.verification.verificationStatus, 'INCOMPLETE')
   assert.equal(h.writes.length, 0)
+})
+
+test('V2 diagnostic detail keeps each missing dimension visible without declaring a valid signature', async () => {
+  for (const dimension of ['digestStatus', 'timeConsistencyStatus', 'auditBindingStatus']) {
+    const verification = formalVerification({ evidenceFormatVersion: 'V2', keyVersion: 'digest-format-v2',
+      [dimension]: 'MISSING', verificationStatus: 'INCOMPLETE', reasonCodes: ['EVIDENCE_MISSING'] })
+    const signature = formalSignature({ verification, signerNameStatus: 'UNVERIFIED_SNAPSHOT', signerName: '签时姓名未核验' })
+    const h = doneHarness({ getPqcProductionReleaseOrderDetail: async () => formalDetail({
+      pqcProductionRelease: { status: 'MANAGER_RELEASE_PENDING', signature }
+    }) })
+    await h.mount()
+    assert.equal(h.page.detailError.value, '', dimension)
+    assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.verification[dimension], 'MISSING')
+    assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.signerName, '签时姓名未核验')
+    assert.equal(h.writes.length, 0)
+  }
+})
+
+test('V2 missing evidence rejects a contradictory overall status or trusted signer name', async () => {
+  for (const [verificationStatus, signerNameStatus, signerName] of [
+    ['MISMATCH', 'UNVERIFIED_SNAPSHOT', '签时姓名未核验'],
+    ['INCOMPLETE', 'VERIFIED_SNAPSHOT', '正式签署人']
+  ]) {
+    const verification = formalVerification({ evidenceFormatVersion: 'V2', auditBindingStatus: 'MISSING', verificationStatus })
+    const h = doneHarness({ getPqcProductionReleaseOrderDetail: async () => formalDetail({
+      pqcProductionRelease: { status: 'MANAGER_RELEASE_PENDING', signature: formalSignature({ verification, signerNameStatus, signerName }) }
+    }) })
+    await h.mount()
+    assert.match(h.page.detailError.value, /签名.*不一致/)
+    assert.equal(h.page.orderDetail.value, undefined)
+  }
 })
 
 test('official DONE detail rejects foreign identity and illegal CONSISTENT time with null signedAt', async () => {
@@ -853,5 +932,17 @@ test('explicit display mode requires both exact IDs before all business reads', 
       assert.equal(h.reads.length, 0)
       assert.equal(h.detailReads.length, 0)
     }
+  }
+})
+
+test('only the original production signer can revoke a live pre-market approval', () => {
+  const { page } = pageHarness({ userStore: { getUser: { id: 7 } } })
+  const row = formalRow({ decidedBy: '7', applicationStatus: 'MANAGER_RELEASE_PENDING' })
+  assert.equal(page.canRevoke(row), true)
+  assert.equal(page.canRevoke({ ...row, applicationStatus: 'REPORT_UPLOAD_PENDING' }), true)
+  for (const change of [{ decidedBy: '8' }, { underReview: true }, { signatureFlow: {} },
+    { applicationStatus: 'RELEASED' }, { applicationStatus: 'PQC_APPROVAL_REVOKED' },
+    { applicationStatus: 'PQC_RELEASE_PENDING' }, { applicationStatus: 'MARKET_RELEASE_REJECTED' }]) {
+    assert.equal(page.canRevoke({ ...row, ...change }), false)
   }
 })

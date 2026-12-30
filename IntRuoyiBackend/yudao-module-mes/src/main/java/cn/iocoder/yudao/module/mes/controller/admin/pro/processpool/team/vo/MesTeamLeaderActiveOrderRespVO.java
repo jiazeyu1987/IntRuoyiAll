@@ -117,6 +117,8 @@ public class MesTeamLeaderActiveOrderRespVO {
 
     @Schema(description = "生产放行申请状态", example = "PQC_RELEASE_PENDING")
     private String releaseApplicationStatus;
+    @Schema(description = "当前申请人可撤销未检完的完工申请")
+    private Boolean completionWithdrawable;
     @Schema(description = "当前生产组长作为原申请人可接收该正式驳回的补正任务")
     private Boolean releaseCorrectionReceivable;
 

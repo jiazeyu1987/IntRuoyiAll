@@ -564,6 +564,7 @@
           label="过程检表单"
           name="pqcSubmissions"
         >
+          <slot name="inspection-regulations"></slot>
           <el-tabs
             v-model="pqcInnerActiveTab"
             data-team-leader-active-order-detail-pqc-inner-tabs
@@ -621,7 +622,7 @@
                       <div class="team-leader-workbench__production-record-meta">
                         <div>
                           <span>检验日期</span>
-                          <strong>{{ submission.businessDate || '未记录' }}</strong>
+                          <strong>{{ submission.inspectionDate || '未记录' }}</strong>
                         </div>
                         <div>
                           <span>检验数量</span>
@@ -703,7 +704,13 @@
                             <td>{{ row.itemNameText }}</td>
                             <td>{{ row.inspectionMethodText }}</td>
                             <td>{{ row.standardText }}</td>
-                            <td>{{ row.resultSummaryText }}</td>
+                            <td>
+                              {{ row.resultSummaryText }}
+                              <details v-if="pqcReleaseApplicationId != null">
+                                <summary>原始样本记录</summary>
+                                {{ row.rawEvidenceText }}
+                              </details>
+                            </td>
                             <td>{{ row.equipmentText }}</td>
                             <td :data-pqc-judgement="row.judgementText">{{ row.judgementText }}</td>
                           </tr>
@@ -750,11 +757,11 @@
                 <small v-if="pqcInspectionRecordSummary.concessionCount">QA 已批准让步 {{ pqcInspectionRecordSummary.concessionCount }} 次</small>
               </div>
               <div>
-                <span>已批准检验项目</span>
+                <span>{{ pqcReleaseApplicationId != null ? '检验项目' : '已批准检验项目' }}</span>
                 <strong>{{ pqcInspectionRecordSummary.itemCount }} 项</strong>
               </div>
               <div>
-                <span>样本检验结论</span>
+                <span>{{ pqcReleaseApplicationId != null ? '最终检验结论' : '样本检验结论' }}</span>
                 <strong :data-pqc-judgement="pqcInspectionRecordSummary.judgementText">{{ pqcInspectionRecordSummary.judgementText }}</strong>
               </div>
               <div>
@@ -855,7 +862,13 @@
                   <td class="team-leader-workbench__pqc-inspection-record-center-cell">
                     {{ row.inspectionQuantityText }}
                   </td>
-                  <td data-pqc-inspection-record-result-cell><details><summary>{{ row.sampleSummaryText }}</summary>{{ row.resultText }}</details></td>
+                  <td data-pqc-inspection-record-result-cell>
+                    <template v-if="pqcReleaseApplicationId != null">
+                      {{ row.resultText }}
+                      <details><summary>原始样本记录</summary>{{ row.rawEvidenceText }}</details>
+                    </template>
+                    <details v-else><summary>{{ row.sampleSummaryText }}</summary>{{ row.resultText }}</details>
+                  </td>
                   <td
                     v-if="row.isEquipmentFirstRow"
                     :rowspan="row.equipmentRowSpan"
@@ -865,6 +878,8 @@
                     {{ row.equipmentText }}
                   </td>
                   <td
+                    v-if="row.isJudgementFirstRow"
+                    :rowspan="row.judgementRowSpan"
                     class="team-leader-workbench__pqc-inspection-record-judgement-cell"
                     :data-pqc-judgement="row.judgementText"
                   >
@@ -2008,11 +2023,11 @@
               <small v-if="pqcInspectionRecordSummary.concessionCount">QA 已批准让步 {{ pqcInspectionRecordSummary.concessionCount }} 次</small>
             </div>
             <div>
-              <span>已批准检验项目</span>
+              <span>{{ pqcReleaseApplicationId != null ? '检验项目' : '已批准检验项目' }}</span>
               <strong>{{ pqcInspectionRecordSummary.itemCount }} 项</strong>
             </div>
             <div>
-              <span>样本检验结论</span>
+              <span>{{ pqcReleaseApplicationId != null ? '最终检验结论' : '样本检验结论' }}</span>
               <strong :data-pqc-judgement="pqcInspectionRecordSummary.judgementText">{{ pqcInspectionRecordSummary.judgementText }}</strong>
             </div>
             <div>
@@ -2113,7 +2128,13 @@
                 <td class="team-leader-workbench__pqc-inspection-record-center-cell">
                   {{ row.inspectionQuantityText }}
                 </td>
-                <td data-pqc-inspection-record-result-cell><details><summary>{{ row.sampleSummaryText }}</summary>{{ row.resultText }}</details></td>
+                <td data-pqc-inspection-record-result-cell>
+                  <template v-if="pqcReleaseApplicationId != null">
+                    {{ row.resultText }}
+                    <details><summary>原始样本记录</summary>{{ row.rawEvidenceText }}</details>
+                  </template>
+                  <details v-else><summary>{{ row.sampleSummaryText }}</summary>{{ row.resultText }}</details>
+                </td>
                 <td
                   v-if="row.isEquipmentFirstRow"
                   :rowspan="row.equipmentRowSpan"
@@ -2123,6 +2144,8 @@
                   {{ row.equipmentText }}
                 </td>
                 <td
+                  v-if="row.isJudgementFirstRow"
+                  :rowspan="row.judgementRowSpan"
                   class="team-leader-workbench__pqc-inspection-record-judgement-cell"
                   :data-pqc-judgement="row.judgementText"
                 >
@@ -2255,6 +2278,13 @@
 
 <script setup lang="ts">
 import { displayDecimal } from '@/utils/decimalDisplay'
+import {
+  isReleaseInspectionIncomplete,
+  mergeReleaseItemJudgements,
+  releaseMeasurementText,
+  releaseRawEvidenceText,
+  summarizeReleaseJudgements
+} from './pqcReleaseJudgement'
 import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { matchesPqcSourceEvent } from './pqcSourceEvent'
 import { checkPermi } from '@/utils/permission'
@@ -3094,6 +3124,7 @@ interface ActiveOrderPqcSubmittedItemRow {
   standardText: string
   resultSummaryText: string
   equipmentText: string
+  rawEvidenceText: string
   judgementText: string
 }
 
@@ -3125,6 +3156,7 @@ interface ActiveOrderPqcInspectionRecordRow {
   resultText: string
   sampleSummaryText: string
   measuredValuesText: string
+  rawEvidenceText: string
   judgementText: string
   equipmentText: string
   submitterName: string
@@ -3663,8 +3695,11 @@ const buildActiveOrderPqcSubmittedItemRows = (
       items.map((item) => normalizeActiveOrderPqcText(item.standardText))
     ),
     resultSummaryText: formatPqcInspectionMeasuredValues(items),
+    rawEvidenceText: releaseRawEvidenceText(items),
     equipmentText: formatPqcInspectionRecordEquipmentText(items),
-    judgementText: summarizePqcInspectionJudgements(items)
+    judgementText: props.pqcReleaseApplicationId != null
+      ? summarizeReleaseJudgements(items, isReleaseInspectionIncomplete(submission))
+      : summarizePqcInspectionJudgements(items)
   }))
 }
 
@@ -3721,6 +3756,7 @@ const normalizePqcPassFailText = (value?: string) => {
 const formatPqcInspectionMeasuredValues = (
   items: TeamLeaderActiveOrderPqcSubmissionItemDetailRespVO[]
 ) => {
+  if (props.pqcReleaseApplicationId != null) return releaseMeasurementText(items)
   const values = items
     .map((item) => normalizePqcPassFailText(item.measuredValue || item.itemResult))
     .filter(Boolean)
@@ -3734,6 +3770,7 @@ const formatPqcInspectionRecordEquipmentText = (
 const summarizePqcInspectionJudgements = (
   items: TeamLeaderActiveOrderPqcSubmissionItemDetailRespVO[]
 ) => {
+  if (props.pqcReleaseApplicationId != null) return summarizeReleaseJudgements(items)
   const judgements = Array.from(new Set(items.map(normalizePqcInspectionJudgement).filter(Boolean)))
   if (!judgements.length) return '未记录'
   if (judgements.includes('不通过')) return '不通过'
@@ -3816,13 +3853,15 @@ const buildPqcInspectionRecordRows = (): ActiveOrderPqcInspectionRecordRow[] => 
         )
         const sampleSummaryText = formatActiveOrderPqcItemSampleSummary(sourceItems)
         const measuredValuesText = formatPqcInspectionMeasuredValues(sourceItems)
-        const judgementText = summarizePqcInspectionJudgements(sourceItems)
+        const judgementText = props.pqcReleaseApplicationId != null
+          ? summarizeReleaseJudgements(sourceItems, isReleaseInspectionIncomplete(submission))
+          : summarizePqcInspectionJudgements(sourceItems)
         const equipmentText = formatPqcInspectionRecordEquipmentText(sourceItems)
-        const inspectionDateText = normalizeActiveOrderPqcText(submission.businessDate) || '-'
+        const inspectionDateText = normalizeActiveOrderPqcText(submission.inspectionDate) || '-'
         const submitterName = submission.submitterName || '-'
         const reviewerName = submission.reviewerName || '未审核'
         rows.push({
-          key: `${pqcProcess.key}-${submission.pqcTaskId}-${groupedItem.key}`,
+          key: `${pqcProcess.key}-${submission.pqcTaskId}-${submission.submittedEventId}-${groupedItem.key}`,
           sequenceText: String(pqcProcessIndex + 1),
           sequenceRowSpan: 1,
           isSequenceFirstRow: true,
@@ -3852,6 +3891,7 @@ const buildPqcInspectionRecordRows = (): ActiveOrderPqcInspectionRecordRow[] => 
           ),
           sampleSummaryText,
           measuredValuesText,
+          rawEvidenceText: releaseRawEvidenceText(sourceItems),
           judgementText,
           equipmentText,
           submitterName,
@@ -3911,8 +3951,12 @@ const buildPqcInspectionRecordRows = (): ActiveOrderPqcInspectionRecordRow[] => 
   return rows
 }
 
-const pqcInspectionRecordRows = computed(() => buildPqcInspectionRecordRows())
-
+const pqcInspectionRecordRows = computed(() => {
+  const rows = buildPqcInspectionRecordRows()
+  return props.pqcReleaseApplicationId != null
+    ? mergeReleaseItemJudgements(rows)
+    : rows.map(row => ({ ...row, isJudgementFirstRow: true, judgementRowSpan: 1 }))
+})
 
 const pqcInspectionRecordSummary = computed(() => {
   const submissions = pqcProcessGroups.value.flatMap((pqcProcess) => pqcProcess.submissions)
@@ -3925,14 +3969,17 @@ const pqcInspectionRecordSummary = computed(() => {
     pendingCount: submissions.filter(submission => !submission.qaConcessionClosed &&
       (submission.reviewStatuses ?? []).includes('PENDING')).length,
     concessionCount: submissions.filter(submission => submission.qaConcessionClosed).length,
-    itemCount: pqcInspectionRecordRows.value.length,
+    itemCount: pqcInspectionRecordRows.value.filter(row => row.isJudgementFirstRow).length,
     inspectionQuantityText: inspectionQuantities.length
       ? `${inspectionQuantities.reduce((total, value) => total + value, 0)} 支`
       : '-',
     batchQuantityText: batchQuantity === '-' ? '-' : `${batchQuantity} 支`,
-    judgementText: summarizePqcInspectionJudgements(
-      submissions.flatMap((submission) => submission.processInspectionItems ?? [])
-    )
+    judgementText: props.pqcReleaseApplicationId != null
+      ? summarizeReleaseJudgements(
+        submissions.flatMap(submission => submission.processInspectionItems ?? []),
+        submissions.some(submission => !submission.processInspectionItems?.length || isReleaseInspectionIncomplete(submission))
+      )
+      : summarizePqcInspectionJudgements(submissions.flatMap(submission => submission.processInspectionItems ?? []))
   }
 })
 
@@ -4765,7 +4812,9 @@ const resetTabs = async () => {
     : displayMode.value === 'pqc'
       ? 'pqcSubmissions'
       : 'productionSubmissions')
-  pqcInnerActiveTab.value = 'originalSubmissions'
+  pqcInnerActiveTab.value = props.pqcReleaseApplicationId != null
+    ? 'processInspectionRecord'
+    : 'originalSubmissions'
   productionActiveTab.value = firstProcess ? activeOrderDetailProcessTabName(firstProcess, 0) : ''
   const firstPqcProcess = pqcProcessGroups.value[0]
   pqcActiveTab.value = firstPqcProcess
@@ -4811,11 +4860,17 @@ onBeforeUnmount(() => {
 })
 </script>
 <style scoped>
-[data-pqc-judgement='通过'] {
+[data-pqc-judgement='通过'],
+[data-pqc-judgement='合格'] {
   color: var(--el-color-success);
 }
 
-[data-pqc-judgement='不通过'] {
+[data-pqc-judgement='待判定'] {
+  color: var(--el-color-warning);
+}
+
+[data-pqc-judgement='不通过'],
+[data-pqc-judgement='不合格'] {
   color: var(--el-color-danger);
 }
 

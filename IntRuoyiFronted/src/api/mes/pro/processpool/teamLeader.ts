@@ -757,6 +757,7 @@ export interface TeamLeaderActiveOrderPqcSubmissionDetailRespVO {
   inspectionRuleKey?: string
   inspectionType?: string
   businessDate?: string
+  inspectionDate?: string
   shiftCode?: string
   roundNo?: number
   reviewStatuses?: string[]
@@ -979,6 +980,7 @@ export interface TeamLeaderActiveOrderRespVO {
   releaseApplicationId?: string
   pqcReleaseWorkTaskId?: string
   releaseApplicationStatus?: TeamLeaderActiveOrderReleaseApplicationStatus
+  completionWithdrawable?: boolean
   releaseCorrectionReceivable?: boolean
   releaseSourceSnapshotHash?: string
   releaseApplicationVersion?: number
@@ -1192,20 +1194,6 @@ const requireReviewSignaturePayload = (
 export const deleteTeamLeaderOrphanSubmission = async (id: number) => {
   return await request.delete({ url: '/mes/pro/process-pool/team-leader/submission/delete-orphan', params: { id } })
 }
-
-export interface PqcReviewOrderVO {
-  activeOrderId: number
-  workOrderId: number
-  workOrderCode: string
-  batchCode?: string
-  productName?: string
-  pendingReviewCount: number
-}
-
-export const getPqcReviewOrderPage = (params: { pageNo: number; pageSize: number; workOrderCode?: string }) =>
-  request.get<{ list: PqcReviewOrderVO[]; total: number }>({
-    url: '/mes/pro/process-pool/team-leader/submission/pqc-order-page', params, ignoreErrorMessage: true
-  })
 
 export const getTeamLeaderSubmissionPage = async (params: TeamLeaderSubmissionPageReqVO) => {
   return await request.get<PageResult<ProcessPoolTimelineEventVO[]>>({
@@ -1483,6 +1471,16 @@ export const applyTeamLeaderActiveOrderRelease = async (
     ignoreErrorMessage: true
   })
 }
+
+export const withdrawTeamLeaderActiveOrderRelease = (
+  data: { activeOrderId: string; applicationId: string; expectedVersion: number; reason: string },
+  options: { isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
+) => request.post<boolean>({
+  url: '/mes/pro/process-pool/team-leader/active-order/release/withdraw',
+  data,
+  ...options,
+  ignoreErrorMessage: true
+})
 
 export const getTeamLeaderActiveOrderRelease = async (activeOrderId: number | string, options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
   return await request.get<TeamLeaderActiveOrderReleaseApplyRespVO>({

@@ -249,6 +249,10 @@ public class MesReleaseRehearsalService {
                 && Boolean.FALSE.equals(row.getUnderReview()));
     }
 
+    public boolean hasPqcSignature(MesProcessPoolActiveOrderReleaseApplicationDO app) {
+        return eligible(app) && verifiedRecord(app, Stage.PQC) != null;
+    }
+
     private Item read(MesProcessPoolActiveOrderReleaseApplicationDO app) {
         var issues = exceptions.read(app.getBatchExecutionId(), app.getActiveOrderId(), app.getWorkOrderId());
         String production = verifiedId(app, Stage.PQC);

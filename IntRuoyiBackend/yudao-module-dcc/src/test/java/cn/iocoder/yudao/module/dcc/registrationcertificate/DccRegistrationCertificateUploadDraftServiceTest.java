@@ -67,6 +67,19 @@ class DccRegistrationCertificateUploadDraftServiceTest {
                 });
     }
 
+    @Test
+    void domesticDraftRecomputesExpiryAndClearsItWhenEffectiveDateIsRemoved() {
+        String input = """
+                {"companyId":8,"facts":{"certificateType":"DOMESTIC","classification":"第三类",
+                "approvalDate":"2025-06-30","effectiveDate":"2026-06-19","expiryDate":"2030-06-29"}}
+                """;
+        var saved = drafts.save(1L, 2L, id, 0, UUID.randomUUID(), input, List.of(), Map.of());
+        assertEquals(java.time.LocalDate.of(2031, 6, 18), saved.form().facts().getExpiryDate());
+        var partial = drafts.save(1L, 2L, id, 1, UUID.randomUUID(),
+                input.replace("\"2026-06-19\"", "null"), List.of(), Map.of());
+        assertNull(partial.form().facts().getExpiryDate());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"DOMESTIC", "CE", "FDA"})
     void partialFormsStayPrivateAndSubmitOnce(String type) throws Exception {

@@ -392,9 +392,9 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterImpl
                 && review.getLeaderUserId() != null && review.getReviewSignatureId() != null
                 && Objects.equals(review.getLeaderUserId(), review.getReviewSignatureUserId())
                 && review.getReviewedAt() != null && StrUtil.isNotBlank(review.getReviewSignatureSnapshotJson());
-        if (!eventValid || !recordValid || !reviewValid) {
+        if (!eventValid || !recordValid || !reviewValid || source.getInspectedAt() == null) {
             blockers.add(blocker("PQC_SIGNATURE_REQUIRED", "PQC_TASK", task.getId(), null,
-                    "PQC 正式提交或 APPROVED 组长复核缺少一致的签名、人员或服务端时间",
+                    "PQC 正式提交或 APPROVED 组长复核缺少一致的签名、人员、服务端时间或检验完成时间",
                     "请使用正式 PQC 页面完成提交和组长复核签名"));
             return false;
         }
@@ -752,7 +752,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterImpl
         putPqc(values, headerSourceKey(task.getQaProcessId(), task.getInspectionRuleKey(), "inspectorUserId"), "inspectorUserId",
                 source.getEvent().getSignatureUserId());
         putPqc(values, headerSourceKey(task.getQaProcessId(), task.getInspectionRuleKey(), "inspectedAt"), "inspectedAt",
-                source.getEvent().getServerSubmitTime());
+                source.getInspectedAt());
         putPqc(values, headerSourceKey(task.getQaProcessId(), task.getInspectionRuleKey(), "reviewerUserId"), "reviewerUserId",
                 source.getReview().getReviewSignatureUserId());
         putPqc(values, headerSourceKey(task.getQaProcessId(), task.getInspectionRuleKey(), "reviewedAt"), "reviewedAt",
@@ -887,7 +887,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterImpl
                 .map(detail -> join("qaProcessId=" + source.getTask().getQaProcessId(),
                         "stage=" + source.getTask().getInspectionRuleKey(),
                         "round=" + source.getTask().getRoundNo(),
-                        "date=" + source.getTask().getBusinessDate(), detail.getItemCode(),
+                        "date=" + source.getInspectedAt().toLocalDate(), detail.getItemCode(),
                         detail.getItemName(), detail.getInspectionMethod(),
                         detail.getStandardText(), mappedMeasuredValue(detail), detail.getJudgement()))
                 .collect(Collectors.joining(";"));
@@ -900,7 +900,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterImpl
         return join("qaProcessId=" + source.getTask().getQaProcessId(),
                 "stage=" + source.getTask().getInspectionRuleKey(),
                 "round=" + source.getTask().getRoundNo(),
-                "date=" + source.getTask().getBusinessDate(),
+                "date=" + source.getInspectedAt().toLocalDate(),
                 "quantity=" + source.getTask().getActualInspectionQuantity(),
                 counts.entrySet().stream()
                         .map(entry -> entry.getKey() + "=" + entry.getValue())

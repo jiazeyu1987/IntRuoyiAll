@@ -6,8 +6,8 @@ import {
 import type { UserTableColumnState } from '@/hooks/web/useUserTableColumns'
 import { mergedKey, listScope, defaultKeys, fieldLabel, selectedTypes } from './listModel'
 const widths: Record<string, number> = {
-  certificateType: 115, certificateStatus: 132, productName: 246, displayNumber: 215, catalogProductCode: 140,
-  projectCode: 145, classification: 132, effectiveDate: 128, expiryDate: 128, actions: 88
+  certificateType: 108, certificateStatus: 112, productName: 232, displayNumber: 200, catalogProductCode: 120,
+  projectCode: 106, classification: 94, effectiveDate: 116, expiryDate: 116, actions: 76
 }
 export const useCurrentListColumns = (applied: any, withDirectory = true) => {
   const configs = reactive<Record<string, UserTableColumnState[]>>({})

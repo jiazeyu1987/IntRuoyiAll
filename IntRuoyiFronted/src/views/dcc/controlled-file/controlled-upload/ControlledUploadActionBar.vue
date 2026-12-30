@@ -1,8 +1,9 @@
 <template>
   <footer class="controlled-upload-action-bar" :style="{ left: sidebarWidth }">
-    <p>登记时间、生效时间及上传人由系统记录。</p>
+    <p v-if="error" role="alert" class="upload-error">{{ error }}</p>
+    <p v-else>{{ offline ? '请核对原文件和审批依据，确认后新版直接生效。' : '登记时间、生效时间及上传人由系统记录。' }}</p>
     <el-button type="primary" :loading="loading" :disabled="disabled || loading" @click="submit">
-      上传已受控文件
+      {{ offline ? '确认提交' : '上传已受控文件' }}
     </el-button>
   </footer>
 </template>
@@ -11,7 +12,7 @@
 import { computed } from 'vue'
 import { useAppStore } from '@/store/modules/app'
 
-const props = defineProps<{ loading: boolean; disabled: boolean }>()
+const props = defineProps<{ loading: boolean; disabled: boolean; offline?: boolean; error?: string }>()
 const emit = defineEmits<{ submit: [] }>()
 const appStore = useAppStore()
 const sidebarWidth = computed(() => {
@@ -47,6 +48,7 @@ const submit = () => {
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }
+.controlled-upload-action-bar .upload-error { color: var(--el-color-danger); }
 .controlled-upload-action-bar .el-button {
   min-width: 180px;
 }
