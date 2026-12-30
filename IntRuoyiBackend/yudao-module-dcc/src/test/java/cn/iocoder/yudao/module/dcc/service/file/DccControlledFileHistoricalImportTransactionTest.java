@@ -193,6 +193,25 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         jdbc.update("INSERT INTO dcc_project_file_placement(tenant_id,project_code_id,project_folder_id,controlled_file_id,storage_directory_id) VALUES(1,10,11,?,3)",id);
     }
 
+    @Test void revisionSearchChecksProjectAndFilePermissionsAndPlacement() throws Exception {
+        Long old = prepareRevision();
+        jdbc.update("INSERT INTO dcc_project_code(id,tenant_id,project_name,project_code,status) VALUES(10,1,'Quality','Q1','ENABLE')");
+        jdbc.update("INSERT INTO dcc_project_folder(id,tenant_id,project_code_id,parent_id,name,sort_order,active) VALUES(11,1,10,0,'SOP',0,1)");
+        var access = mock(cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService.class);
+        wire(revisions,"projectAccess",access);
+        assertTrue(revisions.search(88L,"QP-001").isEmpty());
+        when(access.hasProjectEditorOrOwner(anyLong(),eq(10L))).thenReturn(true);
+        assertTrue(revisions.search(89L,"QP-001").isEmpty());
+        var hit = revisions.search(88L," qp-00 ").get(0);
+        assertEquals(old, hit.source().id());
+        assertEquals("PROJECT",hit.libraryScope());
+        assertEquals(11L,hit.folderId());
+        assertEquals("SOP",hit.folderName());
+        assertEquals(old,revisions.search(88L,hit.source().fileName()).get(0).source().id());
+        jdbc.update("UPDATE dcc_project_folder SET in_archive=1 WHERE id=11");
+        assertTrue(revisions.search(88L,"QP-001").isEmpty());
+    }
+
     @Test void offlineRevisionPreservesOldBodyAndCanRepeatWithChangedIdentity() throws Exception {
         Long old = prepareRevision();
         var before = files.selectById(old);
@@ -226,6 +245,45 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         assertEquals(last,masters.selectById(before.getMasterId()).getCurrentActiveControlledFileId());
         assertEquals(last,jdbc.queryForObject("SELECT controlled_file_id FROM dcc_current_file_relation_set WHERE tenant_id=1",Long.class));
         assertEquals("OBSOLETE",files.selectById(next).getStatus());
+    }
+
+    @Test void deletionAfterRevisionRetainsHistoryAndOnlyExactReuploadContinuesTheChain() throws Exception {
+        Long old = prepareRevision();
+        Long next = uploadPdf("QP-001","A/1","revised.pdf");
+        Long master = files.selectById(next).getMasterId();
+        files.deleteById(old);
+        files.deleteById(next);
+        masters.deleteById(master);
+        assertFalse(names.releaseDeletedIdentity(1L, master));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE master_id=? AND archived_version_id=? AND retain_until IS NOT NULL AND deleted=0",Integer.class,master,old));
+        assertNull(claims.lockImportClaim(1L,master));
+        request.setSignaturePassword(null);
+        request.setPredecessorId(null);
+        request.setOriginalFolderId(null);
+        request.setObsoleteFolderId(null);
+        request.setFileName(null);
+        request.setChangeFormIncluded(null);
+        request.setProjectFolderId(13L);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> uploadPdf("QP-001","A/1","other.pdf"));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> uploadPdf("QP-001","A/0","source.pdf"));
+        Long fresh = uploadPdf("QP-001","A/1","revised.pdf");
+        assertNotEquals(next,fresh);
+        assertEquals(master,files.selectById(fresh).getMasterId());
+        assertNull(files.selectById(old));
+        assertNull(files.selectById(next));
+        assertEquals(fresh,masters.selectById(master).getCurrentActiveControlledFileId());
+        assertEquals(fresh,jdbc.queryForObject("SELECT controlled_file_id FROM dcc_current_file_relation_set WHERE source_master_id=?",Long.class,master));
+        place(fresh);
+        request.setSignaturePassword("test-signing-credential");
+        request.setPredecessorId(fresh);
+        request.setOriginalFolderId(11L);
+        request.setObsoleteFolderId(12L);
+        request.setFileName("新版名称");
+        request.setChangeFormIncluded(true);
+        Long latest = uploadPdf("QP-001","A/2","latest.pdf");
+        assertEquals(fresh,files.selectById(latest).getPredecessorControlledFileId());
     }
 
     @Test void failedOfflineProjectionRollsBackArchiveAndNewVersion() throws Exception {

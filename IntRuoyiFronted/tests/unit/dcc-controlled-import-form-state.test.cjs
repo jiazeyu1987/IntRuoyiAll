@@ -337,3 +337,60 @@ test('failed signature clears the credential and keeps the document for a new at
     assert.equal(s.result, undefined)
   } finally { c.app.unmount() }
 })
+
+test('search selection resolves the exact project or library and previews each document in order', async () => {
+  const c = mount()
+  try {
+    await drain()
+    const s = c.state
+    s.offline = true
+    s.switchMode()
+    const source = { id: '44', categoryId: '31', fileNumber: 'INT-SOP-001', fileName: '产品检验操作规程', versionNo: 'A/0' }
+    for (const [libraryScope, projectId] of [['PROJECT', '12'], ['QMS', '71'], ['GENERAL', '72']]) {
+      await s.chooseMatch({ source, libraryScope, projectId, folderId: '21' })
+      assert.equal(s.error, '')
+      assert.deepEqual([s.projectId, s.folderId, s.categoryId, s.preview], [projectId, '21', '31', 'old'])
+      assert.equal(s.archiveTree[0].disabled, true)
+      assert.equal(s.archiveTree[0].children[0].disabled, false)
+      s.selectFile({ raw: new File(['body'], 'INT-SOP-001 产品检验操作规程 A1.pdf') })
+      assert.deepEqual(s.issues, [])
+      assert.equal(s.editing, false)
+      assert.equal(s.preview, 'new')
+      s.included = false
+      s.changeForms = [{ raw: new File(['form'], '审批.pdf') }]
+      s.previewEvidence()
+      assert.equal(s.preview, 'form')
+      s.clearEvidence()
+      assert.equal(s.preview, 'new')
+      s.reset()
+      assert.equal(s.file, undefined)
+      assert.equal(s.source, undefined)
+      assert.equal(s.included, undefined)
+    }
+    await s.chooseMatch({ source, libraryScope: 'PROJECT', projectId: '11', folderId: '999' })
+    assert.match(s.error, /目录已不可用/)
+    assert.equal(s.source, undefined)
+  } finally { c.app.unmount() }
+})
+
+test('changed fields are expanded and reused versions cannot reach signature', async () => {
+  const c = mount()
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'QP-001', fileName: '原名', versionNo: 'A/0' }, '21')
+    s.selectFile({ raw: new File(['body'], 'QP-002 新名 A0.pdf') })
+    assert.equal(s.editing, true)
+    assert.equal(s.issues.length, 3)
+    s.archiveFolder = '22'
+    s.included = true
+    await s.submit()
+    assert.match(s.error, /版本号相同/)
+    assert.equal(s.confirming, false)
+    s.versionNo = 'A/1'
+    await s.submit()
+    assert.equal(s.confirming, true)
+    assert.equal(c.calls.length, 0)
+  } finally { c.app.unmount() }
+})

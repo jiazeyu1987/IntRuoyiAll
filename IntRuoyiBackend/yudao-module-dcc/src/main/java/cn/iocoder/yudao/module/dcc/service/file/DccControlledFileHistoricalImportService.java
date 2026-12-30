@@ -179,17 +179,26 @@ public class DccControlledFileHistoricalImportService {
             var signature = offline ? revisions.sign(locked, actor, req, number, version.display(),
                     payloadHash, sourceHash, materialHashes) : null;
             if (offline) revisions.prepareIdentity(locked, now);
-            else names.requireNumberAvailableForNewFile(number);
             Long deleted = masters.lockDeletedImport(storage.tenantId, storage.projectId, path.id(), number, variant);
-            if (deleted != null && !names.releaseDeletedIdentity(storage.tenantId, deleted))
-                throw exception(CONTROLLED_IMPORT_DUPLICATE);
+            DccControlledFileDO previous = null;
+            if (!offline && deleted != null && names.hasArchivedImportNumber(storage.tenantId, deleted, number)) {
+                previous = files.lockDeletedImportHead(storage.tenantId, deleted, storage.categoryId);
+                if (previous == null || !DccControlledImportIdentity.matches(previous, number, version.display(), name))
+                    throw exception(CONTROLLED_IMPORT_DUPLICATE);
+            } else {
+                if (!offline) names.requireNumberAvailableForNewFile(number);
+                if (deleted != null && !names.releaseDeletedIdentity(storage.tenantId, deleted))
+                    throw exception(CONTROLLED_IMPORT_DUPLICATE);
+            }
             var master=DccControlledFileMasterDO.builder().tenantId(storage.tenantId).categoryId(storage.categoryId)
                     .directoryId(storage.storageDirectoryId).fileName(name).fileNumber(number).normalizedFileNumber(number)
                     .importVariant(variant).dccProjectCodeId(storage.projectId).fileTypeTaxonomyLeafId(path.id())
                     .status("ACTIVE_CHAIN").build();
             try {
-                if (offline) {
-                    master.setId(locked.master().getId());
+                if (previous != null && masters.reopenDeletedImport(storage.tenantId, deleted, previous.getId()) != 1)
+                    throw exception(CONTROLLED_IMPORT_DUPLICATE);
+                if (offline || previous != null) {
+                    master.setId(offline ? locked.master().getId() : deleted);
                     if (masters.updateById(master) != 1) throw new IllegalStateException("升版主记录更新失败");
                 } else if (masters.insert(master) != 1 || master.getId() == null)
                     throw new IllegalStateException("受控文件主记录创建失败");
@@ -240,6 +249,9 @@ public class DccControlledFileHistoricalImportService {
                         + "，作废目录 #" + req.getObsoleteFolderId() + "，新版目录 #" + req.getProjectFolderId()
                         + (req.getChangeFormIncluded() ? "，正文包含文件变更单" : "，文件变更单单独上传"));
             }
+            // Deleted attempts keep their version key for audit.
+            if (previous != null)
+                file.setRevisionAttemptNo(Math.addExact(Objects.requireNonNullElse(previous.getRevisionAttemptNo(), 1), 1));
             if (files.insert(file)!=1 || file.getId()==null) throw new IllegalStateException("受控文件保存失败");
             if(!materials.isEmpty()) {
                 var account=users.getUser(actor);
@@ -267,8 +279,13 @@ public class DccControlledFileHistoricalImportService {
             if (masters.updateById(DccControlledFileMasterDO.builder().id(master.getId()).latestControlledFileId(file.getId())
                     .fileName(file.getFileName()).currentActiveControlledFileId(active?file.getId():null).build()) != 1)
                 throw new IllegalStateException("受控文件生效定位更新失败");
-            platform.projectDccControlledImport(key(file),master.getId(),file.getId(),actor,now);
-            if (!offline) relationStore.initializeControlledImportRelations(file,actor);
+            if (previous != null) {
+                platform.projectDccControlledImport(key(file),master.getId(),file.getId(),actor,now,previous.getId());
+                relationStore.rebindDeletedImport(file, previous.getId(), actor);
+            } else {
+                platform.projectDccControlledImport(key(file),master.getId(),file.getId(),actor,now);
+                if (!offline) relationStore.initializeControlledImportRelations(file,actor);
+            }
             return file.getId();
         });
         return result(Objects.requireNonNull(files.selectById(id),"导入结果"));

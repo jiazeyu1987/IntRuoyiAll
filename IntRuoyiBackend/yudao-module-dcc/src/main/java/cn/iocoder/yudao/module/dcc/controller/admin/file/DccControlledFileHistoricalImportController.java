@@ -23,6 +23,12 @@ public class DccControlledFileHistoricalImportController {
         return success(imports.options(getLoginUserId(),dccProjectCodeId));
     }
 
+    @GetMapping("/revision-sources/search")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<java.util.List<DccOfflineRevisionService.Match>> search(@RequestParam String keyword) {
+        return success(revisions.search(getLoginUserId(), keyword));
+    }
+
     @GetMapping("/revision-sources")
     @PreAuthorize("isAuthenticated()")
     public CommonResult<java.util.List<DccOfflineRevisionService.Source>> sources(

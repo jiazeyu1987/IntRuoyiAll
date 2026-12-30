@@ -77,6 +77,23 @@ public interface DccControlledFileNameClaimMapper extends BaseMapperX<DccControl
             """)
     int archiveImportClaim(@Param("tenant") Long tenant, @Param("master") Long master, @Param("version") Long version);
 
+    @Update("""
+            UPDATE dcc_controlled_file_name_claim SET deleted=1, updater='', update_time=CURRENT_TIMESTAMP
+            WHERE tenant_id=#{tenant} AND master_id=#{master} AND import_master_id=#{master}
+              AND id=#{id} AND archived_version_id=0 AND obsolete_time IS NULL AND retain_until IS NULL
+              AND deleted=0 AND source_original_file_name IS NOT NULL
+            """)
+    int releaseCurrentImport(@Param("tenant") Long tenant, @Param("master") Long master, @Param("id") Long id);
+
+    @Select("""
+            SELECT COUNT(*) FROM dcc_controlled_file_name_claim
+            WHERE tenant_id=#{tenant} AND master_id=#{master} AND import_master_id=#{master}
+              AND archived_version_id<>0 AND deleted=0 AND obsolete_time IS NOT NULL AND retain_until IS NOT NULL
+              AND number_key=#{number}
+            """)
+    long countArchivedImportNumber(@Param("tenant") Long tenant, @Param("master") Long master,
+                                   @Param("number") byte[] number);
+
     // Retained identifiers remain occupied until explicit release; project/type changes cannot bypass them.
     @Select("SELECT id FROM dcc_controlled_file_name_claim WHERE tenant_id=#{tenantId} AND number_key=#{numberKey} AND master_id<>#{masterId} AND obsolete_time IS NOT NULL AND deleted=0 ORDER BY id FOR UPDATE")
     java.util.List<Long> lockRetainedNumberOwners(@Param("tenantId") Long tenantId,@Param("numberKey") byte[] numberKey,@Param("masterId") Long masterId);

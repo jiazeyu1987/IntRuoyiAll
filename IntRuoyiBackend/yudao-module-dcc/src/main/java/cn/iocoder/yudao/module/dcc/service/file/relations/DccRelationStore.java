@@ -66,6 +66,22 @@ public class DccRelationStore {
                         "importedBy",actor,"importedTime",file.getImportedTime(),"relatedMasterIds",List.of()));
     }
 
+    @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY,rollbackFor=Exception.class)
+    public void rebindDeletedImport(cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO file,
+                                    Long previous, Long actor) {
+        Long tenant = cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId();
+        if (!tenant.equals(file.getTenantId()) || !actor.equals(file.getImportedBy())
+                || !cn.iocoder.yudao.module.dcc.service.file.DccApplicationExecutionContractService.isControlledImport(file)
+                || jdbc.update("""
+                    UPDATE dcc_current_file_relation_set SET controlled_file_id=?, row_version=row_version+1
+                    WHERE tenant_id=? AND source_master_id=? AND controlled_file_id=?
+                    """, file.getId(), tenant, file.getMasterId(), previous) != 1)
+            throw new DccRelationFailure("DCC_RELATION_CURRENT_SET_WRITE_FAILED");
+        audit("dcc.relation.controlled-import","CONTROLLED_IMPORT:"+file.getId(),"删除后重新上传受控文件",
+                Map.of("controlledFileId",previous),Map.of("tenantId",tenant,"masterId",file.getMasterId(),
+                        "controlledFileId",file.getId(),"importedBy",actor,"importedTime",file.getImportedTime()));
+    }
+
     /** Stabilize B-owned facts before invoking B's authority checks; no duplicate permission rules. */
     public void lockReferenceContext(Long tenantId,Long projectId,Long folderId){
         jdbc.queryForList("SELECT id FROM dcc_project_code WHERE tenant_id=? AND id=? AND deleted=0 FOR UPDATE",

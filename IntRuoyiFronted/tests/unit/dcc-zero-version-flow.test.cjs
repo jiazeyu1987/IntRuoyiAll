@@ -31,6 +31,10 @@ test('controlled upload submits zero versions and rejects invalid versions befor
     }
     state.normalizeManualValue = loadFunction('controlled-upload/index.vue', 'normalizeManualValue', state)
     state.normalizeManualFields = loadFunction('controlled-upload/index.vue', 'normalizeManualFields', state)
+    state.offline = { value: false }
+    state.confirming = { value: false }
+    state.credential = { value: '' }
+    state.send = loadFunction('controlled-upload/index.vue', 'send', state)
     await loadFunction('controlled-upload/index.vue', 'submit', state)()
     const valid = ['A/0', 'AA/0', 'b/0', 'AB/9'].includes(version)
     assert.equal(requests.length, valid ? 1 : 0, version)

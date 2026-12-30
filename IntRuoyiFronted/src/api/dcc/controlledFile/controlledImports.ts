@@ -75,3 +75,19 @@ export const getRevisionSources = (dccProjectCodeId: string, folderId: string) =
     url: '/dcc/controlled-file-imports/revision-sources',
     params: { dccProjectCodeId, folderId }
   })
+
+export interface RevisionMatch {
+  source: RevisionSource
+  projectId: number | string
+  libraryScope: 'PROJECT' | 'QMS' | 'GENERAL'
+  projectName: string
+  projectCode: string
+  folderId: number | string
+  folderName: string
+}
+
+export const searchRevisionSources = (keyword: string) =>
+  request.get<RevisionMatch[]>({
+    url: '/dcc/controlled-file-imports/revision-sources/search',
+    params: { keyword }
+  })

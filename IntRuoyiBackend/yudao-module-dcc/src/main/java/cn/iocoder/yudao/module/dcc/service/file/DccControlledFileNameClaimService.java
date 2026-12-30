@@ -110,6 +110,11 @@ public class DccControlledFileNameClaimService {
             throw exception(CONTROLLED_FILE_NAME_EXISTS);
     }
 
+    public boolean hasArchivedImportNumber(Long tenant, Long master, String number) {
+        assertTenant(tenant);
+        return claimMapper.countArchivedImportNumber(tenant, master, number.getBytes(StandardCharsets.UTF_8)) > 0;
+    }
+
     /** Imports have no tenant-wide basename reservation. Their full identity is enforced by the master index. */
     @Transactional(rollbackFor = Exception.class)
     public void claimControlledImport(Long tenant, Long masterId, String name, String number, String version) {
@@ -342,6 +347,10 @@ public class DccControlledFileNameClaimService {
             throw new IllegalStateException("Deleted file master still has live versions");
         // Legacy evidence and obsolete retention have separate, explicit release policies.
         if (!releaseUnretainedNames(tenantId, masterId, true)) return false;
+        // A retained number still belongs to this chain. Keep its exact import key for re-upload.
+        if (deleted.getNormalizedFileNumber() != null && hasArchivedImportNumber(
+                tenantId, masterId, deleted.getNormalizedFileNumber()))
+            return false;
         if (deleted.getNormalizedFileNumber() != null && masterMapper.releaseDeletedNumber(tenantId, masterId) != 1)
             throw new IllegalStateException("Deleted file number release failed");
         return true;
@@ -369,7 +378,7 @@ public class DccControlledFileNameClaimService {
         var imported = claimMapper.lockImportClaim(tenantId, masterId);
         if (imported != null) {
             if (!deletedMaster || imported.getObsoleteTime() != null || imported.getRetainUntil() != null) return false;
-            if (claimMapper.releaseByMasterId(tenantId, masterId) != 1)
+            if (claimMapper.releaseCurrentImport(tenantId, masterId, imported.getId()) != 1)
                 throw new IllegalStateException("受控上传文件释放失败");
             return true;
         }
