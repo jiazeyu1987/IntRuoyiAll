@@ -12,7 +12,7 @@
     >
       <header class="preview-heading">
         <h3>正文预览</h3>
-        <span class="preview-filename">{{ file?.name || '未选择主文件' }}</span>
+        <span class="preview-filename">{{ file?.name || (selectingSource ? '未选择原受控文件' : '未选择主文件') }}</span>
       </header>
       <div v-if="supported" class="preview-toolbar" aria-label="正文预览工具">
         <el-button size="small" :disabled="!ready" @click="fitWidth">适应宽度</el-button>
@@ -50,7 +50,7 @@
         旧版 Word 预览可能有排版或图片差异，请以原件为准。上传时保留原始 DOC 文件。
       </p>
       <div ref="viewport" class="preview-viewport" :aria-busy="busy">
-        <p v-if="!file" class="preview-message">选择受控主文件后查看正文</p>
+        <p v-if="!file" class="preview-message">{{ selectingSource ? '选择原受控文件后预览正文' : '选择受控主文件后查看正文' }}</p>
         <p v-else-if="!supported" class="preview-message">该格式暂不支持本地正文预览，请在上传前使用对应软件核对文件。</p>
         <p v-else-if="error" class="preview-message preview-error" role="alert">{{ error }}</p>
         <template v-else>
@@ -86,7 +86,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import type { ExcelPreview, SheetPreview } from './excelPreview'
 import { getDocument, GlobalWorkerOptions, type PdfDocumentProxyLike, type PdfPageProxyLike } from '../view/vendor/pdf.min.mjs'
 
-const props = defineProps<{ file?: File }>()
+const props = defineProps<{ file?: File; selectingSource?: boolean }>()
 GlobalWorkerOptions.workerSrc = `${import.meta.env.BASE_URL.replace(/\/?$/, '/')}pdfjs/pdf.worker.mjs`
 
 const kind = computed(() => {

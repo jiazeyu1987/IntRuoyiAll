@@ -92,7 +92,12 @@
         @click="openDownloadGrants"
       >下载授权</el-button>
       <el-alert v-if="state.folderError" :title="state.folderError" type="error" :closable="false" />
-      <el-tree :key="state.project?.id" v-loading="state.folderLoading" :data="directoryTree" :current-node-key="currentDirectoryKey" :indent="18" node-key="key" :props="{ label: 'name', children: 'children' }" highlight-current default-expand-all @node-click="selectFolder" />
+      <el-tree
+        :key="state.project?.id" v-loading="state.folderLoading" :data="directoryTree"
+        :current-node-key="currentDirectoryKey" :indent="18" node-key="key"
+        :props="{ label: 'name', children: 'children' }" highlight-current
+        :default-expand-all="libraryScope !== 'QMS'" :default-expanded-keys="expandedRoots"
+        @node-click="selectFolder" />
       <el-empty v-if="libraryScope && state.project && !state.folderLoading && !state.folderError && !state.directories.length" :description="libraryScope ? '文件库尚无文件夹' : '项目尚无文件夹'" />
     </aside>
     <main>
@@ -106,7 +111,7 @@
       />
       <template v-else>
       <p class="project-browser__path" v-if="state.scope === 'project'">{{ state.project?.projectName }} / 全部文件夹</p>
-      <p class="project-browser__path" v-if="state.scope === 'directory'">{{ state.project?.projectName }} / {{ state.folder?.name || '请选择文件夹' }}</p>
+      <p class="project-browser__path" v-if="state.scope === 'directory'">{{ currentFolderPath }}</p>
       <UnifiedListTemplate
         @query="state.search(state.scope)"
         :server-filter-reset="resetFiles"
@@ -267,6 +272,7 @@
             :read-only="Boolean(libraryScope)" :can-manage="libraryScope ? canManageLibraryFile : undefined" :can-download="canDownloadLibraryFile" :can-delete="canDeleteControlledFiles" @download="downloadLibraryFile" @delete="deleteControlledFile"
             :resolve-rows="resolveRows"
             :files="state.rows"
+            :library-paths="libraryPaths"
             :references="[]"
             :usage="state.usage"
             :keyword="state.appliedKeyword"
@@ -416,6 +422,24 @@ const directoryTree = computed<DirectoryNode[]>(() => !props.libraryScope && sta
       ] }
     ] }]
   : state.directories)
+const expandedRoots = computed(() => props.libraryScope === 'QMS' ? directoryTree.value.map(node => node.key) : [])
+const libraryPaths = computed(() => {
+  const paths = new Map<string, string>()
+  const visit = (nodes: DirectoryNode[], parent: string) => {
+    for (const node of nodes) {
+      const path = parent ? parent + ' / ' + node.name : node.name
+      if (node.folderId) paths.set(node.folderId, path)
+      if (node.children) visit(node.children, path)
+    }
+  }
+  if (props.libraryScope) visit(state.directories, '')
+  return paths
+})
+const currentFolderPath = computed(() => {
+  const folder = state.folder
+  if (folder?.folderId && props.libraryScope) return libraryPaths.value.get(folder.folderId) || '目录路径不可用'
+  return [state.project?.projectName, folder?.name || '请选择文件夹'].filter(Boolean).join(' / ')
+})
 const currentDirectoryKey = computed(() => edhrFolder.value
   ? (edhrFolder.value === 'sop' ? sopKey.value : edhrKey.value)
   : state.scope === 'project' && !props.libraryScope
@@ -708,7 +732,7 @@ aside > .el-tree { flex:none; min-height:100px; }
 aside :deep(.el-tree-node__content) { height:34px; border-radius:4px; }
 aside :deep(.el-tree-node.is-current > .el-tree-node__content) { background:var(--el-color-primary-light-9); color:var(--el-color-primary); }
 main > .el-tabs { flex-shrink:0; }
-.project-browser__path { margin:4px 0 16px; }
+.project-browser__path { margin:4px 0 16px; overflow-wrap: anywhere; }
 .project-browser__files { flex:none; }
 .project-browser__projects :deep(.unified-list-template__query-form.unified-list-template__custom-query),
 .project-browser__files :deep(.unified-list-template__query-form.unified-list-template__custom-query) { display:flex; flex-direction:column; align-items:stretch; gap:10px; margin-bottom:14px; }

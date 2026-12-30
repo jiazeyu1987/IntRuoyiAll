@@ -212,6 +212,29 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         assertTrue(revisions.search(88L,"QP-001").isEmpty());
     }
 
+    @Test void libraryRevisionUsesFilePermissionsButProjectsStillRequireAssignment() throws Exception {
+        Long old = prepareRevision();
+        var categories = mock(DccControlledFileCategoryPermissionSupport.class);
+        var scope = mock(DccControlledFileAssignmentScopeService.class);
+        wire(revisions, "categories", categories, "scope", scope);
+        when(categories.hasFilePermission(any(), eq(88L), any())).thenReturn(true);
+        when(scope.isWithinAssignedFileScope(88L, old)).thenReturn(false);
+        assertTrue(revisions.sources(88L, 10L, 11L).isEmpty());
+
+        when(categories.isLibrary(10L)).thenReturn(true);
+        assertEquals(old, revisions.sources(88L, 10L, 11L).get(0).id());
+        for (var denied : java.util.List.of(
+                cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.VIEW,
+                cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.EDIT,
+                cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.OBSOLETE)) {
+            when(categories.hasFilePermission(any(), eq(88L), eq(denied))).thenReturn(false);
+            assertTrue(revisions.sources(88L, 10L, 11L).isEmpty(), denied.name());
+            when(categories.hasFilePermission(any(), eq(88L), eq(denied))).thenReturn(true);
+        }
+        Long next = uploadPdf("QP-001", "A/1", "source.pdf");
+        assertEquals(next, service.create(88L, request).id());
+    }
+
     @Test void offlineRevisionPreservesOldBodyAndCanRepeatWithChangedIdentity() throws Exception {
         Long old = prepareRevision();
         var before = files.selectById(old);
