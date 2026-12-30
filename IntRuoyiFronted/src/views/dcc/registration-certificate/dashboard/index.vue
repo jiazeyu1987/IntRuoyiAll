@@ -215,12 +215,20 @@
               <thead
                 ><tr
                   ><th>{{ firstColumn }}</th
-                  ><th v-for="(label, i) in labels" :key="label" :title="label">{{
-                    annual ? ['新增', '撤销', '国内', 'CE', 'FDA'][i] : label
-                  }}</th></tr
+                  ><th v-for="(label, i) in labels" :key="label" :title="label"
+                    ><i
+                      v-if="tab === 'companies' && i >= 1 && i <= 3"
+                      class="market-key"
+                      :style="{ background: marketColors[i - 1] }"
+                    ></i
+                    >{{ annual ? ['新增', '撤销', '国内', 'CE', 'FDA'][i] : label }}</th
+                  ></tr
                 ></thead
               >
               <tbody>
+                <tr v-if="tab === 'companies' && !rows.length"
+                  ><td colspan="6">集团名册暂无启用公司</td></tr
+                >
                 <tr v-for="(row, index) in rows" :key="index">
                   <td>{{ row.name }}</td>
                   <td v-for="(items, i) in row.cells" :key="i">
@@ -229,7 +237,7 @@
                         v-for="j in [1, 2, 3]"
                         :key="j"
                         :style="{
-                          background: palette[j - 1],
+                          background: marketColors[j - 1],
                           width: (100 * row.cells[j].length) / (peakCount || 1) + '%'
                         }"
                       ></i
@@ -246,9 +254,16 @@
                 ><tr
                   ><td>{{ tab === 'companies' ? '集团公司小计' : '合计' }}</td
                   ><td v-for="(items, i) in totals" :key="i">
-                    <button :disabled="!items.length" @click="show('合计 · ' + labels[i], items)">{{
-                      items.length
-                    }}</button>
+                    <button
+                      :disabled="!items.length"
+                      @click="
+                        show(
+                          (tab === 'companies' ? '集团公司小计' : '合计') + ' · ' + labels[i],
+                          items
+                        )
+                      "
+                      >{{ items.length }}</button
+                    >
                   </td></tr
                 ></tfoot
               >
@@ -371,7 +386,13 @@
 <script setup lang="ts">
 import type { EChartsOption } from 'echarts'
 import Show from './display/Show.vue'
-import { sheets, dimensions, type Page } from './display/model'
+import {
+  sheets,
+  dimensions,
+  palette as marketColors,
+  type ViewSelection,
+  type Page
+} from './display/model'
 import DashboardChart from './DashboardChart.vue'
 import templates from './templates.json'
 import jimu from './jimu.json'
@@ -406,7 +427,12 @@ watch(
   },
   { immediate: true }
 )
-function leaveDisplay() {
+function leaveDisplay(selection: ViewSelection) {
+  tab.value = selection.page
+  dimension.value = selection.dim
+  start.value = selection.from
+  end.value = selection.until
+  market.value = selection.market
   display.value = undefined
   if (route.query.display) {
     const query = { ...route.query }
@@ -1038,6 +1064,29 @@ tbody tr:hover {
   white-space: nowrap;
   min-width: 125px;
 }
+.market-key {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 6px;
+}
+.companies .area-table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  white-space: normal;
+  min-width: 150px;
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+.companies .area-table tbody td:first-child {
+  background: white;
+  z-index: 0;
+}
+.companies .area-table tbody tr:hover td:first-child {
+  background: inherit;
+}
 .meter {
   display: inline-flex;
   width: 68%;
@@ -1270,6 +1319,13 @@ tbody tr:hover {
     display: grid;
     grid-template-columns: 1fr 1fr;
     width: 100%;
+  }
+  .companies .summary button {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .companies .summary strong {
+    font-size: 24px;
   }
   .companies .summary {
     grid-template-columns: repeat(3, minmax(0, 1fr));

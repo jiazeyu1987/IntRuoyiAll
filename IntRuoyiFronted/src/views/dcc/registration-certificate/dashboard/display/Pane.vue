@@ -92,7 +92,10 @@
         ></h2
       >
       <div class="rankrow headings"
-        ><span>集团公司</span><span v-for="label in columns" :key="label">{{ label }}</span></div
+        ><span>集团公司</span
+        ><span v-for="(label, i) in columns" :key="label"
+          ><i v-if="i >= 1 && i <= 3" :style="{ background: palette[i - 1] }"></i>{{ label }}</span
+        ></div
       >
       <div class="ranklist" :key="rankPage">
         <div v-for="(company, i) in companyRows" :key="i" class="rankrow">
@@ -133,34 +136,40 @@
           ><i :style="{ background: area.color }"></i>{{ area.name }}</span
         ></div
       >
-      <div class="years">
-        <div v-for="year in stats.years" :key="year.name" class="year">
-          <div class="column">
-            <button class="total" @click="detail(year.name + ' 年首次获证', year.cells[0])">{{
-              year.cells[0].length
-            }}</button>
-            <button
-              v-for="j in [2, 1, 0]"
-              :key="j"
-              :style="{
-                height: percent(year.cells[j + 2].length, stats.peak || 1),
-                background: palette[j]
-              }"
-              :aria-label="year.name + markets[kinds[j]] + ' ' + year.cells[j + 2].length"
-              @click="detail(year.name + ' · ' + markets[kinds[j]], year.cells[j + 2])"
-            ></button>
+      <div
+        class="timeline"
+        :class="{ compact: stats.years.length > 14 }"
+        :key="stats.years[0].name"
+      >
+        <div class="years">
+          <div v-for="year in stats.years" :key="year.name" class="year">
+            <div class="column">
+              <button class="total" @click="detail(year.name + ' 年首次获证', year.cells[0])">{{
+                year.cells[0].length
+              }}</button>
+              <button
+                v-for="j in [2, 1, 0]"
+                :key="j"
+                :style="{
+                  height: percent(year.cells[j + 2].length, stats.peak || 1),
+                  background: palette[j]
+                }"
+                :aria-label="year.name + markets[kinds[j]] + ' ' + year.cells[j + 2].length"
+                @click="detail(year.name + ' · ' + markets[kinds[j]], year.cells[j + 2])"
+              ></button>
+            </div>
+            <span>{{ year.name }}</span>
           </div>
-          <span>{{ year.name }}</span>
         </div>
-      </div>
-      <h3>整证撤销 <small>项</small></h3>
-      <div class="years revoked">
-        <div v-for="year in stats.years" :key="year.name" class="year">
-          <button class="column" @click="detail(year.name + ' 年整证撤销', year.cells[1])">
-            <b>{{ year.cells[1].length }}</b>
-            <i :style="{ height: percent(year.cells[1].length, maxVoid) }"></i>
-          </button>
-          <span>{{ year.name }}</span>
+        <h3>整证撤销 <small>项</small></h3>
+        <div class="years revoked">
+          <div v-for="year in stats.years" :key="year.name" class="year">
+            <button class="column" @click="detail(year.name + ' 年整证撤销', year.cells[1])">
+              <b>{{ year.cells[1].length }}</b>
+              <i :style="{ height: percent(year.cells[1].length, maxVoid) }"></i>
+            </button>
+            <span>{{ year.name }}</span>
+          </div>
         </div>
       </div>
     </template>
@@ -601,6 +610,7 @@ h3 {
   margin: 22px 0;
   font-size: 23px;
 }
+.headings i,
 .legend i,
 .distribution i {
   width: 15px;
@@ -720,11 +730,31 @@ h3 {
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.years {
-  display: flex;
-  height: 311px;
-  align-items: end;
+.timeline {
   overflow-x: auto;
+  scrollbar-width: thin;
+}
+.timeline h3 {
+  position: sticky;
+  left: 0;
+}
+.compact .year {
+  min-width: 54px;
+}
+.compact .year span {
+  font-size: 21px;
+}
+.compact .column .total,
+.compact .column b {
+  font-size: 24px;
+  align-self: center;
+}
+.years {
+  min-width: 100%;
+  width: min-content;
+  display: flex;
+  height: 298px;
+  align-items: end;
   background: repeating-linear-gradient(to top, transparent 0 79px, #e1ebf4 79px 80px);
   background-position: 0 -45px;
 }
@@ -768,7 +798,7 @@ h3 {
   padding-top: 12px;
 }
 .revoked {
-  height: 141px;
+  height: 140px;
   background: none;
 }
 .revoked .column {
