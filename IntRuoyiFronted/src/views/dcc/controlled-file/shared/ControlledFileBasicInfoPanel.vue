@@ -133,7 +133,9 @@
         {{ getDccVersionDisplayText(file?.currentActiveVersionNo) }}
       </el-descriptions-item>
       <el-descriptions-item v-if="file?.effectiveMode === 'DELAYED'" label="延迟生效时间">{{ formatDelayedEffectiveFact(file.delayedEffectiveTime) || '尚未确认' }}</el-descriptions-item>
-      <el-descriptions-item v-if="file?.effectiveMode === 'DELAYED'" label="延迟确认签名时间">{{ formatDelayedEffectiveFact(file.delayedEffectiveConfirmedAt) || '尚未签名确认' }}</el-descriptions-item>
+      <el-descriptions-item v-if="file?.effectiveMode === 'DELAYED'" label="延迟确认实际完成时间">
+        <ControlledFileSignatureTime :file="file" :signature-id="file.delayedEffectiveSignatureId" />
+      </el-descriptions-item>
       <el-descriptions-item label="提交人">
         {{ requesterName || '提交人姓名未记录' }}
       </el-descriptions-item>
@@ -170,6 +172,7 @@
 </template>
 
 <script lang="ts" setup>
+import ControlledFileSignatureTime from '../shared/ControlledFileSignatureTime.vue'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 const router = useRouter()
 import type { ControlledFileVO } from '@/api/dcc/controlledFile/workflow'

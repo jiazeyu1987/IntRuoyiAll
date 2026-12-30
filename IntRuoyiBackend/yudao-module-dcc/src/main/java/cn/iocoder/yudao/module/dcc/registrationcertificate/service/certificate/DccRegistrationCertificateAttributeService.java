@@ -88,7 +88,7 @@ public class DccRegistrationCertificateAttributeService {
         var facts=DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         if (input.factsChanges() != null && input.factsChanges().containsKey("catalogDetailIds"))
             throw invalidParamException("本表单不支持修改目录关联");
-        Map<String, Object> factsChanges = normalizeFactsChanges(facts, input.factsChanges());
+        Map<String, Object> factsChanges = withProductCompany(tenant, facts, input, normalizeFactsChanges(facts, input.factsChanges()));
         var snapshotChanges = new LinkedHashMap<>(normalizeSnapshotChanges(input.snapshotChanges(), facts));
         var previous = snapshotValues(snapshot);
         snapshotChanges.entrySet().removeIf(e -> Objects.equals(previous.get(e.getKey()), e.getValue())
@@ -132,7 +132,7 @@ public class DccRegistrationCertificateAttributeService {
         if(!Objects.equals(after.ownerCompanyId(),detail.after().ownerCompanyId()) || !Objects.equals(after.ownProduct(),detail.after().ownProduct()) || !Objects.equals(after.projectCodeIds(),detail.after().projectCodeIds()) || !Objects.equals(after.projectCodes(),detail.after().projectCodes()) || !Objects.equals(after.projectCode(),detail.after().projectCode())) throw invalidParamException("公司或项目代码已变化，请重新申请");
         // Preserve all unrelated and historical fields, including fields unknown to the typed facts DTO.
         Map<String,Object> facts=new LinkedHashMap<>(JsonUtils.parseObject(original.getFactsJson(),Map.class));
-        var corrections = normalizeFactsChanges(current, detail.input().factsChanges());
+        var corrections = withProductCompany(tenant, current, detail.input(), normalizeFactsChanges(current, detail.input().factsChanges()));
         if (corrections.containsKey("catalogDetailIds")) catalogSelections.validateForActor(tenant, request.getRequesterUserId(), corrections.get("catalogDetailIds"), false);
         facts.putAll(corrections);
         if (current.isFda() && Boolean.FALSE.equals(facts.get("customerHeld"))) {
@@ -262,6 +262,7 @@ public class DccRegistrationCertificateAttributeService {
         Map<String, Object> normalized = new LinkedHashMap<>();
         for (var entry : changes.entrySet()) {
             String field = entry.getKey();
+            if ("productCompanyId".equals(field) || "productCompanyName".equals(field)) continue;
             if (!editable.contains(field)) throw invalidParamException("修改字段不支持：" + field);
             Object updated = entry.getValue();
             if (("ceCertificates".equals(field) || "modelSpecifications".equals(field)) && !(updated instanceof List<?>))
@@ -347,6 +348,32 @@ public class DccRegistrationCertificateAttributeService {
                 default -> throw invalidParamException("修改字段不支持：" + field);
             }
         });
+    }
+
+    Map<String, Object> withProductCompany(Long tenant, DccRegistrationCertificateFacts current, Input input,
+                                           Map<String, Object> changes) {
+        var edits = input.factsChanges();
+        boolean specified = edits != null && edits.containsKey("productCompanyId");
+        if (!specified && Objects.equals(current.getOwnProduct(), input.ownProduct())) return changes;
+        Long id = null;
+        String name = null;
+        if (Boolean.TRUE.equals(input.ownProduct())) {
+            if (!specified || edits.get("productCompanyId") == null) throw invalidParamException("请选择产品归属公司");
+            try {
+                id = Long.valueOf(edits.get("productCompanyId").toString());
+            } catch (NumberFormatException ex) {
+                throw invalidParamException("产品归属公司编号无效");
+            }
+            name = company(tenant, id);
+            if (edits.get("productCompanyName") != null && !name.equals(edits.get("productCompanyName")))
+                throw invalidParamException("产品归属公司已变化，请重新选择");
+        }
+        if (Objects.equals(id, current.getProductCompanyId()) && Objects.equals(name, current.getProductCompanyName()))
+            return changes;
+        var result = new LinkedHashMap<>(changes);
+        result.put("productCompanyId", id);
+        result.put("productCompanyName", name);
+        return result;
     }
 
     String company(Long tenant,Long id) {

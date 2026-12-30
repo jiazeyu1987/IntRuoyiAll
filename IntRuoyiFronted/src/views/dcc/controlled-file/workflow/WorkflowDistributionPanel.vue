@@ -29,11 +29,12 @@
         <el-table-column label="实际发送时间"><template #default="{ row }">{{ formatDateTimeValue(row.sentAt, '未发送') }}</template></el-table-column>
         <el-table-column label="打开时间"><template #default="{ row }">{{ formatDateTimeValue(row.readAt, '未记录打开') }}</template></el-table-column>
         <el-table-column label="签收状态"><template #default="{ row }">{{ row.acknowledgedAt ? '已签' : '未签' }}</template></el-table-column>
-        <el-table-column label="签收时间" min-width="210">
+        <el-table-column label="签收实际完成时间" min-width="210">
           <template #default="{ row }">
             <span v-if="row.signedAt == null">未签</span>
             <template v-else>
-              <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line">{{ line }}</div>
+              <SignatureTimeLink :signature-id="row.signatureId" :signer="row.signerNameSnapshot" :signed-at="row.signedAt"
+                :completed-at="row.businessOccurredAt ?? row.signedAt" />
             </template>
           </template>
         </el-table-column>
@@ -47,7 +48,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import type { WorkflowId, WorkflowDistributionScope, WorkflowRecipientOption } from './workflow-actions'

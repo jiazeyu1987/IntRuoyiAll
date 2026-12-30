@@ -52,7 +52,8 @@ v-if="row.details.length" type="button" class="approval-expand" :aria-expanded="
         <el-table-column label="记录时间" min-width="175">
           <template #default="{ row }">
             <template v-if="row.signedAt != null">
-              <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line" class="approval-time">{{ line }}</div>
+              <SignatureTimeLink :signer="row.actor" :signed-at="row.signedAt"
+                :completed-at="row.businessOccurredAt ?? row.signedAt" />
             </template>
             <span v-else class="approval-time">{{ formatControlledFileDateTime(row.time) }}</span>
           </template>
@@ -67,7 +68,7 @@ v-if="row.details.length" type="button" class="approval-expand" :aria-expanded="
   </div>
 </template>
 <script setup lang="ts">
-import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { getControlledFile, type ControlledFileVO } from '@/api/dcc/controlledFile/workflow'
 import { getControlledFileApplicationRounds, getControlledFileApplicationEvidence } from '@/api/dcc/controlledFile/applicationRead'

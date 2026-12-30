@@ -101,6 +101,9 @@ public class MesProBatchRecordDomainTraceDetailRespVO {
         private String reviewMaterialUrl;
         private String reviewOpinion;
         private String qaSignature;
+        private Long qaDispositionSignatureId;
+        private LocalDateTime qaSignedAt;
+        private LocalDateTime qaCompletedAt;
         private Long qaUserId;
         private String disposition;
         private LocalDateTime frozenAt;

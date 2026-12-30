@@ -590,7 +590,9 @@
         <el-descriptions-item label="变更说明">{{ fileDetail.changeDescription || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="受控日期">{{ fileDetail.controlledTime || '尚未受控' }}</el-descriptions-item>
         <el-descriptions-item v-if="fileDetail.effectiveMode === 'DELAYED'" label="延迟生效时间">{{ formatDelayedEffectiveFact(fileDetail.delayedEffectiveTime) || '尚未确认' }}</el-descriptions-item>
-        <el-descriptions-item v-if="fileDetail.effectiveMode === 'DELAYED'" label="延迟确认签名时间">{{ formatDelayedEffectiveFact(fileDetail.delayedEffectiveConfirmedAt) || '尚未签名确认' }}</el-descriptions-item>
+        <el-descriptions-item v-if="fileDetail.effectiveMode === 'DELAYED'" label="延迟确认实际完成时间">
+        <ControlledFileSignatureTime :file="fileDetail" :signature-id="fileDetail.delayedEffectiveSignatureId" />
+      </el-descriptions-item>
         <el-descriptions-item v-if="fileDetail.effectiveMode !== 'DELAYED'" label="预设生效日期">{{ fileDetail.effectiveDate || '未记录' }}</el-descriptions-item>
         <el-descriptions-item :label="effectiveFacts(fileDetail).effectiveLabel">{{ effectiveFacts(fileDetail).effectiveText }}</el-descriptions-item>
         <el-descriptions-item label="日常启用时间">{{ fileDetail.activatedTime || '尚未启用' }}</el-descriptions-item>
@@ -915,7 +917,14 @@
                 </div>
                 <el-tag :type="item.tagType" size="small">{{ item.categoryLabel }}</el-tag>
               </div>
-              <div class="detail-lifecycle-timeline__time">{{ item.timeText }}</div>
+              <div class="detail-lifecycle-timeline__time">
+                <template v-if="item.signature">
+                  实际完成时间
+                  <SignatureTimeLink :signature-id="item.signature.id" :signer="item.actorText"
+                    :signed-at="item.signature.signedAt" :completed-at="item.signature.businessOccurredAt ?? item.signature.signedAt" />
+                </template>
+                <span v-else>{{ item.timeText }}</span>
+              </div>
               <div class="detail-lifecycle-timeline__description">{{ item.description }}</div>
               <div v-if="item.actorText" class="detail-lifecycle-timeline__actor">
                 责任人：{{ item.actorText }}
@@ -1844,12 +1853,18 @@
             />
             <el-table-column
               v-if="isSignatureTraceColumnVisible('signedAtText')"
-              label="签名时间"
+              label="实际完成时间"
               align="center"
               prop="signedAtText"
               :width="getSignatureTraceColumnWidthString('signedAtText', 180)"
               v-bind="sortColumnAttrs('signedAtText')"
-            />
+            >
+              <template #default="{ row }">
+                <SignatureTimeLink v-if="row.signature" :signature-id="row.signature.id" :signer="row.actorName"
+                  :signed-at="row.signature.signedAt" :completed-at="row.signature.businessOccurredAt ?? row.signature.signedAt" />
+                <span v-else>{{ row.signedAtText }}</span>
+              </template>
+            </el-table-column>
             <el-table-column
               v-if="isSignatureTraceColumnVisible('signatureModeText')"
               label="签名方式"
@@ -2033,9 +2048,10 @@
         <el-table-column v-if="isDccSignatureEvidenceColumnVisible('comment')" label="签名意见" :min-width="getDccSignatureEvidenceColumnMinWidthString('comment', 240)" prop="comment" show-overflow-tooltip>
           <template #default="{ row }">{{ getDccSignatureOpinionLabel(row.comment) }}</template>
         </el-table-column>
-        <el-table-column v-if="isDccSignatureEvidenceColumnVisible('signedAt')" label="签名时间" prop="signedAt" align="center" :width="getDccSignatureEvidenceColumnWidthString('signedAt', 180)">
+        <el-table-column v-if="isDccSignatureEvidenceColumnVisible('signedAt')" label="实际完成时间" prop="signedAt" align="center" :width="getDccSignatureEvidenceColumnWidthString('signedAt', 180)">
           <template #default="{ row }">
-            <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line">{{ line }}</div>
+            <SignatureTimeLink :signature-id="row.id" :signer="row.actorNicknameSnapshot" :signed-at="row.signedAt"
+                :completed-at="row.businessOccurredAt ?? row.signedAt" />
           </template>
         </el-table-column>
       </el-table>
@@ -2936,7 +2952,9 @@
 </template>
 
 <script lang="ts" setup>
-import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import ControlledFileSignatureTime from '../shared/ControlledFileSignatureTime.vue'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { readBusinessEvidence } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
@@ -3318,7 +3336,7 @@ const dccSignatureEvidenceDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'evidenceStatus', label: '证据状态', width: 120 },
   { key: 'evidenceHash', label: '证据 hash', width: 150 },
   { key: 'comment', label: '签名意见', minWidth: 240 },
-  { key: 'signedAt', label: '签名时间', width: 180 }
+  { key: 'signedAt', label: '实际完成时间', width: 180 }
 ]
 const {
   isColumnVisible: isDccSignatureEvidenceColumnVisible,
@@ -3454,7 +3472,7 @@ const signatureTraceDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'traceRole', label: '角色', minWidth: 120 },
   { key: 'actorName', label: '操作人', minWidth: 220 },
   { key: 'approvalCommentText', label: '审批意见', minWidth: 220 },
-  { key: 'signedAtText', label: '签名时间', width: 180 },
+  { key: 'signedAtText', label: '实际完成时间', width: 180 },
   { key: 'signatureModeText', label: '签名方式', width: 140 },
   { key: 'evidenceStatusText', label: '证据状态', width: 140 },
   { key: 'fileHashText', label: '文件哈希', minWidth: 160 },
@@ -4336,6 +4354,7 @@ interface SignatureTraceRow {
   actorName: string
   approvalCommentText: string
   signedAtText: string
+  signature?: ControlledFileSignatureSummaryVO
   signatureModeText: string
   evidenceStatusText: string
   fileHashText: string
@@ -4365,7 +4384,8 @@ const buildSignatureTraceRow = (signature: ControlledFileSignatureSummaryVO): Si
     : resolveSignatureDuty(signature, approvalTaskList.value, approvalProgressScope.value),
   actorName: getSignatureActorSummary(signature),
   approvalCommentText: formatSignatureTraceComment(signature.comment),
-  signedAtText: signatureTimeLines(signature.signedAt, signature.businessOccurredAt).join(' / '),
+  signature,
+  signedAtText: signatureRecordSignedAt(signature.businessOccurredAt ?? signature.signedAt, false),
   signatureModeText: signature.signatureMode || signature.authenticationMethod || '-',
   evidenceStatusText: getSignatureEvidenceStatusLabel(signature.evidenceStatus),
   fileHashText: signature.controlledCopyHashShort || signature.sourceFileHashShort || signature.evidenceHashShort || '-',

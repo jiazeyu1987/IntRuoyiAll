@@ -70,7 +70,8 @@ final class MesPqcResubmissionEvidence {
             var fact = MesActiveOrderExecutionOperationFacts.fact("PROCESS_POOL_EVENT_REVISION", revision.getId(),
                     "PQC_RESUBMIT", "重新提交过程检验记录", evidence.actorId(), verified.signerName(),
                     revision.getServerRevisionTime(), "SUCCESS")
-                    .setSignatureId(evidence.id()).setSignedAt(evidence.signedAt()).setReviewOpinion(revision.getChangeReason());
+                    .setSignatureId(evidence.id()).setSignedAt(evidence.signedAt())
+                    .setBusinessOccurredAt(evidence.businessOccurredAt()).setReviewOpinion(revision.getChangeReason());
             result.add(new Resubmission(signature, fact));
         }
         return List.copyOf(result);

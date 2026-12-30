@@ -11,6 +11,7 @@ import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand;
 import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
+import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
@@ -113,9 +114,9 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonc
 @Validated
 public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonconformanceReviewService {
     @jakarta.annotation.Resource private MesMarketReleaseAccess marketReleaseAccess;
-    @jakarta.annotation.Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
+    @jakarta.annotation.Resource private ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.VerifiedMesSignatureContent verifiedContent(Long id) {
-        cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact;
+        ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact;
         try {
             fact = verifiedSignatureFacts.requireVerifiedFact(id);
         } catch (cn.iocoder.yudao.framework.common.exception.ServiceException rejectedSignature) {
@@ -1386,6 +1387,29 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         return toResp(review);
     }
 
+    static ElectronicSignatureVerifiedFactService.VerifiedSignatureFact
+            dispositionSignature(MesProEdhrNonconformanceReviewDO review,
+                    ElectronicSignatureVerifiedFactService signatures) {
+        var trace = JSON.parseObject(review.getTraceSnapshotJson());
+        var snapshot = trace == null ? null : trace.getJSONObject("qaSignatureSnapshotJson");
+        if (snapshot == null) return null;
+        Long id = snapshot.getLong("signatureId");
+        if (id == null || !Objects.equals(review.getId(), snapshot.getLong("reviewId"))
+                || !Objects.equals(review.getQaUserId(), snapshot.getLong("qaUserId"))) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+        }
+        var fact = signatures.requireVerifiedFact(id);
+        var subject = MesSignatureContentProtocol.parseVerifiedContent(fact, TenantContextHolder.getRequiredTenantId()).subject();
+        if (!id.equals(fact.id()) || !Objects.equals(fact.actorId(), review.getQaUserId())
+                || !MesProBatchRecordExecutionSignatureService.ACTION_QA_DISPOSITION.equals(fact.actionCode())
+                || !"EDHR_NONCONFORMANCE_REVIEW".equals(subject.reviewSourceType())
+                || !review.getId().toString().equals(subject.reviewSourceId())
+                || !Objects.equals(snapshot.getString("aggregateHash"), subject.cellValuesHash())) {
+            throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+        }
+        return fact;
+    }
+
     @Override
     public MesProEdhrNonconformanceReviewSummaryRespVO getSummary(Long id) {
         Long activeOrderId = requireReviewActiveOrder(id);
@@ -2331,6 +2355,12 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 .collect(java.util.stream.Collectors.toMap(MesProEdhrDeviationDO::getId, deviation -> deviation));
         return reviews.stream().map(review -> {
             var response = BeanUtils.toBean(review, MesProEdhrNonconformanceReviewRespVO.class);
+            var signature = dispositionSignature(review, verifiedSignatureFacts);
+            if (signature != null) {
+                response.setQaDispositionSignatureId(signature.id());
+                response.setQaSignedAt(signature.signedAt());
+                response.setQaCompletedAt(signature.completedAt());
+            }
             if (SOURCE_TYPE_DEVIATION.equals(review.getSourceType()) && review.getDeviationIdsJson() != null) {
                 response.setDeviationCodes(JSON.parseArray(review.getDeviationIdsJson(), Long.class).stream()
                         .map(id -> codes.containsKey(id) ? codes.get(id).getDeviationCode() : "关联偏差记录缺失").toList());

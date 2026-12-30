@@ -45,6 +45,13 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
             """)
     DccControlledFileMasterDO lockDeletedMaster(@Param("tenantId") Long tenantId, @Param("id") Long id);
 
+    @Update("""
+            UPDATE dcc_controlled_file_master SET deleted=0
+            WHERE tenant_id=#{tenant} AND id=#{master} AND deleted=1
+              AND current_active_controlled_file_id=#{previous} AND latest_controlled_file_id=#{previous}
+            """)
+    int reopenDeletedImport(@Param("tenant") Long tenant, @Param("master") Long master, @Param("previous") Long previous);
+
     // Keep the original file_number and version history. Only the unique lookup key is reusable.
     @Update("""
             UPDATE dcc_controlled_file_master SET normalized_file_number = NULL

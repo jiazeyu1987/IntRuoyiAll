@@ -563,6 +563,8 @@ export interface ReleasedParameterEntry {
   reason: string
   actorName: string
   signedAt: string | number
+  completedAt: string | number
+  signatureId: number | string
 }
 
 export interface TeamLeaderActiveOrderSubmissionDeviceParameterRespVO extends DeviceParameterRanges {
@@ -593,6 +595,7 @@ export interface TeamLeaderActiveOrderSignatureDetailRespVO {
   signatureId?: number
   signerName?: string
   signedAt?: string | number | null
+  completedAt?: string | number | null
   role: string
   signerNameStatus?: 'VERIFIED_SNAPSHOT' | 'NOT_RECORDED' | 'UNVERIFIED_SNAPSHOT'
   verification?: import('../edhr/activeOrderSignature').ActiveOrderSignatureEvidence['verification']
@@ -883,6 +886,7 @@ export interface TeamLeaderActiveOrderOperationFactRespVO {
   actorName: string
   signatureId?: number
   signedAt?: string | number
+  completedAt?: string | number
   nonconformanceReason?: string
   reviewMaterialUrl?: string
   reviewMaterialFileId?: number
@@ -1473,7 +1477,7 @@ export const applyTeamLeaderActiveOrderRelease = async (
 }
 
 export const withdrawTeamLeaderActiveOrderRelease = (
-  data: { activeOrderId: string; applicationId: string; expectedVersion: number; reason: string },
+  data: { activeOrderId: string; applicationId: string; expectedVersion: number },
   options: { isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
 ) => request.post<boolean>({
   url: '/mes/pro/process-pool/team-leader/active-order/release/withdraw',

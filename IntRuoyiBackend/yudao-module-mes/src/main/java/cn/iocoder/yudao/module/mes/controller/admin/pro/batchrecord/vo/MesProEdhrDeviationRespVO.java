@@ -49,5 +49,7 @@ public class MesProEdhrDeviationRespVO {
     private LocalDateTime nonconformanceClosedAt;
     private LocalDateTime initiatedAt;
     private Long initiatorSignatureId;
+    private LocalDateTime initiatorSignedAt;
+    private LocalDateTime initiatorCompletedAt;
     private String initiatorContentHash;
 }

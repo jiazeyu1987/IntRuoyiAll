@@ -123,6 +123,8 @@ export interface MesPqcProductionReleasePageItemRespVO {
   workOrderId?: string
   workOrderCode?: string
   batchCode?: string
+  projectCode?: string | null
+  regulationFileName?: string | null
   productId?: string
   batchExecutionId?: string
   appliedAt?: string | number
@@ -150,7 +152,7 @@ export const approvePqcProductionRelease = async (data: MesPqcProductionReleaseA
 }
 
 export const revokePqcProductionRelease = (
-  data: { applicationId: string; pqcReleaseWorkTaskId: string; expectedVersion: number; reason: string },
+  data: { applicationId: string; pqcReleaseWorkTaskId: string; expectedVersion: number },
   isRequestContextCurrent: () => boolean
 ) => request.post<string | number>({
   url: '/mes/pro/production-release/pqc/revoke',

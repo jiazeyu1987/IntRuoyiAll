@@ -1671,7 +1671,10 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             "void,mes.nonconformance.void"})
     void successfulDispositionAppendsOneReadableUnifiedFact(String disposition, String operation) {
         prepareUnifiedDisposition(disposition);
-        service.dispose(disposeRequest(disposition));
+        var response = service.dispose(disposeRequest(disposition));
+        assertEquals(lastSignature.getId(), response.getQaDispositionSignatureId());
+        assertEquals(lastSignature.getSignedAt(), response.getQaSignedAt());
+        assertEquals(lastSignature.getSignedAt(), response.getQaCompletedAt());
 
         var captured = ArgumentCaptor.forClass(
                 cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand.class);
@@ -2473,6 +2476,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             persisted.setReviewStatus(update.getReviewStatus()).setDisposition(update.getDisposition())
                     .setReviewOpinion(update.getReviewOpinion()).setReviewMaterialsJson(update.getReviewMaterialsJson())
                     .setReviewMaterialFileId(update.getReviewMaterialFileId()).setQaSignature(update.getQaSignature())
+                    .setQaUserId(update.getQaUserId())
                     .setTraceSnapshotJson(update.getTraceSnapshotJson()).setClosedAt(update.getClosedAt());
             when(reviewMapper.selectById(1001L)).thenReturn(persisted);
             lenient().when(reviewMapper.selectByIdForUpdate(1001L)).thenReturn(persisted);

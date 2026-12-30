@@ -33,6 +33,8 @@ class MesReleasedParameterServiceTest {
         TenantContextHolder.setTenantId(4L);
         var jdbc = new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa",""));
         jdbc.execute(Files.readString(Path.of("../sql/mysql/20261130_mes_released_parameter_revision.sql")));
+        jdbc.execute("CREATE TABLE system_electronic_signature(id BIGINT,tenant_id BIGINT,actor_id BIGINT,deleted INT,module_code VARCHAR,action_code VARCHAR,signed_at TIMESTAMP,business_occurred_at TIMESTAMP)");
+        jdbc.execute("INSERT INTO system_electronic_signature VALUES(99,4,3,0,'MES','FIELD_CHANGE','2026-12-30 11:00:00','2026-12-29 09:00:00')");
         service = new MesReleasedParameterService(jdbc, batches, releases, details, access, signatures);
         var parameter = new MesTeamLeaderActiveOrderDetail.SubmissionDeviceParameterDetail()
                 .setDeviceId(2L).setParameterCode("TEMP").setValue(new BigDecimal("12.0"));

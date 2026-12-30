@@ -336,6 +336,14 @@ public class MesProBatchRecordExecutionSignatureService {
 
     /** Re-read the immutable signing evidence, including the time when the action actually happened. */
     public void requireDeviationInitiationReceipt(Long actorId, Long deviationId, Long signatureId, String contentHash) {
+        var fact = readDeviationInitiation(actorId, deviationId, signatureId, contentHash);
+        if (!SignatureBusinessTime.matchesStored(fact.businessOccurredAt())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
+        }
+    }
+
+    ElectronicSignatureVerifiedFactService.VerifiedSignatureFact readDeviationInitiation(
+            Long actorId, Long deviationId, Long signatureId, String contentHash) {
         if (signatureId == null || signatureId <= 0 || deviationId == null || deviationId <= 0
                 || actorId == null || StrUtil.isBlank(contentHash)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
@@ -347,10 +355,10 @@ public class MesProBatchRecordExecutionSignatureService {
                 || !actorId.equals(fact.actorId())
                 || !"EDHR_DEVIATION".equals(subject.reviewSourceType())
                 || !deviationId.toString().equals(subject.reviewSourceId())
-                || !contentHash.equals(subject.cellValuesHash())
-                || !SignatureBusinessTime.matchesStored(fact.businessOccurredAt())) {
+                || !contentHash.equals(subject.cellValuesHash())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
+        return fact;
     }
 
     @Transactional(rollbackFor = Exception.class)

@@ -174,18 +174,16 @@
           </el-table-column>
           <el-table-column
             v-if="isRecordColumnVisible('signedAt')"
-            label="签名时间"
+            label="实际完成时间"
             prop="signedAt"
             align="center"
             :width="getRecordColumnWidthString('signedAt', 155)"
             v-bind="sortColumnAttrs('signedAt')"
           >
             <template #default="{ row }">
-              <template v-if="row.businessOccurredAt != null">
-                <div>完成 {{ formatRecordSignedAt(row.businessOccurredAt) }}</div>
-                <div>签署 {{ formatRecordSignedAt(row.signedAt) }}</div>
-              </template>
-              <div v-else>完成及签署 {{ formatRecordSignedAt(row.signedAt) }}</div>
+              <el-button link type="primary" title="查看电子签名和签署时间" @click="openRecordDetail(row)">
+                {{ formatRecordSignedAt(row.businessOccurredAt ?? row.signedAt) }}
+              </el-button>
             </template>
           </el-table-column>
           <el-table-column
@@ -391,7 +389,7 @@ const recordDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'actorRoleNamesSnapshot', label: '角色', minWidth: 115 },
   { key: 'signatureSummary', label: '签名摘要', minWidth: 175 },
   { key: 'evidenceSummary', label: '证据摘要', minWidth: 195 },
-  { key: 'signedAt', label: '签名时间', width: 155 },
+  { key: 'signedAt', label: '实际完成时间', width: 155 },
   { key: 'operation', label: '操作', width: 150, hideable: false }
 ]
 
@@ -436,7 +434,7 @@ const recordQuickFilterDefinitions: TableQuickFilterDefinition[] = [
   { key: 'keyword', operators: ['contains'], queryParamKey: 'keyword', label: '关键字', type: 'text', placeholder: '业务编号/名称' },
   { key: 'signer', operators: ['contains'], queryParamKey: 'signerKeyword', label: '签名人', type: 'text', placeholder: '签名人/账号' },
   { key: 'action', operators: ['eq'], queryParamKey: 'actionCode', label: '动作', type: 'text', placeholder: '动作编码' },
-  { key: 'signedAt', queryParamKey: 'signedAt', label: '签名时间', type: 'dateRange' },
+  { key: 'signedAt', queryParamKey: 'signedAt', label: '签署时间', type: 'dateRange' },
   { key: 'businessOccurredAt', queryParamKey: 'businessOccurredAt', label: '实际完成时间', type: 'dateRange' }
 ]
 

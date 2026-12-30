@@ -68,6 +68,10 @@ public class MesProEdhrNonconformanceReviewRespVO {
 
     private String traceSnapshotJson;
 
+    private Long qaDispositionSignatureId;
+    private LocalDateTime qaSignedAt;
+    private LocalDateTime qaCompletedAt;
+
     private String remark;
 
     private LocalDateTime createTime;

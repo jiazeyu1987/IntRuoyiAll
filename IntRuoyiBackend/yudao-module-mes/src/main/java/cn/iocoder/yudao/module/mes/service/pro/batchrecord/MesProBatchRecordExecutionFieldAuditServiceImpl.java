@@ -1120,7 +1120,6 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 } else {
                     writer.line("签名 ID: " + pdfValue(signature.getId()));
                     writer.line("签名挑战哈希: " + pdfValue(signature.getSignatureChallengeHash()));
-                    writer.line("签名时间: " + pdfValue(signature.getSignedAt()));
                     var completedAt = SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt());
                     if (completedAt != null) {
                         writer.line("实际完成时间: " + pdfValue(completedAt)

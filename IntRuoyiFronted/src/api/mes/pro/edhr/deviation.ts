@@ -60,6 +60,8 @@ export interface DeviationRespVO {
   status: 'OPEN' | 'CLOSED'
   initiatedAt?: string | number
   initiatorSignatureId?: number
+  initiatorSignedAt?: string | number
+  initiatorCompletedAt?: string | number
   initiatorContentHash?: string
   description?: string
   discoveryDepartmentName?: string

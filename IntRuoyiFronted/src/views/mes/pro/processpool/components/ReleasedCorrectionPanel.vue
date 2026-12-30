@@ -68,10 +68,12 @@
             prop="actorName"
             label="修改人"
             width="120" /><el-table-column
-            prop="signedAt"
-            :formatter="formatSignedTime"
-            label="时间"
-            min-width="180" /><el-table-column
+            label="实际完成时间" min-width="180">
+          <template #default="{ row }">
+            <SignatureTimeLink :signer="row.actorName" :signature-id="row.signatureId"
+              :signed-at="row.signedAt" :completed-at="row.completedAt" />
+          </template>
+        </el-table-column><el-table-column
             prop="reason"
             label="原因"
             min-width="280" /></el-table></el-collapse-item
@@ -120,10 +122,12 @@
         prop="actorName"
         label="修改人"
         width="110" /><el-table-column
-        prop="signedAt"
-        :formatter="formatSignedTime"
-        label="时间"
-        min-width="180" /><el-table-column prop="reason" label="原因" min-width="260"
+        label="实际完成时间" min-width="180">
+          <template #default="{ row }">
+            <SignatureTimeLink :signer="row.actorName" :signature-id="row.signatureId"
+              :signed-at="row.signedAt" :completed-at="row.completedAt" />
+          </template>
+        </el-table-column><el-table-column prop="reason" label="原因" min-width="260"
     /></el-table>
     <el-form
       v-if="editable && !selected.blockedReason"
@@ -241,10 +245,10 @@
   /></el-dialog>
 </template>
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { computed, ref, watch } from 'vue'
-import { formatDate } from '@/utils/formatTime'
 import { ElMessage } from 'element-plus'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import {
@@ -265,7 +269,6 @@ import {
 } from '@/api/mes/pro/edhr/releasedCorrections'
 
 const signatureFields = createSignature()
-const formatSignedTime = (row: { signedAt: string | number }) => formatDate(new Date(row.signedAt))
 const props = defineProps<{ batchId: string; activeOrderId?: number; readOnly?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const fields = ref<ReleasedCorrectionField[]>([]),

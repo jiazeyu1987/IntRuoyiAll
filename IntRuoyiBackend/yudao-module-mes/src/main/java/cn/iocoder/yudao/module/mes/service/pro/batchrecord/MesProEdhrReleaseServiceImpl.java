@@ -469,11 +469,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, rollbackFor = Exception.class)
     public void withdrawPendingMarketForPqc(MesProcessPoolActiveOrderReleaseApplicationDO app,
                                             MesProEdhrBatchExecutionDO batch, Long actor, String reason) {
-        if (!"MANAGER_RELEASE_PENDING".equals(app.getApplicationStatus()) || !"APPROVE".equals(app.getPqcDecision())
-                || actor == null || !actor.equals(app.getPqcDecidedBy()) || !actor.equals(SecurityFrameworkUtils.getLoginUserId())
-                || app.getReleaseTransactionId() == null || app.getReleaseApprovalWorkTaskId() == null) {
-            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
-        }
+        requirePqcMarketWithdrawalContext(app, actor, SecurityFrameworkUtils.getLoginUserId());
         reportManagementSummaryService.lockProductionEventsByReleaseTransactionId(app.getReleaseTransactionId());
         var tx = requireTransactionForUpdate(app.getReleaseTransactionId());
         requirePendingApproval(tx);
@@ -509,6 +505,16 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         }
         recordTransactionEvent(withdrawn, EVENT_TYPE_WITHDRAW, STATUS_PENDING_APPROVAL, STATUS_WITHDRAWN,
                 actor, reason, null, key, null, at, hash);
+    }
+
+    static void requirePqcMarketWithdrawalContext(MesProcessPoolActiveOrderReleaseApplicationDO app,
+            Long actor, Long sessionActor) {
+        if (app == null || !"MANAGER_RELEASE_PENDING".equals(app.getApplicationStatus())
+                || !"APPROVE".equals(app.getPqcDecision()) || app.getPqcDecidedBy() == null
+                || app.getPqcDecidedAt() == null || actor == null || !actor.equals(sessionActor)
+                || app.getReleaseTransactionId() == null || app.getReleaseApprovalWorkTaskId() == null) {
+            throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+        }
     }
 
     private void persistNegativeTransaction(MesProEdhrReleaseTransactionDO current,
@@ -2591,6 +2597,11 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         snapshot.put("actorUserId", actorUserId);
         snapshot.put("reason", reason);
         snapshot.put("opinion", opinion);
+        if (EVENT_TYPE_WITHDRAW.equals(eventType) && idempotencyKey != null && idempotencyKey.startsWith("PQC_REVOKE:")) {
+            snapshot.put("reasonSource", "SYSTEM");
+            snapshot.put("triggerOperation", "mes.pqc.production-release.revoke");
+            snapshot.put("triggerApplicationId", idempotencyKey.substring("PQC_REVOKE:".length()));
+        }
         snapshot.put("idempotencyKey", idempotencyKey);
         snapshot.put("signoffEvidenceHash", signoffEvidenceHash);
         if (finalizationPayloadHash != null) {

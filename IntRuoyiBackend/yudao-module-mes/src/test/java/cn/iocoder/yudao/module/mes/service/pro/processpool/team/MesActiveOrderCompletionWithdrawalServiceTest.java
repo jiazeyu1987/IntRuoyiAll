@@ -66,6 +66,8 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
                     "completions":[{"id":81}]}
                     """).build();
     private MesActiveOrderCompletionWithdrawalService service;
+    private MesCompletionWithdrawalMapper changes;
+    private final MesProcessPoolActiveOrderReleaseApplicationMapper applications = mock(MesProcessPoolActiveOrderReleaseApplicationMapper.class);
     private JdbcTemplate db;
 
     @BeforeEach
@@ -79,8 +81,7 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
         factory.setDataSource(ds);
         var sessions = factory.getObject();
         sessions.getConfiguration().addMapper(MesCompletionWithdrawalMapper.class);
-        var changes = new SqlSessionTemplate(sessions).getMapper(MesCompletionWithdrawalMapper.class);
-        var applications = mock(MesProcessPoolActiveOrderReleaseApplicationMapper.class);
+        changes = new SqlSessionTemplate(sessions).getMapper(MesCompletionWithdrawalMapper.class);
         var orders = mock(MesProcessPoolActiveOrderMapper.class);
         var workOrders = mock(MesProWorkOrderMapper.class);
         var receipts = mock(MesProcessPoolActiveOrderCompletionReceiptMapper.class);
@@ -115,9 +116,12 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
     }
 
     @AfterEach
-    void close() {
+    void close() throws java.sql.SQLException {
         TenantContextHolder.clear();
-        db.execute("SHUTDOWN");
+        try (var connection = db.getDataSource().getConnection();
+             var statement = connection.createStatement()) {
+            statement.execute("SHUTDOWN");
+        }
     }
 
     private void withdraw() {
@@ -152,7 +156,7 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"actor", "tenant", "version", "decision", "signed", "approved", "complete", "unknown",
-            "missingEvidence", "route", "blank", "tampered"})
+            "missingEvidence", "route", "tampered"})
     void rejectsChangedOrIneligibleApplicationsBeforeWriting(String scenario) {
         switch (scenario) {
             case "actor" -> app.setAppliedBy(8L);
@@ -175,6 +179,116 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
         assertUnchanged();
     }
 
+    @Test
+    void currentLeaderCanWithdrawAnotherPersonsCompletionWithoutAReason() {
+        app.setAppliedBy(8L);
+        receipt.setCompletedBy(8L);
+        receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
+        db.update("UPDATE " + APP + " SET applied_by=8");
+        service.withdraw(7L, 11L, 51L, 2, null);
+        assertEquals("ACTIVE", value("business_status", ORDER));
+        assertEquals("7", value("updater", APP));
+        verify(audit).append(argThat(command -> command.getReason() == null));
+    }
+
+    private void reopenedRound() {
+        app.setRequestIdempotencyKey("PQC_REOPEN:50");
+        var previous = new MesProcessPoolActiveOrderReleaseApplicationDO().setId(50L)
+                .setActiveOrderId(11L).setWorkOrderId(21L).setBatchExecutionId(41L).setBatchCode("B")
+                .setRouteId(22L).setRouteVersionId(23L).setSourceSnapshotHash("a".repeat(64)).setAppliedBy(7L)
+                .setApplicationStatus("PQC_APPROVAL_REVOKED").setPqcDecision("APPROVE").setPqcDecidedBy(9L)
+                .setPqcDecidedAt(LocalDateTime.now()).setPqcReleaseWorkTaskId(60L).setReleaseTransactionId(70L)
+                .setReleaseApprovalWorkTaskId(62L);
+        previous.setTenantId(1L);
+        when(applications.selectListByActiveOrderIdsForUpdate(List.of(11L))).thenReturn(List.of(previous, app));
+        db.update("UPDATE " + APP + " SET request_idempotency_key='PQC_REOPEN:50'");
+        db.update("INSERT INTO " + APP + "(id,tenant_id,active_order_id,work_order_id,batch_execution_id,source_snapshot_hash,"
+                + "application_status,pqc_release_work_task_id,release_transaction_id,release_approval_work_task_id,dossier_summary_json)"
+                + " VALUES(50,1,11,21,41,?,'PQC_APPROVAL_REVOKED',60,70,62,'original-signed-decision')", "a".repeat(64));
+        db.update("UPDATE " + BATCH + " SET status=20");
+        db.update("INSERT INTO mes_pro_edhr_release_transaction(tenant_id,batch_execution_id,deleted,id,work_order_id,release_status)"
+                + " VALUES(1,41,0,70,21,'WITHDRAWN')");
+        db.update("INSERT INTO mes_pro_edhr_work_task(tenant_id,batch_execution_id,deleted,id,work_order_id,task_type,business_scope_type,business_scope_id,status,reason) VALUES"
+                + "(1,41,0,60,21,'PQC_PRODUCTION_RELEASE','RELEASE_APPLICATION',50,'DONE','APPROVE'),"
+                + "(1,41,0,61,21,'PQC_PRODUCTION_RELEASE','RELEASE_APPLICATION',51,'CANCELED',NULL),"
+                + "(1,41,0,62,21,'RELEASE_APPROVE','RELEASE_TRANSACTION',70,'CANCELED',NULL)");
+        db.update("INSERT INTO mes_pro_edhr_work_task(tenant_id,batch_execution_id,deleted,id,work_order_id,task_type,"
+                + "business_scope_type,business_scope_id,status,review_source_id,responsibility_source_type) VALUES"
+                + "(1,41,0,63,21,'DOSSIER_COMPLETE','ACTIVE_ORDER_DOSSIER',11,'CANCELED',50,'RELEASE_ATTACHMENT_ROLE')");
+    }
+
+    @Test
+    void revokedPqcRoundCanReturnToInspectionWithoutErasingAnySignedHistory() {
+        reopenedRound();
+        service.withdraw(7L, 11L, 51L, 2, null);
+        assertEquals("ACTIVE", value("business_status", ORDER));
+        assertEquals("60", value("status", BATCH));
+        assertNull(value("active_context_key", BATCH));
+        assertEquals("51", value("withdrawn_application_id", RECEIPT));
+        assertEquals("signed-original", value("evidence", RECEIPT));
+        assertEquals("PQC_RELEASE_WITHDRAWN", value("application_status", APP + " WHERE id=51"));
+        assertEquals("PQC_APPROVAL_REVOKED", value("application_status", APP + " WHERE id=50"));
+        assertEquals("original-signed-decision", value("dossier_summary_json", APP + " WHERE id=50"));
+        assertEquals("WITHDRAWN", value("release_status", "mes_pro_edhr_release_transaction"));
+        assertEquals(4, db.queryForObject("SELECT COUNT(*) FROM mes_pro_edhr_work_task", Integer.class));
+        db.update("INSERT INTO " + RECEIPT + "(id,active_order_id,evidence) VALUES(32,11,'new-completion')");
+        db.update("INSERT INTO " + FILL + "(id,active_order_id,work_order_id,backfill_type) VALUES"
+                + "(73,11,21,'BATCH_RECORD'),(74,11,21,'PROCESS_INSPECTION')");
+        assertEquals("new-completion", value("evidence", RECEIPT + " WHERE withdrawn_application_id=0"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"activeMarket", "foreignTransaction", "wrongSource", "wrongOrder", "unrelatedTask",
+            "activeDuty", "foreignDuty", "wrongTaskScope", "wrongPqcState", "wrongMarketScope", "batchSignature"})
+    void reopenedBatchSqlRejectsUnrelatedOrActiveHistoryAndRollsBack(String scenario) {
+        reopenedRound();
+        switch (scenario) {
+            case "activeMarket" -> db.update("UPDATE mes_pro_edhr_release_transaction SET release_status='PENDING_APPROVAL'");
+            case "foreignTransaction" -> db.update("UPDATE mes_pro_edhr_release_transaction SET id=71");
+            case "wrongSource" -> db.update("UPDATE " + APP + " SET source_snapshot_hash='different' WHERE id=50");
+            case "wrongOrder" -> db.update("UPDATE " + APP + " SET active_order_id=12 WHERE id=50");
+            case "unrelatedTask" -> db.update("INSERT INTO mes_pro_edhr_work_task(tenant_id,batch_execution_id,deleted,id) VALUES(1,41,0,99)");
+            case "activeDuty" -> db.update("UPDATE mes_pro_edhr_work_task SET status='TODO' WHERE id=63");
+            case "foreignDuty" -> db.update("UPDATE mes_pro_edhr_work_task SET review_source_id=99 WHERE id=63");
+            case "wrongTaskScope" -> db.update("UPDATE mes_pro_edhr_work_task SET business_scope_id=99 WHERE id=60");
+            case "wrongPqcState" -> db.update("UPDATE " + APP + " SET application_status='MANAGER_RELEASE_PENDING' WHERE id=50");
+            case "wrongMarketScope" -> db.update("UPDATE mes_pro_edhr_work_task SET business_scope_id=99 WHERE id=62");
+            case "batchSignature" -> db.update("INSERT INTO mes_pro_edhr_batch_execution_signature VALUES(1,41,0)");
+        }
+        assertThrows(RuntimeException.class, () -> service.withdraw(7L, 11L, 51L, 2, null));
+        assertEquals("PQC_RELEASE_PENDING", value("application_status", APP + " WHERE id=51"));
+        assertEquals("COMPLETED", value("business_status", ORDER));
+        assertEquals("ACTIVE_ORDER_COMPLETION:11:31", value("active_context_key", BATCH));
+        assertEquals("0", value("withdrawn_application_id", RECEIPT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"retired", "activeBatch", "missingWithdrawal", "differentSource", "missingReceipt"})
+    void previousRetiredCompletionHistoryDoesNotBlockAnotherWithdrawal(String scenario) {
+        var old = new MesProcessPoolActiveOrderReleaseApplicationDO().setId(49L).setBatchExecutionId(40L)
+                .setApplicationStatus("PQC_APPROVAL_REVOKED");
+        when(applications.selectListByActiveOrderIdsForUpdate(List.of(11L))).thenReturn(List.of(old, app));
+        db.update("INSERT INTO " + BATCH + "(id,status,active_context_key) VALUES(40,60,NULL)");
+        db.update("INSERT INTO " + APP + "(id,active_order_id,work_order_id,batch_execution_id,source_snapshot_hash,application_status)"
+                + " VALUES(49,11,21,40,'old-source','PQC_APPROVAL_REVOKED'),(50,11,21,40,'old-source','PQC_RELEASE_WITHDRAWN')");
+        db.update("INSERT INTO " + RECEIPT + "(id,active_order_id,withdrawn_application_id,evidence) VALUES(30,11,50,'old-receipt')");
+        switch (scenario) {
+            case "activeBatch" -> db.update("UPDATE " + BATCH + " SET status=20 WHERE id=40");
+            case "missingWithdrawal" -> db.update("UPDATE " + APP + " SET application_status='PQC_RELEASE_PENDING' WHERE id=50");
+            case "differentSource" -> db.update("UPDATE " + APP + " SET source_snapshot_hash='foreign-source' WHERE id=50");
+            case "missingReceipt" -> db.update("DELETE FROM " + RECEIPT + " WHERE id=30");
+        }
+        assertEquals("retired".equals(scenario) ? 1 : 0, changes.countRetiredCompletionHistory(1L, 49L, 11L, 21L));
+        if ("retired".equals(scenario)) {
+            service.withdraw(7L, 11L, 51L, 2, null);
+            assertEquals("ACTIVE", value("business_status", ORDER));
+            assertEquals("PQC_APPROVAL_REVOKED", value("application_status", APP + " WHERE id=49"));
+        } else {
+            assertThrows(ServiceException.class, () -> service.withdraw(7L, 11L, 51L, 2, null));
+            assertEquals("COMPLETED", value("business_status", ORDER));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"pendingChange", "started", "release", "archive", "signature", "anotherTask",
             "missingFill", "missingProcess", "task", "audit"})
@@ -182,10 +296,10 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
         switch (scenario) {
             case "pendingChange" -> db.update("INSERT INTO mes_pro_edhr_record_change_event VALUES(1,41,0)");
             case "started" -> db.update("UPDATE " + BATCH + " SET status=10");
-            case "release" -> db.update("INSERT INTO mes_pro_edhr_release_transaction VALUES(1,41,0)");
+            case "release" -> db.update("INSERT INTO mes_pro_edhr_release_transaction(tenant_id,batch_execution_id,deleted) VALUES(1,41,0)");
             case "archive" -> db.update("INSERT INTO mes_pro_edhr_batch_execution_archive VALUES(1,41,0)");
             case "signature" -> db.update("INSERT INTO mes_pro_edhr_batch_execution_signature VALUES(1,41,0)");
-            case "anotherTask" -> db.update("INSERT INTO mes_pro_edhr_work_task VALUES(1,41,0,62)");
+            case "anotherTask" -> db.update("INSERT INTO mes_pro_edhr_work_task(tenant_id,batch_execution_id,deleted,id) VALUES(1,41,0,62)");
             case "missingFill" -> db.update("DELETE FROM " + FILL + " WHERE id=72");
             case "missingProcess" -> db.update("UPDATE " + PROCESS + " SET backfill_execution_id=99");
             case "task" -> doThrow(new IllegalStateException("task")).when(tasks).cancelPqcReleaseTaskForWithdrawal(any(), any());
@@ -236,15 +350,21 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
         db.execute("CREATE TABLE " + APP + base + """
                 active_order_id BIGINT, applied_by BIGINT, version INT, application_status VARCHAR, pqc_decision VARCHAR,
                 pqc_decided_at TIMESTAMP, pqc_decided_by BIGINT, release_transaction_id BIGINT,
-                release_approval_work_task_id BIGINT, qa_closure_review_id BIGINT)
+                release_approval_work_task_id BIGINT, qa_closure_review_id BIGINT, work_order_id BIGINT,
+                batch_execution_id BIGINT, source_snapshot_hash VARCHAR, request_idempotency_key VARCHAR,
+                pqc_release_work_task_id BIGINT, dossier_summary_json VARCHAR)
                 """);
         db.execute("CREATE TABLE " + ORDER + base + "business_status VARCHAR, active_status VARCHAR, version INT, released_at TIMESTAMP, release_decision_id BIGINT)");
         db.execute("CREATE TABLE " + BATCH + base + """
                 active_context_key VARCHAR, status INT, task_total INT, close_signature_id BIGINT, reject_signature_id BIGINT,
                 superseded_by_batch_execution_id BIGINT, closed_at TIMESTAMP, rejected_at TIMESTAMP)
                 """);
-        db.execute("CREATE TABLE mes_pro_edhr_work_task(tenant_id BIGINT, batch_execution_id BIGINT, deleted INT, id BIGINT)");
-        for (String table : List.of("release_transaction", "record_change_event", "batch_execution_task",
+        db.execute("CREATE TABLE mes_pro_edhr_work_task(tenant_id BIGINT, batch_execution_id BIGINT, deleted INT, id BIGINT,"
+                + "work_order_id BIGINT,task_type VARCHAR,business_scope_type VARCHAR,business_scope_id BIGINT,"
+                + "status VARCHAR,reason VARCHAR,review_source_id BIGINT,responsibility_source_type VARCHAR)");
+        db.execute("CREATE TABLE mes_pro_edhr_release_transaction(tenant_id BIGINT,batch_execution_id BIGINT,deleted INT,"
+                + "id BIGINT,work_order_id BIGINT,release_status VARCHAR,approved_at TIMESTAMP,approval_signature_id BIGINT)");
+        for (String table : List.of("record_change_event", "batch_execution_task",
                 "batch_execution_archive", "batch_execution_signature", "deviation", "nonconformance_review")) {
             db.execute("CREATE TABLE mes_pro_edhr_" + table + "(tenant_id BIGINT, batch_execution_id BIGINT, deleted INT)");
         }
@@ -254,6 +374,7 @@ class MesActiveOrderCompletionWithdrawalServiceTest {
                 + "work_order_id BIGINT,backfill_type VARCHAR, UNIQUE(tenant_id,active_order_id,withdrawn_application_id,backfill_type,deleted))");
         db.execute("CREATE TABLE " + PROCESS + base + "work_order_id BIGINT,backfill_status VARCHAR,backfill_execution_id BIGINT)");
         db.update("INSERT INTO " + APP + "(id,active_order_id,applied_by,version,application_status) VALUES(51,11,7,2,'PQC_RELEASE_PENDING')");
+        db.update("UPDATE " + APP + " SET work_order_id=21,batch_execution_id=41,source_snapshot_hash=?,pqc_release_work_task_id=61", "a".repeat(64));
         db.update("INSERT INTO " + ORDER + "(id,business_status,active_status,version) VALUES(11,'COMPLETED','ACTIVE',4)");
         db.update("INSERT INTO " + BATCH + "(id,active_context_key,status,task_total) VALUES(41,'ACTIVE_ORDER_COMPLETION:11:31',0,0)");
         db.update("INSERT INTO " + RECEIPT + "(id,active_order_id,evidence) VALUES(31,11,'signed-original')");

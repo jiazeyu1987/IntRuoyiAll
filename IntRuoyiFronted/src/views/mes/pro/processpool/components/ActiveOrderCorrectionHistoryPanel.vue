@@ -9,7 +9,12 @@
           <dl class="correction-history__summary">
             <dt>更正人</dt><dd data-correction-signer-name>{{ row.signerName }}</dd>
             <dt>更正时间</dt><dd>{{ formatDateTimeValue(row.revisedAt) }}</dd>
-            <dt>签名时间</dt><dd>{{ formatDateTimeValue(row.signedAt) }}</dd>
+            <dt>实际完成时间</dt>
+            <dd>
+              <el-button link type="primary" :disabled="row.verificationStatus !== 'VALID'" @click="$emit('signature', row.signatureId)">
+                {{ signatureRecordSignedAt(row.businessOccurredAt ?? row.signedAt, false) }}
+              </el-button>
+            </dd>
             <dt>签名验证</dt>
             <dd>
               <el-tag :type="row.verificationStatus === 'VALID' ? 'success' : 'danger'">
@@ -48,6 +53,7 @@
 </template>
 
 <script setup lang="ts">
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import BusinessEvidenceDetails from './BusinessEvidenceDetails.vue'
 import { businessValueLabel } from './businessEvidenceDisplay'
 import { verificationStatusLabel } from './activeOrderDisplayLabels'

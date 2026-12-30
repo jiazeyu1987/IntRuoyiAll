@@ -15,7 +15,8 @@
         <el-table-column label="接收人签收" min-width="240"><template #default="{ row }">
           <el-tag :type="row.acknowledgedAt ? 'success' : 'info'">{{ row.acknowledgedAt ? '已签收' : getDistributionStatusLabel(row.status, file) }}</el-tag>
           <template v-if="row.signedAt != null">
-            <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line">{{ line }}</div>
+            <SignatureTimeLink :signer="row.userName" :signed-at="row.signedAt"
+                :completed-at="row.businessOccurredAt ?? row.signedAt" />
           </template>
           <span v-else-if="row.acknowledgedAt" class="controlled-detail-distribution__time">
             签收时间 {{ formatControlledFileDateTime(row.acknowledgedAt) }}
@@ -58,7 +59,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { ControlledFileVO } from '@/api/dcc/controlledFile/workflow'

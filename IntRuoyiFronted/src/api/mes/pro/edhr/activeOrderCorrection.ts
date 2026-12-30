@@ -13,6 +13,7 @@ export interface ActiveOrderCorrection {
   signerName: string
   signatureId: number | string
   signedAt: number | string
+  businessOccurredAt?: number | string
   verificationStatus: 'VALID'
   changes: { fieldCode: string; fieldName: string; beforeValue?: string; afterValue?: string }[]
 }

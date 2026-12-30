@@ -73,6 +73,36 @@ class MesReportAllocationReleaseStateServiceTest {
         assertEquals(Set.of(8102L), service.findReleaseApplicationLockedActiveOrderIdsForUpdate(ids));
     }
 
+    @Test
+    void onlyRevokedAncestorsOfWithdrawnCompletionUnlockInspectionAndNextCompletionLocksAgain() {
+        var ids = List.of(8101L, 8102L, 8103L, 8104L, 8105L);
+        var rounds = List.of(
+                revoked(8101L, 1L), revoked(8101L, 2L).setRequestIdempotencyKey("PQC_REOPEN:1"),
+                withdrawn(8101L, 3L, 2L),
+                revoked(8102L, 4L), withdrawn(8102L, 5L, 4L).setBatchExecutionId(999L),
+                revoked(8103L, 6L), withdrawn(8103L, 7L, 6L).setSourceSnapshotHash("other"),
+                revoked(8104L, 8L), withdrawn(8104L, 9L, 8L),
+                application(8104L, null).setId(10L).setApplicationStatus("PQC_RELEASE_PENDING"),
+                revoked(8105L, 11L), withdrawn(8105L, 12L, 99L));
+        when(applicationMapper.selectListByActiveOrderIds(ids)).thenReturn(rounds);
+        when(applicationMapper.selectListByActiveOrderIdsForUpdate(ids)).thenReturn(rounds);
+        var locked = Set.of(8102L, 8103L, 8104L, 8105L);
+        assertEquals(locked, service.findReleaseApplicationLockedActiveOrderIds(ids));
+        assertEquals(locked, service.findReleaseApplicationLockedActiveOrderIdsForUpdate(ids));
+    }
+
+    private static MesProcessPoolActiveOrderReleaseApplicationDO revoked(Long order, Long id) {
+        var row = application(order, null).setId(id).setBatchExecutionId(order + 100L)
+                .setSourceSnapshotHash("source").setApplicationStatus("PQC_APPROVAL_REVOKED");
+        row.setTenantId(8L);
+        return row;
+    }
+
+    private static MesProcessPoolActiveOrderReleaseApplicationDO withdrawn(Long order, Long id, Long previous) {
+        return revoked(order, id).setApplicationStatus("PQC_RELEASE_WITHDRAWN")
+                .setRequestIdempotencyKey("PQC_REOPEN:" + previous);
+    }
+
     private static MesProcessPoolActiveOrderReleaseApplicationDO application(Long activeOrderId, Long transactionId) {
         return MesProcessPoolActiveOrderReleaseApplicationDO.builder()
                 .activeOrderId(activeOrderId).releaseTransactionId(transactionId).build();

@@ -327,6 +327,16 @@ public class DccRegistrationCertificateUploadService {
         facts.validateCreation();
         MdmEnterpriseRespDTO ownerCompany = resolveOwnerCompany(tenantId, actorId, command.companyId());
         Long ownerCompanyId = ownerCompany.getId();
+        if (Boolean.TRUE.equals(facts.getOwnProduct())) {
+            if (facts.getProductCompanyId() == null)
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择产品归属公司");
+            var productCompany = Objects.equals(ownerCompanyId, facts.getProductCompanyId()) ? ownerCompany
+                    : resolveOwnerCompany(tenantId, actorId, facts.getProductCompanyId());
+            facts.setProductCompanyName(productCompany.getName());
+        } else {
+            facts.setProductCompanyId(null);
+            facts.setProductCompanyName(null);
+        }
         boolean optionalFiles = facts.allowsOptionalDomesticFiles();
         if (!facts.isFiling() && !facts.isFdaExempt() && !optionalFiles && uploadFile == null)
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);

@@ -329,7 +329,7 @@ operations:
   domain: MES
   subjectType: MES_PQC_RELEASE_APPLICATION
   actionType: WITHDRAW
-  reasonPolicy: USER_REQUIRED
+  reasonPolicy: SYSTEM_WITH_OPTIONAL_TEXT
   signaturePolicy: NONE
   statePolicy: PRESENT_TO_PRESENT
   snapshotProfile: PQC_RELEASE
@@ -345,7 +345,7 @@ operations:
   domain: MES
   subjectType: MES_PQC_RELEASE_APPLICATION
   actionType: WITHDRAW
-  reasonPolicy: USER_REQUIRED
+  reasonPolicy: SYSTEM_WITH_OPTIONAL_TEXT
   signaturePolicy: NONE
   statePolicy: PRESENT_TO_PRESENT
   snapshotProfile: PQC_RELEASE

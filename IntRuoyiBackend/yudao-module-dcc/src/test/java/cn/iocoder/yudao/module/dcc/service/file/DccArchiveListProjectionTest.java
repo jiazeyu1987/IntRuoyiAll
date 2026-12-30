@@ -73,6 +73,34 @@ class DccArchiveListProjectionTest extends BaseMockitoUnitTest {
         verify(archiveAccess,times(1)).canQuery(99L);verifyNoMoreInteractions(archiveAccess);
         verifyNoInteractions(permissions,routes,executionContracts,offlineTraining);
     }
+    @Test void revisionArchiveShowsRootAndCrossLibraryFolderWithOriginalStorageAndProject() {
+        var request = new DccControlledFilePageReqVO();
+        page(request, archived());
+        var project = new DccProjectCodeDO();
+        project.setId(5L); project.setTenantId(1L); project.setProjectName("原项目"); project.setProjectCode("P-1");
+        when(projects.selectById(5L)).thenReturn(project);
+        var placement = new DccProjectFilePlacementDO();
+        placement.setTenantId(1L); placement.setProjectCodeId(5L); placement.setControlledFileId(20L);
+        placement.setStorageDirectoryId(3L); placement.setProjectFolderId(0L);
+        when(placements.findFile(20L)).thenReturn(placement);
+        var mapping = new DccProjectFolderStorageMappingDO();
+        mapping.setTenantId(1L); mapping.setProjectCodeId(5L); mapping.setProjectFolderId(7L);
+        mapping.setStorageDirectoryId(3L); mapping.setCategoryId(2L);
+        when(mappings.findLeaf(1L,3L)).thenReturn(mapping);
+        var root = query.getArchivePage(99L,request).getList().get(0);
+        assertEquals("作废文件夹",root.getProjectFolderName());
+        assertEquals(0L,root.getProjectFolderId());
+        placement.setProjectFolderId(9L);
+        var child = new DccProjectFolderDO();
+        child.setId(9L); child.setTenantId(1L); child.setProjectCodeId(6L);
+        child.setInArchive(true); child.setActive(true); child.setName("历史版本");
+        when(folders.selectById(9L)).thenReturn(child);
+        var row = query.getArchivePage(99L,request).getList().get(0);
+        assertEquals("原项目",row.getProjectName());
+        assertEquals("历史版本",row.getProjectFolderName());
+        child.setInArchive(false);
+        assertThrows(IllegalStateException.class, () -> query.getArchivePage(99L,request));
+    }
     @Test void deniedArchiveActorCannotQuerySavedFiles(){
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->query.getArchivePage(99L,new DccControlledFilePageReqVO()));
         verifyNoInteractions(files,directories,projects,placements,folders,mappings);

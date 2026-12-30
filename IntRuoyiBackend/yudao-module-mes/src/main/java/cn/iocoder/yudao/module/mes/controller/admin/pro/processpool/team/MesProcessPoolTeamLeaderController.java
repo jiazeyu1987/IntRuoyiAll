@@ -146,6 +146,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderWor
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamTempSignaturePasswordResetReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamTemporaryEmployeeCreateReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesWorkOrderAbnormalReportService;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -1536,6 +1537,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setSignatureId(signature.getSignatureId())
                 .setSignerName(signature.getSignerName())
                 .setSignedAt(signature.getSignedAt())
+                .setCompletedAt(SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt()))
                 .setRole(signature.getRole())
                 .setSignerNameStatus(signature.getSignerNameStatus())
                 .setVerification(signature.getVerification());
@@ -1577,6 +1579,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setActorName(fact.getActorName())
                 .setSignatureId(fact.getSignatureId())
                 .setSignedAt(fact.getSignedAt())
+                .setCompletedAt(SignatureBusinessTime.completedAt(fact.getBusinessOccurredAt(), fact.getSignedAt()))
                 .setNonconformanceReason(fact.getNonconformanceReason())
                 .setReviewMaterialUrl(fact.getReviewMaterialUrl())
                 .setReviewMaterialFileId(fact.getReviewMaterialFileId())

@@ -25,7 +25,6 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditRelation;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditStateEnvelope;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -61,13 +60,13 @@ public class MesPqcProductionReleaseRevocationService {
     private final MesReleaseAffectedStateCollector states;
 
     public record Request(@NotNull @Positive Long applicationId, @NotNull @Positive Long pqcReleaseWorkTaskId,
-                          @NotNull @Positive Integer expectedVersion, @NotBlank @Size(max = 200) String reason) {}
+                          @NotNull @Positive Integer expectedVersion, @Size(max = 200) String reason) {}
 
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Long revoke(Long actor, Request request) {
-        require(actor != null && request != null && request.reason() != null && !request.reason().isBlank()
-                && request.reason().length() <= 200, "请填写撤销原因，最多200字");
-        String reason = request.reason().strip();
+        require(actor != null && request != null && (request.reason() == null || request.reason().length() <= 200),
+                "请核对生产放行申请");
+        String reason = request.reason() == null || request.reason().isBlank() ? null : request.reason().strip();
         Long tenant = TenantContextHolder.getRequiredTenantId();
         // 同生产签批和上市审批的加锁顺序。首次查询仅定位批次，锁定后重读决定。
         audit.acquireLedgerLock();
@@ -98,13 +97,17 @@ public class MesPqcProductionReleaseRevocationService {
                 && batch.getId().equals(task.getBatchExecutionId()) && "DONE".equals(task.getStatus())
                 && "APPROVE".equals(task.getReason()) && app.getPqcDecidedAt().equals(task.getCompletedAt())
                 && task.getCandidateUserSnapshot() != null && Arrays.stream(task.getCandidateUserSnapshot().split(","))
-                .map(String::trim).anyMatch(actor.toString()::equals), "原生产放行任务与签署记录不一致");
+                .map(String::trim).anyMatch(app.getPqcDecidedBy().toString()::equals), "原生产放行任务与签署记录不一致");
+        require(Arrays.stream(task.getCandidateUserSnapshot().split(",")).map(String::trim)
+                        .anyMatch(actor.toString()::equals)
+                && candidates.resolveRequiredCandidates(tenant, MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER)
+                        .candidateUserIds().contains(actor), "当前人员不在生产放行候选办理范围内");
         lifecycle.requireReleaseAllowed(batch.getId());
         reviews.ensureWorkOrderNotFrozen(work.getId(), "撤销生产放行");
         reviews.ensureBatchNotFrozen(batch.getId(), "撤销生产放行");
         var before = capture(app, app.getApplicationStatus(), app.getVersion());
         if (MANAGER_RELEASE_PENDING.equals(app.getApplicationStatus())) {
-            releases.withdrawPendingMarketForPqc(app, batch, actor, reason);
+            releases.withdrawPendingMarketForPqc(app, batch, actor, "生产放行已撤销，关联申请 " + app.getId());
         } else {
             require(app.getReleaseApprovalWorkTaskId() == null && app.getReleaseTransactionId() == null,
                     "放行资料与上市审批状态不一致，请刷新");
@@ -112,11 +115,11 @@ public class MesPqcProductionReleaseRevocationService {
         cancelOpenDuties(app, reason);
         require(applications.compareAndSetStatus(app.getId(), app.getVersion(), app.getApplicationStatus(),
                 PQC_APPROVAL_REVOKED) == 1, "生产放行已变化，请刷新");
-        var next = reopen(app, tenant);
+        var next = reopen(app, tenant, actor);
         audit.append(GxpAuditCommand.builder().eventSchemaVersion(2).operationId("mes.pqc.production-release.revoke")
                 .subjectId("MES_PQC_RELEASE_APPLICATION:" + app.getId()).subjectVersion(String.valueOf(app.getVersion() + 1))
                 .beforeState(before).afterState(capture(app, PQC_APPROVAL_REVOKED, app.getVersion() + 1))
-                .reason(reason).reasonCode("PQC_APPROVAL_REVOKED").reasonSource("USER")
+                .reason(reason).reasonCode("PQC_APPROVAL_REVOKED").reasonSource(reason == null ? "SYSTEM" : "USER")
                 .idempotencyKey("PQC_REVOKE:" + app.getId()).requestId("PQC_REVOKE:" + app.getId())
                 .sourceType("SERVICE_METHOD").sourceLocator(MesPqcProductionReleaseRevocationService.class.getName() + "#revoke")
                 .resultStatus("SUCCESS").links(List.of(
@@ -131,11 +134,10 @@ public class MesPqcProductionReleaseRevocationService {
         require(app != null && tenant.equals(app.getTenantId()) && app.getId().equals(request.applicationId())
                 && app.getApplicationStatus() != null && MesReleaseFlowStatus.isAllowedTransition(
                 app.getApplicationStatus(), PQC_APPROVAL_REVOKED) && "APPROVE".equals(app.getPqcDecision())
-                && app.getPqcDecidedAt() != null && app.getQaClosureReviewId() == null
+                && app.getPqcDecidedAt() != null && app.getPqcDecidedBy() != null && app.getQaClosureReviewId() == null
                 && request.expectedVersion().equals(app.getVersion())
                 && request.pqcReleaseWorkTaskId().equals(app.getPqcReleaseWorkTaskId()),
                 "申请已变化，仅可在上市放行前撤销当前生产放行，请刷新");
-        require(actor.equals(app.getPqcDecidedBy()), "仅原生产放行签署人可以撤销");
     }
 
     private void cancelOpenDuties(MesProcessPoolActiveOrderReleaseApplicationDO app, String reason) {
@@ -159,7 +161,7 @@ public class MesPqcProductionReleaseRevocationService {
     }
 
     // 复用原完工来源，新建独立申请和待办，不改写已签署的决定、附件和任务。
-    private Long reopen(MesProcessPoolActiveOrderReleaseApplicationDO app, Long tenant) {
+    private Long reopen(MesProcessPoolActiveOrderReleaseApplicationDO app, Long tenant, Long actor) {
         String key = "PQC_REOPEN:" + app.getId();
         var pending = new MesProcessPoolActiveOrderReleaseApplicationDO()
                 .setActiveOrderId(app.getActiveOrderId()).setWorkOrderId(app.getWorkOrderId())
@@ -170,7 +172,7 @@ public class MesPqcProductionReleaseRevocationService {
                 .setRequestIdempotencyKey(key).setBusinessIdempotencyKey(DigestUtil.sha256Hex(key))
                 .setRemark("撤销生产放行后重新待审，原申请 " + app.getId());
         var next = persistence.persistPending(pending,
-                candidates.resolveRequiredCandidates(tenant, MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER));
+                candidates.resolveRequiredCandidates(tenant, MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER), actor);
         require(next.getApplicationId() != null && next.getPqcReleaseWorkTaskId() != null
                 && applications.bindP3BatchExecution(next.getApplicationId(), next.getVersion(), app.getBatchExecutionId()) == 1,
                 "无法恢复待生产放行申请");

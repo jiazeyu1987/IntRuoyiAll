@@ -9,6 +9,7 @@ export interface ApprovalDecisionReceipt {
   resultCode: string
   resultingStatus: string
   committedAt: string
+  completedAt: string
 }
 export const getApprovalReviewReceipt = async (params: {
   moduleCode: ApprovalModuleCode

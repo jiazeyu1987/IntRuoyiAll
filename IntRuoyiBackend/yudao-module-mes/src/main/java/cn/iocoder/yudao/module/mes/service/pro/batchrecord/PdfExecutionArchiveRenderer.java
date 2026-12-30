@@ -119,14 +119,8 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
                     + ", Purpose=" + value(resolveSignaturePurpose(signature))
                     + ", Mode=" + value(signature.getSignatureMode())
                     + ", PasswordVerified=" + value(signature.getPasswordVerified())
-                    + ", SignedAt=" + formatDateTime(signature.getSignedAt())
                     + ", Comment=" + value(signature.getComment()));
-            var completedAt = SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt());
-            if (completedAt != null) {
-                lines.add("  BusinessOccurredAt=" + formatDateTime(completedAt)
-                        + (signature.getBusinessOccurredAt() == null ? " (SignedAt)" : ""));
-            }
-            lines.add("  DisplaySignedAt=" + formatSignatureDisplayDateTime(signature));
+            lines.add("  实际完成时间=" + formatSignatureDisplayDateTime(signature));
             lines.add("  SignatureTimeMode=" + value(signature.getSignatureTimeMode()));
             lines.add("  BusinessTimeZone=" + value(signature.getSelectedTimeZone()));
             lines.add("  BusinessTimeReason=" + value(signature.getSelectedTimeReason()));
@@ -210,7 +204,8 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
             throw new IllegalStateException("EDHR archive official signature time is required, signatureId="
                     + value(signature.getId()));
         }
-        return DISPLAY_TIME.format(signedAt) + " (" + OFFICIAL_SIGNATURE_TIME_ZONE + ")";
+        return DISPLAY_TIME.format(SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signedAt))
+                + " (" + OFFICIAL_SIGNATURE_TIME_ZONE + ")";
     }
 
     private String firstNonBlank(String first, String second) {

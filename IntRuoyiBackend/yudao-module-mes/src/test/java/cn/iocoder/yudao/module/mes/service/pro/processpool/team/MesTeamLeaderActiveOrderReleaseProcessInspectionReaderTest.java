@@ -115,7 +115,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
         MesProProcessPoolEventDO event = new MesProProcessPoolEventDO().setId(EVENT_ID)
                 .setSignatureId(1101L).setServerSubmitTime(completedAt.plusHours(1));
         when(eventMapper.selectCompletionTimes(List.of(EVENT_ID))).thenReturn(List.of(
-                new MesProProcessPoolEventMapper.CompletionTime(EVENT_ID, completedAt)));
+                new MesProProcessPoolEventMapper.CompletionTime(EVENT_ID, completedAt, null)));
         MesProProcessPoolPqcRecordDO record = new MesProProcessPoolPqcRecordDO().setId(201L);
         MesProcessPoolSubmissionReviewDO review = new MesProcessPoolSubmissionReviewDO().setId(REVIEW_ID);
         MesQaInspectionRegulationDO regulation = new MesQaInspectionRegulationDO()

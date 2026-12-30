@@ -283,7 +283,14 @@
             :processes="detail.processes"
             :input-materials="detail.materialLossUnitSource?.units"
             :unit-source="detail.materialLossUnitSource"
-          />
+          >
+            <template #signature="{ signature }">
+              <button type="button" class="team-leader-workbench__signature-link"
+                :disabled="!signature.signatureId" @click="openActiveOrderSignatureRecord(signature)">
+                {{ formatActiveOrderSignatureCellText(signature) }}
+              </button>
+            </template>
+          </ActiveOrderFormalLossSummary>
         </el-tab-pane>
         <el-tab-pane
           v-if="showProductionSubmissionTab"
@@ -414,8 +421,8 @@
                       <th>清场确认</th>
                       <th>物料确认</th>
                       <th>清洁确认</th>
-                      <th>操作人</th>
-                      <th>复核人</th>
+                      <th>操作人<small class="block">实际完成时间</small></th>
+                      <th>复核人<small class="block">实际完成时间</small></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -633,7 +640,7 @@
                           <strong>{{ formatPqcSubmissionQuantity(submission.scrapQuantity) }}</strong><small v-if="submission.scrapQuantity !== submission.submittedScrapQuantity">原始：{{ formatPqcSubmissionQuantity(submission.submittedScrapQuantity) }} · 已更正</small>
                         </div>
                         <div>
-                          <span>提交人</span>
+                          <span>提交人 / 实际完成时间</span>
                           <strong>
                             <template
                               v-for="signature in submission.submitterSignatures ?? []"
@@ -655,7 +662,7 @@
                           </strong>
                         </div>
                         <div>
-                          <span>复核人 · {{ resolvePqcReviewStatusText(submission) }}</span>
+                          <span>复核人 / 实际完成时间 · {{ resolvePqcReviewStatusText(submission) }}</span>
                           <strong>
                             <template
                               v-for="signature in submission.reviewerSignatures ?? []"
@@ -1615,7 +1622,7 @@
                   <th>操作</th>
                   <th>操作人</th>
                   <th>结果</th>
-                  <th>发生时间</th>
+                  <th>实际完成时间 / 发生时间</th>
                 </tr>
                 <template v-for="fact in detail.operationFacts" :key="`${fact.sourceType}:${fact.operationType}:${fact.id}`">
                   <tr
@@ -1623,9 +1630,13 @@
                     :data-active-order-operation-type="fact.operationType"
                   >
                     <td>{{ formatActiveOrderOperationType(fact) }}</td>
-                    <td>{{ fact.actorName }}</td>
+                    <td>
+                      <button v-if="fact.signatureId" type="button" class="team-leader-workbench__signature-link"
+                        @click="openActiveOrderSignatureRecord(toOperationFactSignature(fact))">{{ fact.actorName }}</button>
+                      <template v-else>{{ fact.actorName }}</template>
+                    </td>
                     <td>{{ isApprovedReleaseFact(fact) ? '批准放行' : formatActiveOrderOperationResultStatus(fact.resultStatus) }}</td>
-                    <td>{{ formatDateTime(fact.occurredAt) }}</td>
+                    <td>{{ fact.signatureId ? signatureRecordSignedAt(fact.completedAt, false) : formatDateTime(fact.occurredAt) }}</td>
                   </tr>
                   <tr v-if="productionTraceReason(fact)" data-active-order-production-trace-reason>
                     <td colspan="4" class="team-leader-workbench__operation-fact-evidence-value">
@@ -1845,8 +1856,8 @@
                 <th>清场确认</th>
                 <th>物料确认</th>
                 <th>清洁确认</th>
-                <th>操作人</th>
-                <th>复核人</th>
+                <th>操作人<small class="block">实际完成时间</small></th>
+                <th>复核人<small class="block">实际完成时间</small></th>
               </tr>
             </thead>
             <tbody>
@@ -3247,10 +3258,13 @@ const formatActiveOrderSignatureCellText = (
   const simulated = signature?.role === 'SIMULATION_SESSION'
   if (!signature || (!signature.signatureId && !simulated)) return '未签名'
   const signerName = String(signature.signerName || '').trim() || '签名人未记录'
-  const signedAt = signature.signedAt == null ? '-' : formatDateTime(signature.signedAt)
-  const signedAtText = signedAt && signedAt !== '-' ? signedAt : '签名时间未记录'
   const prefix = simulated ? '模拟记录：' : signature.role === 'PQC_RESUBMIT' ? '重新提交 · ' : signature.role === 'PQC_SUBMIT' ? '首次提交 · ' : ''
-  return `${prefix}${signerName}（${signedAtText}）`
+  const completedAt = signature.completedAt == null
+    ? '实际完成时间未记录'
+    : signatureRecordSignedAt(signature.completedAt, false)
+  const warning = signature.verification && signature.verification.verificationStatus !== 'VALID'
+    ? ' · ' + signatureVerificationDisplay(signature.verification).label : ''
+  return `${prefix}${signerName}（${completedAt}）${warning}`
 }
 
 const openActiveOrderSignatureRecord = (
@@ -3267,7 +3281,8 @@ const toOperationFactSignature = (
   return {
     signatureId: fact.signatureId,
     signerName: fact.actorName,
-    signedAt: fact.operationType === 'PQC_RESUBMIT' ? fact.signedAt : fact.occurredAt,
+    signedAt: fact.signedAt,
+    completedAt: fact.completedAt,
     role: fact.operationType
   }
 }
@@ -4242,23 +4257,15 @@ const formatSummaryCycleDate = (value?: string | number | Date) => {
 }
 
 const summaryProductionCycleText = computed(() => {
-  const submitTimes = (props.detail?.processes ?? [])
+  const days = (props.detail?.processes ?? [])
     .flatMap((process) => process.submissions ?? [])
-    .map((submission) => submission.submittedAt)
-    .filter((submittedAt): submittedAt is string | number =>
-      submittedAt !== undefined && submittedAt !== null && submittedAt !== ''
-    )
-    .map((submittedAt) => ({
-      submittedAt,
-      timestamp: new Date(submittedAt).getTime()
-    }))
-    .filter((item) => Number.isFinite(item.timestamp))
-    .sort((left, right) => left.timestamp - right.timestamp)
-  if (!submitTimes.length) return blankSummaryField
-  const startDate = formatSummaryCycleDate(submitTimes[0].submittedAt)
-  const endDate = formatSummaryCycleDate(submitTimes[submitTimes.length - 1].submittedAt)
-  if (!startDate || !endDate) return blankSummaryField
-  return startDate === endDate ? startDate : `${startDate}~${endDate}`
+    .map((submission) => submission.submitterSignature?.completedAt)
+    .filter((value): value is string | number => value != null)
+    .map((value) => signatureRecordSignedAt(value, false).slice(0, 10))
+    .sort()
+  if (!days.length) return blankSummaryField
+  const last = days[days.length - 1]
+  return days[0] === last ? last : days[0] + '~' + last
 })
 
 const resolveSummarySignatureTime = (
@@ -4306,7 +4313,7 @@ const formatSummarySignatureDate = (
   signature?: TeamLeaderActiveOrderSignatureDetailRespVO
 ) => {
   if (!signature?.signatureId) return blankSummaryField
-  return signature.signedAt == null ? blankSummaryField : formatSummaryDate(signature.signedAt)
+  return signature.completedAt == null ? blankSummaryField : signatureRecordSignedAt(signature.completedAt, false).slice(0, 10)
 }
 
 const summaryProcessPersonnelRows = computed<ActiveOrderSummaryProcessPersonnelRow[]>(() => {
@@ -4357,6 +4364,7 @@ const summaryMarketRelease = computed<ActiveOrderMarketReleaseSummary | undefine
           signatureId: marketReleaseFact.signatureId,
           signerName: marketReleaseFact.actorName,
           signedAt: marketReleaseFact.signedAt,
+          completedAt: marketReleaseFact.completedAt,
           role: 'BATCH_RECORD_RELEASE_APPROVED'
         }
       : undefined

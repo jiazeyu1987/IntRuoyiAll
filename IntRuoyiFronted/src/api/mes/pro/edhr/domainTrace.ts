@@ -61,6 +61,9 @@ export interface EdhrDomainTraceNonconformanceReviewVO {
   reviewMaterialUrl?: string
   reviewOpinion?: string
   qaSignature?: string
+  qaDispositionSignatureId?: number | string
+  qaSignedAt?: string | number
+  qaCompletedAt?: string | number
   qaUserId?: number
   disposition?: 'concession_release' | 'rework' | 'void' | string
   frozenAt?: string

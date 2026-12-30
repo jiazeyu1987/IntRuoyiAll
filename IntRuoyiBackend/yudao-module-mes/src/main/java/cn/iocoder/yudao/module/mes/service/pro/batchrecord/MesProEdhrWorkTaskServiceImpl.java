@@ -1620,8 +1620,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public void cancelPqcReleaseTaskForWithdrawal(MesProcessPoolActiveOrderReleaseApplicationDO application,
                                                   String reason) {
-        if (StrUtil.isBlank(reason)) throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
-        cancelLinkedPqcReleaseTask(application, "生产班长撤销完工：" + reason);
+        cancelLinkedPqcReleaseTask(application, reason);
     }
 
     private void cancelLinkedPqcReleaseTask(MesProcessPoolActiveOrderReleaseApplicationDO application, String reason) {

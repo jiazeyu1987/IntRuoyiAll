@@ -1,5 +1,5 @@
 <template>
-  <el-descriptions :column="3" border data-pqc-review-order-context>
+  <el-descriptions :column="1" border data-pqc-review-order-context>
     <el-descriptions-item label="订单生产数量" data-pqc-review-order-quantity>
       {{ displayOrderText(order.workOrderQuantity) }}
     </el-descriptions-item>

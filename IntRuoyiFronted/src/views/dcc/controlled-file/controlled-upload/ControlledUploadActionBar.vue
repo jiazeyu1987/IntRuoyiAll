@@ -1,9 +1,9 @@
 <template>
   <footer class="controlled-upload-action-bar" :style="{ left: sidebarWidth }">
     <p v-if="error" role="alert" class="upload-error">{{ error }}</p>
-    <p v-else>{{ offline ? '请核对原文件和审批依据，确认后新版直接生效。' : '登记时间、生效时间及上传人由系统记录。' }}</p>
+    <p v-else>{{ offline ? '签名提交后，新版直接生效，旧版作废并移至指定目录。' : '登记时间、生效时间及上传人由系统记录。' }}</p>
     <el-button type="primary" :loading="loading" :disabled="disabled || loading" @click="submit">
-      {{ offline ? '确认提交' : '上传已受控文件' }}
+      {{ offline ? '电子签名并提交' : '上传已受控文件' }}
     </el-button>
   </footer>
 </template>

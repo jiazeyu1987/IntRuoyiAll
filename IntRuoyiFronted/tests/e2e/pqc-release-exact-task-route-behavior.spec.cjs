@@ -27,7 +27,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
   const { descriptor } = parse(source)
   const ast = ts.createSourceFile('page.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const names = new Set(['loading', 'loadError', 'list', 'total', 'activeView', 'releaseDialogVisible', 'releaseSubmitting', 'releaseError', 'selectedRow', 'releaseResult', 'releaseOutcomeUncertain', 'releaseIdempotencyKeys', 'listRequestSequence', 'queryParams', 'releaseForm', 'resolveErrorMessage', 'getList', 'releaseDialogGeneration', 'openReleaseDialog', 'resetReleaseDialog', 'readPqcReleaseRouteContext', 'openPqcReleaseFromRoute', 'pqcReleaseRouteGeneration', 'detailVisible', 'detailLoading', 'detailError', 'detailRow', 'detailApplicationId', 'detailReadOnly', 'orderDetail', 'detailRequestSequence', 'clearOrderDetail', 'isExactPositiveId', 'isFormalSignedTime', 'requirePqcReleaseAuthority', 'requireCompletedPqcReleaseDetail', 'openCompletedPqcReleaseDetail', 'hasActiveOrderDetail', 'openActiveOrderDetail', 'retryOrderDetail', 'invalidatePqcReleasePage', 'navigatePqcReleaseSelection', 'selectionNavigationGeneration', 'selectionNavigationPending', 'loadActiveOrderDetail'])
-  for (const name of ['revokeVisible', 'revokeRow', 'revoking', 'canRevoke', 'handleTabChange', 'handleQuery', 'resetQuery', 'handleDetailBack', 'rejectedDecision', 'listReturnState', 'pendingCount', 'selectReleaseForApproval']) names.add(name)
+  for (const name of ['revokeVisible', 'revokeRow', 'revoking', 'canRevoke', 'handleTabChange', 'handleQuery', 'resetQuery', 'handleDetailBack', 'rejectedDecision', 'listReturnState', 'selectReleaseForApproval']) names.add(name)
   const statements = ast.statements.filter(statement => ts.isVariableStatement(statement)
     ? statement.declarationList.declarations.some(declaration => names.has(declaration.name.getText(ast)) || ['releaseRequestStates', 'releaseRequestScopeKey'].includes(declaration.name.getText(ast)))
     : ts.isExpressionStatement(statement) && /^(onMounted|watch|onBeforeUnmount|onDeactivated)\(/.test(statement.getText(ast)))
@@ -106,16 +106,16 @@ test('PQC completed detail return restores the original page, size and filters',
   Object.assign(h.page.queryParams, { pageNo: 2, pageSize: 50, workOrderCode: 'WO-RETURN', batchCode: 'BATCH-RETURN' })
   await h.page.openActiveOrderDetail(formalRow())
   await tick()
+  const beforeReturn = h.reads.length
   await h.page.handleDetailBack()
   await tick()
-  const [restored, pendingCount] = h.reads.slice(-2)
+  assert.equal(h.reads.length, beforeReturn + 1)
+  const restored = h.reads.at(-1)
   assert.equal(restored.pageNo, 2)
   assert.equal(restored.pageSize, 50)
   assert.equal(restored.viewStatus, 'COMPLETED')
   assert.equal(restored.workOrderCode, 'WO-RETURN')
   assert.equal(restored.batchCode, 'BATCH-RETURN')
-  assert.equal(pendingCount.viewStatus, 'PENDING')
-  assert.equal(pendingCount.pageSize, 1)
   assert.equal(h.writes.length, 0)
 })
 
@@ -360,18 +360,18 @@ test('released tab uses a server page and preserves its filters on detail return
   h.page.activeView.value = 'PRODUCTION_RELEASED'
   Object.assign(h.page.queryParams, { pageNo: 2, workOrderCode: 'WO-HISTORY', batchCode: 'B-HISTORY' })
   await h.page.getList()
-  assert.equal(h.reads.at(-2).viewStatus, 'PRODUCTION_RELEASED')
-  assert.equal(h.reads.at(-2).pageNo, 2)
+  assert.equal(h.reads.at(-1).viewStatus, 'PRODUCTION_RELEASED')
+  assert.equal(h.reads.at(-1).pageNo, 2)
   await h.page.openActiveOrderDetail(formalRow({ viewStatus: 'RELEASED' }))
   await tick()
   assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.signerName, '正式签署人')
   assert.equal(h.page.orderDetail.value.detail.pqcProductionRelease.signature.signedAt, 1791232971334)
   await h.page.handleDetailBack()
   await tick()
-  assert.equal(h.reads.at(-2).viewStatus, 'PRODUCTION_RELEASED')
-  assert.equal(h.reads.at(-2).pageNo, 2)
-  assert.equal(h.reads.at(-2).workOrderCode, 'WO-HISTORY')
-  assert.equal(h.reads.at(-2).batchCode, 'B-HISTORY')
+  assert.equal(h.reads.at(-1).viewStatus, 'PRODUCTION_RELEASED')
+  assert.equal(h.reads.at(-1).pageNo, 2)
+  assert.equal(h.reads.at(-1).workOrderCode, 'WO-HISTORY')
+  assert.equal(h.reads.at(-1).batchCode, 'B-HISTORY')
   assert.equal(h.writes.length, 0)
 })
 
@@ -935,12 +935,13 @@ test('explicit display mode requires both exact IDs before all business reads', 
   }
 })
 
-test('only the original production signer can revoke a live pre-market approval', () => {
+test('revocation visibility requires a recorded signer but does not require the viewer to be that signer', () => {
   const { page } = pageHarness({ userStore: { getUser: { id: 7 } } })
   const row = formalRow({ decidedBy: '7', applicationStatus: 'MANAGER_RELEASE_PENDING' })
   assert.equal(page.canRevoke(row), true)
   assert.equal(page.canRevoke({ ...row, applicationStatus: 'REPORT_UPLOAD_PENDING' }), true)
-  for (const change of [{ decidedBy: '8' }, { underReview: true }, { signatureFlow: {} },
+  assert.equal(page.canRevoke({ ...row, decidedBy: '8' }), true)
+  for (const change of [{ decidedBy: null }, { decidedBy: '0' }, { underReview: true }, { signatureFlow: {} },
     { applicationStatus: 'RELEASED' }, { applicationStatus: 'PQC_APPROVAL_REVOKED' },
     { applicationStatus: 'PQC_RELEASE_PENDING' }, { applicationStatus: 'MARKET_RELEASE_REJECTED' }]) {
     assert.equal(page.canRevoke({ ...row, ...change }), false)

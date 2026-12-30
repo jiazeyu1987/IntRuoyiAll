@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.PqcReleasePageFixture;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
@@ -223,12 +224,13 @@ class MesProEdhrBatchVoidEffectServiceImplTest extends BaseDbUnitTest {
         return new EdhrRecordChangeRequestReqVO().setBatchExecutionId(id).setReasonCategory("ORDER_CANCELLED")
                 .setReasonText("正式独立作废，关闭准确申请").setPassword("test-password");
     }
-    @Test void batchVoidClosesExactApplicationTaskAndReturnsActualChangeHistoryWithoutPqcSignature() {
+    @Test
+    void batchVoidClosesExactApplicationTaskAndReturnsActualChangeHistoryWithoutPqcSignature() {
         var batch=insertClosedBatchExecution();insertSealedBatchArchive(batch.getId());var app=pendingApplication(batch.getId());installRealTaskCancellation();
         var otherBatch=insertClosedBatchExecution();var otherApp=pendingApplication(otherBatch.getId());
         String otherApplicationBefore=cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(applications.selectById(otherApp.getId()));
         String otherTaskBefore=cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(realTasks.selectById(otherApp.getPqcReleaseWorkTaskId()));
-        try(var login=mockLoginUser()) {
+        try(var login=mockLoginUser(); var fixture = new PqcReleasePageFixture(jdbc)) {
             var requested=batchVoidEffectService.requestPlatformVoidBatchExecution(voidRequest(batch.getId()),"sa14-bpm");
             var result=batchVoidEffectService.handleVoidBatchExecutionApprovalCallback("sa14-bpm","approved-event","APPROVED",null,ACTOR_ID);
             org.junit.jupiter.api.Assertions.assertEquals(requested.getId(),result.getId());
@@ -248,7 +250,6 @@ class MesProEdhrBatchVoidEffectServiceImplTest extends BaseDbUnitTest {
             batchVoidEffectService.handleVoidBatchExecutionApprovalCallback("sa14-bpm","approved-event","APPROVED",null,ACTOR_ID);
             org.junit.jupiter.api.Assertions.assertEquals(applicationBefore,cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(applications.selectById(app.getId())));
             org.junit.jupiter.api.Assertions.assertEquals(taskBefore,cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(realTasks.selectById(task.getId())));
-            cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSignatureDetailFixture.installJsonFunctions(jdbc);
             jdbc.execute("CREATE DOMAIN IF NOT EXISTS UNSIGNED AS BIGINT");
             var page=new cn.iocoder.yudao.framework.common.pojo.PageParam();
             var history=applications.selectPqcReleasePage(page,0L,ACTOR_ID,"VOIDED",null,null,app.getId(),task.getId(),null);

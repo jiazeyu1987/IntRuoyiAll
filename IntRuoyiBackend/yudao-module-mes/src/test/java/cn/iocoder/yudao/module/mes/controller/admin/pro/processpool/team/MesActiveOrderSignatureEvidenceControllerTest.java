@@ -17,8 +17,10 @@ class MesActiveOrderSignatureEvidenceControllerTest {
 
     @Test void teamEntryRetainsTeamQueryPermission() throws Exception {
         var method = MesActiveOrderSignatureEvidenceController.class.getMethod("team", Long.class, Long.class);
-        assertEquals("@ss.hasPermission('mes:pro-process-pool-team-leader:query')",
-                method.getAnnotation(PreAuthorize.class).value());
+        var detail = MesProcessPoolTeamLeaderController.class.getMethod("getActiveOrderDetail", Long.class);
+        assertEquals("@ss.hasAnyPermissions('mes:pro-process-pool-team-leader:query', 'mes:pro-in-process-order:query')",
+                detail.getAnnotation(PreAuthorize.class).value());
+        assertEquals(detail.getAnnotation(PreAuthorize.class).value(), method.getAnnotation(PreAuthorize.class).value());
         assertEquals("/mes/pro/process-pool/team-leader/active-order/signature/get",
                 method.getAnnotation(GetMapping.class).value()[0]);
     }

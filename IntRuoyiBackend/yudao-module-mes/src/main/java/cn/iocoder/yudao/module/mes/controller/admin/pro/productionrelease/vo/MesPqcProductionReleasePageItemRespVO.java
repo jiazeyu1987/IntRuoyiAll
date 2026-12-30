@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -24,6 +25,11 @@ public class MesPqcProductionReleasePageItemRespVO {
     private Long workOrderId;
     private String workOrderCode;
     private String batchCode;
+    // 显式返回空值，列表才能区分未查到数据和接口未返回字段。
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private String projectCode;
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private String regulationFileName;
     private Long productId;
     private Long batchExecutionId;
     private LocalDateTime appliedAt;

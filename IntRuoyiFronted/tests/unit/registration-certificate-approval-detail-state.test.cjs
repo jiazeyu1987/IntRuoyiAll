@@ -195,10 +195,10 @@ test('CE approval shows both same-revision certificates by type and labels the n
 })
 
 test('actual change rendering decodes nested facts JSON and localized CE revisions enums and booleans',async()=>{
- const data=snapshot(),before={certificateType:'CE',certificateStatus:'SUSPENDED',ownProduct:true,ceCertificates:[{revision:'1',certificateNo:'CE-OLD',issueDate:''}]},after={certificateType:'CE',certificateStatus:'VALID',ownProduct:false,ceCertificates:[{revision:'2',certificateNo:'',issueDate:'2026-10-30'}]}
+ const data=snapshot(),before={certificateType:'CE',certificateStatus:'SUSPENDED',ownProduct:true,productCompanyName:'上海七木医疗器械有限公司',ceCertificates:[{revision:'1',certificateNo:'CE-OLD',issueDate:''}]},after={certificateType:'CE',certificateStatus:'VALID',ownProduct:false,ceCertificates:[{revision:'2',certificateNo:'',issueDate:'2026-10-30'}]}
  data.changes=[{itemType:'CERTIFICATE_INFORMATION',beforeValueJson:JSON.stringify({value:JSON.stringify(before)}),afterValueJson:JSON.stringify({value:JSON.stringify(after)})}]
  const c=mount(async()=>data)
- try{await drain();const rendered=c.nodes('table')[0];const text=n=>n.text+n.children.map(text).join(' '),content=text(rendered);for(const expected of ['证件状态：暂停','证件状态：有效','是否瑛泰产品：是','是否瑛泰产品：否','证书Rev.记录','Rev. 1','Rev. 2','证书编号：CE-OLD','签发日期：未填写','签发日期：2026-10-30'])assert.ok(content.includes(expected),expected);assert.ok(!content.includes('factsJson'));assert.ok(!content.includes('SUSPENDED'));assert.ok(!content.includes('certificateStatus'));assert.ok(!content.includes('{"'))}finally{c.app.unmount()}
+ try{await drain();const rendered=c.nodes('table')[0];const text=n=>n.text+n.children.map(text).join(' '),content=text(rendered);for(const expected of ['证件状态：暂停','证件状态：有效','产品归属：上海七木医疗器械有限公司','产品归属：其他','证书Rev.记录','Rev. 1','Rev. 2','证书编号：CE-OLD','签发日期：未填写','签发日期：2026-10-30'])assert.ok(content.includes(expected),expected);assert.ok(!content.includes('factsJson'));assert.ok(!content.includes('SUSPENDED'));assert.ok(!content.includes('certificateStatus'));assert.ok(!content.includes('{"'))}finally{c.app.unmount()}
 })
 
 const headerDownload=c=>c.nodes('el-button').find(n=>/ZIP（|下载原件/.test(c.text(n)))

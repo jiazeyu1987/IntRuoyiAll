@@ -37,10 +37,7 @@
     >
     <el-table-column label="来源位置" min-width="190" align="left"
       ><template #default="{ row }">
-        <span class="project-file-location"
-          >{{ row.reference?.sourceProjectName || row.file.projectName || '未记录' }} /
-          {{ row.file.folderName || '未记录' }}</span
-        >
+        <span class="project-file-location">{{ sourceLocation(row) }}</span>
       </template></el-table-column
     >
     <el-table-column prop="file.versionNo" label="版本" width="100">
@@ -177,6 +174,7 @@ const props = defineProps<{
   canManage?: (file: FileCandidate) => boolean
   canDelete?: boolean
   files: FileCandidate[]
+  libraryPaths?: Map<string, string>
   resolveRows?: (rows: FolderFileRow[]) => FolderFileRow[]
   references: ReferenceRow[]
   usage: Record<string, { referenceProjectCount: number; referenced: boolean }>
@@ -201,6 +199,13 @@ const emit = defineEmits<{
 const rows = computed(() =>
   buildFolderFileRows(props.files, props.references, props.usage, props.keyword, props.versionView)
 )
+const sourceLocation = (row: FolderFileRow) => {
+  const file = row.file
+  if (props.readOnly && file.projectFolderId && props.libraryPaths) {
+    return props.libraryPaths.get(file.projectFolderId) || '目录路径不可用'
+  }
+  return [row.reference?.sourceProjectName || file.projectName || '未记录', file.folderName || '未记录'].join(' / ')
+}
 const statusLabel = (status: string) =>
   getDccControlledFileStatusLabel(status as DccControlledFileStatus)
 const selectRow = (row?: FolderFileRow | null) => emit('select-reference', row?.reference)

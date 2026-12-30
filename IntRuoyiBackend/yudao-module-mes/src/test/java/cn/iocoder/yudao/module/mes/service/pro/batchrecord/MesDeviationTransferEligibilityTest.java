@@ -14,6 +14,7 @@ class MesDeviationTransferEligibilityTest {
     private final MesProEdhrDeviationMapper deviations = mock(MesProEdhrDeviationMapper.class);
     private final MesProEdhrBatchExecutionMapper batches = mock(MesProEdhrBatchExecutionMapper.class);
     private final MesProEdhrNonconformanceReviewMapper reviews = mock(MesProEdhrNonconformanceReviewMapper.class);
+    private final MesProBatchRecordExecutionSignatureService signatures = mock(MesProBatchRecordExecutionSignatureService.class);
     private MesProEdhrDeviationServiceImpl service;
     @BeforeEach void setup() {
         TenantContextHolder.setTenantId(71L);
@@ -21,7 +22,10 @@ class MesDeviationTransferEligibilityTest {
                 new com.baomidou.mybatisplus.core.MybatisConfiguration(), "deviation-page");
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, MesProEdhrBatchExecutionDO.class);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, MesProEdhrNonconformanceReviewDO.class);
-        service = new MesProEdhrDeviationServiceImpl(deviations, null, batches, null, null, null, null);
+        service = new MesProEdhrDeviationServiceImpl(deviations, null, batches, null, null, signatures, null);
+        var access = mock(MesProEdhrDeviationAccessService.class);
+        when(access.scopedReader()).thenReturn(17L);
+        ReflectionTestUtils.setField(service, "accessService", access);
         ReflectionTestUtils.setField(service, "nonconformanceReviewMapper", reviews);
         when(deviations.selectByTenantAndId(71L, 1L)).thenReturn(new MesProEdhrDeviationDO()
                 .setId(1L).setBatchExecutionId(2L).setLevel("CRITICAL").setStatus("OPEN"));
@@ -34,6 +38,18 @@ class MesDeviationTransferEligibilityTest {
         assertEquals(false, ReflectionTestUtils.getField(response,"canTransferToNcr"));
         assertTrue(((String)ReflectionTestUtils.getField(response,"transferToNcrBlockedReason")).contains("常规"));
         assertEquals("OPEN", response.getStatus());
+    }
+    @Test void detailUsesTheInitiatorsOwnCompletionAndSigningTimes() {
+        var row = deviations.selectByTenantAndId(71L, 1L);
+        row.setInitiatorUserId(17L).setInitiatorSignatureId(81L).setInitiatorContentHash("deviation-hash");
+        var signed = java.time.LocalDateTime.of(2026, 12, 30, 9, 25);
+        var fact = mock(cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);
+        when(fact.signedAt()).thenReturn(signed);
+        when(fact.completedAt()).thenReturn(signed.minusDays(1));
+        when(signatures.readDeviationInitiation(17L, 1L, 81L, "deviation-hash")).thenReturn(fact);
+        var response = service.get(1L);
+        assertEquals(signed, response.getInitiatorSignedAt());
+        assertEquals(signed.minusDays(1), response.getInitiatorCompletedAt());
     }
     @Test void restoredBatchRefreshesEligibility() {
         var batch = new MesProEdhrBatchExecutionDO().setId(2L).setStatus(15);
@@ -89,10 +105,10 @@ class MesDeviationTransferEligibilityTest {
         assertTrue(result.getList().get(1).getCanTransferToNcr());
         assertTrue(result.getList().get(2).getTransferToNcrBlockedReason().contains("已有待处置"));
         assertTrue(result.getList().get(3).getTransferToNcrBlockedReason().contains("状态缺失"));
-        assertTrue(result.getList().get(4).getTransferToNcrBlockedReason().contains("仅未关闭"));
+        assertEquals("偏差已关闭", result.getList().get(4).getTransferToNcrBlockedReason());
         assertEquals("NCR-9", result.getList().get(4).getNonconformanceReviewCode());
         assertEquals("rework", result.getList().get(4).getNonconformanceDisposition());
-        assertTrue(result.getList().get(5).getTransferToNcrBlockedReason().contains("仅未关闭"));
+        assertEquals("普通偏差不转审", result.getList().get(5).getTransferToNcrBlockedReason());
         assertTrue(result.getList().get(6).getTransferToNcrBlockedReason().contains("状态缺失"));
         var batchQuery = org.mockito.ArgumentCaptor.forClass(cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX.class);
         verify(batches, times(1)).selectList(batchQuery.capture());

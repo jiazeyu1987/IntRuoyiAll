@@ -255,7 +255,7 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
         }
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderReleaseApplicationDO>()
                 .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId, activeOrderId)
-                .ne(MesProcessPoolActiveOrderReleaseApplicationDO::getApplicationStatus, "PQC_RELEASE_WITHDRAWN")
+                .notIn(MesProcessPoolActiveOrderReleaseApplicationDO::getApplicationStatus, "PQC_RELEASE_WITHDRAWN", "PQC_APPROVAL_REVOKED")
                 .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId)
                 .last("LIMIT 1"));
     }
@@ -291,7 +291,7 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
         }
         return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderReleaseApplicationDO>()
                 .in(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId, activeOrderIds)
-                .ne(MesProcessPoolActiveOrderReleaseApplicationDO::getApplicationStatus, "PQC_RELEASE_WITHDRAWN")
+                .notIn(MesProcessPoolActiveOrderReleaseApplicationDO::getApplicationStatus, "PQC_RELEASE_WITHDRAWN", "PQC_APPROVAL_REVOKED")
                 .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId));
     }
 
@@ -356,6 +356,13 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
                 .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId));
     }
 
+    // 与 QA 规程页一致，只有绑定了原件的项目规程版本才显示文件名。
+    // 列表和筛选展示项目当前发布版的文件名。放行详情仍按实际检验任务读取原件。
+    String PQC_REGULATION_FILE_NAME = """
+            CASE WHEN TRIM(JSON_UNQUOTE(JSON_EXTRACT(qv.snapshot_json, '$.regulationFile.fileId'))) NOT IN ('', 'null')
+                 THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(qv.snapshot_json, '$.regulationFile.name')), 'null') END
+            """;
+
     default PageResult<MesProcessPoolActiveOrderReleaseApplicationDO> selectPqcReleasePage(
             PageParam pageParam, Long tenantId, Long actorUserId, String viewStatus,
             String workOrderCode, String batchCode, Long applicationId, Long pqcReleaseWorkTaskId, String managementBlocker) {
@@ -375,6 +382,8 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
         selectPqcReleasePage(page, tenantId, actorUserId, viewStatus, workOrderCode, batchCode,
                 applicationId, pqcReleaseWorkTaskId, managementBlocker, signedApplicationIds,
                 ListFilterQueryUtils.wrapper(pageParam, java.util.Map.ofEntries(java.util.Map.entry("workOrderCode",text("CONCAT(COALESCE(a.work_order_code,'--'), ' ',COALESCE(a.batch_code,'--'))")),
+                        java.util.Map.entry("projectCode", normalizedText("LOWER(TRIM(COALESCE(p.project_code, '')))")),
+                        java.util.Map.entry("regulationFileName", normalizedText("LOWER(TRIM(COALESCE(" + PQC_REGULATION_FILE_NAME + ", '')))")),
                         java.util.Map.entry("applicationId",text("CONCAT(a.id, ' ', COALESCE(DATE_FORMAT(a.applied_at,'%Y-%m-%d %H:%i:%s'), '--'))")),
                         java.util.Map.entry("releaseStatusDisplay", normalizedText("""
                             LOWER(TRIM(CONCAT(CASE role_config.view_status
@@ -416,6 +425,7 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
     @org.apache.ibatis.annotations.Select({
             "<script>",
             "SELECT a.id, a.active_order_id, a.work_order_id, a.work_order_code, a.route_id, a.route_version_id,",
+            "       p.project_code, " + PQC_REGULATION_FILE_NAME + " AS regulation_file_name,",
             "       a.product_id, a.batch_code, a.batch_execution_id, a.release_transaction_id,",
             "       a.release_approval_work_task_id, a.pqc_release_work_task_id, a.pqc_decision, a.pqc_decided_by,",
             "       a.pqc_decided_at, a.pqc_reject_reason, a.application_status, a.source_snapshot_hash,",
@@ -429,6 +439,13 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
             "       AND t.task_type = 'PQC_PRODUCTION_RELEASE'",
             "       AND t.business_scope_type = 'RELEASE_APPLICATION'",
             "       AND t.business_scope_id = a.id",
+            "LEFT JOIN mes_pro_process_pool_active_order ao ON ao.id = a.active_order_id",
+            "       AND ao.tenant_id = a.tenant_id AND ao.work_order_id = a.work_order_id AND ao.deleted = 0",
+            "LEFT JOIN dcc_project_code p ON p.id = ao.dcc_project_code_id AND p.tenant_id = a.tenant_id AND p.deleted = 0",
+            "LEFT JOIN mes_qa_inspection_regulation qa ON qa.dcc_project_code_id = p.id",
+            "       AND qa.tenant_id = a.tenant_id AND qa.owner_module = 'MES_QA' AND qa.deleted = 0",
+            "LEFT JOIN mes_qa_inspection_regulation_version qv ON qv.id = qa.current_version_id AND qv.regulation_id = qa.id",
+            "       AND qv.tenant_id = a.tenant_id AND qv.lifecycle_status = 'PUBLISHED' AND qv.deleted = 0",
             "LEFT JOIN mes_pro_process_pool_active_order_release_application next_round ON next_round.id = (",
             "  SELECT next_a.id FROM mes_pro_process_pool_active_order_release_application next_a",
             "  WHERE next_a.tenant_id = #{tenantId} AND next_a.deleted = 0",

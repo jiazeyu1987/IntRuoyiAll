@@ -20,7 +20,7 @@ const correctedFields = computed(() => {
     return factOptions(key, facts.certificateType).find(option => option.value === raw)?.label ?? formatAttributeValue(raw, key)
   }
   const corrections = (source: Record<string, unknown>, edits?: Record<string, unknown>) =>
-    Object.entries(edits ?? {}).map(([key, after]) => ({
+    Object.entries(edits ?? {}).filter(([key]) => !['productCompanyId', 'productCompanyName'].includes(key)).map(([key, after]) => ({
       label: filing && key === 'certificateNo' ? '备案编号' : certificateFactLabel({ ...facts, ...data.input.factsChanges }, key),
       before: value(key, source[key]), after: value(key, after)
     }))
@@ -29,13 +29,14 @@ const correctedFields = computed(() => {
     ...corrections(facts, data.input.factsChanges)
   ]
 })
-const ownership = (value: any) => value === true ? '瑛泰产品' : value === false ? '其他产品' : '未填写'
+const ownership = (value: any, name?: string) => value === false ? '其他' : name || '待确认'
 const projects = (value: any) => value?.projectLabels || value?.projectCodes?.join('、') || value?.projectCodeIds?.join('、') || '未填写'
 const projectKey = (value: any) => (value?.projectCodeIds ?? []).map(String).sort().join(',')
 const products = (value: any) => value?.products?.map((p: any) => `${p.productCode} ${p.productName}`).join('；') || '无系统产品关联'
 const rows = computed(() => [
   { label: '数据所属公司', before: props.before?.ownerCompanyName, after: props.after?.ownerCompanyName },
-  { label: '产品归属', before: ownership(props.before?.ownProduct), after: ownership(props.after?.ownProduct) },
+  { label: '产品归属', before: ownership(props.before?.ownProduct, props.facts?.productCompanyName),
+    after: ownership(props.after?.ownProduct, props.submission?.input?.factsChanges?.productCompanyName ?? props.facts?.productCompanyName) },
   ...(projectKey(props.before) !== projectKey(props.after)
     ? [{ label: '系统项目代码', before: projects(props.before), after: projects(props.after) }]
     : []),

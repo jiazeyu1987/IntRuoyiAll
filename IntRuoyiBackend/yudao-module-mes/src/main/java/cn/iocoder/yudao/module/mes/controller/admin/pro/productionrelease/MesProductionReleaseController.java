@@ -75,7 +75,7 @@ public class MesProductionReleaseController {
     @jakarta.annotation.Resource private MesPqcProductionReleaseRevocationService revocations;
 
     @PostMapping("/pqc/revoke")
-    @Operation(summary = "上市放行前撤销本人签署的生产放行")
+    @Operation(summary = "上市放行前撤销当前生产放行")
     @PreAuthorize("@ss.hasPermission('mes:pro-production-release:pqc-approve')")
     public CommonResult<Long> revoke(@Valid @RequestBody MesPqcProductionReleaseRevocationService.Request request) {
         return success(revocations.revoke(SecurityFrameworkUtils.getLoginUserId(), request));
@@ -168,6 +168,8 @@ public class MesProductionReleaseController {
                 .setWorkOrderId(item.getWorkOrderId())
                 .setWorkOrderCode(item.getWorkOrderCode())
                 .setBatchCode(item.getBatchCode())
+                .setProjectCode(item.getProjectCode())
+                .setRegulationFileName(item.getRegulationFileName())
                 .setProductId(item.getProductId())
                 .setBatchExecutionId(item.getBatchExecutionId())
                 .setAppliedAt(item.getAppliedAt())

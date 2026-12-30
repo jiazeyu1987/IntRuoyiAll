@@ -61,11 +61,14 @@ class MesPqcProjectNotificationAfterCommitTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws java.sql.SQLException {
         logger.detachAppender(errors);
         errors.stop();
-        jdbc.execute("SHUTDOWN");
         TenantContextHolder.clear();
+        try (var connection = jdbc.getDataSource().getConnection();
+             var statement = connection.createStatement()) {
+            statement.execute("SHUTDOWN");
+        }
     }
 
     private void eligible() {

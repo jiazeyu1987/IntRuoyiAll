@@ -252,7 +252,7 @@
             <div>
               <div class="edhr-form-trace-batch-trace__section-title">电子签名记录</div>
               <div class="edhr-form-trace-batch-trace__muted">
-                展示签名人、签名动作、签名时间和签名审计证据。
+                显示签名人、签名动作和实际完成时间。点击时间可查看签署时间。
               </div>
             </div>
             <el-select
@@ -332,6 +332,7 @@ interface TraceExecutionEntrySource {
   status?: string | number
   submittedAt?: string | number
   signedAt?: string | number
+  businessOccurredAt?: string | number
 }
 
 const props = defineProps<{
@@ -405,7 +406,7 @@ const appendExecutionEntry = (
   const processName = String(source.processName || '').trim()
   const batchRecordReportName = String(source.batchRecordReportName || '').trim()
   const statusLabel = source.status == null ? '--' : `状态 ${source.status}`
-  const submittedAtText = formatTraceTime(source.submittedAt || source.signedAt)
+  const submittedAtText = formatTraceTime(source.submittedAt ?? source.businessOccurredAt ?? source.signedAt)
   entries.set(executionId, {
     executionId,
     executionCode,

@@ -197,6 +197,9 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
     @Data
     @Accessors(chain = true)
     public static class ApprovalRecord {
+        private Long signatureId;
+        private LocalDateTime businessOccurredAt;
+
 
         private Long executionId;
 

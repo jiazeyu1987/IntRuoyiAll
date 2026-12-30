@@ -237,7 +237,7 @@ const lossSource = {
 }
 
 const lossTag = read('views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue')
-  .match(/<ActiveOrderFormalLossSummary[\s\S]*?\/>/)[0]
+  .match(/<ActiveOrderFormalLossSummary[\s\S]*?<\/ActiveOrderFormalLossSummary>/)[0]
 async function renderLoss(summary) {
   const app = vue.createSSRApp({
     template: lossTag,

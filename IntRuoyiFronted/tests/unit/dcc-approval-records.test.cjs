@@ -73,8 +73,25 @@ test('compiled Vue keeps approval facts without repeating related files from ass
   const filename = 'src/views/dcc/controlled-file/detail/DetailApprovalRecords.vue'
   const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename })
   const script = compileScript(descriptor, { id: 'approval-records', inlineTemplate: true })
+  const linkPath = 'src/views/signature-governance/components/SignatureTimeLink.vue'
+  const link = compileScript(parse(fs.readFileSync(linkPath, 'utf8'), { filename: linkPath }).descriptor,
+    { id: 'signature-time', inlineTemplate: true })
+  const loadScript = (source, dependencies) => {
+    const context = { exports: {}, require: id => {
+      if (Object.hasOwn(dependencies, id)) return dependencies[id]
+      throw new Error(`Unexpected dependency: ${id}`)
+    } }
+    vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS } }).outputText, context)
+    return context.exports
+  }
+  const component = loadScript(link.content, { vue,
+    '@/views/signature-governance/components/signatureRecordEvidence': loadScript(
+      fs.readFileSync('src/views/signature-governance/components/signatureRecordEvidence.ts', 'utf8'), {})
+  })
   const context = { exports: {}, require: id => {
     if (id === 'vue') return vue
+    if (id === '@/views/signature-governance/components/SignatureTimeLink.vue') return component
     if (id === './approval-records') return api
     if (id === './presentation') return { formatControlledFileDateTime: value => value || '未记录' }
     if (id === '../shared/signature-evidence') return { getDccSignatureOpinionLabel: value => value || '未记录' }
@@ -84,6 +101,7 @@ test('compiled Vue keeps approval facts without repeating related files from ass
   vm.runInNewContext(ts.transpileModule(script.content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context)
   async function render(data) {
     const app = vue.createSSRApp(context.exports.default, { evidence: data })
+    app.component('el-dialog', { render: () => null })
     app.component('el-table', { props: ['data'], setup(props, { slots }) {
       vue.provide('rows', props.data); return () => vue.h('table', slots.default?.())
     } })
@@ -96,6 +114,7 @@ test('compiled Vue keeps approval facts without repeating related files from ass
   const text = await render(empty)
   assert.match(text, /暂无前序审批或电子签名记录/); assert.doesNotMatch(text, /<table/)
   const data = evidence()
+  data.signatures[0].businessOccurredAt = '2026-11-10 09:23:56'
   data.nodeRecords[0].comment = '同意指派并补充关联'
   data.relationEvidence.stages[0].snapshot.members[0] = {
     ...data.relationEvidence.stages[0].snapshot.members[0],
@@ -105,6 +124,10 @@ test('compiled Vue keeps approval facts without repeating related files from ass
   for (const name of ['张三', '李四', '有效']) assert.ok(html.includes(name), name)
   assert.doesNotMatch(html, /确认文件负责人|王五/)
   assert.match(html, /同意指派并补充关联/)
+  const content = html.replace(/<!--.*?-->/g, '')
+  assert.match(content, /<button[^>]*>2026-11-10 09:23:56<\/button>/)
+  assert.match(content, /<button[^>]*>有效<\/button>/)
+  assert.doesNotMatch(html, /2026-11-11 10:00:00/)
   assert.doesNotMatch(html, /stage-evidence|问题汇总11\.9\.docx|CHINA|C\/1|整改要求/)
   assert.doesNotMatch(html, /账号 #|签名投影|SIGNATURE:71/)
   const assigned = evidence()
@@ -116,8 +139,8 @@ test('compiled Vue keeps approval facts without repeating related files from ass
   assigned.nodeRecords[0] = { ...assigned.nodeRecords[0], actionType: 'APPROVE', nodeName: '会签指派与实际签名',
     comment: '3', actorDeptNameSnapshot: '实际会签人所在部门', occurredAt: '2026-11-12 17:21:22', signatureEvidenceStatus: 'INVALID', confirmedFields: [] }
   const actual = await render(assigned)
-  for (const fact of ['实际会签人会签', '实际会签人所在部门', '已通过', '>3<', '2026-11-12 17:21:22', '校验失败']) assert.ok(actual.includes(fact), fact)
-  assert.doesNotMatch(actual, /会签指派与实际签名|被指派会签人：|会签义务部门：/)
+  for (const fact of ['实际会签人会签', '实际会签人所在部门', '已通过', '>3<', '2026-11-11 10:00:00', '校验失败']) assert.ok(actual.includes(fact), fact)
+  assert.doesNotMatch(actual, /2026-11-12 17:21:22|会签指派与实际签名|被指派会签人：|会签义务部门：/)
   assert.equal(assigned.signatures[0].actorNicknameSnapshot, '张三')
 })
 

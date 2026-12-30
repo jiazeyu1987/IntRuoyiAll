@@ -141,7 +141,7 @@ public interface MesProBatchRecordExecutionSignatureMapper extends BaseMapperX<M
                 java.util.Map.entry("signaturePurpose", text("COALESCE(NULLIF(signature_purpose,''), CASE action_type WHEN 'FIELD_CHANGE' THEN '字段变更' WHEN 'FORM_REVIEW' THEN '表单复核' WHEN 'SUBMIT' THEN '提交审批' WHEN 'RECORD_CHANGE_REQUEST' THEN '变更申请' WHEN 'REVIEW_APPROVE' THEN '审核签名' WHEN 'APPROVE' THEN '最终批准' WHEN 'REJECT' THEN '审批驳回' WHEN 'ARCHIVE_SEAL' THEN '归档封存' ELSE COALESCE(action_type, '') END)")),
                 java.util.Map.entry("signatureConfirm", text("CONCAT(CASE signature_mode WHEN 'PASSWORD' THEN '密码签名' WHEN 'PIN' THEN 'PIN 码签名' ELSE COALESCE(signature_mode,'') END, ' ', CASE WHEN password_verified THEN '通过' ELSE '失败' END)")),
                 java.util.Map.entry("comment", text("COALESCE(NULLIF(reason,''), NULLIF(comment,''), '--')")),
-                java.util.Map.entry("signedAt", dateTime("signed_at"))));
+                java.util.Map.entry("signedAt", dateTime("COALESCE(business_occurred_at, signed_at)"))));
         if (PageParam.PAGE_SIZE_NONE.equals(reqVO.getPageSize())) {
             var all = selectFormalSignatures(null, filters);
             return new PageResult<>(all, (long) all.size());

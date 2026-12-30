@@ -32,4 +32,8 @@ public class BpmApprovalReviewReceiptDO {
     private Long receiptAuditId;
     private String receiptRecordHash;
     private LocalDateTime committedAt;
+
+    // 仅供回执展示，由已核验的同一笔签名提供，不写入原回执。
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private LocalDateTime verifiedCompletedAt;
 }

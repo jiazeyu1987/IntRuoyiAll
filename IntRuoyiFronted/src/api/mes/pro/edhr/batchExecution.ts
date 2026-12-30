@@ -730,6 +730,8 @@ export interface EdhrBatchExecutionReviewSignatureSummary {
 }
 
 export interface EdhrBatchExecutionReviewApprovalRecord {
+  signatureId?: number
+  businessOccurredAt?: string | number
   executionId?: number
   executionCode?: string
   processCode?: string

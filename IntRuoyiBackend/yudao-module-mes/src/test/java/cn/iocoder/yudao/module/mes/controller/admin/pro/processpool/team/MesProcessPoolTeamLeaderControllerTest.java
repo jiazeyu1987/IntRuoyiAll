@@ -401,12 +401,18 @@ class MesProcessPoolTeamLeaderControllerTest {
 
     @Test
     void activeOrderDetailInjectsCurrentLeaderAndExposesGroupedSubmissions() {
+        var signedAt = LocalDateTime.of(2026, 8, 13, 8, 9, 59);
+        var reviewedAt = LocalDateTime.of(2026, 8, 13, 8, 11);
         MesTeamLeaderActiveOrderDetail.SubmissionDetail submission =
                 new MesTeamLeaderActiveOrderDetail.SubmissionDetail()
                         .setEventId(7001L)
                         .setSubmittedQuantity(new BigDecimal("30"))
                         .setSubmitterName("张三")
                         .setReviewerName("生产组长甲")
+                        .setSubmitterSignature(new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                                .setSignatureId(17001L).setSignedAt(signedAt))
+                        .setReviewerSignature(new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                                .setSignatureId(27001L).setSignedAt(reviewedAt))
                         .setSubmittedAt(LocalDateTime.of(2026, 8, 13, 8, 10));
         MesTeamLeaderActiveOrderDetail.ProcessDetail process =
                 new MesTeamLeaderActiveOrderDetail.ProcessDetail()
@@ -439,7 +445,40 @@ class MesProcessPoolTeamLeaderControllerTest {
         assertEquals("张三", response.getData().getProcesses().get(0).getSubmissions().get(0).getSubmitterName());
         assertEquals("生产组长甲",
                 response.getData().getProcesses().get(0).getSubmissions().get(0).getReviewerName());
+        var record = response.getData().getProcesses().get(0).getSubmissions().get(0);
+        assertEquals(signedAt, record.getSubmitterSignature().getCompletedAt());
+        assertEquals(reviewedAt, record.getReviewerSignature().getCompletedAt());
         verify(activeOrderDetailService).getDetail(3001L, 8101L);
+    }
+
+    @Test
+    void detailKeepsEachCompletionSeparateFromSigningAndReviewTimes() {
+        var time = LocalDateTime.of(2026, 12, 30, 17, 54, 11);
+        var operator = new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                .setSignatureId(1L).setSignedAt(time).setBusinessOccurredAt(time.minusDays(1));
+        var inspector = new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                .setSignatureId(2L).setSignedAt(time.plusMinutes(1)).setBusinessOccurredAt(time.minusHours(2));
+        var review = new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                .setSignatureId(3L).setSignedAt(time.plusMinutes(2)).setBusinessOccurredAt(time.minusHours(1));
+        var release = new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                .setSignatureId(4L).setSignedAt(time.plusMinutes(4)).setBusinessOccurredAt(time.minusMinutes(1));
+        var pqc = new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
+                .setProductionSubmitterSignatures(List.of(operator))
+                .setSubmitterSignatures(List.of(inspector)).setReviewerSignatures(List.of(review));
+        var detail = new MesTeamLeaderActiveOrderDetail().setPqcSubmissions(List.of(pqc))
+                .setPqcProductionRelease(new MesTeamLeaderActiveOrderDetail.PqcProductionReleaseSummary().setSignature(release))
+                .setOperationFacts(List.of(new MesTeamLeaderActiveOrderDetail.OperationFact()
+                        .setSignatureId(5L).setSignedAt(time.plusMinutes(3)).setBusinessOccurredAt(time.minusMinutes(5))));
+
+        var result = MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(detail);
+        var row = result.getPqcSubmissions().get(0);
+        assertEquals(time.minusDays(1), row.getProductionSubmitterSignatures().get(0).getCompletedAt());
+        assertEquals(time.minusHours(2), row.getSubmitterSignatures().get(0).getCompletedAt());
+        assertEquals(time.plusMinutes(1), row.getSubmitterSignatures().get(0).getSignedAt());
+        assertEquals(time.minusHours(1), row.getReviewerSignatures().get(0).getCompletedAt());
+        assertEquals(time.minusMinutes(1), result.getPqcProductionRelease().getSignature().getCompletedAt());
+        assertEquals(time.minusMinutes(5), result.getOperationFacts().get(0).getCompletedAt());
+        assertEquals(time.plusMinutes(3), result.getOperationFacts().get(0).getSignedAt());
     }
 
     @Test

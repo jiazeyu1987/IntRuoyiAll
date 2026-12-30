@@ -90,13 +90,16 @@ public class ExcelExecutionArchiveRenderer implements MesProBatchRecordExecution
     private void writeSignatures(Sheet sheet, RenderData data) {
         Row header = sheet.createRow(0);
         writeCells(header, "ID", "Execution ID", "Actor ID", "Action Type", "Signature Mode",
-                "Password Verified", "Signed At", "Business Occurred At",
+                "Password Verified", "Signed At", "实际完成时间（北京时间）",
                 "Official Signed At (" + OFFICIAL_SIGNATURE_TIME_ZONE + ")",
                 "Signature Time Mode", "Business Time Zone", "Business Time Reason", "Business Time Audit Hash",
                 "Comment");
+        var helper = sheet.getWorkbook().getCreationHelper();
+        var drawing = sheet.createDrawingPatriarch();
         int rowIndex = 1;
         for (MesProBatchRecordExecutionSignatureDO signature : data.signatures()) {
             Row row = sheet.createRow(rowIndex++);
+            LocalDateTime signedAt = officialSignedAt(signature);
             writeCells(row,
                     signature.getId(),
                     signature.getExecutionId(),
@@ -104,16 +107,28 @@ public class ExcelExecutionArchiveRenderer implements MesProBatchRecordExecution
                     signature.getActionType(),
                     signature.getSignatureMode(),
                     signature.getPasswordVerified(),
-                    officialSignedAt(signature),
-                    SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt()),
-                    officialSignedAt(signature),
+                    signedAt,
+                    SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signedAt),
+                    signedAt,
                     signature.getSignatureTimeMode(),
                     signature.getSelectedTimeZone(),
                     signature.getSelectedTimeReason(),
                     signature.getSelectedTimeAuditHash(),
                     signature.getComment());
+            var anchor = helper.createClientAnchor();
+            anchor.setCol1(7);
+            anchor.setCol2(11);
+            anchor.setRow1(row.getRowNum());
+            anchor.setRow2(row.getRowNum() + 3);
+            var comment = drawing.createCellComment(anchor);
+            comment.setString(helper.createRichTextString("签署时间（北京时间） "
+                    + signedAt.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
+            row.getCell(7).setCellComment(comment);
         }
         autosize(sheet, 14);
+        // Retain the original evidence columns for archive readers.
+        sheet.setColumnHidden(6, true);
+        sheet.setColumnHidden(8, true);
     }
 
     private LocalDateTime officialSignedAt(MesProBatchRecordExecutionSignatureDO signature) {

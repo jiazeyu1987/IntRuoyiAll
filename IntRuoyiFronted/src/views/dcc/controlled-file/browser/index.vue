@@ -1,12 +1,17 @@
 <template>
   <div class="mb-8px flex">
     <el-radio-group v-model="browserMode" @change="handleBrowserModeChange" class="browser-mode-switch">
-      <el-radio-button value="project">项目文件与引用</el-radio-button><el-radio-button value="QMS">QMS文件夹</el-radio-button><el-radio-button value="GENERAL">通用文件夹</el-radio-button><el-radio-button v-if="canAccessArchive" value="archive">作废文件夹</el-radio-button><el-radio-button value="storage">存储目录</el-radio-button>
+      <el-radio-button value="project">项目文件与引用</el-radio-button>
+      <el-radio-button value="QMS">QMS文件夹</el-radio-button>
+      <el-radio-button value="GENERAL">通用文件夹</el-radio-button>
+      <el-radio-button v-if="showArchiveTab" value="archive">作废文件夹</el-radio-button>
+      <el-radio-button value="storage">存储目录</el-radio-button>
     </el-radio-group>
   </div>
   <ProjectBrowserPanel v-if="browserMode === 'project' || browserMode === 'QMS' || browserMode === 'GENERAL'" :key="browserMode" :library-scope="browserMode === 'project' ? undefined : browserMode" />
   <ArchiveBrowserPanel v-if="browserMode === 'archive' && canAccessArchive" />
-  <el-alert v-else-if="browserMode === 'archive'" title="作废归档仅限有权限的文控人员或管理员访问" type="error" :closable="false" />
+  <el-alert v-else-if="browserMode === 'archive' && checkingArchive" title="正在核对作废归档权限" type="info" :closable="false" />
+  <el-alert v-else-if="browserMode === 'archive'" :title="archiveCheckError || (showArchiveTab ? '当前账号缺少「文控作废归档」权限，请联系管理员。' : '作废归档仅限有权限的文控人员或管理员访问')" type="error" :closable="false" />
   <el-row v-show="browserMode === 'storage' || browserMode === 'working'" :gutter="8" class="browser-page-layout">
     <el-col :span="6">
       <ContentWrap class="browser-directory-wrap">
@@ -1146,12 +1151,29 @@ import { checkPermi } from '@/utils/permission'
 import { resolveWorkingBrowserSelection, workingBrowserIdentityQuery } from '../shared/working-browser-navigation'
 
 const route = useRoute()
-const canAccessArchive = computed(() => userStore.getRoles.some(role => ['super_admin', 'tenant_admin'].includes(role)) || (userStore.getRoles.includes('doc_control') && checkPermi(['dcc:controlled-file:archive:query'])))
 const browserMode = ref<'project' | 'storage' | 'working' | 'QMS' | 'GENERAL' | 'archive'>(route.query.browserMode === 'QMS' ? 'QMS' : route.query.browserMode === 'GENERAL' ? 'GENERAL' : route.query.browserMode === 'archive' ? 'archive' : route.query.browserMode === 'working' && (route.query.workingFileId !== undefined || route.query.workingMasterId !== undefined)
   ? 'working' : route.query.directoryId || ['storage', 'working'].includes(String(route.query.browserMode)) ? 'storage' : 'project')
 const router = useRouter()
 const message = useMessage()
 const userStore = useUserStore()
+const archiveAdmin = computed(() => userStore.getRoles.some(role => ['super_admin', 'tenant_admin'].includes(role)))
+const showArchiveTab = computed(() => archiveAdmin.value || userStore.getRoles.includes('doc_control'))
+const canAccessArchive = computed(() => archiveAdmin.value ||
+  (showArchiveTab.value && checkPermi(['dcc:controlled-file:archive:query'])))
+const checkingArchive = ref(false)
+const archiveCheckError = ref('')
+watch(browserMode, async mode => {
+  if (mode !== 'archive' || !showArchiveTab.value || canAccessArchive.value || checkingArchive.value) return
+  checkingArchive.value = true
+  archiveCheckError.value = ''
+  try {
+    await userStore.setUserInfoAction()
+  } catch {
+    archiveCheckError.value = '核对作废归档权限失败，请刷新页面重试。'
+  } finally {
+    checkingArchive.value = false
+  }
+}, { immediate: true })
 const { copy: copyToClipboard } = useClipboard({ legacy: true })
 const DCC_BROWSER_COLUMN_TABLE_KEY = 'dcc.controlledFile.browser.compactActionsV2'
 const dccBrowserDefaultColumns: UserTableColumnDefinition[] = [

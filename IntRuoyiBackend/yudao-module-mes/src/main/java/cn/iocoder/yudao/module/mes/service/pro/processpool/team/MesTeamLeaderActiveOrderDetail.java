@@ -324,6 +324,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private Long actorUserId;
         private String actorName;
         private Long signatureId;
+        private LocalDateTime businessOccurredAt;
         private LocalDateTime signedAt;
         private String nonconformanceReason;
         private String reviewMaterialUrl;

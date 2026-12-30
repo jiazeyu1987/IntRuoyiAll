@@ -95,8 +95,15 @@
             <el-tag type="success">{{ dispositionLabel }}</el-tag>
             <p>{{ dispositionNote }}</p>
             <dl class="ncr-workspace__facts">
-              <div><dt>电子签名</dt><dd data-edhr-ncr-qa-signature>{{ review.qaSignature || '--' }}</dd></div>
-              <div><dt>完成时间</dt><dd>{{ closedAt }}</dd></div>
+              <div><dt>电子签名</dt><dd data-edhr-ncr-qa-signature>
+                <SignatureTimeLink :signature-id="review.qaDispositionSignatureId" :signed-at="review.qaSignedAt"
+                  :completed-at="review.qaCompletedAt">{{ review.qaSignature || '--' }}</SignatureTimeLink>
+              </dd></div>
+              <div><dt>实际完成时间</dt><dd>
+                <SignatureTimeLink :signature-id="review.qaDispositionSignatureId" :signed-at="review.qaSignedAt"
+                  :completed-at="review.qaCompletedAt" />
+              </dd></div>
+              <div><dt>关闭时间</dt><dd>{{ closedAt }}</dd></div>
             </dl>
           </section>
           <section class="ncr-workspace__card">
@@ -140,6 +147,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { computed, ref, watch } from 'vue'

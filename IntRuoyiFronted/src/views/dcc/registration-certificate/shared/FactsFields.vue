@@ -9,7 +9,7 @@
   <el-row :gutter="24" class="certificate-facts-fields">
     <el-col v-if="!isFiling(model) && !approvalReadonly && (!hideEmpty || !readonly || hasFactValue(model.projectCode)) && (!creation || change) && model.ownProduct === false && (!creationSection || creationSection === 'attributes')" :span="12" :xs="24" :md="creationSection ? 8 : 12"><el-form-item label="实际项目代码"><el-input v-model="model.projectCode" :readonly="readonly || lockedFields?.includes('projectCode')" placeholder="填写证件对应的实际项目代码" maxlength="128"/></el-form-item></el-col>
     <el-col v-if="!creationSection" :span="12"><el-form-item label="注册证类型" required><span v-if="approvalReadonly">{{ model.certificateType === 'DOMESTIC' ? '国内' : model.certificateType }}</span><el-select v-else v-model="model.certificateType" @change="model.classification = ''" :disabled="readonly || lockType || lockedFields?.includes('certificateType')"><el-option label="国内" value="DOMESTIC"/><el-option label="CE" value="CE"/><el-option label="FDA" value="FDA"/></el-select></el-form-item></el-col>
-    <el-col v-if="!creationSection && (!hideEmpty || !readonly || hasFactValue(model.ownProduct))" :span="12"><el-form-item label="产品归属" required><span v-if="approvalReadonly">{{ model.ownProduct == null ? '未填写' : model.ownProduct ? '瑛泰产品' : '其他' }}</span><el-select v-else v-model="model.ownProduct" :disabled="readonly || lockType || lockedFields?.includes('ownProduct')"><el-option label="瑛泰产品" :value="true"/><el-option label="其他" :value="false"/></el-select></el-form-item></el-col>
+    <el-col v-if="!creationSection && (!hideEmpty || !readonly || hasFactValue(model.ownProduct))" :span="12"><el-form-item label="产品归属" required><span v-if="approvalReadonly || readonly || lockType || lockedFields?.includes('ownProduct')">{{ productOwnershipLabel(model) }}</span><el-select v-else v-model="model.ownProduct" :disabled="readonly || lockType || lockedFields?.includes('ownProduct')"><el-option label="瑛泰产品" :value="true"/><el-option label="其他" :value="false"/></el-select></el-form-item></el-col>
     <el-col v-for="field in visibleFields" :key="field" :span="['remark','changeDescription','registrationLink'].includes(field) ? 24 : 12" :xs="creationSection ? 24 : undefined" :sm="['remark','changeDescription','registrationLink'].includes(field) ? 24 : 12" :md="['remark','changeDescription','registrationLink'].includes(field) ? 24 : creationSection ? 8 : 12">
       <el-form-item :required="!readonly && requiredFields(model).includes(field)" :label="model.certificateType === 'FDA' && field === 'certificateHolder' ? '510(k) / PMA Holder（持证主体）' : field === 'certificateNo' && isFiling(model) ? '备案编号' : historicalRecord && field === 'certificateStatus' ? '证载状态（历史记录）' : readonly && field === 'certificateStatus' ? '证载状态（原记录）' : historicalRecord && field === 'expiryDate' ? '原有效期至' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : certificateFactLabel(model, field)">
         <span v-if="approvalReadonly" class="approval-value">{{ approvalDisplay(field) }}</span>
@@ -46,6 +46,7 @@
   </el-row>
 </template>
 <script setup lang="ts">
+import { productOwnershipLabel } from './facts'
 import { computed } from 'vue'
 import { approvalFactFields } from '../approval/fields'
 import type { CertificateFacts } from './facts'

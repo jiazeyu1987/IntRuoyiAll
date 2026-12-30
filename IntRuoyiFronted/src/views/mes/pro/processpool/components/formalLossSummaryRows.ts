@@ -27,7 +27,9 @@ export const buildFormalLossSummaryRows = (
     const people = {
       processName: process?.processName ?? '未匹配工序',
       submitterName: submission?.submitterName ?? '未记录',
-      reviewerName: submission?.reviewerName ?? '未记录'
+      reviewerName: submission?.reviewerName ?? '未记录',
+      submitterSignature: submission?.submitterSignature,
+      reviewerSignature: submission?.reviewerSignature
     }
     const productLossDetails = submission?.productLossQuantityUnit === '支'
       && submission.materials.length === 0 && submission.originalLossQuantity != null

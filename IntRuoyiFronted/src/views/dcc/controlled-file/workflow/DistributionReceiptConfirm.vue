@@ -11,7 +11,7 @@
       </ElectronicSignatureDialog>
     <el-input v-model="comment" type="textarea" maxlength="1000" placeholder="签收意见（选填）" :disabled="busy || !canAcknowledge" />
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="saved">电子签名已保存，请刷新读取正式签名时间。</p>
+    <p v-if="saved">电子签名已保存，请刷新查看实际完成时间，点击可查看签署时间。</p>
     <el-button type="primary" :loading="busy" :disabled="!canAcknowledge || saved" @click="signatureOpen = true">电子签名确认收到</el-button>
   </section>
 </template>

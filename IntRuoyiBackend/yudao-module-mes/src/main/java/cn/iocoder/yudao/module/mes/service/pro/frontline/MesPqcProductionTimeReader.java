@@ -44,8 +44,10 @@ class MesPqcProductionTimeReader {
             if (task.getSubmittedEventId() != null) ids.add(task.getSubmittedEventId());
         }));
         // 查询已按本次电子签名解析完成时间。没有匹配签名时不能用事件提交时间代替。
-        Map<Long, LocalDateTime> completed = ids.isEmpty() ? Map.of() : events.selectCompletionTimes(ids)
-                .stream().filter(row -> row.completedAt() != null)
+        var signatures = ids.isEmpty() ? Map.<Long, MesProProcessPoolEventMapper.CompletionTime>of()
+                : events.selectCompletionTimes(ids).stream().collect(Collectors.toMap(
+                        MesProProcessPoolEventMapper.CompletionTime::eventId, row -> row));
+        Map<Long, LocalDateTime> completed = signatures.values().stream().filter(row -> row.completedAt() != null)
                 .collect(Collectors.toMap(MesProProcessPoolEventMapper.CompletionTime::eventId,
                         MesProProcessPoolEventMapper.CompletionTime::completedAt));
         var times = approvedReportTimes(approved, completed);
@@ -57,6 +59,8 @@ class MesPqcProductionTimeReader {
                 for (var task : process.getPqcTaskOptions()) {
                     var inspectedAt = task.getSubmittedEventId() == null ? null : completed.get(task.getSubmittedEventId());
                     task.setBusinessOccurredAt(inspectedAt);
+                    var signature = task.getSubmittedEventId() == null ? null : signatures.get(task.getSubmittedEventId());
+                    task.setSignedAt(signature == null ? null : signature.signedAt());
                     if (task.getProductionEvidence() != null) {
                         // 分日签名只比较签署时引用的有效报工，独立于工序名称和后来的配置变动。
                         if (inspectedAt == null) continue;

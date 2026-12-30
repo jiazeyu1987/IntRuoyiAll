@@ -18,7 +18,7 @@ const names = new Set([
   'isExactPositiveId', 'isFormalSignedTime', 'requirePqcReleaseAuthority', 'confirmReleasedReceipt',
   'confirmedReleaseRejection', 'isReleaseTransportTimeout', 'pqcReleasePayloadHash', 'signedDecisionHash',
   'invalidatePqcReleasePage', 'selectionNavigationGeneration', 'selectionNavigationPending',
-  'listRequestSequence', 'loading', 'loadError', 'list', 'total', 'pendingCount', 'clearOrderDetail',
+  'listRequestSequence', 'loading', 'loadError', 'list', 'total', 'clearOrderDetail',
   'detailRequestSequence', 'detailVisible', 'detailLoading', 'detailError', 'detailRow', 'detailApplicationId',
   'detailReadOnly', 'rejectedDecision', 'orderDetail', 'getList', 'queryParams'
 ])

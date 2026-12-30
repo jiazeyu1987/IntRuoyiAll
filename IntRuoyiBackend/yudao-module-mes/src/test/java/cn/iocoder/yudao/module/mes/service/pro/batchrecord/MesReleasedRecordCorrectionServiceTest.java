@@ -33,6 +33,8 @@ class MesReleasedRecordCorrectionServiceTest {
         // H2 stores a bound JSON string as a JSON string literal; use text to represent MySQL's returned JSON document.
         for (String name : List.of("20261130_mes_released_parameter_revision.sql","20261130_mes_released_record_revision.sql"))
             jdbc.execute(Files.readString(Path.of("../sql/mysql/"+name)).replace("JSON NOT NULL","VARCHAR NOT NULL"));
+        jdbc.execute("CREATE TABLE system_electronic_signature(id BIGINT,tenant_id BIGINT,actor_id BIGINT,deleted INT,module_code VARCHAR,action_code VARCHAR,signed_at TIMESTAMP,business_occurred_at TIMESTAMP)");
+        jdbc.execute("INSERT INTO system_electronic_signature VALUES(99,4,3,0,'MES','FIELD_CHANGE','2026-12-30 11:00:00','2026-12-29 09:00:00')");
         snapshot.setWorkOrderCode("VALUE-001");
         var p = new MesTeamLeaderActiveOrderDetail.SubmissionDeviceParameterDetail().setDeviceId(2L).setParameterCode("TEMP").setValue(new BigDecimal("12.0"));
         snapshot.setProcesses(List.of(new MesTeamLeaderActiveOrderDetail.ProcessDetail().setRouteProcessId(7L)

@@ -311,7 +311,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  CONSTRAINT `uk_dcc_controlled_file_master_chain` UNIQUE (`category_id`, `directory_id`, `file_name`)
+  CONSTRAINT uk_dcc_new_logical_file_identity UNIQUE (tenant_id, dcc_project_code_id, file_type_taxonomy_leaf_id, normalized_file_number, import_variant)
 );
 
 CREATE TABLE IF NOT EXISTS `intern_user_time_maintenance_audit` (

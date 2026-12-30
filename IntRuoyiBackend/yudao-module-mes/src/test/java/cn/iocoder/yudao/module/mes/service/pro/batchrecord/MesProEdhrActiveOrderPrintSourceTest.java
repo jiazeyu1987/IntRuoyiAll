@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.*;
+import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import com.alibaba.fastjson.JSON;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ class MesProEdhrActiveOrderPrintSourceTest {
     @Mock MesProcessPoolActiveOrderCompletionReceiptMapper receiptMapper;
     @Mock MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort receiptPort;
     @Mock MesProEdhrBatchTraceabilityService traceabilityService;
+    @Mock ElectronicSignatureVerifiedFactService signatureFacts;
     @InjectMocks MesProEdhrActiveOrderPrintSource source;
 
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
@@ -55,7 +57,7 @@ class MesProEdhrActiveOrderPrintSourceTest {
         receipt.setReceiptStatus("BACKFILL_SUCCEEDED"); receipt.setCompletionStatus("SUCCESS");
         receipt.setBatchRecordStatus("SUCCESS"); receipt.setProcessInspectionStatus("SUCCESS");
         receipt.setFormalSourceSnapshotJson("{\"activeOrderBinding\":{\"id\":100,\"tenantId\":168,\"workOrderId\":20,\"routeId\":30,\"routeVersionId\":40},"
-                + "\"workOrderBinding\":{\"id\":20},\"productionFacts\":{\"events\":[{\"id\":901}],\"reviews\":[]},"
+                + "\"workOrderBinding\":{\"id\":20},\"productionFacts\":{\"events\":[{\"id\":901,\"tenantId\":168,\"signatureId\":902,\"signatureUserId\":903,\"actualEmployeeId\":903}],\"reviews\":[{\"eventId\":901,\"tenantId\":168,\"reviewSignatureId\":904,\"reviewSignatureUserId\":905,\"leaderUserId\":905}]},"
                 + "\"snapshots\":[],\"completions\":[],\"pqcTasks\":[],\"pqcDetails\":[]}");
         receipt.setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]");
         receipt.setSignatureSnapshotJson("{}"); receipt.setLossConditionFactsJson("[]");
@@ -74,6 +76,21 @@ class MesProEdhrActiveOrderPrintSourceTest {
         return origin;
     }
 
+    private void signature(long id, long actor, String action, String type, long sourceId, LocalDateTime completedAt) {
+        var fact = mock(ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);
+        when(signatureFacts.requireVerifiedFact(id)).thenReturn(fact);
+        when(fact.id()).thenReturn(id);
+        when(fact.actorId()).thenReturn(actor);
+        when(fact.tenantId()).thenReturn(168L);
+        when(fact.moduleCode()).thenReturn("MES");
+        when(fact.subjectType()).thenReturn("MES_BATCH_RECORD");
+        when(fact.actionCode()).thenReturn(action);
+        when(fact.signedAt()).thenReturn(LocalDateTime.of(2026,11,8,11,30));
+        when(fact.completedAt()).thenReturn(completedAt);
+        when(fact.subjectId()).thenReturn(MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, action,
+                null,null,null,null,null,null,null,type,sourceId,null,null,null,null,null,null));
+    }
+
     @Test void source_keepsExactFrozenPayloadAndVerifiedTraceability() {
         var batch = batch(); var receipt = freezeReceipt(); bind(receipt);
         var creation = new MesEdhrSourceCreationEvidence("COMPLETION", 90L, "90", "3", receipt.getReceiptHash(), 140L, "audit");
@@ -82,7 +99,13 @@ class MesProEdhrActiveOrderPrintSourceTest {
         var trace = new MesProEdhrBatchTraceabilityRespVO().setBatchExecutionId(10L);
         when(traceabilityService.getTraceability(10L)).thenReturn(trace);
 
+        var produced = LocalDateTime.of(2026,11,7,9,15);
+        var reviewed = LocalDateTime.of(2026,11,8,10,35);
+        signature(902L, 903L,"PRODUCTION_SUBMIT","MES_PRODUCTION_SUBMISSION",100L,produced);
+        signature(904L, 905L,"TEAM_LEADER_REVIEW","PROCESS_POOL_EVENT",901L,reviewed);
         var result = source.requireSource(batch, release());
+        assertEquals(produced, result.getJSONObject("completionTimes").get("902"));
+        assertEquals(reviewed, result.getJSONObject("completionTimes").get("904"));
 
         assertEquals(receipt.getFormalSourceSnapshotJson(), result.getString("formalSourceSnapshotJson"));
         assertEquals(receipt.getReceiptHash(), result.getString("completionReceiptHash"));

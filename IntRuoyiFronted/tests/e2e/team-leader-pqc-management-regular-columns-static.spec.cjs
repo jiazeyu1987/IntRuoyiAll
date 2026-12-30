@@ -97,12 +97,20 @@ assert.match(detailBlock, /<PqcInspectionReviewTable\s+:detail="detail"/)
 const reviewTable = fs.readFileSync(
   path.join(path.dirname(pagePath), 'components/PqcInspectionReviewTable.vue'), 'utf8'
 )
-for (const label of ['检验项目', '检验设备', '检验数量（支）', '检验方法 / 标准', '检验结果', '判定']) {
+assert.doesNotMatch(reviewTable, /PQC项目明细|本次签名涉及|当前为只读查看/)
+assert.doesNotMatch(detailBlock, /data-pqc-detail-open-signature|全项复核完成，电子签名/)
+for (const label of ['检验项目', '检验设备', '检验数量（支）', '检验方法 / 标准', '判定']) {
   assert.ok(reviewTable.includes('label="' + label + '"'), 'PQC详情必须继续显示' + label)
 }
+assert.doesNotMatch(reviewTable, /<el-table-column\b[^>]*label="(?:检验结果|签名范围)"/)
 assert.match(reviewTable, /row\.selectedEquipmentNumber/)
 assert.match(reviewTable, /row\.inspectionMethod/)
 assert.match(reviewTable, /formatPqcReviewStandard\(row\)/)
-assert.match(reviewTable, /<FrontlinePqcSampleResults\s+:values="row\.sampleValues"/)
+const quantityColumn = reviewTable.match(/<el-table-column label="检验数量（支）"[\s\S]*?<\/el-table-column>/)[0]
+assert.match(quantityColumn, /<el-popover\s+trigger="click"[\s\S]*?#reference[\s\S]*?row\.sampleValues\.length/)
+assert.match(quantityColumn, /<FrontlinePqcSampleResults\s+:values="row\.sampleValues"/)
+assert.match(quantityColumn, /v-if="row\.inSignature && !readonly"[^>]*>\s*<el-checkbox[\s\S]*?@change="toggle\(row\.key, \$event\)"/)
+assert.match(quantityColumn, /<slot v-if="complete" name="signature" :record="detail">\s*<\/slot>[\s\S]*?<\/el-popover>/)
+assert.match(detailBlock, /#signature="[^{]*\{ record \}"[\s\S]*?canReviewSubmission\(record\)[\s\S]*?mes:pro-process-pool-team-leader:review[\s\S]*?@click="openReview\(record\)"/)
 
-console.log('PASS: PQC管理列表显示检验结果和损耗数量，逐件明细留在详情页')
+console.log('PASS: PQC管理列表保留检验结果，详情隐藏检验结果和签名范围列，点击检验数量可核对样本')

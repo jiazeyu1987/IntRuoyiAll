@@ -48,7 +48,15 @@ public class MesTeamLeaderActiveOrderReleaseApplicationPersistenceService {
     public MesTeamLeaderActiveOrderReleaseApplicationResult persistPending(
             MesProcessPoolActiveOrderReleaseApplicationDO application,
             MesProductionReleaseRoleCandidates candidates) {
+        return persistPending(application, candidates, application == null ? null : application.getAppliedBy());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public MesTeamLeaderActiveOrderReleaseApplicationResult persistPending(
+            MesProcessPoolActiveOrderReleaseApplicationDO application,
+            MesProductionReleaseRoleCandidates candidates, Long actorUserId) {
         validateNewApplication(application, candidates);
+        if (actorUserId == null || actorUserId <= 0) throw new IllegalArgumentException("release operation actor is required");
         InsertOutcome outcome = insertOrReadStrict(application);
         if (!outcome.created()) {
             return toResult(outcome.application());
@@ -81,7 +89,7 @@ public class MesTeamLeaderActiveOrderReleaseApplicationPersistenceService {
                 .setWorkTaskId(task.getId())
                 .setToStatus(MesReleaseFlowStatus.PQC_RELEASE_PENDING)
                 .setVersion(application.getVersion())
-                .setActorUserId(application.getAppliedBy())
+                .setActorUserId(actorUserId)
                 .setOccurredAt(application.getAppliedAt())
                 .setSourceSnapshotHash(application.getSourceSnapshotHash())
                 .setResultStatus("SUCCESS"));

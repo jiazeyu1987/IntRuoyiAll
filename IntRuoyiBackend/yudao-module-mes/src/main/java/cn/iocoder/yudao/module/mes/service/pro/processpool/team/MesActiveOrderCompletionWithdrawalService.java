@@ -60,15 +60,15 @@ public class MesActiveOrderCompletionWithdrawalService {
     @MesWorkflowOperation("WITHDRAW_COMPLETION")
     public void withdraw(Long actor, Long orderId, Long applicationId, Integer expectedVersion, String reason) {
         require(actor != null && orderId != null && applicationId != null && expectedVersion != null && expectedVersion > 0
-                && reason != null && !reason.isBlank() && reason.length() <= 200, "请核对申请信息并填写撤销原因（最多200字）");
+                        && (reason == null || reason.length() <= 200),
+                "请核对申请信息");
         Long tenant = TenantContextHolder.getRequiredTenantId();
         // 和 PQC 决策使用相同的加锁顺序。首次读取只用于定位批次。
         audit.acquireLedgerLock();
         authority.lockTenantApprovalAuthority(tenant);
         var source = applications.selectById(applicationId);
         require(source != null && tenant.equals(source.getTenantId()) && orderId.equals(source.getActiveOrderId())
-                && actor.equals(source.getAppliedBy()) && source.getBatchExecutionId() != null,
-                "只能由原申请人撤销本订单的完工申请");
+                && source.getBatchExecutionId() != null, "未找到本订单的完工申请");
         var batch = batches.selectByTenantIdAndIdForUpdate(tenant, source.getBatchExecutionId());
         var order = orders.selectByIdForUpdate(orderId);
         require(order != null && tenant.equals(order.getTenantId()) && "ACTIVE".equals(order.getActiveStatus())
@@ -78,10 +78,12 @@ public class MesActiveOrderCompletionWithdrawalService {
         var work = workOrders.selectByIdForUpdate(order.getWorkOrderId());
         require(MesFrontlineExecutionStateGuard.isExecutableWorkOrder(work, tenant), "生产工单已冻结、关闭或放行，不能撤销完工");
         var rounds = applications.selectListByActiveOrderIdsForUpdate(List.of(orderId)).stream()
-                .filter(row -> !MesReleaseFlowStatus.PQC_RELEASE_WITHDRAWN.equals(row.getApplicationStatus())).toList();
-        require(rounds.size() == 1, "订单已有其他放行记录，不能撤销完工");
-        var app = rounds.get(0);
-        require(applicationId.equals(app.getId()) && tenant.equals(app.getTenantId()) && actor.equals(app.getAppliedBy())
+                .filter(row -> !MesReleaseFlowStatus.PQC_RELEASE_WITHDRAWN.equals(row.getApplicationStatus()))
+                .filter(row -> !(MesReleaseFlowStatus.PQC_APPROVAL_REVOKED.equals(row.getApplicationStatus())
+                        && !Objects.equals(source.getBatchExecutionId(), row.getBatchExecutionId())
+                        && changes.countRetiredCompletionHistory(tenant, row.getId(), orderId, work.getId()) == 1)).toList();
+        var app = rounds.stream().filter(row -> applicationId.equals(row.getId())).findFirst().orElse(null);
+        require(app != null && tenant.equals(app.getTenantId())
                 && orderId.equals(app.getActiveOrderId()) && work.getId().equals(app.getWorkOrderId())
                 && expectedVersion.equals(app.getVersion()) && app.getPqcReleaseWorkTaskId() != null
                 && MesReleaseFlowStatus.PQC_RELEASE_PENDING.equals(app.getApplicationStatus())
@@ -96,7 +98,7 @@ public class MesActiveOrderCompletionWithdrawalService {
         var receipt = receipts.selectByActiveOrderIdForUpdate(orderId);
         require(receipt != null && receipt.getId() != null && tenant.equals(receipt.getTenantId())
                 && orderId.equals(receipt.getActiveOrderId()) && work.getId().equals(receipt.getWorkOrderId())
-                && actor.equals(receipt.getCompletedBy()) && receipt.getCompletedAt() != null
+                && receipt.getCompletedBy() != null && receipt.getCompletedAt() != null
                 && receipt.getCompletedVersion() != null && app.getSourceSnapshotHash() != null
                 && order.getRouteId() != null && order.getRouteVersionId() != null
                 && order.getRouteId().equals(receipt.getRouteId()) && order.getRouteVersionId().equals(receipt.getRouteVersionId())
@@ -107,6 +109,7 @@ public class MesActiveOrderCompletionWithdrawalService {
                 && "BACKFILL_SUCCEEDED".equals(receipt.getReceiptStatus())
                 && MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt).equals(receipt.getReceiptHash())
                 && batch.getId().equals(states.completionBatchId(receipt.getId())), "完工回执与本次申请不一致，不能撤销");
+        var chain = requireCompletionChain(app, rounds, receipt);
         require(MesOrderException.confirmedIncomplete(receipt.getFormalSourceSnapshotJson(), MesOrderException.PQC_INCOMPLETE),
                 "仅可撤销检验未完成时提交的完工申请");
         var production = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
@@ -116,12 +119,16 @@ public class MesActiveOrderCompletionWithdrawalService {
         require(percent != null && percent.signum() >= 0 && percent.compareTo(BigDecimal.valueOf(100)) < 0,
                 "当前检验进度不满足撤销条件，请刷新订单");
 
-        String note = reason.trim();
+        String note = reason == null || reason.isBlank() ? null : reason.trim();
         var before = snapshot(app, receipt, MesReleaseFlowStatus.PQC_RELEASE_PENDING, expectedVersion);
         require(changes.withdraw(tenant, orderId, applicationId, expectedVersion, actor) == 1, "申请已变化，请刷新订单");
         tasks.cancelPqcReleaseTaskForWithdrawal(app, note);
-        require(changes.retireGeneratedBatch(tenant, batch.getId(), "ACTIVE_ORDER_COMPLETION:" + orderId + ":" + receipt.getId(),
-                actor, app.getPqcReleaseWorkTaskId()) == 1, "本轮批次已进入后续处理或存在变更申请，不能撤销完工");
+        String context = "ACTIVE_ORDER_COMPLETION:" + orderId + ":" + receipt.getId();
+        int retired = chain.size() == 1
+                ? changes.retireGeneratedBatch(tenant, batch.getId(), context, actor, app.getPqcReleaseWorkTaskId())
+                : changes.retireRevokedReleaseBatch(tenant, batch.getId(), context, actor, orderId, work.getId(),
+                        app.getSourceSnapshotHash(), chain.stream().map(MesProcessPoolActiveOrderReleaseApplicationDO::getId).toList());
+        require(retired == 1, "本轮批次已进入后续处理或存在变更申请，不能撤销完工");
         require(changes.retireBackfills(tenant, orderId, work.getId(), applicationId, receipt.getBatchRecordId(),
                 receipt.getProcessInspectionId(), receipt.getLossRecordId()) == (receipt.getLossRecordId() == null ? 2 : 3),
                 "本轮完工资料不完整，不能撤销");
@@ -130,11 +137,16 @@ public class MesActiveOrderCompletionWithdrawalService {
                 "本轮工序回填记录已变化，不能撤销");
         require(changes.resume(tenant, orderId, order.getVersion(), actor) == 1, "订单状态已变化，请刷新订单");
         handoffs.resumeAfterWithdrawal(orderId, actor, receipt.getId(), receipt.getCompletedAt());
-        log.record(actor, orderId, "WITHDRAW_COMPLETION", Map.of("reason", note, "applicationId", applicationId,
-                "receiptId", receipt.getId(), "batchExecutionId", batch.getId(), "inspectionProgressPercent", percent));
+        var details = new java.util.LinkedHashMap<String, Object>();
+        details.put("reason", note);
+        details.put("applicationId", applicationId);
+        details.put("receiptId", receipt.getId());
+        details.put("batchExecutionId", batch.getId());
+        details.put("inspectionProgressPercent", percent);
+        log.record(actor, orderId, "WITHDRAW_COMPLETION", details);
         audit.append(GxpAuditCommand.builder().eventSchemaVersion(2).operationId("mes.pqc-release.withdraw")
                 .subjectId("MES_PQC_RELEASE_APPLICATION:" + applicationId).subjectVersion(String.valueOf(expectedVersion + 1))
-                .reason(note).reasonCode("MES_PQC_RELEASE_WITHDRAW").reasonSource("USER")
+                .reason(note).reasonCode("MES_PQC_RELEASE_WITHDRAW").reasonSource(note == null ? "SYSTEM" : "USER")
                 .beforeState(before).afterState(snapshot(app, receipt, MesReleaseFlowStatus.PQC_RELEASE_WITHDRAWN, expectedVersion + 1))
                 .idempotencyKey("PQC_RELEASE_WITHDRAW:" + applicationId).requestId("MES-PQC-WITHDRAW:" + applicationId)
                 .resultStatus("SUCCESS").sourceType("SERVICE_METHOD")
@@ -149,6 +161,47 @@ public class MesActiveOrderCompletionWithdrawalService {
                         new GxpAuditEvidence("COMPLETION_RECEIPT", receipt.getId().toString(),
                                 String.valueOf(receipt.getCompletedVersion()), receipt.getReceiptHash(), "PQC_RELEASE")))
                 .build());
+    }
+
+    // A reopened PQC round keeps the original completion source. Only its exact revoked ancestors
+    // may accompany the current pending round. Earlier withdrawn completion rounds are excluded.
+    static List<MesProcessPoolActiveOrderReleaseApplicationDO> requireCompletionChain(
+            MesProcessPoolActiveOrderReleaseApplicationDO current,
+            List<MesProcessPoolActiveOrderReleaseApplicationDO> rounds,
+            MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
+        var remaining = new java.util.HashMap<Long, MesProcessPoolActiveOrderReleaseApplicationDO>();
+        for (var row : rounds) require(remaining.put(row.getId(), row) == null, "放行申请轮次重复");
+        var chain = new java.util.ArrayList<MesProcessPoolActiveOrderReleaseApplicationDO>();
+        var row = current;
+        while (row != null) {
+            require(remaining.remove(row.getId()) != null && Objects.equals(current.getTenantId(), row.getTenantId())
+                    && Objects.equals(current.getActiveOrderId(), row.getActiveOrderId())
+                    && Objects.equals(current.getWorkOrderId(), row.getWorkOrderId())
+                    && Objects.equals(current.getBatchExecutionId(), row.getBatchExecutionId())
+                    && Objects.equals(current.getBatchCode(), row.getBatchCode())
+                    && Objects.equals(current.getRouteId(), row.getRouteId())
+                    && Objects.equals(current.getRouteVersionId(), row.getRouteVersionId())
+                    && Objects.equals(current.getSourceSnapshotHash(), row.getSourceSnapshotHash())
+                    && Objects.equals(receipt.getCompletedBy(), row.getAppliedBy()), "放行历史与原完工来源不一致");
+            if (!row.getId().equals(current.getId())) {
+                require(MesReleaseFlowStatus.PQC_APPROVAL_REVOKED.equals(row.getApplicationStatus())
+                        && "APPROVE".equals(row.getPqcDecision()) && row.getPqcDecidedBy() != null
+                        && row.getPqcDecidedAt() != null && row.getPqcReleaseWorkTaskId() != null,
+                        "存在未撤销或不完整的生产放行历史");
+            }
+            chain.add(row);
+            String key = row.getRequestIdempotencyKey();
+            if (key == null || !key.startsWith("PQC_REOPEN:")) break;
+            String previous = key.substring("PQC_REOPEN:".length());
+            require(previous.matches("[1-9][0-9]*"), "生产放行重开来源不完整");
+            final Long previousId;
+            try { previousId = Long.valueOf(previous); }
+            catch (NumberFormatException ex) { throw invalidParamException("生产放行重开来源不完整"); }
+            row = remaining.get(previousId);
+            require(row != null, "缺少已撤销的生产放行历史");
+        }
+        require(remaining.isEmpty(), "订单已有其他放行记录，不能撤销完工");
+        return List.copyOf(chain);
     }
 
     private GxpAuditStateEnvelope snapshot(MesProcessPoolActiveOrderReleaseApplicationDO app,

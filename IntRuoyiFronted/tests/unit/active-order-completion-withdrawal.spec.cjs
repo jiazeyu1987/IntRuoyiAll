@@ -51,7 +51,7 @@ function setup() {
       captureHandoffReceiptSuccess: (_, type, id) => ({ type, id }),
       publishEdhrSuccess: event => calls.push({ event })
     },
-    ElMessageBox: { prompt: async (message, title, options) => {
+    ElMessageBox: { confirm: async (message, title, options) => {
       calls.push({ message, title, options })
       return { value: '  误点完工  ' }
     } },
@@ -84,16 +84,15 @@ test('incomplete pending orders show the action only when the server grants it',
   assert.equal(show(row), false)
 })
 
-test('reason and exact original application identity are submitted once, then refresh follows the receipt', async () => {
+test('confirmation submits the exact application once without requesting a reason', async () => {
   const { submit, row, calls, ctx } = setup()
   await Promise.all([submit(row), submit(row)])
   const [{ options, message }, { req }, { event }, { success }, { refresh }] = calls
   assert.match(message, /WO-1.*B-1.*17\.8%/)
-  assert.equal(typeof options.inputValidator('  '), 'string')
-  assert.equal(typeof options.inputValidator('a'.repeat(201)), 'string')
-  assert.equal(options.inputValidator('误点'), true)
+  assert.equal(options.inputValidator, undefined)
+  assert.equal(options.inputType, undefined)
   assert.equal(req.url, '/mes/pro/process-pool/team-leader/active-order/release/withdraw')
-  assert.deepEqual(req.data, { activeOrderId: row.id, applicationId: row.releaseApplicationId, expectedVersion: 2, reason: '误点完工' })
+  assert.deepEqual(req.data, { activeOrderId: row.id, applicationId: row.releaseApplicationId, expectedVersion: 2 })
   assert.deepEqual(event, { type: 'ACTIVE_ORDER', id: row.id })
   assert.match(success, /已撤销完工/)
   assert.equal(refresh, true)
@@ -105,7 +104,7 @@ test('reason and exact original application identity are submitted once, then re
 test('cancel, changed session and changed application prevent submission', async () => {
   for (const scenario of ['cancel', 'session', 'version']) {
     const { submit, row, calls, ctx } = setup()
-    ctx.ElMessageBox.prompt = async () => {
+    ctx.ElMessageBox.confirm = async () => {
       if (scenario === 'cancel') throw 'cancel'
       if (scenario === 'session') ctx.current = false
       if (scenario === 'version') row.releaseApplicationVersion++

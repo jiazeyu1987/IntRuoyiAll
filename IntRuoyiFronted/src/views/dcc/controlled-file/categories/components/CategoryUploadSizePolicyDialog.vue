@@ -282,6 +282,14 @@ const submitForm = async () => {
   if (!valid) {
     return
   }
+  const duplicate = categoryPolicies.value.some(item =>
+    item.id !== formData.id && item.purpose === formData.purpose &&
+    item.policyVersion.toLowerCase() === formData.policyVersion.trim().toLowerCase()
+  )
+  if (duplicate) {
+    message.error('当前类别和用途已使用该策略版本，停用的版本也不能重复，请更换版本号')
+    return
+  }
   saving.value = true
   try {
     if (formData.id) {

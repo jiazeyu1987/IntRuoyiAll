@@ -122,8 +122,11 @@
                   >评审意见：{{ row.reviewOpinion || '--' }}</div
                 >
                 <div class="edhr-domain-trace-detail__muted"
-                  >电子签名：{{ row.qaSignature || '--' }}</div
                 >
+                  <SignatureTimeLink v-if="row.qaDispositionSignatureId" :signature-id="row.qaDispositionSignatureId"
+                    :completed-at="row.qaCompletedAt" :signed-at="row.qaSignedAt" />
+                  <span v-else>{{ row.qaSignature || '--' }}</span>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="时间" min-width="220">
@@ -276,6 +279,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { checkPermi } from '@/utils/permission'

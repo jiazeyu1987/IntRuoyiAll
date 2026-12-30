@@ -76,6 +76,7 @@ public class MesFrontlinePqcProcessRespVO {
         @Schema(description = "检验员本次签名时选填的实际完成时间（北京时间）")
         @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         private LocalDateTime businessOccurredAt;
+        private LocalDateTime signedAt;
         private Long pqcTaskId;
         private Integer inspectionGroupNo;
         private Long routeProcessId;

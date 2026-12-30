@@ -79,8 +79,8 @@ assert.match(
   /getDccSignatureMeaningLabel\(row\.meaningCode\)/,
   '签名摘要必须继续展示签名含义中文标签'
 )
-assert.match(recordsTable, /row\.signedAt/, '签名摘要必须继续展示签名时间')
-assert.match(recordsTable, /signatureTimeLines\(row\.signedAt, row\.businessOccurredAt\)/)
+assert.match(recordsTable, /row\.signedAt/, '签名详情必须保留签署时间')
+assert.match(recordsTable, /<SignatureTimeLink[^>]*:signed-at="row\.signedAt"[^>]*:completed-at="row\.businessOccurredAt \?\? row\.signedAt"/)
 assert.doesNotMatch(recordsTable, /row\.signerName\s*\|\|/)
 assert.match(
   recordsTable,

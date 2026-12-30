@@ -32,7 +32,7 @@ public class MesReleasedRecordCorrectionService {
                          @NotNull @Min(0) Integer revision, @NotNull Object value,
                          @NotBlank @Size(max=512) String reason, @NotBlank String password) {}
     public record Entry(int revision, Object beforeValue, Object afterValue, String reason,
-                        String actorName, LocalDateTime signedAt) {}
+                        String actorName, LocalDateTime signedAt, Long signatureId, LocalDateTime completedAt) {}
     public record FieldView(String fieldKey, String identity, String group, String label, String type,
                             Object originalValue, Object currentValue, List<MesReleasedCorrectionField.Option> options,
                             String blockedReason, boolean reviewRequired, String reviewReason, int revision,
@@ -76,7 +76,7 @@ public class MesReleasedRecordCorrectionService {
                 var parameter = parameterField.param();
                 parameter.setCorrectionKey(blocked == null ? id : null);
                 parameter.setCorrectionHistory(entries.stream().map(e -> new MesReleasedParameterService.Entry(e.revision(),
-                        e.beforeValue() == null ? null : e.beforeValue().toString(), e.afterValue().toString(),e.reason(),e.actorName(),e.signedAt())).toList());
+                        e.beforeValue() == null ? null : e.beforeValue().toString(), e.afterValue().toString(),e.reason(),e.actorName(),e.signedAt(),e.signatureId(),e.completedAt())).toList());
             }
             boolean review = rows != null && rows.stream().anyMatch(Revision::reviewRequired);
             pendingReview |= review;
@@ -119,18 +119,25 @@ public class MesReleasedRecordCorrectionService {
         long tenant = TenantContextHolder.getRequiredTenantId();
         Map<String,List<Revision>> history = new LinkedHashMap<>();
         // Original equipment revisions are raw strings, new record revisions are explicit JSON; neither is guessed.
-        jdbc.query("SELECT field_key,field_identity,revision,before_value,after_value,reason,actor_name,signed_at FROM mes_released_parameter_revision WHERE tenant_id=? AND batch_id=? ORDER BY field_key,revision",
+        String columns = "SELECT r.field_key,r.field_identity,r.revision,r.before_value,r.after_value,r.reason,"
+                + "r.actor_name,s.signed_at,r.signature_id,s.business_occurred_at ";
+        jdbc.query(columns + "FROM mes_released_parameter_revision r " + MesReleasedParameterService.SIGNATURE_JOIN
+                + " WHERE r.tenant_id=? AND r.batch_id=? ORDER BY r.field_key,r.revision",
                 rs -> {var entries = history.computeIfAbsent(rs.getString(1), k -> new ArrayList<>());
                     if (rs.getInt(3) != entries.size()+1) throw new ServiceException(409,"更正版本不连续，请核对历史");
                     entries.add(new Revision(rs.getString(2),true,
-                        "设备参数更正需要重新评估",new Entry(rs.getInt(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getTimestamp(8).toLocalDateTime())));},tenant,batchId);
-        jdbc.query("SELECT field_key,field_identity,revision,before_value,after_value,reason,actor_name,signed_at,review_required,review_reason FROM mes_released_record_revision WHERE tenant_id=? AND batch_id=? AND field_key<>? ORDER BY field_key,revision",
+                        "设备参数更正需要重新评估",new Entry(rs.getInt(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),MesReleasedParameterService.signedAt(rs),
+                            rs.getLong("signature_id"), MesReleasedParameterService.completedAt(rs))));},tenant,batchId);
+        jdbc.query(columns + ",r.review_required,r.review_reason FROM mes_released_record_revision r "
+                + MesReleasedParameterService.SIGNATURE_JOIN
+                + " WHERE r.tenant_id=? AND r.batch_id=? AND r.field_key<>? ORDER BY r.field_key,r.revision",
                 rs -> {var entries = history.computeIfAbsent(rs.getString(1), k -> new ArrayList<>());
                     int revision = rs.getInt(3);
                     if (revision != entries.size()+1) throw new ServiceException(409,"更正版本不连续，请核对历史");
-                    entries.add(new Revision(rs.getString(2),rs.getBoolean(9),rs.getString(10),new Entry(revision,
+                    entries.add(new Revision(rs.getString(2),rs.getBoolean("review_required"),rs.getString("review_reason"),new Entry(revision,
                             JsonUtils.parseObject(rs.getString(4),Object.class),JsonUtils.parseObject(rs.getString(5),Object.class),
-                            rs.getString(6),rs.getString(7),rs.getTimestamp(8).toLocalDateTime())));},tenant,batchId,
+                            rs.getString(6),rs.getString(7),MesReleasedParameterService.signedAt(rs),
+                            rs.getLong("signature_id"), MesReleasedParameterService.completedAt(rs))));},tenant,batchId,
                         key("{\"scope\":\"basic\",\"field\":\"udiControlDocumentNo\"}"));
         return history;
     }

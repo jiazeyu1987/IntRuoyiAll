@@ -39,7 +39,7 @@ const harness = (crypto = { getRandomValues: values => webcrypto.getRandomValues
     CryptoJS, crypto, ...loadUuid(crypto), route: { fullPath: '/pqc?applicationId=9007199254740993&workTaskId=9007199254740995' },
     approvalInvalidation: { syncSession: () => session, isCurrent: key => session.key === key, captureEdhrSuccess: identity => state.capture(session, identity), publishEdhrSuccess: event => { events.push(event); state.publish(event) } },
     loading: ref(false), loadError: ref(''), list: ref([]), total: ref(0), selectedRow: ref(row),
-    releaseFields: { capture: () => ({}) }, pendingCount: ref(undefined), rejectedDecision: ref(undefined), PQC_RELEASE_VIEW_PENDING: 'PENDING',
+    releaseFields: { capture: () => ({}) }, rejectedDecision: ref(undefined), PQC_RELEASE_VIEW_PENDING: 'PENDING',
     revokeVisible: ref(false), revokeRow: ref(undefined), revoking: ref(false),
     releaseDialogVisible: ref(true), releaseSubmitting: ref(false), releaseError: ref(''), releaseResult: ref(undefined), releaseOutcomeUncertain: ref(false),
     releaseForm: { signaturePassword: 'old-password', approvalOpinion: ' 批准意见🙂 ' },

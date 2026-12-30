@@ -37,6 +37,7 @@ class DccLibraryTreeServiceTest {
         db.execute("INSERT INTO dcc_project_file_placement VALUES(1,90,3,0)");
         db.execute("CREATE TABLE dcc_controlled_file(id bigint,tenant_id bigint,status varchar,deleted int)");
         db.execute("INSERT INTO dcc_controlled_file VALUES(90,1,'ACTIVE',0)");
+        db.execute("ALTER TABLE dcc_controlled_file ADD superseded_by_file_id bigint");
         db.execute("CREATE TABLE dcc_project_file_reference(id bigint,tenant_id bigint,folder_id bigint)");
         db.execute("CREATE TABLE system_user_role(user_id bigint,tenant_id bigint,role_id bigint,deleted int)");
         db.execute("CREATE TABLE system_role(id bigint,tenant_id bigint,code varchar,deleted int,status int)");
@@ -60,6 +61,14 @@ class DccLibraryTreeServiceTest {
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM dcc_project_folder WHERE in_archive=1",Integer.class));
         assertEquals("ACTIVE",db.queryForObject("SELECT status FROM dcc_controlled_file",String.class));
         verify(audit,times(2)).append(any());
+    }
+    @Test void cannotRestoreParentContainingRetiredRevision() {
+        service.change(7L,move);
+        db.update("UPDATE dcc_controlled_file SET status='OBSOLETE', superseded_by_file_id=91 WHERE id=90");
+        assertThrows(ServiceException.class, () -> service.change(7L,
+                new Change("MOVE",2L,"QMS",1L,null,"还原","作废文件夹 / A","QMS",1,1,"test-pin")));
+        assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM dcc_project_folder WHERE in_archive=1",Integer.class));
+        verify(audit,times(1)).append(any());
     }
     @Test void rejectWrongActorRootCycleDirectTransferAndNonEmptyDelete() {
         assertThrows(ServiceException.class,()->service.change(8L,move));

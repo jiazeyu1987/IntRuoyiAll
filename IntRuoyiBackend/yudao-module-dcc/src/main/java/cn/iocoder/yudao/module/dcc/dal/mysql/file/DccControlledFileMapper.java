@@ -28,6 +28,54 @@ import java.util.Map;
 @Mapper
 public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO> {
 
+    @lombok.Getter @lombok.Setter
+    class RevisionCandidate extends DccControlledFileDO {
+        private String libraryScope;
+        private String projectName;
+        private String projectCode;
+        private Long folderId;
+        private String folderName;
+    }
+
+    @Select("""
+            SELECT f.*, p.library_scope, p.project_name, p.project_code, d.id AS folder_id, d.name AS folder_name
+            FROM dcc_controlled_file f
+            JOIN dcc_controlled_file_master m ON m.id=f.master_id AND m.tenant_id=f.tenant_id AND m.deleted=0
+                AND m.dcc_project_code_id=f.dcc_project_code_id
+                AND m.current_active_controlled_file_id=f.id AND m.latest_controlled_file_id=f.id
+            JOIN dcc_project_code p ON p.id=f.dcc_project_code_id AND p.tenant_id=f.tenant_id AND p.deleted=0
+                AND p.status='ENABLE'
+            JOIN dcc_project_file_placement l ON l.controlled_file_id=f.id AND l.tenant_id=f.tenant_id AND l.deleted=0
+                AND l.project_code_id=p.id AND l.storage_directory_id=f.directory_id
+            JOIN dcc_project_folder d ON d.id=l.project_folder_id AND d.tenant_id=f.tenant_id AND d.deleted=0
+                AND d.project_code_id=p.id AND d.active=1 AND d.in_archive=0
+            WHERE f.tenant_id=#{tenant} AND f.deleted=0 AND f.status='ACTIVE'
+                AND f.controlled_time IS NOT NULL AND f.checked_out_by IS NULL
+                AND (LOCATE(LOWER(#{keyword}), LOWER(f.file_number)) > 0
+                  OR LOCATE(LOWER(#{keyword}), LOWER(f.file_name)) > 0)
+                AND f.id > #{after}
+            ORDER BY f.id LIMIT 100
+            """)
+    List<RevisionCandidate> searchRevisionCandidates(@Param("tenant") Long tenant, @Param("keyword") String keyword,
+                                                      @Param("after") long after);
+
+    // The exact project/type/number/variant master is locked by lockDeletedImport.
+    @Select("""
+            SELECT f.id, f.revision_attempt_no, f.version_no, f.file_number, f.source_original_file_name
+            FROM dcc_controlled_file_master m
+            JOIN dcc_controlled_file f ON f.master_id=m.id AND f.tenant_id=m.tenant_id
+                AND f.id=m.current_active_controlled_file_id AND f.id=m.latest_controlled_file_id
+            WHERE m.tenant_id=#{tenant} AND m.id=#{master} AND m.deleted=1
+              AND f.deleted=1 AND f.status='ACTIVE' AND f.import_source='CONTROLLED_IMPORT'
+              AND f.dcc_project_code_id=m.dcc_project_code_id AND f.file_type_taxonomy_id=m.file_type_taxonomy_leaf_id
+              AND f.category_id=#{category} AND m.category_id=#{category}
+              AND NOT EXISTS (SELECT 1 FROM dcc_controlled_file v WHERE v.tenant_id=m.tenant_id
+                  AND v.master_id=m.id AND v.deleted=0)
+            FOR UPDATE
+            """)
+    DccControlledFileDO lockDeletedImportHead(@Param("tenant") Long tenant, @Param("master") Long master,
+                                               @Param("category") Long category);
+
     // The project is already locked by controlled import placement. Include existing pre-migration versions.
     @Select("""
             SELECT f.id, f.file_number, f.version_no, f.source_original_file_name

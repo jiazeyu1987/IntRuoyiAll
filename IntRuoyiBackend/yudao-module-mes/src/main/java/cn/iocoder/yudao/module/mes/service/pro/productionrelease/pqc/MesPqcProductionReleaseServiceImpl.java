@@ -715,6 +715,8 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 .setWorkOrderId(application.getWorkOrderId())
                 .setWorkOrderCode(application.getWorkOrderCode())
                 .setBatchCode(application.getBatchCode())
+                .setProjectCode(application.getProjectCode())
+                .setRegulationFileName(application.getRegulationFileName())
                 .setProductId(application.getProductId())
                 .setBatchExecutionId(application.getBatchExecutionId())
                 .setAppliedAt(application.getAppliedAt())

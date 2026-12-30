@@ -1486,76 +1486,87 @@
       <el-tab-pane label="历史表单" name="history" data-pqc-leader-module-tab-history />
     </el-tabs>
 
-    <el-button class="mb-12px" @click="backToPqcManagement">
-      <Icon icon="ep:arrow-left" class="mr-5px" />
-      返回PQC管理
-    </el-button>
-    <div v-loading="detailLoading" class="team-leader-workbench__detail-tab-body">
-      <el-empty v-if="!detail && !detailLoading" description="请先在 PQC管理 列表点击工序详情" />
-      <template v-else-if="detail">
-        <template v-if="detail.pqcOrderContext">
-          <PqcReviewOrderContext :order="detail.pqcOrderContext" />
-          <el-collapse :key="String(detail.id)" data-pqc-review-production>
+    <div class="team-leader-workbench__pqc-detail">
+      <aside class="team-leader-workbench__pqc-summary" aria-label="订单与工序信息">
+        <el-button @click="backToPqcManagement">
+          <Icon icon="ep:arrow-left" class="mr-5px" />
+          返回PQC管理
+        </el-button>
+        <template v-if="detail">
+          <PqcReviewOrderContext v-if="detail.pqcOrderContext" :order="detail.pqcOrderContext" />
+          <el-descriptions :column="1" border data-team-leader-structured-detail>
+            <el-descriptions-item v-if="!multiplePqcSubmissions" label="服务端提交时间">
+              <div>{{ detail.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(detail.submittedAt) }}</div>
+              <small v-if="detail.initialSubmittedAt != null">首次提交 {{ formatDateTime(detail.initialSubmittedAt) }}</small>
+            </el-descriptions-item>
+            <el-descriptions-item v-if="!multiplePqcSubmissions" :label="employeeDetailLabel">
+              {{ detail.actualEmployeeUserName || '--' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="工序">
+              {{ detail.processName || detail.processCode || '--' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="生产订单">
+              <WorkOrderCodeLink :code="detail.workOrderCode" :work-order-id="detail.workOrderId" />
+            </el-descriptions-item>
+            <el-descriptions-item
+              v-if="isPqcSubmissionRow(detail)"
+              label="生产数量"
+              data-pqc-leader-detail-production-quantity
+            >
+              {{ pqcDetailProductionQuantity }}
+            </el-descriptions-item>
+            <el-descriptions-item
+              v-if="isPqcSubmissionRow(detail) && !multiplePqcSubmissions"
+              label="损耗数量"
+              data-pqc-leader-detail-loss-quantity
+            >
+              {{ resolveSubmissionLossQuantity(detail) }}
+            </el-descriptions-item>
+
+            <el-descriptions-item v-if="multiplePqcSubmissions" label="本工序检验记录">
+              {{ pqcDetailTasks.length }} 条，逐条复核状态见明细
+            </el-descriptions-item>
+            <el-descriptions-item v-else-if="detail.pqcResult || detail.pqcSummary" label="本条记录的检验结论">
+              <el-tag :type="resolvePqcTagType(detail.pqcResult)" effect="plain">
+                {{ formatPqcJudgement(detail.pqcSummary || detail.pqcResult) }}
+              </el-tag>
+            </el-descriptions-item>
+          </el-descriptions>
+        </template>
+      </aside>
+
+      <section
+        v-loading="detailLoading"
+        class="team-leader-workbench__pqc-inspections"
+        aria-label="生产全况与检验明细"
+      >
+        <el-empty v-if="!detail && !detailLoading" description="请先在 PQC管理 列表点击工序详情" />
+        <template v-else-if="detail">
+          <el-collapse v-if="detail.pqcOrderContext" :key="String(detail.id)" data-pqc-review-production>
             <el-collapse-item name="production" :title="`生产全况 · ${detail.pqcOrderContext.processes.length} 道工序及生产参数`">
               <PqcReviewProductionOverview :detail="detail.pqcOrderContext" />
             </el-collapse-item>
           </el-collapse>
-        </template>
-        <el-descriptions
-          :column="1"
-          border
-          class="team-leader-workbench__detail-descriptions"
-          label-width="400px"
-          data-team-leader-structured-detail
-        >
-          <el-descriptions-item v-if="!multiplePqcSubmissions" label="服务端提交时间">
-            <div>{{ detail.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(detail.submittedAt) }}</div>
-            <small v-if="detail.initialSubmittedAt != null">首次提交 {{ formatDateTime(detail.initialSubmittedAt) }}</small>
-          </el-descriptions-item>
-          <el-descriptions-item v-if="!multiplePqcSubmissions" :label="employeeDetailLabel">
-            {{ detail.actualEmployeeUserName || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="工序">
-            {{ detail.processName || detail.processCode || '--' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="生产订单">
-            <WorkOrderCodeLink :code="detail.workOrderCode" :work-order-id="detail.workOrderId" />
-          </el-descriptions-item>
-          <el-descriptions-item
+          <PqcInspectionReviewTable
+            :detail="detail"
             v-if="isPqcSubmissionRow(detail)"
-            label="生产数量"
-            data-pqc-leader-detail-production-quantity
+            :readonly="isPqcFormHistoryTab || handoffReadOnly"
+            :disabled="reviewSubmitting"
+            @reviewed="pqcDetailFullyReviewed = $event"
           >
-            {{ pqcDetailProductionQuantity }}
-          </el-descriptions-item>
-          <el-descriptions-item
-            v-if="isPqcSubmissionRow(detail) && !multiplePqcSubmissions"
-            label="损耗数量"
-            data-pqc-leader-detail-loss-quantity
-          >
-            {{ resolveSubmissionLossQuantity(detail) }}
-          </el-descriptions-item>
-
-          <el-descriptions-item v-if="multiplePqcSubmissions" label="本工序检验记录">
-            {{ pqcDetailTasks.length }} 条，逐条复核状态见明细
-          </el-descriptions-item>
-          <el-descriptions-item v-else-if="detail.pqcResult || detail.pqcSummary" label="本条记录的检验结论">
-            <el-tag :type="resolvePqcTagType(detail.pqcResult)" effect="plain">
-              {{ formatPqcJudgement(detail.pqcSummary || detail.pqcResult) }}
-            </el-tag>
-          </el-descriptions-item>
-        </el-descriptions>
-
-        <div v-if="isPqcSubmissionRow(detail)" class="team-leader-workbench__detail-standard-list">
-          <PqcInspectionReviewTable :detail="detail" :readonly="isPqcFormHistoryTab || handoffReadOnly"
-            :disabled="reviewSubmitting" @reviewed="pqcDetailFullyReviewed = $event" />
-          <el-button v-if="!isPqcFormHistoryTab && !handoffReadOnly && canReviewSubmission(detail)"
-            v-hasPermi="['mes:pro-process-pool-team-leader:review']" type="primary"
-            :disabled="!pqcDetailFullyReviewed || reviewSubmitting" data-pqc-detail-open-signature @click="openReview(detail)">
-            全项复核完成，电子签名
-          </el-button>
-        </div>
-      </template>
+            <template #signature="{ record }">
+              <el-button
+                v-if="canReviewSubmission(record)"
+                v-hasPermi="['mes:pro-process-pool-team-leader:review']"
+                type="primary"
+                size="small"
+                :disabled="reviewSubmitting"
+                @click="openReview(record)"
+              >电子签名</el-button>
+            </template>
+          </PqcInspectionReviewTable>
+        </template>
+      </section>
     </div>
   </ContentWrap>
 
@@ -10342,17 +10353,14 @@ const withdrawActiveOrderRelease = async (row: TeamLeaderActiveOrderRespVO) => {
       throw new Error('放行申请版本不完整，请刷新')
     }
     const event = approvalInvalidation.captureHandoffReceiptSuccess(session, 'ACTIVE_ORDER', activeOrderId)
-    const { value } = await ElMessageBox.prompt(
+    await ElMessageBox.confirm(
       `订单 ${row.workOrderCode}（批次 ${row.batchCode}）检验进度为 ${formatActiveOrderProgressPercent(row.inspectionProgressPercent)}。` +
       '撤销后将收回 PQC 放行待办，保留已报工和已检验的记录。补检后请重新点击「完工」。',
       '撤销完工',
       {
         type: 'warning',
         confirmButtonText: '确认撤销完工',
-        cancelButtonText: '取消',
-        inputType: 'textarea',
-        inputPlaceholder: '请填写撤销原因，最多 200 字',
-        inputValidator: (text: string) => (!!text?.trim() && text.trim().length <= 200) || '请填写 1 至 200 字的撤销原因'
+        cancelButtonText: '取消'
       }
     )
     if (!isCurrent()) return
@@ -10363,7 +10371,7 @@ const withdrawActiveOrderRelease = async (row: TeamLeaderActiveOrderRespVO) => {
     }
     submitted = true
     const result = await withdrawTeamLeaderActiveOrderRelease({
-      activeOrderId, applicationId, expectedVersion: releaseApplicationVersion, reason: value.trim()
+      activeOrderId, applicationId, expectedVersion: releaseApplicationVersion
     }, { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(session.key) })
     if (result !== true) throw new Error('未收到撤销成功回执，请刷新核对')
     withdrawn = true
@@ -12504,6 +12512,53 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 
 .team-leader-workbench__review-meta {
   color: #64748b;
+}
+
+.team-leader-workbench__pqc-detail {
+  display: grid;
+  grid-template-areas: "inspections summary";
+  grid-template-columns: minmax(0, 1fr) clamp(288px, 19%, 360px);
+  align-items: start;
+  gap: 12px;
+}
+
+.team-leader-workbench__pqc-inspections,
+.team-leader-workbench__pqc-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.team-leader-workbench__pqc-inspections {
+  grid-area: inspections;
+  min-height: 120px;
+}
+
+.team-leader-workbench__pqc-summary {
+  grid-area: summary;
+}
+
+.team-leader-workbench__pqc-summary :deep(.el-descriptions__table) {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.team-leader-workbench__pqc-summary :deep(.el-descriptions__table.is-bordered .el-descriptions__cell) {
+  padding-inline: 8px;
+}
+
+.team-leader-workbench__pqc-summary :deep(.el-descriptions__label) {
+  width: 118px;
+  text-wrap: balance;
+}
+
+@media (max-width: 900px) {
+  .team-leader-workbench__pqc-detail {
+    grid-template-areas: "summary" "inspections";
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .team-leader-workbench__detail-tab-body,

@@ -69,6 +69,7 @@ class DccControlledFileHistoricalImportServiceTest {
         when(placement.createControlledImport(eq(88L),any(DccControlledFileSubmitReqVO.class),any(Function.class)))
                 .thenAnswer(c->((Function<DccDerivedUploadStorage,Long>)c.getArgument(2)).apply(new DccDerivedUploadStorage(1L,88L,10L,11L,20L,1L,2L,3L,false)));
         doAnswer(c->{((DccControlledFileMasterDO)c.getArgument(0)).setId(100L);return 1;}).when(masters).insert(any(DccControlledFileMasterDO.class));
+        when(masters.lockDeletedImport(anyLong(), anyLong(), anyLong(), anyString(), anyString())).thenReturn(null);
         when(masters.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
         doAnswer(c->{var f=(DccControlledFileDO)c.getArgument(0);f.setId(101L);saved.put(101L,f);return 1;}).when(files).insert(any(DccControlledFileDO.class));
         when(files.selectById(anyLong())).thenAnswer(c->saved.get(c.getArgument(0)));

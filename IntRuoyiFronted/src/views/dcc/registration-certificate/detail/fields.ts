@@ -190,8 +190,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   }
   if (!fda || yesNo(s.entrustedProduction) === '是' || yesNo(s.selfProduction) === '是') supplement.push(field(facts, 'selfProduction', yesNo(s.selfProduction)))
   if (!fda && !filing) supplement.push(snapshot('productionAddress'))
-  const ownProduct = yesNo(facts.ownProduct)
-  const ownership = ownProduct === '是' ? '瑛泰产品' : ownProduct === '否' ? '其他' : ''
+  const ownership = yesNo(facts.ownProduct) === '是' ? facts.productCompanyName || '待确认' : yesNo(facts.ownProduct) === '否' ? '其他' : ''
   supplement.push(field(facts, 'ownProduct', ownership, '产品归属'),
     field(facts, 'ownerCompanyName', names.ownerCompanyName, '数据所属公司'))
   if (!filing) supplement.push(fact('changeDescription'), fact('otherContentDescription'), fact('remark'))

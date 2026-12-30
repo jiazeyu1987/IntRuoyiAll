@@ -33,38 +33,32 @@
         @retry="retryOrderDetail"
       >
         <template #inspection-regulations>
-          <div v-if="detailApplicationId && orderDetail" class="pqc-regulations">
-            <span>检验依据</span>
-            <span v-if="!orderDetail.inspectionRegulations?.length">未找到本次检验的规程记录</span>
-            <div v-for="(link, index) in orderDetail.inspectionRegulations" :key="link.taskId">
+          <div v-if="detailApplicationId && (availableInspectionRegulations.length || availableProcessSops.length)" class="pqc-regulations">
+            <span v-if="availableInspectionRegulations.length">检验依据</span>
+            <div v-for="(link, index) in availableInspectionRegulations" :key="link.taskId">
               <el-button
-                v-if="link.available"
                 link
                 type="primary"
                 class="pqc-regulations__link"
                 @click="regulationViewer?.openPqcRegulation(detailApplicationId, link.taskId)"
               >
-                检验规程{{ orderDetail.inspectionRegulations.length > 1 ? index + 1 : '' }}
+                检验规程{{ availableInspectionRegulations.length > 1 ? index + 1 : '' }}
               </el-button>
-              <span v-else>未找到关联的检验规程原件</span>
-              <span v-if="orderDetail.inspectionRegulations.length > 1">
+              <span v-if="availableInspectionRegulations.length > 1">
                 （{{ link.processNames.join('、') }}）
               </span>
             </div>
             <RouteSopPreviewDialog :key="detailApplicationId" ref="regulationViewer" />
-            <span>工艺文件</span>
-            <span v-if="!orderDetail.processSops?.length">未找到本次生产的工序执行记录</span>
-            <div v-for="(link, index) in orderDetail.processSops" :key="link.eventId || `missing-${index}`">
+            <span v-if="availableProcessSops.length">工艺文件</span>
+            <div v-for="(link, index) in availableProcessSops" :key="link.eventId">
               <el-button
-                v-if="link.available && link.eventId"
                 link
                 type="primary"
                 class="pqc-regulations__link"
                 @click="regulationViewer?.openPqcSop(detailApplicationId, link.eventId)"
               >
-                工艺文件{{ orderDetail.processSops.length > 1 ? index + 1 : '' }}
+                工艺文件{{ availableProcessSops.length > 1 ? index + 1 : '' }}
               </el-button>
-              <span v-else>{{ link.missingReason }}</span>
               <span>（{{ link.processNames.join('、') }}）</span>
             </div>
           </div>
@@ -76,7 +70,7 @@
     </ActiveOrderDetailLayout>
     <div v-show="!detailVisible" class="pqc-release-page" data-pqc-production-release-page>
       <el-tabs v-model="activeView" @update:model-value="rememberPreference('record.releaseView', String($event))" class="pqc-release-page__tabs" @tab-change="handleTabChange">
-        <el-tab-pane :label="pendingCount == null ? '待放行' : `待放行（${pendingCount}）`" :name="PQC_RELEASE_VIEW_PENDING" />
+        <el-tab-pane label="待放行" :name="PQC_RELEASE_VIEW_PENDING" />
         <el-tab-pane label="已放行" :name="PQC_RELEASE_VIEW_PRODUCTION_RELEASED" />
         <el-tab-pane label="已处理" :name="PQC_RELEASE_VIEW_COMPLETED" />
       </el-tabs>
@@ -98,7 +92,7 @@
         :server-filter-reset="() => { queryParams.workOrderCode = ''; queryParams.batchCode = '' }"
         :columns="listFilterColumns0"
         :show-column-settings="false"
-        :column-filter-definitions="[...listColumnFilterDefinitions0, ...allColumnDisplayFilters0]"
+        :column-filter-definitions="listColumnFilterDefinitions0"
       >
         <template #table="{ resolveRows }">
           <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
@@ -114,16 +108,22 @@
           >
             <el-table-column label="生产对象" min-width="240">
               <template #default="{ row }">
-                <div class="pqc-release-page__primary" data-pqc-production-release-work-order-code>
+                <div
+                  class="pqc-release-page__primary"
+                  data-pqc-production-release-work-order-code
+                  :data-release-row-id="row.applicationId"
+                >
                   <WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" />
                 </div>
                 <div class="pqc-release-page__secondary">批次：<ProductionBatchCodeLink :code="row.batchCode" /></div>
               </template>
             </el-table-column>
-            <el-table-column label="申请" min-width="180">
+            <el-table-column label="项目代码" prop="projectCode" min-width="120" show-overflow-tooltip>
               <template #default="{ row }">
-                <div>申请编号：{{ row.applicationId }}</div>
-                <div class="pqc-release-page__secondary">{{ formatDateTime(row.appliedAt) }}</div>
+                <span v-if="row.projectCode">{{ row.projectCode }}</span>
+                <span v-else class="pqc-release-page__secondary">
+                  {{ row.projectCode === undefined ? '接口未返回项目代码' : '未查到项目代码' }}
+                </span>
               </template>
             </el-table-column>
             <el-table-column
@@ -139,23 +139,30 @@
                   放行时间 {{ formatDateTime(row.decidedAt) }}
                 </div>
                 <div v-if="row.underReview" class="pqc-release-page__secondary">QA评审中</div>
-              </template>
-            </el-table-column>
-            <el-table-column label="处置信息" min-width="240">
-              <template #default="{ row }">
-                <template v-if="row.nonconformanceReason">
-                  <div>{{ row.nonconformanceReason }}</div>
-                  <div class="pqc-release-page__secondary">
-                    {{ formatDateTime(row.nonconformanceClosedAt) }}
-                  </div>
-                </template>
-                <template v-else-if="row.approvalReady === false">
+                <template v-if="row.approvalReady === false">
                   <div>{{ row.approvalBlockerReason || '放行资料尚未就绪' }}</div>
                   <div v-if="row.approvalBlockerSuggestion" class="pqc-release-page__secondary">
                     {{ row.approvalBlockerSuggestion }}
                   </div>
                 </template>
-                <span v-else class="pqc-release-page__secondary">--</span>
+              </template>
+            </el-table-column>
+            <el-table-column
+              label="检验规程文件名"
+              prop="regulationFileName"
+              min-width="360"
+              show-overflow-tooltip
+            >
+              <template #header>
+                <el-tooltip content="显示该项目当前已发布的检验规程文件名" placement="top">
+                  <span>检验规程文件名</span>
+                </el-tooltip>
+              </template>
+              <template #default="{ row }">
+                <span v-if="row.regulationFileName">{{ row.regulationFileName }}</span>
+                <span v-else class="pqc-release-page__secondary">
+                  {{ row.regulationFileName === undefined ? '接口未返回规程文件名' : '未查到已发布规程的文件名' }}
+                </span>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="320" fixed="right">
@@ -228,12 +235,7 @@
     >
       <p>订单 {{ revokeRow?.workOrderCode }}，批次 {{ revokeRow?.batchCode }}</p>
       <p>撤销后将取消本轮上市放行和未完成的放行资料待办，订单回到待生产放行。原签名和已上传资料将保留。</p>
-      <el-form label-position="top" @submit.prevent>
-        <el-form-item label="撤销原因" required :error="revokeError">
-          <el-input v-model="revokeReason" type="textarea" :rows="3" :maxlength="200"
-            placeholder="请填写撤销原因" show-word-limit :disabled="revoking" @input="revokeError = ''" />
-        </el-form-item>
-      </el-form>
+      <el-alert v-if="revokeError" :title="revokeError" type="error" :closable="false" />
       <template #footer>
         <el-button :disabled="revoking" @click="revokeVisible = false">取消</el-button>
         <el-button type="danger" :loading="revoking" @click="submitRevocation">确认撤销</el-button>
@@ -375,14 +377,16 @@ const regulationViewer = ref<InstanceType<typeof RouteSopPreviewDialog>>()
 const detailReadOnly = ref(false)
 const rejectedDecision = ref<MesPqcProductionReleaseDecisionRespVO>()
 const orderDetail = ref<Awaited<ReturnType<typeof getPqcProductionReleaseOrderDetail>>>()
+const availableInspectionRegulations = computed(() =>
+  orderDetail.value?.inspectionRegulations?.filter(link => link.available) || [])
+const availableProcessSops = computed(() =>
+  orderDetail.value?.processSops?.filter(link => link.available && link.eventId) || [])
 let detailRequestSequence = 0
 const activeView = ref<MesPqcProductionReleasePageReqVO['viewStatus']>(Object.keys(route.query).length
   ? PQC_RELEASE_VIEW_PENDING
   : preferredOption('record.releaseView', [PQC_RELEASE_VIEW_PENDING, PQC_RELEASE_VIEW_PRODUCTION_RELEASED, PQC_RELEASE_VIEW_COMPLETED] as const, PQC_RELEASE_VIEW_PENDING))
-const pendingCount = ref<number>()
 const revokeVisible = ref(false)
 const revokeRow = ref<MesPqcProductionReleasePageItemRespVO>()
-const revokeReason = ref('')
 const revokeError = ref('')
 const revoking = ref(false)
 const releaseDialogVisible = ref(false)
@@ -448,7 +452,6 @@ const getList = async (
   exactContext?: PqcReleaseRouteContext
 ) => {
   const requestId = ++listRequestSequence
-  pendingCount.value = undefined
   const contextKey = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])
   const current = () => requestId === listRequestSequence && isCurrent() && contextKey === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])
   loading.value = true
@@ -480,14 +483,6 @@ const getList = async (
     }
     list.value = data.list || []
     total.value = data.total || 0
-    if (!exactContext && activeView.value !== PQC_RELEASE_VIEW_PENDING) {
-      void getPqcProductionReleasePage({ pageNo: 1, pageSize: 1, viewStatus: PQC_RELEASE_VIEW_PENDING, includeReleaseRehearsals: true },
-        { ignoreErrorMessage: true, isRequestContextCurrent: current }).then(page => {
-          if (current()) pendingCount.value = page.total
-        }).catch(error => {
-          if (current()) message.error(resolveErrorMessage(error, '待放行数量加载失败'))
-        })
-    }
     return true
   } catch (error) {
     if (!current()) return false
@@ -756,12 +751,10 @@ const handleDetailBack = async () => {
 }
 const canRevoke = (row: MesPqcProductionReleasePageItemRespVO) =>
   !row.signatureFlow && !row.underReview && isExactPositiveId(row.decidedBy) &&
-  String(row.decidedBy) === String(userStore.getUser.id) &&
   ['REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING'].includes(row.applicationStatus)
 
 const openRevocation = (row: MesPqcProductionReleasePageItemRespVO) => {
   revokeRow.value = row
-  revokeReason.value = ''
   revokeError.value = ''
   revokeVisible.value = true
 }
@@ -769,11 +762,6 @@ const openRevocation = (row: MesPqcProductionReleasePageItemRespVO) => {
 const submitRevocation = async () => {
   const row = revokeRow.value
   if (!row || !canRevoke(row) || revoking.value) return
-  const reason = revokeReason.value.trim()
-  if (!reason || revokeReason.value.length > 200) {
-    revokeError.value = '请填写撤销原因，最多200字'
-    return
-  }
   const session = approvalInvalidation.syncSession()
   const current = () => revokeRow.value === row && approvalInvalidation.isCurrent(session.key)
   const event = approvalInvalidation.captureEdhrSuccess({
@@ -784,8 +772,7 @@ const submitRevocation = async () => {
     const nextId = await revokePqcProductionRelease({
       applicationId: String(row.applicationId),
       pqcReleaseWorkTaskId: String(row.pqcReleaseWorkTaskId),
-      expectedVersion: row.version,
-      reason
+      expectedVersion: row.version
     }, current)
     if (!current()) return
     if (!isExactPositiveId(nextId) || String(nextId) === String(row.applicationId)) {
@@ -1270,70 +1257,13 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
     label: '生产对象',
     type: 'text',
     getValue: (row) => [row.workOrderCode || '--', row.batchCode || '--'].join(' ')
-  },
-  {
-    key: 'applicationId',
-    label: '申请',
-    type: 'text',
-    getValue: (row) => [row.applicationId, formatDateTime(row.appliedAt)].join(' ')
-  },
-  {
-    key: 'nonconformanceReason',
-    label: '处置信息',
-    type: 'text',
-    getValue: (row) =>
-      [
-        row.nonconformanceReason,
-        formatDateTime(row.nonconformanceClosedAt),
-        row.approvalBlockerReason || '放行资料尚未就绪',
-        row.approvalBlockerSuggestion
-      ].join(' ')
   }
 ])
 
 const listFilterColumns0 = [
-  {
-    key: 'workOrderCode',
-    label: '生产对象',
-    visible: true
-  },
-  {
-    key: 'applicationId',
-    label: '申请',
-    visible: true
-  },
-  {
-    key: 'nonconformanceReason',
-    label: '处置信息',
-    visible: true
-  }
-]
-
-const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
-  {
-    key: 'workOrderCode',
-    label: '生产对象',
-    type: 'text',
-    getValue: (row) => [row.workOrderCode || '--', row.batchCode || '--'].join(' ')
-  },
-  {
-    key: 'applicationId',
-    label: '申请',
-    type: 'text',
-    getValue: (row) => [row.applicationId, formatDateTime(row.appliedAt)].join(' ')
-  },
-  {
-    key: 'nonconformanceReason',
-    label: '处置信息',
-    type: 'text',
-    getValue: (row) =>
-      [
-        row.nonconformanceReason,
-        formatDateTime(row.nonconformanceClosedAt),
-        row.approvalBlockerReason || '放行资料尚未就绪',
-        row.approvalBlockerSuggestion
-      ].join(' ')
-  }
+  { key: 'workOrderCode', label: '生产对象', visible: true },
+  { key: 'projectCode', label: '项目代码', visible: true },
+  { key: 'regulationFileName', label: '检验规程文件名', visible: true }
 ]
 </script>
 

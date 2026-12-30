@@ -651,10 +651,10 @@
                   检验员或签名时间缺失，请刷新核对
                 </small>
                 <div v-for="[id, signer] in pqcSignatureGroups.get(row.rowKey)?.signers" :key="id">
-                  <span data-pqc-row-signed :class="{ 'pqc-time-warning': signer.timeWarning }">{{ signer.name }}</span>
-                  <small v-if="signer.businessOccurredAt != null" class="frontline-pqc-table-subtext">
-                    {{ signatureRecordSignedAt(signer.businessOccurredAt, false) }}
-                  </small>
+                  <SignatureTimeLink :signer="signer.name" :signed-at="signer.signedAt" :completed-at="signer.businessOccurredAt">
+                    <span data-pqc-row-signed :class="{ 'pqc-time-warning': signer.timeWarning }">{{ signer.name }}</span>
+                    <small class="frontline-pqc-table-subtext">{{ signatureRecordSignedAt(signer.businessOccurredAt, false) }}</small>
+                  </SignatureTimeLink>
                 </div>
                 <el-button
                   v-if="pqcSignatureGroups.get(row.rowKey)?.pendingTasks.size"
@@ -684,15 +684,12 @@
                     data-pqc-row-review-signature
                     title="组长电子签名"
                   >
-                    {{ row.approval.previous }}{{ row.approval.signature.reviewSignatureName }}
-                    <span
-                      v-for="line in signatureTimeLines(
-                        row.approval.signature.reviewSignedAt,
-                        row.approval.signature.reviewBusinessOccurredAt
-                      )"
-                      :key="line"
-                      class="block"
-                    >{{ line }}</span>
+                    <SignatureTimeLink :signer="row.approval.signature.reviewSignatureName"
+                      :signed-at="row.approval.signature.reviewSignedAt"
+                      :completed-at="row.approval.signature.reviewBusinessOccurredAt ?? row.approval.signature.reviewSignedAt">
+                      {{ row.approval.previous }}{{ row.approval.signature.reviewSignatureName }}
+                      <span class="block">{{ signatureRecordSignedAt(row.approval.signature.reviewBusinessOccurredAt ?? row.approval.signature.reviewSignedAt, false) }}</span>
+                    </SignatureTimeLink>
                   </small>
                 </template>
               </template>
@@ -1932,6 +1929,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { ElMessage } from 'element-plus'
 import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import FrontlinePqcSampleResults from './FrontlinePqcSampleResults.vue'
@@ -1946,7 +1944,7 @@ import { useTagsViewStore } from '@/store/modules/tagsView'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
-import { signatureRecordSignedAt, signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 import { ALL_PQC_RANGES } from '@/views/mes/pro/processpool/qaBatchRanges'
@@ -4383,7 +4381,7 @@ interface PqcSignatureGroup {
   pendingTasks: Map<number, PqcRouteInspectionRow>
   invalidSignature?: boolean
   pendingTimeWarning?: boolean
-  signers: Map<number, { name: string; at: Date; businessOccurredAt?: string | null; timeWarning: boolean }>
+  signers: Map<number, { name: string; at: Date; signedAt?: string | number; businessOccurredAt?: string | null; timeWarning: boolean }>
 }
 
 // 只按表格实际显示的任务分组。首行代表整道工序，即使首行本身已签名。
@@ -4414,7 +4412,7 @@ const pqcSignatureGroups = computed(() => {
       const previous = group.signers.get(submittedById)
       if (!previous || time > previous.at) {
         group.signers.set(submittedById, {
-          name: submittedByName, at: time, businessOccurredAt: task.businessOccurredAt,
+          name: submittedByName, at: time, signedAt: task.signedAt, businessOccurredAt: task.businessOccurredAt,
           timeWarning: Boolean(previous?.timeWarning || task.productionTimeWarning)
         })
       } else if (task.productionTimeWarning) {
@@ -7404,10 +7402,11 @@ const updatePqcSubmittedTasksInProcess = (
       returnedSubmission: undefined,
       taskStatus: 'SUBMITTED' as FrontlinePqcTaskStatus,
       currentReviewStatus: 'PENDING' as const,
+      signedAt: undefined,
+      businessOccurredAt: receipt?.businessOccurredAt,
       ...(receipt ? {
         submittedEventId: receipt.pqcEventId,
-        submittedById: receipt.submittedById,
-        businessOccurredAt: receipt.businessOccurredAt
+        submittedById: receipt.submittedById
       } : {}),
       ...(submittedByName ? { submittedByName } : {}),
       ...(receipt?.serverSubmitTime != null ? { submittedAt: receipt.serverSubmitTime } : {})
@@ -9080,6 +9079,7 @@ const syncPqcSubmittedInspectionInBackground = async (
         task.submittedByName = source.submittedByName
         task.submittedAt = source.submittedAt
         task.businessOccurredAt = source.businessOccurredAt
+        task.signedAt = source.signedAt
         task.productionTimeWarning = source.productionTimeWarning
         task.productionNotice = source.productionNotice
         task.dailyProductionQuantity = source.dailyProductionQuantity

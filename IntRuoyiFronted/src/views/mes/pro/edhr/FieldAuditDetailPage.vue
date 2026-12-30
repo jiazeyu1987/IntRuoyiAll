@@ -71,20 +71,14 @@
                 </el-tag>
               </div>
             </div>
-            <div v-if="detail.signature && !isDraft" class="edhr-field-audit-detail__summary-item">
-              <div class="edhr-field-audit-detail__label">签署时间</div>
-              <div class="edhr-field-audit-detail__value">
-                {{ formatEdhrDateTime(detail.signature.signedAt) }}
-              </div>
-            </div>
             <div
               v-if="!isDraft && detail.signature"
               class="edhr-field-audit-detail__summary-item"
             >
               <div class="edhr-field-audit-detail__label">实际完成时间</div>
               <div class="edhr-field-audit-detail__value">
-                {{ formatEdhrDateTime(detail.signature.businessOccurredAt ?? detail.signature.signedAt) }}
-                <span v-if="detail.signature.businessOccurredAt == null && detail.signature.signedAt != null">（按电子签名时间）</span>
+                <SignatureTimeLink :signer="detail.signature.actorName" :signature-id="detail.signature.signatureId"
+                  :signed-at="detail.signature.signedAt" :completed-at="detail.signature.businessOccurredAt ?? detail.signature.signedAt" />
               </div>
             </div>
             <div class="edhr-field-audit-detail__summary-item">
@@ -337,6 +331,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import ReadableData from '@/components/BusinessData/ReadableData.vue'

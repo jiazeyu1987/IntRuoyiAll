@@ -5,7 +5,14 @@
       <Tooltip message="展开工序可查看每次生产提交及其设备参数。" />
     </p>
     <el-empty v-if="detail.processes.length === 0" description="订单没有正式工序数据，无法展示生产进度" />
-    <el-table v-else :data="detail.processes" row-key="routeProcessId" border>
+    <el-table
+      v-else
+      :data="detail.processes"
+      row-key="routeProcessId"
+      border
+      data-list-viewport="embedded"
+      max-height="34vh"
+    >
       <el-table-column type="expand">
         <template #default="{ row: process }">
           <div class="pqc-production-overview__process">

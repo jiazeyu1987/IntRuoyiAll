@@ -52,7 +52,7 @@ assert.match(
 assert.match(
   auditTab,
   /executionId:\s*row\.executionId/,
-  '审计 tab 的追溯入口必须携带执行记录 ID，支持打开单元责任和签名记录。'
+  '审计 tab 的追溯入口必须携带执行记录 ID，支持打开对应的电子签名记录。'
 )
 assert.match(
   changeTab,
@@ -66,8 +66,8 @@ assert.match(
 )
 assert.match(
   releaseTab,
-  /@click="openBatchTrace\(row\)"[\s\S]*检查项[\s\S]*事务事件[\s\S]*打印/,
-  '放行 tab 追溯列必须在检查项、事务事件、打印之外新增批次追溯入口。'
+  /@click="openBatchTrace\(row\)"[\s\S]*检查项[\s\S]*handleExportArchive\(row\)[\s\S]*handlePrintArchive\(row\)/,
+  '放行页必须保留批次追溯、检查项、导出和打印入口。'
 )
 assert.match(
   releaseTab,
@@ -82,24 +82,22 @@ assert.match(
 )
 assert.match(
   traceDrawer,
-  /FieldAuditPage[\s\S]*initial-view="responsibility"[\s\S]*:initial-execution-id="selectedResponsibilityExecutionId"/,
-  '单元责任页签必须嵌入现有字段责任汇总，显示单元格当前值、填写人和填写时间。'
+  /EdhrExecutionReadonlyForm[\s\S]*:signature-records="selectedRecordExecution\.signatureRecords"/,
+  '正式批记录必须使用当前执行记录自己的电子签名。'
 )
 assert.match(
   traceDrawer,
-  /OperationAuditListPane[\s\S]*object-type="BATCH_EXECUTION"[\s\S]*:batch-execution-id="traceBatchExecutionId"/,
-  '操作审计页签必须按批次执行 ID 展示按钮/操作人和发生时间。'
+  /ActiveOrderSubmissionDetailPanel[\s\S]*:detail="activeOrderDetail"[\s\S]*FORMAL_BATCH_SOURCE_DETAIL/,
+  '详情批记录必须复用工序提交详情及签名查看入口。'
 )
 assert.match(
   traceDrawer,
   /SignaturePage[\s\S]*:initial-execution-id="selectedSignatureExecutionId"/,
-  '电子签名页签必须嵌入现有 eDHR 签名记录，展示签名人和签名时间。'
+  '电子签名页签必须打开选中的执行记录。'
 )
-assert.match(
-  traceDrawer,
-  /ReleaseEventListPane[\s\S]*:release-transaction-id="traceReleaseTransactionId"/,
-  '放行批次必须保留放行事务事件只读追溯。'
-)
+assert.match(traceDrawer, /source\.submittedAt \?\? source\.businessOccurredAt \?\? source\.signedAt/)
+assert.match(traceDrawer, /点击时间可查看签署时间/)
+assert.match(traceDrawer, /DeviationTracePane[\s\S]*:batch-execution-id="traceBatchExecutionId"/)
 assert.doesNotMatch(
   traceDrawer,
   /submitEdhrRelease|precheckEdhrRelease|approveEdhrRelease|rejectEdhrRelease|withdrawEdhrRelease|requestVoid|approveVoid|saveEdhrFieldChanges|completeEdhr|skipEdhr/,

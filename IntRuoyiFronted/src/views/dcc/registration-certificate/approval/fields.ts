@@ -1,3 +1,4 @@
+import { productOwnershipLabel } from '../shared/facts'
 import { formatEntrustedEnterpriseNames } from '../shared/state'
 import { displayFactFields, productionLabel, isFiling, creationFieldsFor, fieldsFor, type CertificateFacts, systemProjectText } from '../shared/facts'
 
@@ -50,7 +51,7 @@ export function filingSubmissionFields(facts: CertificateFacts, submission: any)
   const rows = [
     { key: 'certificateType', label: '注册证类型', value: '国内' },
     { key: 'classification', label: '产品分类', value: facts.classification },
-    { key: 'ownProduct', label: '产品归属', value: facts.ownProduct == null ? '—' : facts.ownProduct ? '瑛泰产品' : '其他产品' },
+    { key: 'ownProduct', label: '产品归属', value: productOwnershipLabel(facts) },
     { key: 'ownerCompanyName', label: '数据所属公司', value: submission.ownerCompanyName },
     { key: 'projectCode', label: '系统项目代码', value: systemProjectText(facts, projects?.join('、')) || facts.projectCode || '—' },
     { key: 'productName', label: '产品名称', value: draft.productName ?? submission.productName },

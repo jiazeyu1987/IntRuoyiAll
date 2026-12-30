@@ -195,7 +195,8 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         assertTrue(text.contains("统一电子签名记录"));
         assertTrue(text.contains("完整签署意见"));
         assertTrue(text.contains("实际完成时间（北京时间）：2026-12-23 19:30:00"));
-        assertTrue(text.contains("签名时间：2026-12-24 18:51:38"));
+        assertTrue(text.contains("签署时间（北京时间）：2026-12-24 18:51:38"));
+        assertFalse(text.contains("签名时间：2026-12-24 18:51:38"));
         assertTrue(text.replaceAll("\\s+", "").contains("DEVELOPMENT_DISABLED"));
         assertPdfContainsImage(artifact.content());
         ArgumentCaptor<DccElectronicSignatureImageSnapshot> image = ArgumentCaptor.forClass(DccElectronicSignatureImageSnapshot.class);

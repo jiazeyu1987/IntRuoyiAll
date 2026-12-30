@@ -266,7 +266,7 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
         assertTrue(body.contains("本系统认证并可校验"));
         assertTrue(body.contains(FIELD_PATH));
         assertTrue(body.contains("签名 ID: 501"));
-        assertTrue(body.contains("签名时间: 2026-05-26 13:00:00"));
+        assertFalse(body.contains("签名时间:"));
         assertTrue(body.contains("认证方式: " + mode));
         if (declareTime) {
             assertTrue(body.contains("实际完成时间: 2026-05-25 13:00:07"));

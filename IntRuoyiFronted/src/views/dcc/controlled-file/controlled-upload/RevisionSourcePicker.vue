@@ -1,65 +1,63 @@
 <template>
-  <el-button :disabled="!project" @click="open">选择原受控文件</el-button>
-  <el-dialog v-model="visible" title="选择原受控文件" width="min(900px, 94vw)" append-to-body>
-    <div class="flex gap-12px mb-16px">
-      <el-tree-select v-model="folder" :data="folders" node-key="value" check-strictly default-expand-all
-        :props="{ label: 'path', children: 'children', disabled: 'disabled' }" filterable placeholder="选择原文件目录" @change="load">
-        <template #default="{ data }">{{ data.name }}</template>
-      </el-tree-select>
-      <el-input v-model="search" clearable placeholder="搜索文件名称或编号" />
-    </div>
-    <el-alert v-if="failure" :title="failure" type="error" :closable="false" />
-    <el-table v-loading="loading" :data="filtered" max-height="440" row-key="id"
-      :empty-text="folder ? '没有匹配的可升版有效文件' : '请先选择目录'">
-      <el-table-column prop="fileName" label="文件名称" min-width="210" />
-      <el-table-column prop="fileNumber" label="文件编号" min-width="150" />
-      <el-table-column prop="versionNo" label="版本" width="90" />
-      <el-table-column label="状态" width="80"><template #default>有效</template></el-table-column>
-      <el-table-column width="80">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="choose(row)">选择</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-  </el-dialog>
+  <el-tree
+    ref="tree" class="source-tree" :data="folders" node-key="value" :default-expanded-keys="expandedRoots" highlight-current
+    :expand-on-click-node="false" :props="{ label: 'name', children: 'children' }"
+    empty-text="没有可用目录" @node-click="select" @node-collapse="collapse">
+    <template #default="{ data }">
+      <span :title="data.path" :class="{ unavailable: data.disabled }">
+        {{ data.name }}{{ data.disabled ? '（不可选择）' : '' }}
+      </span>
+    </template>
+  </el-tree>
 </template>
-<script setup lang="ts">
-import { computed, ref } from 'vue'
-import type { QmsFolderOption } from './qms-folder-options'
-import { getRevisionSources, type RevisionSource } from '@/api/dcc/controlledFile/controlledImports'
 
-const props = defineProps<{ project: string; folders: QmsFolderOption[] }>()
-const emit = defineEmits<{ select: [source: RevisionSource, folder: string] }>()
-const visible = ref(false)
-const folder = ref('')
-const loading = ref(false)
-const failure = ref('')
-const search = ref('')
-const rows = ref<RevisionSource[]>([])
-const filtered = computed(() => rows.value.filter(row =>
-  [row.fileName, row.fileNumber].some(value => value?.toLowerCase().includes(search.value.trim().toLowerCase()))
-))
-let sequence = 0
-const load = async () => {
-  const request = ++sequence
-  loading.value = true
-  failure.value = ''
-  rows.value = []
-  try {
-    const data = await getRevisionSources(props.project, folder.value)
-    if (request === sequence) rows.value = data
-  } catch (cause) {
-    if (request === sequence) failure.value = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    if (request === sequence) loading.value = false
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import type { TreeInstance } from 'element-plus'
+import type { QmsFolderOption } from './qms-folder-options'
+
+const tree = ref<TreeInstance>()
+const props = defineProps<{ folders: QmsFolderOption[] }>()
+const expandedRoots = computed(() => props.folders.map(node => node.value))
+const emit = defineEmits<{ select: [folder: QmsFolderOption]; clear: [] }>()
+const selected = ref<string>()
+const select = (folder: QmsFolderOption) => {
+  if (folder.disabled) {
+    selected.value = undefined
+    emit('clear')
+    return
   }
+  selected.value = folder.value
+  emit('select', folder)
 }
-const open = () => {
-  visible.value = true
-  if (folder.value) void load()
+const collapse = (folder: QmsFolderOption) => {
+  const containsSelection = (node: QmsFolderOption): boolean =>
+    node.value === selected.value || node.children.some(containsSelection)
+  if (!selected.value || !folder.children.some(containsSelection)) return
+  tree.value?.setCurrentKey(folder.value, false)
+  select(folder)
 }
-const choose = (row: RevisionSource) => {
-  emit('select', row, folder.value)
-  visible.value = false
+const jump = async (folder: QmsFolderOption) => {
+  if (folder.disabled) return
+  tree.value?.setCurrentKey(folder.value, true)
+  select(folder)
+  await nextTick()
+  tree.value?.$el.querySelector('.is-current > .el-tree-node__content')?.scrollIntoView({ block: 'nearest' })
 }
+defineExpose({ jump })
 </script>
+
+<style scoped>
+.source-tree {
+  --folder-row-height: 34px;
+  box-sizing: content-box;
+  height: calc(5 * var(--folder-row-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+}
+.source-tree :deep(.el-tree-node__content) { height: var(--folder-row-height); min-width: max-content; }
+.unavailable { color: var(--el-text-color-disabled); cursor: not-allowed; }
+</style>
