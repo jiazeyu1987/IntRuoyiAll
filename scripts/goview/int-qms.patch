@@ -1,0 +1,1713 @@
+diff --git a/src/api/axios.ts b/src/api/axios.ts
+index e353d03..a5c5ef6 100644
+--- a/src/api/axios.ts
++++ b/src/api/axios.ts
+@@ -1,34 +1,9 @@
+-import axios, { AxiosResponse, AxiosRequestConfig, Axios,AxiosRequestHeaders,InternalAxiosRequestConfig } from 'axios'
+-import { ResultEnum, ModuleTypeEnum } from "@/enums/httpEnum"
+-import {PageEnum, ErrorPageNameMap, PreviewEnum} from "@/enums/pageEnum"
++import axios, { AxiosResponse, AxiosRequestConfig, Axios, InternalAxiosRequestConfig } from 'axios'
++import { ResultEnum } from "@/enums/httpEnum"
+ import { StorageEnum } from '@/enums/storageEnum'
+ import { axiosPre } from '@/settings/httpSetting'
+-import { SystemStoreEnum, SystemStoreUserInfoEnum,UserInfoType } from '@/store/modules/systemStore/systemStore.d'
+-import {
+-    redirectErrorPage,
+-    getLocalStorage,
+-    routerTurnByName,
+-    isPreview,
+-    clearAllSessio,
+-    clearAllStorage,
+-    setLocalStorage,
+-    setSessionStorage, fetchRouteParamsLocation, fetchRouteName, logout, fetchRoutePath
+-} from '@/utils'
+-import { fetchAllowList } from './axios.config'
+-import includes from 'lodash/includes'
+-import {useSystemStore} from "@/store/modules/systemStore/systemStore";
+-import { useDialog } from 'naive-ui'
+-// Axios 无感知刷新令牌，参考 https://www.dashingdog.cn/article/11 与 https://segmentfault.com/a/1190000020210980 实现
+-// 请求队列
+-let requestList: any[] = []
+-// 是否正在刷新中
+-let isRefreshToken = false
+-// 请求路径
+-let base_url=`${import.meta.env.PROD ? import.meta.env.VITE_PRO_PATH : ''}${axiosPre}`
+-
+-const dialog = useDialog()
+-
+-
++import { getLocalStorage } from '@/utils'
++const base_url = axiosPre
+
+ export interface MyResponseType<T> extends AxiosResponse<T, any>{
+   code: ResultEnum
+@@ -47,174 +22,31 @@ const axiosInstance = axios.create({
+
+ axiosInstance.interceptors.request.use(
+   (config:InternalAxiosRequestConfig) => {
+-    // 获取 tenantId
+-    const info = getLocalStorage(StorageEnum.GO_SYSTEM_STORE)
+-      // console.log(window.location)
+-    const tenantId = info ? info[SystemStoreEnum.TENANT_INFO]['tenantId'] : undefined
+-
+-    if (tenantId) (config as Recordable).headers['tenant-id'] = tenantId
+-
+-
+-    // 白名单校验
+-    if (includes(fetchAllowList, config.url)) return config
+-    // 获取 token
+-    // 重新登录
+-    if (!info) {
+-      routerTurnByName(PageEnum.BASE_LOGIN_NAME)
+-      return config
++    const target = new URL(axios.getUri(config), location.origin)
++    if (target.origin !== location.origin || !target.pathname.startsWith('/admin-api/')) {
++      throw new Error('Only same-origin IntRuoyi API requests are allowed')
+     }
+-    const userInfo:UserInfoType = info[SystemStoreEnum.USER_INFO] as UserInfoType
+-
+-    (config as Recordable).headers.Authorization = 'Bearer ' + userInfo[SystemStoreUserInfoEnum.USER_TOKEN] || ''
+-    //   config.headers = {
+-    //   ...config.headers,
+-    //   [userInfo[SystemStoreUserInfoEnum.TOKEN_NAME] || 'token']: 'Bearer ' + userInfo[SystemStoreUserInfoEnum.USER_TOKEN] || ''
+-    // }
++    const info = getLocalStorage(StorageEnum.GO_SYSTEM_STORE)
++    if (!info) throw new Error('IntRuoyi session changed. Reopen the designer.')
++    config.headers['tenant-id'] = info.tenantInfo.tenantId
++    config.headers.Authorization = 'Bearer ' + info.userInfo.userToken
+     return config
+-  },
+-  (err: AxiosRequestConfig) => {
+-    Promise.reject(err)
+   }
+ )
+
+ // 响应拦截器
+ axiosInstance.interceptors.response.use(
+-    async (res: AxiosResponse<any>) => {
+-    const config = res.config
+-
++  async (res: AxiosResponse<any>) => {
+     const { code,msg } = res.data as { code: number,msg:string }
+
+-     if (code === undefined || code === null) return Promise.resolve(res)
+-    // 预览页面错误不进行处理
+-    if (isPreview()&&code!==ResultEnum.TOKEN_OVERDUE) {
+-      return Promise.resolve(res.data)
+-    }
+-    // 如果是验证码的返回，直接返回数据
+-
+-
+-    // 成功
+-    if (code === ResultEnum.SUCCESS) {
+-      return Promise.resolve(res.data)
+-    }
+-
+-    // 登录过期
+-    if (code === ResultEnum.TOKEN_OVERDUE) {
+-        // 如果未认证，并且未进行刷新令牌，说明可能是访问令牌过期了
+-        console.log('Auth2:-------------------准备刷新令牌-----------------')
+-        if (!isRefreshToken) {
+-            isRefreshToken = true
+-            const info = getLocalStorage(StorageEnum.GO_SYSTEM_STORE)
+-            // console.log(window.location)
+-            const refreshToken = info ? info[SystemStoreEnum.USER_INFO][SystemStoreUserInfoEnum.USER_REFRESH_TOKEN] : undefined
+-            // 1. 如果获取不到刷新令牌，则只能执行登出操作
+-
+-            if (!refreshToken) {
+-                console.log('无刷新令牌,即将返回。')
+-                return handleAuthorized()
+-            }
+-            // 2. 进行刷新访问令牌
+-            try {
+-                const systemStore = useSystemStore()
+-                const refreshTokenRes = await getTefreshToken()
+-                // 2.1 刷新成功，则回放队列的请求 + 当前请求
+-                systemStore.setItem(SystemStoreEnum.USER_INFO, {
+-                    [SystemStoreUserInfoEnum.USER_TOKEN]: (await refreshTokenRes).data.data.accessToken,
+-                    [SystemStoreUserInfoEnum.USER_REFRESH_TOKEN]: (await refreshTokenRes).data.data.refreshToken,
+-                    [SystemStoreUserInfoEnum.TOKEN_NAME]: 'Authorization'
+-                })
+-                //修改当前访问令牌
+-                // config.headers!.Authorization = 'Bearer ' + (await refreshTokenRes).data.data.accessToken
+-                const userInfo:UserInfoType = info[SystemStoreEnum.USER_INFO] as UserInfoType
+-                // config.headers = {
+-                //     ...config.headers,
+-                //     [userInfo[SystemStoreUserInfoEnum.TOKEN_NAME] || 'token']: 'Bearer ' + userInfo[SystemStoreUserInfoEnum.USER_TOKEN] || ''
+-                // }
+-                (config as Recordable).headers.Authorization = 'Bearer ' + userInfo[SystemStoreUserInfoEnum.USER_TOKEN] || ''
+-                requestList.forEach((cb: any) => {
+-                    cb()
+-                })
+-                requestList = []
+-                console.log('Auth2:-------------------令牌刷新成功-----------------')
+-                return axiosInstance(config)
+-            } catch (e) {
+-                // 为什么需要 catch 异常呢？刷新失败时，请求因为 Promise.reject 触发异常。
+-                // 2.2 刷新失败，只回放队列的请求
+-                requestList.forEach((cb: any) => {
+-                    cb()
+-                })
+-                // 提示是否要登出。即不回放当前请求！不然会形成递归
+-                return handleAuthorized()
+-            } finally {
+-                requestList = []
+-                isRefreshToken = false
+-            }
+-        } else {
+-            console.log('Auth2:-------------------已添加刷新队列-----------------')
+-            const info = getLocalStorage(StorageEnum.GO_SYSTEM_STORE)
+-            // 添加到队列，等待刷新获取到新的令牌
+-            return new Promise((resolve) => {
+-                requestList.push(() => {
+-                    const userInfo = info[SystemStoreEnum.USER_INFO]
+-                    config.headers!.Authorization = 'Bearer ' + userInfo[SystemStoreUserInfoEnum.USER_TOKEN] // 让每个请求携带自定义token 请根据实际情况自行修改
+-                    resolve(axiosInstance(config))
+-                })
+-            })
+-        }
+-
+-    }
+-
+-    // 固定错误码重定向
+-    if (ErrorPageNameMap.get(code)) {
+-      redirectErrorPage(code)
+-      return Promise.resolve(res.data)
+-    }
+-
+-        if (code !== 200) {
+-            if (msg === '无效的刷新令牌') {
+-                // hard coding：忽略这个提示，直接登出
+-                console.log(msg)
+-                return handleAuthorized()
+-            } else {
+-                window['$message'].error(msg)
+-            }
+-            return Promise.reject('error')
+-        }
+-
+-    // 提示错误
+-    window['$message'].error(window['$t']((res.data as any).msg))
+-    return Promise.resolve(res.data)
++    if (code === undefined || code === null) return Promise.resolve(res)
++    if (code === ResultEnum.SUCCESS) return res.data
++    window['$message']?.error(msg || String(code))
++    throw new Error(msg || String(code))
+   },
+-  (err: AxiosResponse) => {
+-    Promise.reject(err)
++  error => {
++    window['$message']?.error(error.message)
++    return Promise.reject(error)
+   }
+ )
+-
+-
+-const getTefreshToken = async () => {
+-    let tenantData =  getLocalStorage(StorageEnum.GO_SYSTEM_STORE)
+-    axios.defaults.headers.common['tenant-id'] = tenantData[SystemStoreEnum.TENANT_INFO]['tenantId'] ?? undefined;
+-    return await axios.post(base_url + '/system/auth/refresh-token?refreshToken=' + tenantData[SystemStoreEnum.USER_INFO][SystemStoreUserInfoEnum.USER_REFRESH_TOKEN] ?? undefined)
+-}
+-
+-
+-const handleAuthorized  = () =>{
+-    // window['$message'].error(window['$t']('http.token_overdue_message'))
+-    console.log(useDialog())
+-    window['$dialog'].warning( {title: '登录已超时',
+-        content: '登录超时，请重新登录。',
+-        positiveText: '确定',
+-        negativeText: '取消',
+-        onPositiveClick: () => {
+-            // session 不需要清除 clearAllSessio() //清除所有Session缓存
+-            clearAllStorage() //清除所有Storage缓存
+-            //临时缓存跳回目录进行登录重新跳回
+-            if('/chart/preview' === fetchRoutePath()){
+-                setSessionStorage('setRedirectPath','/chart/preview')
+-                setSessionStorage('setRedirectPathId', fetchRouteParamsLocation())
+-            }
+-            logout()
+-            return Promise.resolve(window['$t']('http.token_overdue_message'))
+-        }
+-    })
+-}
+ export default axiosInstance
+diff --git a/src/api/http.ts b/src/api/http.ts
+index 57996c2..7f52657 100644
+--- a/src/api/http.ts
++++ b/src/api/http.ts
+@@ -8,9 +8,7 @@ import {
+   RequestParamsObjType
+ } from '@/enums/httpEnum'
+ import type { RequestGlobalConfigType, RequestConfigType } from '@/store/modules/chartEditStore/chartEditStore.d'
+-import { getLocalStorage } from "@/utils";
+-import { StorageEnum } from "@/enums/storageEnum";
+-import { SystemStoreEnum, SystemStoreUserInfoEnum } from '@/store/modules/systemStore/systemStore.d'
++import { byCompany, split, kinds, markets, timeline, unique, type Report } from '../../../../IntRuoyiFronted/src/views/dcc/registration-certificate/dashboard/report'
+
+ export const get = <T = any>(url: string, params?: object) => {
+   return axiosInstance<T>({
+@@ -110,30 +108,6 @@ export const translateStr = (target: string | Record<any, any>) => {
+   return target
+ }
+
+-// 处理 token 和多租户的头；注意：只拼接属于 VITE_DEV_PATH 或 VITE_PROD_PATH 开头的 URL 地址，就是自己的后端
+-export const appendTokenAndTenant = (headers: RequestParamsObjType, requestUrl: string) => {
+-  if (requestUrl.indexOf(import.meta.env.VITE_DEV_PATH) === -1
+-    || requestUrl.indexOf(import.meta.env.VITE_PROD_PATH) === -1) {
+-    return headers
+-  }
+-  const info = getLocalStorage(StorageEnum.GO_SYSTEM_STORE)
+-  if (!info) {
+-    return headers;
+-  }
+-  // ① 获取 tenantId
+-  const tenantId = info ? info[SystemStoreEnum.TENANT_INFO]['tenantId'] : undefined
+-  if (tenantId) {
+-    headers['tenant-id'] = tenantId
+-  }
+-  // ② 获取 token
+-  const userInfo = info[SystemStoreEnum.USER_INFO]
+-  if (!userInfo) {
+-    return headers
+-  }
+-  headers[userInfo[SystemStoreUserInfoEnum.TOKEN_NAME] || 'token'] = 'Bearer ' + userInfo[SystemStoreUserInfoEnum.USER_TOKEN]
+-  return headers
+-}
+-
+ /**
+  * * 自定义请求
+  * @param targetParams 当前组件参数
+@@ -182,8 +156,7 @@ export const customizeHttp = (targetParams: RequestConfigType, globalParams: Req
+     ...targetRequestParams.Header
+   }
+   headers = translateStr(headers)
+-  // 处理 token 和多租户的头
+-  headers = appendTokenAndTenant(headers, requestUrl)
++
+
+   // data 参数
+   let data: RequestParamsObjType | FormData | string = {}
+@@ -242,6 +215,9 @@ export const customizeHttp = (targetParams: RequestConfigType, globalParams: Req
+
+   try {
+     const url =  (new Function("return `" + `${requestOriginUrl}${requestUrl}`.trim() + "`"))();
++    if (url === '/dcc/registration-certificates/dashboard' && method === RequestHttpEnum.GET) {
++      return registrationData(params).then(({data}) => ({data}))
++    }
+     return axiosInstance({
+         url,
+         method,
+@@ -254,3 +230,125 @@ export const customizeHttp = (targetParams: RequestConfigType, globalParams: Req
+     window['$message'].error('URL地址格式有误！')
+   }
+ }
++
++
++// Share a single request across the cards and charts in the current refresh cycle.
++type Scope = { from?:string; until?:string; market?:string }
++let pending: Promise<Report> | undefined
++export function registrationData(scope:Scope={}) {
++  if (!pending) pending = get<Report>('/dcc/registration-certificates/dashboard')
++    .then(({data})=>data).finally(()=>{pending=undefined})
++  return pending.then(data=>({data:registrationMetrics(data,scope),report:data}))
++}
++export function registrationMetrics(report:Report, scope:Scope={}) {
++      const data = scope.market ? {...report,entries:report.entries.filter(e=>e.kind===scope.market)} : report
++      const rows = unique(data.entries)
++      const active = rows.filter(row => row.state === '有效')
++      const years = timeline(data.entries)
++      const from=Number(scope.from || data.year-4), until=Number(scope.until || data.year)
++      const yearMin=Math.min(data.year-4,...years.years), yearMax=Math.max(data.year,...years.years)
++      if (!Number.isInteger(from)||!Number.isInteger(until)||from>until||from<1||until>9999) throw Error('统计年度无效')
++      const range=Array.from({length:until-from+1},(_,i)=>years.year(from+i))
++      const added=range.flatMap(y=>y.cells[0]), voided=range.flatMap(y=>y.cells[1])
++      const peak=Math.max(...range.map(y=>y.cells[0].length))
++      const peaks=range.filter(y=>y.cells[0].length===peak)
++      const additions=byCompany(added.filter(e=>e.holder?.trim()),'holder').slice(0,5)
++
++      const current=years.year(data.year).cells
++      const [, , paused, invalid, withdrawn] = split(data.entries)
++      const validCounts = kinds.map(k => split(data.entries.filter(e => e.kind === k))[1].length)
++      const totals = kinds.map(k => unique(data.entries.filter(e => e.kind === k)).length)
++      const ranks: Record<string,unknown> = {}
++      for (const dim of ['holder','company','owner'] as const) {
++        const ranked = byCompany(data.entries.filter(e=>e[dim]?.trim()),dim)
++        ranks[dim + 'Missing'] = unique(data.entries.filter(e=>!e[dim]?.trim())).length
++        ranks[dim + 'Count'] = ranked.length
++        const top = ranked.slice(0,5)
++        for (let i=0; i<5; i++) {
++          const row=top[i], place=dim+'Place'+i
++          ranks[place+'Name']=row?.name ?? '—'
++          ranks[place+'Index']=row ? String(i+1).padStart(2,'0') : ''
++          for(let j=0;j<=3;j++) ranks[place+'Value'+j]=row ? row.cells[j].length : ''
++        }
++        ranks[dim+'Volume']={
++          dimensions:['名次','累计'],
++          source:Array.from({length:5},(_,i)=>({名次:String(i+1),累计:top[i]?.cells[0].length ?? null}))
++        }
++        ranks[dim + 'Matrix'] = {
++          xAxis:['国内 NMPA','欧盟 CE','美国 FDA'],
++          yAxis:top.map((_,i)=>String(i+1).padStart(2,'0')),
++          seriesData:top.flatMap(({cells},i)=>kinds.map((_,j)=>[j,i,cells[j+1].length]))
++        }
++        ranks[dim + 'Rank'] = {
++          dimensions: ['主体','累计证照'],
++          source: top.map((g,i) => ({ 主体:String(i+1).padStart(2,'0')+'   '+g.name, 累计证照:g.cells[0].length }))
++        }
++        ranks[dim + 'Mix'] = {
++          dimensions: ['主体','国内','欧盟','美国'],
++          source: ranked.slice(0,5).map(({name,cells}) => ({
++            主体:name, 国内:cells[1].length, 欧盟:cells[2].length, 美国:cells[3].length
++          }))
++        }
++      }
++      const categories = { DOMESTIC:['第一类','第二类','第三类'], CE:['Class IIa','Class IIb','Class III'], FDA:['510(k)','PMA','豁免'] }
++      const breakdown = kinds.filter(k=>!scope.market||k===scope.market).flatMap(k => {
++        const items = data.entries.filter(e => e.kind === k)
++        return [...new Set([...categories[k], ...items.map(e => e.category || '未分类')])].map(label => {
++          const [total, valid, pause, expired, revoked] = split(items.filter(e => (e.category || '未分类') === label))
++          return { 分类:k === 'DOMESTIC' ? '国内 '+label : k+' '+label, 累计:total.length, 有效:valid.length, 暂停:pause.length, 失效:expired.length, 撤销:revoked.length }
++        })
++      })
++      return {
++        ...Object.fromEntries(kinds.flatMap((kind,i)=>{
++          const key='market'+kind
++          return [
++            [key+'Issued',added.filter(e=>e.kind===kind).length],
++            [key+'Revoked',voided.filter(e=>e.kind===kind).length],
++            [key+'Rate',totals[i] ? (validCounts[i]*100/totals[i]).toFixed(1)+'%' : '—'],
++            [key+'Ring',{dimensions:['状态','数量'],source:[
++              {状态:'有效',数量:validCounts[i]},{状态:'其他',数量:totals[i]-validCounts[i]}
++            ]}]
++          ]
++        })),
++        stateRing:{dimensions:['状态','数量'],source:[
++          {状态:'有效',数量:active.length},{状态:'其他',数量:rows.length-active.length}
++        ]},
++        peakCount:peak,
++        issueTrend:{dimensions:['年度','首次获证'],source:range.map(({name,cells})=>({年度:name,首次获证:cells[0].length}))},
++        voidTrend:{dimensions:['年度','整证撤销'],source:range.map(({name,cells})=>({年度:name,整证撤销:cells[1].length}))},
++        displayReport:data,
++        yearOptions:Array.from({length:yearMax-yearMin+1},(_,i)=>String(yearMin+i)),
++        year:data.year,
++        stateMatrix:{xAxis:['累计','有效','暂停','失效','撤销'],yAxis:breakdown.map(b=>b.分类),
++          seriesData:breakdown.flatMap((b,i)=>[b.累计,b.有效,b.暂停,b.失效,b.撤销].map((v,j)=>[j,i,v]))},
++        addedRank:{dimensions:['持证主体','新增'],source:additions.map(g=>({持证主体:g.name,新增:g.cells[0].length}))},
++        addedMissing:unique(added.filter(e=>!e.holder?.trim())).length,
++        peakYear:peak?(peaks.length===1?peaks[0].name:peaks.length+' 年并列'):'—',
++        rangePeriod:from===until?String(from)+' 年':from+' — '+until,
++        rangeIssued:added.length, rangeRevoked:voided.length,
++        rangeYears:{dimensions:['年度','首次获证','整证撤销'],source:range.map(({name,cells})=>({年度:name,首次获证:cells[0].length,整证撤销:cells[1].length}))},
++        rangeMarkets:{dimensions:['市场','首次获证','整证撤销'],source:kinds.map(k=>({市场:markets[k],首次获证:added.filter(e=>e.kind===k).length,整证撤销:voided.filter(e=>e.kind===k).length}))},
++        businessYear: '累计口径  ·  截至当前',
++        validCN:validCounts[0], validEU:validCounts[1], validUS:validCounts[2],
++        missingDates: '缺获证日期  '+years.missingIssue.length+' 项      /      缺撤销日期  '+years.missingVoid.length+' 项',
++        ...ranks, paused:paused.length, invalid:invalid.length, withdrawn:withdrawn.length,
++        domestic:totals[0], ce:totals[1], fda:totals[2],
++        rate:rows.length ? (100*active.length/rows.length).toFixed(1)+'%' : '—',
++        categories:{dimensions:['分类','累计','有效'],source:breakdown},
++        missingIssue:years.missingIssue.length, missingVoid:years.missingVoid.length,
++        period:(data.year-4)+' — '+data.year,
++        issuedMarkets:{dimensions:['市场','首次获证'],source:kinds.map((k,i)=>({市场:markets[k],首次获证:current[i+2].length}))},
++        history:{dimensions:['年度','国内','欧盟','美国'],source:Array.from({length:5},(_,i)=>{
++          const {name,cells}=years.year(data.year-4+i)
++          return {年度:name,国内:cells[2].length,欧盟:cells[3].length,美国:cells[4].length}
++        })},
++        all: rows.length, active: active.length, issued: current[0].length, revoked: current[1].length,
++        markets: { dimensions: ['市场', '有效'], source: kinds.map(k => ({
++          市场: markets[k], 有效: unique(data.entries.filter(row => row.kind === k)).filter(row => row.state === '有效').length
++        })) },
++        years: { dimensions: ['年度','首次获证','整证撤销'], source: Array.from({ length: 5 }, (_, i) => {
++          const { name, cells } = years.year(data.year - 4 + i)
++          return { 年度: name, 首次获证: cells[0].length, 整证撤销: cells[1].length }
++        }) }
++      }
++}
+diff --git a/src/api/path/project.api.ts b/src/api/path/project.api.ts
+index b04272d..555df08 100644
+--- a/src/api/path/project.api.ts
++++ b/src/api/path/project.api.ts
+@@ -8,7 +8,7 @@ export const projectListApi = async (data: object) => {
+   try {
+     const res = await http(RequestHttpEnum.GET)<{
+       list: ProjectItem[],
+-      count: number
++      total: number
+     }>(`${ModuleTypeEnum.PROJECT}/my-page`, data)
+     return res
+   } catch {
+diff --git a/src/hooks/useChartDataFetch.hook.ts b/src/hooks/useChartDataFetch.hook.ts
+index 57fa70e..a62318f 100644
+--- a/src/hooks/useChartDataFetch.hook.ts
++++ b/src/hooks/useChartDataFetch.hook.ts
+@@ -1,3 +1,4 @@
++import { onUnmounted } from 'vue'
+ import { ref, toRefs, toRaw, watch } from 'vue'
+ import type VChart from 'vue-echarts'
+ import { customizeHttp } from '@/api/http'
+@@ -25,6 +26,7 @@ export const useChartDataFetch = (
+ ) => {
+   const vChartRef = ref<typeof VChart | null>(null)
+   let fetchInterval: any = 0
++  onUnmounted(() => clearInterval(fetchInterval))
+   console.log("vChartRef:",vChartRef)
+   // 数据池
+   const { addGlobalDataInterface } = useChartDataPondFetch()
+diff --git a/src/packages/components/Charts/Mores/Heatmap/index.vue b/src/packages/components/Charts/Mores/Heatmap/index.vue
+index 26efd56..930d364 100644
+--- a/src/packages/components/Charts/Mores/Heatmap/index.vue
++++ b/src/packages/components/Charts/Mores/Heatmap/index.vue
+@@ -75,6 +75,9 @@ const dataSetHandle = (dataset: typeof dataJson) => {
+     // @ts-ignore
+     props.chartConfig.option.yAxis.data = yAxis
+   }
++  if (seriesData && props.chartConfig.option.relativeScale) {
++    props.chartConfig.option.visualMap.max = Math.max(1, ...seriesData.map(row => Number(row[2])))
++  }
+   if (seriesData) {
+     props.chartConfig.option.series[0].data = seriesData
+   }
+@@ -93,6 +96,7 @@ watch(
+     }
+   },
+   {
++    immediate: !!props.chartConfig.option.relativeScale,
+     deep: false
+   }
+ )
+diff --git a/src/packages/components/Informations/Texts/TextCommon/index.vue b/src/packages/components/Informations/Texts/TextCommon/index.vue
+index 70c31f3..35a1291 100644
+--- a/src/packages/components/Informations/Texts/TextCommon/index.vue
++++ b/src/packages/components/Informations/Texts/TextCommon/index.vue
+@@ -1,6 +1,6 @@
+ <template>
+   <div class="go-text-box">
+-    <div class="content">
++    <div class="content" :class="{ panel: chartConfig.option.panel, ribbon: chartConfig.option.ribbon }">
+       <span style="cursor: pointer; white-space: pre-wrap" v-if="link" @click="click">{{ option.dataset }}</span>
+       <span style="white-space: pre-wrap" v-else>{{ option.dataset }}</span>
+     </div>
+@@ -72,6 +72,13 @@ const click = () => {
+   justify-content: v-bind('textAlign');
+   overflow: hidden;
+
++  .content.panel { width: 100%; height: 100%; box-sizing: border-box; display: flex; align-items: center; justify-content: v-bind('textAlign'); }
++  .content.ribbon {
++    background-image:
++      repeating-radial-gradient(ellipse 57% 230% at 97% 252%, transparent 0 13px, #ffffff18 14px 15px, transparent 16px 21px),
++      linear-gradient(108deg, #003dba55, transparent 54%, #00cfff66);
++  }
++  .content.panel span { line-height: 1.16; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+   .content {
+     color: v-bind('fontColor');
+     padding: v-bind('`${paddingY}px ${paddingX}px`');
+diff --git a/src/router/router-guards.ts b/src/router/router-guards.ts
+index 6c9d4b6..5d7100e 100644
+--- a/src/router/router-guards.ts
++++ b/src/router/router-guards.ts
+@@ -52,15 +52,4 @@ export function createRouterGuards(router: Router) {
+     console.log(error, '路由错误');
+   });
+
+-  // 如果有 accessToken 和 refreshToken 参数，进行自动登录
+-  const searchParams = new URL(location.href).searchParams;
+-  if (searchParams.get('accessToken') && searchParams.get('refreshToken')) {
+-    systemStore.setItem(SystemStoreEnum.USER_INFO, {
+-      // @ts-ignore
+-      [SystemStoreUserInfoEnum.USER_TOKEN]: searchParams.get('accessToken'),
+-      // @ts-ignore
+-      [SystemStoreUserInfoEnum.USER_REFRESH_TOKEN]: searchParams.get('refreshToken'),
+-      [SystemStoreUserInfoEnum.TOKEN_NAME]: "Authorization",
+-    })
+-  }
+-}
+\ No newline at end of file
++}
+diff --git a/src/utils/storage.ts b/src/utils/storage.ts
+index 68126f6..c44cd95 100644
+--- a/src/utils/storage.ts
++++ b/src/utils/storage.ts
+@@ -1,3 +1,7 @@
++import { useCache } from '../../../../IntRuoyiFronted/src/hooks/web/useCache'
++const { wsCache } = useCache()
++const tenant = wsCache.get('tenantId')
++const session = wsCache.get('AUTH_SESSION_ID')
+ import { JSONStringify, JSONParse } from './utils'
+
+ /**
+@@ -20,6 +24,11 @@ export const setLocalStorage = <T>(k: string, v: T) => {
+  * @returns any
+  */
+ export const getLocalStorage = (k: string) => {
++  if (k === 'GO_SYSTEM') {
++    const token = wsCache.get('ACCESS_TOKEN')
++    if (!token || !tenant || wsCache.get('tenantId') !== tenant || wsCache.get('AUTH_SESSION_ID') !== session) return null
++    return { userInfo: { userToken: token, tokenName: 'Authorization' }, tenantInfo: { tenantId: tenant } }
++  }
+   const item = window.localStorage.getItem(k)
+   try {
+     return item ? JSONParse(item) : item
+@@ -45,7 +54,7 @@ export const clearLocalStorage = (name: string) => {
+  */
+ export const clearAllStorage = () => {
+   try {
+-    window.localStorage.clear()
++    Object.keys(localStorage).filter(k => k.startsWith('GO_')).forEach(k => localStorage.removeItem(k))
+   } catch (error) {
+     return false
+   }
+@@ -91,7 +100,7 @@ export const clearSessioStorage = (name: string) => {
+  * @param name
+  */
+ export const clearAllSessio = () => {
+-  window.sessionStorage.clear()
++  Object.keys(sessionStorage).filter(k => k.startsWith('GO_')).forEach(k => sessionStorage.removeItem(k))
+ }
+
+
+diff --git a/src/views/preview/suspenseIndex.vue b/src/views/preview/suspenseIndex.vue
+index 05547ee..c09f67c 100644
+--- a/src/views/preview/suspenseIndex.vue
++++ b/src/views/preview/suspenseIndex.vue
+@@ -1,5 +1,5 @@
+ <template>
+-  <div :class="`go-preview ${localStorageInfo.editCanvasConfig.previewScaleType}`" @mousedown="dragCanvas">
++  <div :class="`go-preview ${localStorageInfo.editCanvasConfig.previewScaleType}`" :style="{backgroundColor: localStorageInfo.editCanvasConfig.previewSurround}" @mousedown="dragCanvas">
+     <template v-if="showEntity">
+       <!-- 实体区域 -->
+       <div ref="entityRef" class="go-preview-entity">
+diff --git a/src/views/project/items/components/ProjectItemsList/hooks/useData.hook.ts b/src/views/project/items/components/ProjectItemsList/hooks/useData.hook.ts
+index aad90d1..59ba0b1 100644
+--- a/src/views/project/items/components/ProjectItemsList/hooks/useData.hook.ts
++++ b/src/views/project/items/components/ProjectItemsList/hooks/useData.hook.ts
+@@ -28,7 +28,7 @@ export const useDataListInit = () => {
+       pageSize: paginat.limit
+     })
+     if (res && res.data) {
+-      paginat.count = res.data.count
++      paginat.count = res.data.total
+       const projects = res.data.list
+       list.value = projects.map(e => {
+         const { id, name, status, createTime, picUrl, creator } = e
+@@ -46,6 +46,7 @@ export const useDataListInit = () => {
+       }, 500)
+       return
+     }
++    loading.value = false
+     httpErrorHandle()
+   }
+
+diff --git a/src/views/project/layout/components/ProjectLayoutCreate/components/CreateModal/index.vue b/src/views/project/layout/components/ProjectLayoutCreate/components/CreateModal/index.vue
+index 2dcc5c0..5fe0317 100644
+--- a/src/views/project/layout/components/ProjectLayoutCreate/components/CreateModal/index.vue
++++ b/src/views/project/layout/components/ProjectLayoutCreate/components/CreateModal/index.vue
+@@ -40,10 +40,12 @@ import { icon } from '@/plugins'
+ import { PageEnum, ChartEnum } from '@/enums/pageEnum'
+ import { ResultEnum } from '@/enums/httpEnum'
+ import { fetchPathByName, routerTurnByPath, renderLang, getUUID } from '@/utils'
++import { useRouter } from 'vue-router'
+ import { createProjectApi } from '@/api/path'
+
+ const { FishIcon, CloseIcon } = icon.ionicons5
+ const { StoreIcon, ObjectStorageIcon } = icon.carbon
++const router = useRouter()
+ const showRef = ref(false)
+
+ const emit = defineEmits(['close'])
+@@ -58,17 +60,11 @@ const typeList = shallowRef([
+     icon: FishIcon,
+     disabled: false
+   },
+-  {
+-    title: renderLang('project.my_templete'),
+-    key: PageEnum.BASE_HOME_TEMPLATE_NAME,
+-    icon: ObjectStorageIcon,
+-    disabled: true
+-  },
+   {
+     title: renderLang('project.template_market'),
+     key: PageEnum.BASE_HOME_TEMPLATE_MARKET_NAME,
+     icon: StoreIcon,
+-    disabled: true
++    disabled: false
+   }
+ ])
+
+@@ -84,7 +80,12 @@ const closeHandle = () => {
+ // 处理按钮点击
+ const btnHandle = async (key: string) => {
+   switch (key) {
++    case PageEnum.BASE_HOME_TEMPLATE_MARKET_NAME:
++      closeHandle()
++      await router.push({name:key})
++      return
+     case ChartEnum.CHART_HOME_NAME:
++
+       try {
+         // 新增项目
+         const res = await createProjectApi({
+diff --git a/src/views/project/templateMarket/index.vue b/src/views/project/templateMarket/index.vue
+index fffc9e1..89f2abf 100644
+--- a/src/views/project/templateMarket/index.vue
++++ b/src/views/project/templateMarket/index.vue
+@@ -1,19 +1,346 @@
+ <template>
+-  <div class="go-project-template-market">
+-    <n-space vertical>
+-      <n-image object-fit="contain" height="300" preview-disabled :src="requireErrorImg()"></n-image>
+-      <n-h3>暂时还没有东西呢</n-h3>
+-    </n-space>
+-  </div>
++  <main class="market">
++    <div class="heading">
++      <div>
++        <h2>模板市场</h2>
++        <p>注册证管理 · 蓝白系列 · 1920 × 1080 · 当前租户数据</p>
++      </div>
++      <div class="filters">
++        <button
++          v-for="option in [
++            '精选',
++            '全部',
++            ...new Set(designs.map((d) => d.mode)),
++          ]"
++          :key="option"
++          :aria-pressed="filter === option"
++          @click="filter = option"
++        >
++          {{ option }}
++        </button>
++      </div>
++    </div>
++    <div
++      v-if="filter === '精选' || filter === '全部' || filter === '公司证照统计'"
++      class="filters dimension"
++    >
++      公司统计维度
++      <button
++        v-for="(label, key) in dimensions"
++        :key="key"
++        :aria-pressed="dim === key"
++        @click="dim = key"
++      >
++        {{ label }}
++      </button>
++    </div>
++    <div v-if="data && filter !== '公司证照统计'" class="filters dimension">
++      <label v-if="filter !== '年度获证与撤销'"
++        >证照全景
++        <select v-model="market" aria-label="统计市场">
++          <option value="">全部市场</option>
++          <option value="DOMESTIC">国内 NMPA</option>
++          <option value="CE">欧盟 CE</option>
++          <option value="FDA">美国 FDA</option>
++        </select>
++      </label>
++      <label v-if="filter !== '集团证照总览'"
++        >获证与撤销
++        <select v-model="from" aria-label="开始年度">
++          <option
++            v-for="y in data.yearOptions"
++            :key="y"
++            :disabled="+y > +until"
++          >
++            {{ y }}
++          </option>
++        </select>
++        至
++        <select v-model="until" aria-label="结束年度">
++          <option v-for="y in data.yearOptions" :key="y" :disabled="+y < +from">
++            {{ y }}
++          </option>
++        </select>
++      </label>
++    </div>
++    <n-alert v-if="error" type="error"
++      >{{ error }} <n-button @click="load">重新加载</n-button></n-alert
++    >
++    <n-spin v-else-if="!data" />
++    <section v-else class="gallery" :class="{ featured: filter === '精选' }">
++      <article
++        v-for="d of visibleDesigns"
++        :key="d.name + dim + JSON.stringify(d.scope)"
++      >
++        <button class="thumb" :aria-label="'预览' + d.name" @click="open(d)">
++          <Preview :design="d" :data="source(d)" />
++        </button>
++        <footer>
++          <div>
++            <h3>{{ d.mode }}</h3>
++            <p>{{ d.name }} · {{ d.desc }}</p>
++          </div>
++          <n-button secondary type="primary" @click="open(d)">预览</n-button>
++        </footer>
++      </article>
++    </section>
++    <n-modal v-model:show="show" :mask-closable="!busy" :close-on-esc="!busy">
++      <n-card
++        v-if="selected && data"
++        :title="selected.mode + ' · ' + selected.name"
++        class="detail"
++        :closable="!busy"
++        @close="show = false"
++      >
++        <Preview
++          :key="selected.name"
++          :design="selected"
++          :data="source(selected)"
++        />
++        <footer>
++          <n-input
++            v-model:value="name"
++            placeholder="项目名称"
++            :disabled="busy || !!projectId"
++            maxlength="100"
++          />
++          <n-button :disabled="busy" @click="show = false">返回</n-button>
++          <n-button
++            type="primary"
++            :disabled="!name.trim() || busy"
++            :loading="busy"
++            @click="create"
++            >{{ projectId ? "重试保存" : "创建副本并编辑" }}</n-button
++          >
++        </footer>
++        <n-alert v-if="failure" type="error">{{ failure }}</n-alert>
++      </n-card>
++    </n-modal>
++  </main>
+ </template>
+-
+ <script setup lang="ts">
+-import { requireErrorImg } from '@/utils'
++import { NAlert } from "naive-ui";
++import { computed, ref, shallowRef, onMounted } from "vue";
++import { useRouter } from "vue-router";
++import {
++  dimensions,
++  designs,
++  registrationScreen,
++  type Design,
++} from "@/registrationScreen";
++import { createProjectApi, saveProjectApi } from "@/api/path";
++import { registrationData, registrationMetrics } from "@/api/http";
++import { ChartEnum } from "@/enums/pageEnum";
++import { ResultEnum } from "@/enums/httpEnum";
++import Preview from "./Preview.vue";
++const router = useRouter();
++const filter = ref("精选");
++const from = ref(""),
++  until = ref(""),
++  market = ref("");
++const report = shallowRef();
++const dim = ref<keyof typeof dimensions>("holder");
++const visibleDesigns = computed(() =>
++  designs
++    .filter((t) =>
++      filter.value === "精选"
++        ? !t.alt
++        : filter.value === "全部" || t.mode === filter.value
++    )
++    .map((d) => ({
++      ...d,
++      dim: dim.value,
++      scope: d.alt
++        ? {}
++        : d.mode === "集团证照总览"
++        ? { market: market.value }
++        : d.mode === "年度获证与撤销"
++        ? { from: from.value, until: until.value }
++        : {},
++    }))
++);
++const data = shallowRef();
++const overview = computed(
++  () =>
++    report.value && registrationMetrics(report.value, { market: market.value })
++);
++const yearly = computed(
++  () =>
++    report.value &&
++    registrationMetrics(report.value, { from: from.value, until: until.value })
++);
++function source(d: Design) {
++  return d.alt
++    ? data.value
++    : d.mode === "集团证照总览"
++    ? overview.value
++    : d.mode === "年度获证与撤销"
++    ? yearly.value
++    : data.value;
++}
++const error = ref("");
++async function load() {
++  error.value = "";
++  try {
++    const result = await registrationData();
++    report.value = result.report;
++    data.value = result.data;
++    from.value = String(result.report.year - 4);
++    until.value = String(result.report.year);
++  } catch (e) {
++    error.value = "注册证预览加载失败。" + String(e);
++  }
++}
++onMounted(load);
++const selected = shallowRef<Design>();
++const name = ref("");
++const projectId = ref<number>();
++const show = ref(false);
++const busy = ref(false);
++const failure = ref("");
++function open(d: Design) {
++  selected.value = d;
++  name.value = d.alt ? d.mode + " · " + d.name : "展厅版 · " + d.mode;
++  projectId.value = undefined;
++  failure.value = "";
++  show.value = true;
++}
++async function create() {
++  if (!selected.value || busy.value || !name.value.trim()) return;
++  busy.value = true;
++  failure.value = "";
++  try {
++    const content = JSON.stringify(registrationScreen(selected.value));
++    if (!projectId.value) {
++      const result = await createProjectApi({ name: name.value.trim() });
++      if (result?.code !== ResultEnum.SUCCESS || !result.data)
++        throw new Error("项目创建失败");
++      projectId.value = result.data;
++    }
++    const saved = await saveProjectApi({ id: projectId.value, content });
++    if (saved?.code !== ResultEnum.SUCCESS || !saved.data)
++      throw new Error("项目已创建，模板保存失败，请重试保存");
++    show.value = false;
++    await router.push({
++      name: ChartEnum.CHART_HOME_NAME,
++      params: { id: String(projectId.value) },
++    });
++  } catch (e) {
++    failure.value = String(e);
++  } finally {
++    busy.value = false;
++  }
++}
+ </script>
+-
+-<style lang="scss" scoped>
+-@include go("project-template-market") {
+-  margin-top: 100px;
+-  @extend .go-flex-center;
++<style scoped>
++select {
++  background: white;
++  color: #123250;
++  padding: 6px 10px;
++  border-radius: 6px;
++  margin: 0 7px;
++  border: 1px solid #bfcee4;
++}
++.market {
++  padding: 24px 28px 46px;
++  max-width: 1800px;
++  margin: auto;
++}
++.heading,
++footer {
++  display: flex;
++  justify-content: space-between;
++  align-items: center;
++  gap: 14px;
++  flex-wrap: wrap;
++}
++.heading {
++  margin-bottom: 22px;
++}
++h2,
++h3,
++p {
++  margin: 0;
++}
++h2 {
++  font-size: 23px;
++}
++h3 {
++  font-size: 16px;
++}
++p {
++  opacity: 0.7;
++  margin-top: 5px;
++  font-size: 13px;
++}
++.gallery {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 20px;
++}
++.featured article:last-child {
++  grid-column: 1/-1;
++}
++article {
++  border-radius: 10px;
++  overflow: hidden;
++  border: 1px solid #8191aa40;
++  background: #869dc009;
++}
++article:hover {
++  border-color: #569dff;
++}
++.filters {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 6px;
++}
++.filters button {
++  background: transparent;
++  border: 1px solid #8191aa55;
++  color: inherit;
++  padding: 6px 11px;
++  cursor: pointer;
++  border-radius: 6px;
++}
++.filters button[aria-pressed="true"] {
++  background: #2468dc;
++  color: white;
++  border-color: #2468dc;
++}
++.dimension {
++  margin-bottom: 20px;
++  font-size: 13px;
++}
++@media (max-width: 850px) {
++  .gallery {
++    grid-template-columns: 1fr;
++  }
++  .market {
++    padding: 14px;
++  }
++}
++.thumb {
++  display: block;
++  width: 100%;
++  cursor: zoom-in;
++  border: 0;
++  padding: 0;
++}
++footer {
++  padding: 14px 17px;
++}
++.detail {
++  width: min(96vw, 144vh);
++  max-height: 96vh;
++  overflow: auto;
++}
++.detail footer {
++  padding: 18px 0 0;
++}
++.detail .n-input {
++  flex: 1;
++  min-width: 130px;
+ }
+ </style>
+diff --git a/vite.config.ts b/vite.config.ts
+index 5ee6c17..aa3883c 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -140,7 +140,7 @@ export default ({ mode }) => defineConfig({
+       // 开发打包开关
+       localEnabled: true,
+       // 生产打包开关
+-      prodEnabled: true,
++      prodEnabled: false,
+       // 打开后，可以读取 ts 文件模块。 请注意，打开后将无法监视.js 文件
+       supportTs: true,
+       // 监视文件更改
+@@ -149,7 +149,7 @@ export default ({ mode }) => defineConfig({
+     // 压缩
+     viteCompression({
+       verbose: true,
+-      disable: false,
++      disable: true,
+       threshold: 10240,
+       algorithm: 'gzip',
+       ext: '.gz'
+diff --git a/src/registrationScreen.ts b/src/registrationScreen.ts
+new file mode 100644
+index 0000000..7a7aae2
+--- /dev/null
++++ b/src/registrationScreen.ts
+@@ -0,0 +1,515 @@
++import RegistrationPanel from "@/packages/components/Informations/Texts/RegistrationPanel/config";
++import { blocks } from "@/registrationDisplay";
++
++import Text from "@/packages/components/Informations/Texts/TextCommon/config";
++import Bar from "@/packages/components/Charts/Bars/BarCommon/config";
++import Line from "@/packages/components/Charts/Lines/LineCommon/config";
++import Pie from "@/packages/components/Charts/Pies/PieCommon/config";
++import { RequestDataTypeEnum } from "@/enums/httpEnum";
++import type { CreateComponentType } from "@/packages/index.d";
++
++export const dimensions = {
++  holder: "持证主体",
++  company: "产品归属",
++  owner: "数据所属公司",
++};
++export const designs = [
++  {
++    mode: "集团证照总览",
++    name: "证照全景",
++    desc: "注册市场地图与证照构成",
++    alt: false,
++  },
++  {
++    mode: "集团证照总览",
++    name: "市场结构",
++    desc: "有效占比与三大市场",
++    alt: true,
++  },
++  {
++    mode: "公司证照统计",
++    name: "公司与市场",
++    desc: "分市场堆叠排名与填写情况",
++    alt: false,
++  },
++  {
++    mode: "公司证照统计",
++    name: "公司对比",
++    desc: "分市场对比与头部排名",
++    alt: true,
++  },
++  {
++    mode: "年度获证与撤销",
++    name: "获证与撤销",
++    desc: "获证与撤销分图对照",
++    alt: false,
++  },
++  {
++    mode: "年度获证与撤销",
++    name: "分年对照",
++    desc: "年度增撤与各市场获证走势",
++    alt: true,
++  },
++];
++export type Design = typeof designs[number] & {
++  dim?: keyof typeof dimensions;
++  scope?: { from?: string; until?: string; market?: string };
++};
++export const colors = ["#0065c8", "#008f9b", "#6985be"];
++const [blue, cyan] = colors;
++const ink = "#102f57",
++  muted = "#526e92",
++  white = "#ffffff",
++  orange = "#b95414";
++export function registrationScreen(design: Design) {
++  const { mode, alt, dim = "holder", scope = {} } = design;
++  const componentList: CreateComponentType[] = [];
++  function place(
++    c: CreateComponentType,
++    name: string,
++    x: number,
++    y: number,
++    w: number,
++    h: number,
++    field?: string
++  ) {
++    Object.assign(c.attr, { x, y, w, h });
++    c.chartConfig.title = name;
++    if (field) {
++      Object.assign(c.request, {
++        requestDataType: RequestDataTypeEnum.AJAX,
++        requestUrl: "/dcc/registration-certificates/dashboard",
++        requestInterval: 60,
++      });
++      c.request.requestParams.Params = { ...scope };
++      c.filter = "return data." + field;
++    }
++    componentList.push(c);
++  }
++  function text(
++    title: string,
++    x: number,
++    y: number,
++    w: number,
++    h: number,
++    size: number,
++    color = ink,
++    bg = "transparent",
++    field = "",
++    align = "flex-start"
++  ) {
++    const c = new Text();
++    Object.assign(c.option, {
++      dataset: field ? "—" : title,
++      fontSize: size,
++      fontWeight: size >= 28 ? "bold" : "normal",
++      fontColor: color,
++      textAlign: align,
++      letterSpacing: 0,
++      backgroundColor: bg,
++      borderRadius: 14,
++      panel: true,
++      paddingX: 0,
++      paddingY: 0,
++    });
++    place(c, field ? title + "数值" : title || "面板", x, y, w, h, field);
++  }
++  function panel(x: number, y: number, w: number, h: number, bg = white) {
++    text("", x, y, w, h, 1, ink, bg);
++  }
++  const group = mode === "集团证照总览",
++    company = mode === "公司证照统计";
++  const sub = group
++    ? { DOMESTIC: "国内 NMPA", CE: "欧盟 CE", FDA: "美国 FDA" }[
++        scope.market || ""
++      ] || "全部市场"
++    : company
++    ? dimensions[dim]
++    : "全部市场";
++  if (alt) {
++    panel(0, 0, 1920, 112, alt ? "#135ac8" : white);
++    panel(40, 29, 9, 54, alt ? white : blue);
++    text(mode, 75, 12, 520, 84, 44, alt ? white : ink);
++    text(
++      sub + "     /     单位：项",
++      608,
++      20,
++      810,
++      72,
++      26,
++      alt ? white : muted
++    );
++    text(
++      "统计期间",
++      1460,
++      20,
++      412,
++      72,
++      29,
++      alt ? white : blue,
++      "transparent",
++      group || company ? "businessYear" : alt ? "period" : "rangePeriod",
++      "flex-end"
++    );
++  }
++  function cards(items: string[][], side = false) {
++    const width = side ? 404 : (1840 - 20 * (items.length - 1)) / items.length;
++    items.forEach(([title, field], i) => {
++      const x = side ? 40 : 40 + i * (width + 20),
++        y = side ? 144 + i * 222 : 144;
++      const lead = i === 0;
++      panel(
++        x,
++        y,
++        width,
++        side ? 200 : 176,
++        lead ? (alt ? "#d9eaff" : blue) : white
++      );
++      text(
++        title,
++        x + 30,
++        y + 18,
++        width - 42,
++        46,
++        26,
++        lead && !alt ? "#e2efff" : muted
++      );
++      text(
++        title,
++        x + 30,
++        y + 65,
++        width - 45,
++        96,
++        66,
++        lead && !alt ? white : field === "revoked" ? orange : blue,
++        "transparent",
++        field
++      );
++      panel(
++        x + width - 55,
++        y + 30,
++        22,
++        9,
++        lead && !alt ? "#9ff5ff" : i % 2 ? cyan : "#86afff"
++      );
++    });
++  }
++  function chart(
++    title: string,
++    field: string,
++    dims: string[],
++    type: "bar" | "line" | "pie" | "rank",
++    x: number,
++    y: number,
++    w: number,
++    h: number
++  ) {
++    panel(x, y, w, h);
++    panel(x + 27, y + 28, 8, 31, blue);
++    text(title, x + 54, y + 12, w - 70, 62, 30);
++    const line = type === "line",
++      rank = type === "rank";
++    const c = type === "pie" ? new Pie() : line ? new Line() : new Bar();
++    const o = c.option;
++    const palette = ["rangeYears", "rangeMarkets", "years"].includes(field)
++      ? [blue, orange]
++      : colors;
++    Object.assign(o, {
++      dataset: { dimensions: dims, source: [] },
++      color: palette,
++      animation: false,
++      backgroundColor: "transparent",
++    });
++    Object.assign(o.legend, {
++      show: dims.length > 2 || type === "pie",
++      top: 6,
++      itemGap: 26,
++      itemWidth: 22,
++      itemHeight: 13,
++      textStyle: { color: muted, fontSize: 22 },
++    });
++    if (type === "pie") {
++      Object.assign(o.series[0], {
++        center: ["50%", "54%"],
++        stillShowZeroSum: false,
++        avoidLabelOverlap: true,
++        label: {
++          show: true,
++          position: "inside",
++          formatter: "{@" + dims[1] + "}",
++          fontWeight: "bold",
++          fontSize: 26,
++          color: white,
++        },
++        emphasis: { label: { show: false } },
++      });
++    } else {
++      const category = {
++        type: "category",
++        inverse: rank,
++        axisTick: { show: false },
++        axisLine: { lineStyle: { color: "#ccdbef" } },
++        axisLabel: {
++          color: ink,
++          fontSize: alt ? 21 : 24,
++          interval: field === "rangeYears" ? "auto" : 0,
++          margin: line ? 36 : 16,
++          width: rank ? Math.floor(w * (alt ? 0.45 : 0.64)) : 160,
++          overflow: "truncate",
++        },
++      };
++      const value = {
++        type: "value",
++        show: field !== "addedRank",
++        minInterval: 1,
++        axisLine: { show: false },
++        axisLabel: { color: muted, fontSize: 19 },
++        splitLine: {
++          show: true,
++          lineStyle: { type: "dashed", color: "#dce7f4" },
++        },
++      };
++      Object.assign(o, {
++        xAxis: rank ? value : category,
++        yAxis: rank ? category : value,
++        grid: {
++          containLabel: true,
++          left: 32,
++          right: 60,
++          top:
++            dims.length > 2 ? 66 : field.endsWith("Rank") && company ? 54 : 15,
++          bottom: alt ? 26 : 14,
++        },
++      });
++      o.series = dims.slice(1).map((key, i) => ({
++        type: line ? "line" : "bar",
++        name: key,
++        encode: rank ? { x: key, y: dims[0] } : { x: dims[0], y: key },
++        itemStyle: {
++          color: palette[i],
++          borderRadius: rank ? [0, 6, 6, 0] : [6, 6, 0, 0],
++        },
++        label: {
++          show:
++            dims.length === 2 ||
++            ["years", "rangeYears", "rangeMarkets"].includes(field),
++          formatter: "{@" + key + "}",
++          position: rank ? "right" : line && i ? "bottom" : "top",
++          fontSize: alt ? 21 : 26,
++          color: palette[i],
++        },
++        ...(line
++          ? {
++              symbol: "circle",
++              symbolSize: 11,
++              lineStyle: { width: 4, color: palette[i] },
++              areaStyle: { opacity: i ? 0.03 : 0.09 },
++            }
++          : {
++              barMaxWidth: rank ? 30 : 48,
++              barGap: "22%",
++              showBackground: dims.length === 2,
++              backgroundStyle: { color: "#eff5fe" },
++            }),
++      }));
++    }
++    place(c, title + "图", x + 8, y + 80, w - 16, h - 90, field);
++  }
++  const marketDims = ["主体", "国内", "欧盟", "美国"];
++  if (!alt) {
++    const page = group ? "overview" : company ? "companies" : "annual";
++    const settings = {
++      page,
++      dim,
++      market: scope.market,
++      from: scope.from ? Number(scope.from) : undefined,
++      until: scope.until ? Number(scope.until) : undefined,
++    };
++    for (const b of blocks(page)) {
++      const c = new RegistrationPanel();
++      Object.assign(c.option, { part: b.key, title: b.title, settings });
++      place(c, b.title, b.x, b.y, b.w, b.h, "displayReport");
++    }
++    return {
++      editCanvasConfig: {
++        width: 1920,
++        height: 1080,
++        background: "#edf4fb",
++        previewSurround: "#edf4fb",
++        previewScaleType: "fit",
++        selectColor: true,
++      },
++      componentList,
++    };
++  } else if (group) {
++    cards(
++      alt
++        ? [
++            ["有效占比", "rate"],
++            ["国内 NMPA", "domestic"],
++            ["欧盟 CE", "ce"],
++            ["美国 FDA", "fda"],
++          ]
++        : [
++            ["累计证照", "all"],
++            ["有效", "active"],
++            ["暂停", "paused"],
++            ["失效", "invalid"],
++            ["撤销", "withdrawn"],
++          ]
++    );
++    chart(
++      "有效证照 · 市场分布",
++      "markets",
++      ["市场", "有效"],
++      "pie",
++      alt ? 1190 : 40,
++      344,
++      alt ? 690 : 640,
++      alt ? 476 : 684
++    );
++    if (alt) {
++      panel(1190, 840, 690, 188);
++      [
++        ["累计", "all"],
++        ["有效", "active"],
++        ["暂停", "paused"],
++        ["失效", "invalid"],
++        ["撤销", "withdrawn"],
++      ].forEach(([name, field], i) => {
++        text(
++          name,
++          1190 + i * 138,
++          864,
++          138,
++          48,
++          25,
++          muted,
++          "transparent",
++          "",
++          "center"
++        );
++        text(
++          name,
++          1190 + i * 138,
++          912,
++          138,
++          82,
++          46,
++          blue,
++          "transparent",
++          field,
++          "center"
++        );
++      });
++    }
++    chart(
++      "注册分类 · 累计与有效",
++      "categories",
++      ["分类", "累计", "有效"],
++      "rank",
++      alt ? 40 : 704,
++      344,
++      alt ? 1126 : 1176,
++      684
++    );
++  } else if (company) {
++    cards(
++      [
++        ["累计证照", "all"],
++        [dimensions[dim] + "分组数", dim + "Count"],
++        ["未填写证照数", dim + "Missing"],
++        ["现行有效", "active"],
++      ],
++      !alt
++    );
++    chart(
++      "证照排名 · 前 5 名",
++      dim + "Rank",
++      ["主体", "累计证照"],
++      "rank",
++      alt ? 1076 : 468,
++      alt ? 344 : 144,
++      alt ? 804 : 748,
++      alt ? 684 : 866
++    );
++    chart(
++      "前 5 名 · 市场构成",
++      dim + "Mix",
++      marketDims,
++      "rank",
++      alt ? 40 : 1240,
++      alt ? 344 : 144,
++      alt ? 1012 : 640,
++      alt ? 684 : 866
++    );
++  } else {
++    cards(
++      [
++        ["本年首次获证", "issued"],
++        ["本年整证撤销", "revoked"],
++        ["缺获证日期", "missingIssue"],
++        ["缺撤销日期", "missingVoid"],
++      ],
++      alt
++    );
++    chart(
++      "近五年 · 首次获证与整证撤销",
++      "years",
++      ["年度", "首次获证", "整证撤销"],
++      alt ? "bar" : "line",
++      alt ? 468 : 40,
++      alt ? 144 : 344,
++      alt ? 1412 : 1160,
++      alt ? 422 : 684
++    );
++    if (alt)
++      chart(
++        "各市场首次获证",
++        "history",
++        ["年度", "国内", "欧盟", "美国"],
++        "line",
++        468,
++        588,
++        1412,
++        440
++      );
++    else
++      chart(
++        "本年首次获证 · 市场分布",
++        "issuedMarkets",
++        ["市场", "首次获证"],
++        "pie",
++        1224,
++        344,
++        656,
++        684
++      );
++  }
++  text(
++    group
++      ? scope.market
++        ? "仅统计所选市场。各分类独立去重，跨分类合计只计一次。"
++        : "含国内一类备案与 FDA 豁免。各分类独立去重，跨分类合计只计一次。"
++      : company
++      ? "未填写项计入累计，不参与排名。各组独立去重，跨组汇总时同一证照只计一次。"
++      : "变更、延续不计新增。整证撤销按填写的撤销日期统计，缺失日期不归入任何年度。",
++    44,
++    1034,
++    1750,
++    42,
++    21,
++    muted
++  );
++  return {
++    editCanvasConfig: {
++      width: 1920,
++      height: 1080,
++      background: "#e6f2ff",
++      previewScaleType: "fit",
++      previewSurround: "#e6f2ff",
++      selectColor: true,
++    },
++    componentList,
++  };
++}
+diff --git a/src/views/project/templateMarket/Preview.vue b/src/views/project/templateMarket/Preview.vue
+new file mode 100644
+index 0000000..0328e16
+--- /dev/null
++++ b/src/views/project/templateMarket/Preview.vue
+@@ -0,0 +1,71 @@
++<template>
++  <div class="canvas" ref="box">
++    <div
++      class="page"
++      :style="{
++        background: screen.editCanvasConfig.background,
++        transform: 'scale(' + scale + ')',
++      }"
++    >
++      <component
++        v-for="item of screen.componentList"
++        :key="item.id"
++        :is="components[item.key]"
++        :chart-config="item"
++        :theme-setting="globalThemeJson"
++        :theme-color="theme"
++        :style="{
++          position: 'absolute',
++          left: item.attr.x + 'px',
++          top: item.attr.y + 'px',
++          width: item.attr.w + 'px',
++          height: item.attr.h + 'px',
++        }"
++      />
++    </div>
++  </div>
++</template>
++<script setup lang="ts">
++import { ref, onMounted, onUnmounted } from "vue";
++import RegistrationPanel from "@/packages/components/Informations/Texts/RegistrationPanel/index.vue";
++import TextCommon from "@/packages/components/Informations/Texts/TextCommon/index.vue";
++import BarCommon from "@/packages/components/Charts/Bars/BarCommon/index.vue";
++import LineCommon from "@/packages/components/Charts/Lines/LineCommon/index.vue";
++import PieCommon from "@/packages/components/Charts/Pies/PieCommon/index.vue";
++import { globalThemeJson } from "@/settings/chartThemes";
++import { RequestDataTypeEnum } from "@/enums/httpEnum";
++import { colors, registrationScreen, type Design } from "@/registrationScreen";
++
++const props = defineProps<{ design: Design; data: Record<string, any> }>();
++const components = { RegistrationPanel, TextCommon, BarCommon, LineCommon, PieCommon };
++const theme = { color: colors };
++const screen = registrationScreen(props.design);
++for (const item of screen.componentList) {
++  if (!item.filter) continue;
++  item.request.requestDataType = RequestDataTypeEnum.STATIC;
++  const key = item.filter.slice("return data.".length);
++  if (!(key in props.data)) throw new Error("注册证模板缺失指标 " + key);
++  item.option.dataset = props.data[key];
++}
++const box = ref<HTMLElement>();
++const scale = ref(0);
++const observer = new ResizeObserver(([e]) => {
++  scale.value = e.contentRect.width / 1920;
++});
++onMounted(() => observer.observe(box.value!));
++onUnmounted(() => observer.disconnect());
++</script>
++<style scoped>
++.canvas {
++  aspect-ratio: 16/9;
++  width: 100%;
++  overflow: hidden;
++  pointer-events: none;
++}
++.page {
++  position: relative;
++  width: 1920px;
++  height: 1080px;
++  transform-origin: 0 0;
++}
++</style>
+diff --git a/src/registrationDisplay.ts b/src/registrationDisplay.ts
+new file mode 100644
+index 0000000..0d4379f
+--- /dev/null
++++ b/src/registrationDisplay.ts
+@@ -0,0 +1,2 @@
++export { default as Pane } from '../../../IntRuoyiFronted/src/views/dcc/registration-certificate/dashboard/display/Pane.vue'
++export { blocks, summarize } from '../../../IntRuoyiFronted/src/views/dcc/registration-certificate/dashboard/display/model'
+diff --git a/src/packages/components/Informations/Texts/RegistrationPanel/config.ts b/src/packages/components/Informations/Texts/RegistrationPanel/config.ts
+new file mode 100644
+index 0000000..bc1dc84
+--- /dev/null
++++ b/src/packages/components/Informations/Texts/RegistrationPanel/config.ts
+@@ -0,0 +1,7 @@
++import { PublicConfigClass } from '@/packages/public'
++import { TextCommonConfig } from '../TextCommon'
++export default class RegistrationPanel extends PublicConfigClass {
++  key='RegistrationPanel'
++  chartConfig={...TextCommonConfig,key:this.key,chartKey:'VRegistrationPanel',conKey:'VCRegistrationPanel',title:'证照图表'}
++  option={part:'header', title:'集团证照总览',accent:'#1455c6',settings:{page:'overview',dim:'holder'},dataset:null}
++}
+diff --git a/src/packages/components/Informations/Texts/RegistrationPanel/config.vue b/src/packages/components/Informations/Texts/RegistrationPanel/config.vue
+new file mode 100644
+index 0000000..b4d3eb7
+--- /dev/null
++++ b/src/packages/components/Informations/Texts/RegistrationPanel/config.vue
+@@ -0,0 +1,14 @@
++<template>
++  <collapse-item name="证照图表" :expanded="true">
++    <setting-item-box name="标题" :alone="true" v-if="['main','side','header'].includes(optionData.part)">
++      <setting-item><n-input v-model:value="optionData.title" maxlength="24"/></setting-item>
++    </setting-item-box>
++    <setting-item-box name="强调色" :alone="true">
++      <setting-item><n-color-picker v-model:value="optionData.accent" :modes="['hex']"/></setting-item>
++    </setting-item-box>
++  </collapse-item>
++</template>
++<script setup lang="ts">
++import { CollapseItem, SettingItemBox, SettingItem } from '@/components/Pages/ChartItemSetting'
++defineProps<{optionData:{part:string;title:string;accent:string}}>()
++</script>
+\ No newline at end of file
+diff --git a/src/packages/components/Informations/Texts/RegistrationPanel/index.vue b/src/packages/components/Informations/Texts/RegistrationPanel/index.vue
+new file mode 100644
+index 0000000..4b69169
+--- /dev/null
++++ b/src/packages/components/Informations/Texts/RegistrationPanel/index.vue
+@@ -0,0 +1,32 @@
++<template>
++  <div style="overflow:hidden">
++    <Pane v-if="stats" :style="{width:base.w+'px',height:base.h+'px',transformOrigin:'0 0',transform:'scale('+chartConfig.attr.w/base.w+','+chartConfig.attr.h/base.h+')'}"
++      :settings="opt.settings" :stats="stats" :part="opt.part" :title="opt.title" :accent="opt.accent" :updated="updated" :offset="offset"/>
++    <div v-else style="color:#1354c4">正在读取证照数据…</div>
++  </div>
++</template>
++<script setup lang="ts">
++import { computed,shallowRef,ref,onUnmounted } from 'vue'
++import { useChartDataFetch } from '@/hooks'
++import { useChartEditStore } from '@/store/modules/chartEditStore/chartEditStore'
++import { isPreview } from '@/utils'
++import { Pane, blocks, summarize } from '@/registrationDisplay'
++const props=defineProps<{chartConfig:any}>()
++const opt=computed(()=>props.chartConfig.option)
++const base=computed(()=>blocks(opt.value.settings.page).find(b=>b.key===opt.value.part)!)
++const live=shallowRef()
++const offset=ref(0)
++const updated=ref(new Date().toLocaleTimeString('zh-CN'))
++const stats=computed(()=>{
++  const report=live.value || opt.value.dataset
++  return report ? summarize(report,opt.value.settings) : null
++})
++useChartDataFetch(props.chartConfig,useChartEditStore,data=>{
++  live.value=data
++  updated.value=new Date().toLocaleTimeString('zh-CN')
++})
++if(isPreview() && opt.value.part==='main' && opt.value.settings.page==='companies'){
++  const id=window.setInterval(()=>offset.value++,12000)
++  onUnmounted(()=>clearInterval(id))
++}
++</script>
+\ No newline at end of file
