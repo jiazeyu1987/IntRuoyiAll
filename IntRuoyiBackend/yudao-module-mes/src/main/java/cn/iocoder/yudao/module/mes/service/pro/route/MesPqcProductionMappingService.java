@@ -1,14 +1,20 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationPublishedVersionRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesPqcProductionMappingDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.*;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaCommonRegulationProductBindingMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaCommonRegulationSetVersionMemberMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineExecutionStateGuard;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcQaSources;
 import cn.iocoder.yudao.module.mes.service.qa.regulation.MesQaInspectionRegulationService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
@@ -33,6 +39,9 @@ public class MesPqcProductionMappingService {
     private final MesQaCommonRegulationProductBindingMapper common;
     private final MesQaCommonRegulationSetVersionMemberMapper members;
     private final MesPqcProductionMappingMapper mappings;
+    private final MesProcessPoolActiveOrderMapper activeOrders;
+    private final MesProWorkOrderMapper workOrders;
+    private final MesQaInspectionRegulationVersionMapper qaVersions;
 
     public record Step(String id, String name) {}
     public record Binding(String qaId, List<String> related, String source) {}
@@ -52,13 +61,7 @@ public class MesPqcProductionMappingService {
         access.assertProjectEditorOrOwner(getLoginUserId(), projectId);
         var route = versions.selectActiveByRouteId(routeId);
         if (route == null) throw invalidParamException("工艺路线尚未生效");
-        var snapshot = snapshots.resolveVersion(route.getId());
-        var nodes = JSON.parseObject(snapshot.routeSnapshotJson()).getJSONObject("configSnapshots")
-                .getJSONObject("flowGraph").getJSONArray("nodes");
-        var steps = nodes.toJavaList(JSONObject.class).stream().filter(n -> n.getLong("routeProcessId") != null)
-                .sorted(Comparator.comparingInt(n -> n.getIntValue("sort")))
-                .map(n -> new Step(n.getString("routeProcessId"), n.getString("processName"))).toList();
-        if (steps.isEmpty()) throw invalidParamException("生效路线缺少生产工序");
+        var steps = productionSteps(route);
         List<Group> groups = new ArrayList<>();
         groups.add(group(route.getId(), qa.getPublishedVersion(projectId, null)));
         var packaging = common.selectEnabledByProjectId(projectId);
@@ -76,6 +79,65 @@ public class MesPqcProductionMappingService {
         return new Config(route.getId().toString(), route.getVersionNo(), steps, groups);
     }
 
+    @Transactional(readOnly = true)
+    public Config loadForOrder(Long activeOrderId) {
+        return orderConfig(activeOrderId, false);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void supplementForOrder(Long activeOrderId, Edit edit) {
+        var config = orderConfig(activeOrderId, true);
+        if (edit.revision() != 0) throw invalidParamException("在制工单只能补齐未配置的规程，不能覆盖已有检验关联");
+        saveGroup(config, edit);
+    }
+
+    // 订单只用于定位已发布的版本组合。保存时锁定原生产周期和项目绑定，重新核对工单及关联修订号。
+    private Config orderConfig(Long activeOrderId, boolean lock) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        var order = lock ? activeOrders.selectByIdForUpdate(activeOrderId) : activeOrders.selectById(activeOrderId);
+        if (!MesFrontlineExecutionStateGuard.isOpenActiveOrder(order) || !tenantId.equals(order.getTenantId())) {
+            throw invalidParamException("未找到可补配检验关联的在制工单，请刷新列表");
+        }
+        var work = lock ? workOrders.selectByIdForUpdate(order.getWorkOrderId()) : workOrders.selectById(order.getWorkOrderId());
+        if (!MesFrontlineExecutionStateGuard.isExecutableWorkOrder(work, tenantId)) {
+            throw invalidParamException("工单已冻结、已关闭或状态无效，无法补配检验关联");
+        }
+        var project = lock ? projects.selectCurrentByRouteIdForUpdate(order.getRouteId())
+                : projects.selectCurrentByRouteId(order.getRouteId());
+        if (project == null || order.getDccProjectCodeId() == null
+                || !order.getDccProjectCodeId().equals(project.getDccProjectCodeId())) {
+            throw invalidParamException("工单项目与路线当前绑定不一致，请核对项目代码");
+        }
+        access.assertProjectEditorOrOwner(getLoginUserId(), order.getDccProjectCodeId());
+        var route = versions.selectById(order.getRouteVersionId());
+        if (route == null || order.getRouteId() == null || !order.getRouteId().equals(route.getRouteId())) {
+            throw invalidParamException("工单锁定的工艺路线版本不存在或不属于该路线");
+        }
+        var steps = productionSteps(route);
+        var versionIds = MesPqcQaSources.requireVersionIds(order);
+        List<Group> groups = new ArrayList<>();
+        groups.add(group(route.getId(), qa.getLockedVersionForOrder(order.getDccProjectCodeId(),
+                order.getQaRegulationId(), order.getQaRegulationVersionId())));
+        for (Long id : versionIds) {
+            if (id.equals(order.getQaRegulationVersionId())) continue;
+            var version = qaVersions.selectById(id);
+            if (version == null) throw invalidParamException("工单锁定的通用检验规程版本不存在：{}", id);
+            groups.add(group(route.getId(), qa.getLockedCommonVersionForOrder(version.getRegulationId(), id)));
+        }
+        return new Config(route.getId().toString(), route.getVersionNo(), steps, groups);
+    }
+
+    private List<Step> productionSteps(MesProRouteVersionDO route) {
+        var snapshot = snapshots.resolvePublished(route, route.getId());
+        var nodes = JSON.parseObject(snapshot.routeSnapshotJson()).getJSONObject("configSnapshots")
+                .getJSONObject("flowGraph").getJSONArray("nodes");
+        var steps = nodes.toJavaList(JSONObject.class).stream().filter(n -> n.getLong("routeProcessId") != null)
+                .sorted(Comparator.comparingInt(n -> n.getIntValue("sort")))
+                .map(n -> new Step(n.getString("routeProcessId"), n.getString("processName"))).toList();
+        if (steps.isEmpty()) throw invalidParamException("工艺路线版本缺少生产工序");
+        return steps;
+    }
+
     private Group group(Long route, MesQaInspectionRegulationPublishedVersionRespVO spec) {
         var version = spec.getPublishedVersionId();
         var row = mappings.latest(route, version);
@@ -88,7 +150,10 @@ public class MesPqcProductionMappingService {
     @Transactional(rollbackFor = Exception.class)
     public void save(Long routeId, Edit edit) {
         if (projects.selectCurrentByRouteIdForUpdate(routeId) == null) throw invalidParamException("路线绑定已失效");
-        var config = load(routeId);
+        saveGroup(load(routeId), edit);
+    }
+
+    private void saveGroup(Config config, Edit edit) {
         var group = config.groups().stream().filter(g -> g.versionId().equals(edit.versionId())).findFirst()
                 .orElseThrow(() -> invalidParamException("检验规程已变更，请刷新"));
         validate(config, group, edit);

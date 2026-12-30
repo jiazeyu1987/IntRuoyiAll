@@ -181,7 +181,11 @@ test('文控和统一签名页在跨日补签时按北京时间分开显示签�
   ])
   assert.deepEqual(out.signatureTimeLines([2026, 12, 24, 0, 30], [2026, 12, 23, 21, 59, 59]),
     out.signatureTimeLines(signed, completed))
-  assert.deepEqual(out.signatureTimeLines(signed, null), ['签名时间（北京时间） 2026-12-24 00:30:00'])
+  assert.deepEqual(out.signatureTimeLines(signed, null), [
+    '签名时间（北京时间） 2026-12-24 00:30:00',
+    '实际完成时间（北京时间） 2026-12-24 00:30:00（按电子签名时间）'
+  ])
+  assert.deepEqual(out.signatureTimeLines(null, null), ['签名时间（北京时间） 未记录'])
   assert.equal(signedAt([2026, 12, 24, 0, 30, 0, 123456000], false), '2026-12-24 00:30:00.123456')
   assert.equal(signedAt([2026, 2, 30, 0, 30], false), '时间格式无效')
 })

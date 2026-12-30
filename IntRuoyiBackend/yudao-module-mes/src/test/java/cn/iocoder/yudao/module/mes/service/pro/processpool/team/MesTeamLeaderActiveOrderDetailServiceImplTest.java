@@ -84,6 +84,34 @@ import static org.mockito.ArgumentMatchers.any;
 // Verification DTOs are consumer-port fixtures, not evidence of the creation-audit algorithm.
 class MesTeamLeaderActiveOrderDetailServiceImplTest {
     @Test
+    void pqcOrderContextKeepsAllocationSeparateFromOriginalOutputAndChecksEveryOrder() {
+        var submitted = row(1L, 21L, 31L, "组装", "10", 41L, "4", "甲", null, "2026-01-01T10:00:00")
+                .setBatchCode("B1").setProductSpecification("S1").setWorkOrderQuantity(BigDecimal.TEN)
+                .setOriginalPayloadJson("""
+                        {"outputQuantity":8,"lossQuantity":0,"deviceParameterReadings":[
+                          {"deviceId":1,"parameterCode":"TEMP","value":0,"unit":"℃"}]}
+                        """);
+        var unstarted = row(2L, 22L, 32L, "包装", "10", null, null, null, null, null);
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(submitted, unstarted));
+        var context = service.getPqcOrderContext(8101L, 9001L);
+        assertEquals("B1", context.batchCode());
+        assertEquals("S1", context.productSpecification());
+        assertEquals(BigDecimal.TEN, context.workOrderQuantity());
+        assertEquals(BigDecimal.ZERO, context.processes().get(1).getSubmittedQuantity());
+        var process = context.processes().get(0);
+        assertEquals(new BigDecimal("4"), process.getSubmittedQuantity());
+        var submission = process.getSubmissions().get(0);
+        assertEquals(new BigDecimal("8"), submission.getOriginalOutputQuantity());
+        assertEquals(BigDecimal.ZERO, submission.getDeviceParameters().get(0).getValue());
+        assertNull(submission.getOriginalBusinessIdentityJson());
+        assertNull(submission.getSubmitterSignature());
+        unstarted.setActiveOrderId(8102L);
+        assertThrows(ServiceException.class, () -> service.getPqcOrderContext(8101L, 9001L));
+        unstarted.setActiveOrderId(8101L).setWorkOrderId(9002L);
+        assertThrows(ServiceException.class, () -> service.getPqcOrderContext(8101L, 9001L));
+    }
+
+    @Test
     void submissionLossDetailsUseTheSubmittedSnapshotWithoutResolvingLiveConfiguration() {
         var row = new MesTeamLeaderActiveOrderDetailReadDO();
         row.setOriginalPayloadJson("{\"lossDetails\":[{\"reasonId\":\"2000000000000000001\",\"reasonCode\":\"SHYY-001\",\"reasonName\":\"调机损耗\",\"quantity\":2},{\"reasonId\":82,\"reasonCode\":\"SHYY-002\",\"reasonName\":\"裁切损耗\",\"quantity\":3}]}");

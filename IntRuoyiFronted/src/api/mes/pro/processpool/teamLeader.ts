@@ -50,6 +50,7 @@ export const verifyProductionLeaderEntry = (signaturePassword: string) =>
 export interface TeamLeaderSubmissionPageReqVO extends ProcessPoolTimelinePageReqVO {
   listFilters?: string
   leaderType: TeamLeaderType
+  activeOrderId?: number
   pqcFormView?: 'CURRENT' | 'HISTORY'
 }
 
@@ -1191,6 +1192,20 @@ const requireReviewSignaturePayload = (
 export const deleteTeamLeaderOrphanSubmission = async (id: number) => {
   return await request.delete({ url: '/mes/pro/process-pool/team-leader/submission/delete-orphan', params: { id } })
 }
+
+export interface PqcReviewOrderVO {
+  activeOrderId: number
+  workOrderId: number
+  workOrderCode: string
+  batchCode?: string
+  productName?: string
+  pendingReviewCount: number
+}
+
+export const getPqcReviewOrderPage = (params: { pageNo: number; pageSize: number; workOrderCode?: string }) =>
+  request.get<{ list: PqcReviewOrderVO[]; total: number }>({
+    url: '/mes/pro/process-pool/team-leader/submission/pqc-order-page', params, ignoreErrorMessage: true
+  })
 
 export const getTeamLeaderSubmissionPage = async (params: TeamLeaderSubmissionPageReqVO) => {
   return await request.get<PageResult<ProcessPoolTimelineEventVO[]>>({

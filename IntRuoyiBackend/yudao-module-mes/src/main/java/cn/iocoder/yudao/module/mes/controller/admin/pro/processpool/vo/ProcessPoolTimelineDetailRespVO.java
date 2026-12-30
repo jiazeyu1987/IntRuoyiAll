@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.PqcOrderContext;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -22,6 +23,9 @@ public class ProcessPoolTimelineDetailRespVO extends ProcessPoolTimelineEventRes
     @Schema(description = "PQC工序详情中本人有权查看的逐次提交，独立于复核签名分组")
     private List<PqcProcessSubmission> pqcProcessSubmissions;
 
+    @Schema(description = "已授权检验记录对应的生产订单和逐工序报工")
+    private PqcOrderContext pqcOrderContext;
+
     @Data
     @Accessors(chain = true)
     public static class PqcProcessSubmission {
@@ -29,6 +33,8 @@ public class ProcessPoolTimelineDetailRespVO extends ProcessPoolTimelineEventRes
         private LocalDateTime submittedAt;
         private LocalDateTime initialSubmittedAt;
         private String actualEmployeeUserName;
+        private Long qaProcessId;
+        private String qaProcessName;
         private String inspectionType;
         private Integer roundNo;
         private String submissionReviewStatus;

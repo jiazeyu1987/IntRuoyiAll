@@ -16,12 +16,12 @@ const tableStart = source.indexOf("<el-table", source.indexOf("data-pqc-inspecti
 const tableEnd = source.indexOf("</el-table>", tableStart)
 const inspectionTable = source.slice(tableStart, tableEnd)
 assert.doesNotMatch(inspectionTable, /label="检验日期"|label="操作"/)
-const quantityColumnStart = inspectionTable.indexOf('<el-table-column label="检验数量"')
+const quantityColumnStart = inspectionTable.indexOf('<el-table-column label="检验数量（支）"')
 const quantityColumnEnd = inspectionTable.indexOf('</el-table-column>', quantityColumnStart)
-const quantityColumn = inspectionTable.slice(quantityColumnStart, quantityColumnEnd)
+const quantityColumn = inspectionTable.slice(inspectionTable.indexOf('<template', quantityColumnStart), quantityColumnEnd)
 assert.match(quantityColumn, /getPqcInspectionRowQuantity\(row\)/)
 assert.doesNotMatch(quantityColumn, /支|件|个|只|套/, '检验数量只显示数字，不附加单位。')
-for (const label of ['检验项目', '检验方法 \/ 标准', '检验数量', '检验结果', '检验设备', '判定', '检验员 \/ 日期']) {
+for (const label of ['检验项目', '检验方法 \/ 标准', '检验数量（支）', '检验结果', '检验设备', '判定', '检验员 \/ 日期']) {
   assert.match(source, new RegExp(`label="${label}"`), `检查列表缺少“${label}”列。`)
 }
 
@@ -29,7 +29,9 @@ assert.ok(inspectionTable.includes('label="检验方式"') &&
   inspectionTable.includes('<span>{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</span>') &&
   !inspectionTable.includes('data-pqc-row-activate') &&
   !inspectionTable.includes('@click="activatePqcInspectionRow(row)"'))
-assert.match(inspectionTable, /pqcSignatureGroups.get\(row.rowKey\)\?\.signers[\s\S]*data-pqc-row-signed :class="\{ 'pqc-time-warning': signer\.timeWarning \}">\{\{ signer.name \}\}[\s\S]*formatDateTimeValue\(signer.at\)[\s\S]*data-pqc-row-signature/)
+const inspectorColumn = inspectionTable.slice(inspectionTable.indexOf('column-key="pqc-signature"'), inspectionTable.indexOf('label="批准人"'))
+assert.match(inspectorColumn, /pqcSignatureGroups.get\(row.rowKey\)\?\.signers[\s\S]*data-pqc-row-signed :class="\{ 'pqc-time-warning': signer\.timeWarning \}">\{\{ signer.name \}\}[\s\S]*signatureRecordSignedAt\(signer.businessOccurredAt, false\)[\s\S]*data-pqc-row-signature/)
+assert.doesNotMatch(inspectorColumn, /signer\.at\b|submittedAt|signatureTimeLines/)
 assert.match(inspectionTable, /data-pqc-row-inspection-quantity[\s\S]*updatePqcRouteRowInspectionQuantity/)
 assert.match(source, /row\.ruleKey === 'FIRST' && row\.item\.firstInspectionQuantity/)
 const resultStart = source.indexOf('<el-table-column label="检验结果"')
@@ -45,7 +47,7 @@ assert.match(resultColumn, /v-if="row.taskOption && row.isApplicable && !isPqcIn
   '已签名的适用行应可打开只读详情，取消的任务不显示入口。')
 assert.match(source, /updatePqcItemPieceValues\(itemKey, draftValues, taskOption\)/)
 assert.doesNotMatch(source, /data-pqc-piece-modal/)
-assert.match(source, /data-pqc-no-equipment>目测<\/span>/)
+assert.match(inspectionTable, /data-pqc-no-equipment>\{\{ getPqcUnconfiguredEquipmentLabel\(row\) \}\}<\/span>/)
 assert.match(source, /data-pqc-item-judgement/)
 assert.match(resultColumn, /v-if="getPqcInspectionRowResultSummary\(row\)"\s+data-pqc-item-result-summary\s*>\{\{ getPqcInspectionRowResultSummary\(row\) \}\}/)
 assert.match(source, /task\?\.taskStatus === 'SUBMITTED' \|\| task\?\.taskStatus === 'CONFIRMED'[\s\S]*submittedById, submittedByName, submittedAt[\s\S]*time > previous.at[\s\S]*group.signers.set\(submittedById/)

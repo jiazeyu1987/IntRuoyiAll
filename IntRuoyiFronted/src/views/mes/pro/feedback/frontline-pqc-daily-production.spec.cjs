@@ -87,6 +87,58 @@ test('mapping keeps long IDs, separate source, and requires a new choice if the 
   assert.equal(posts.length, 1)
 })
 
+test('order mapping starts at an unconfigured regulation, keeps the frozen IDs and protects saved groups', async () => {
+  const urls = [], posts = []
+  const routeVersionId = '2123251871393554544'
+  const activeOrderId = '9223372036854775800'
+  const url = '/mes/pro/route/pqc-mapping/in-process?activeOrderId=' + activeOrderId
+  const form = setup('../route/RoutePqcMapping', {}, {
+    get: async req => {
+      urls.push(req.url)
+      return { routeVersionId, routeVersion: 'V19', production: [{ id: '42', name: '精洗' }, { id: '53', name: '单包装' }],
+        groups: [
+          { versionId: '31', revision: 1, inspections: [{ id: '10' }],
+            bindings: [{ qaId: '10', source: '53', related: ['53'] }] },
+          { versionId: '21', revision: 0, inspections: [{ id: '9' }], bindings: [] }
+        ] }
+    },
+    post: async req => posts.push(req)
+  })
+  await form.openOrder(activeOrderId, 'ORDER-1', 'IDI')
+  assert.deepEqual(urls, [url])
+  assert.equal(form.selected.value, '21')
+  assert.equal(form.remaining.value, 1)
+  const row = form.rows.value[0]
+  row.related = ['42']
+  form.reconcile(row)
+  await form.save()
+  assert.equal(posts[0].url, url)
+  assert.deepEqual(posts[0].data, { routeVersionId, versionId: '21', revision: 0,
+    bindings: [{ qaId: '9', related: ['42'], source: '42' }] })
+  assert.equal(form.remaining.value, 0)
+  assert.equal(form.readOnly.value, true)
+  form.selected.value = '31'
+  assert.equal(form.rows.value[0].source, '53')
+  form.rows.value[0].related = ['42']
+  form.reconcile(form.rows.value[0])
+  await form.save()
+  assert.equal(posts.length, 1)
+  await form.open('1', 'IDI')
+  assert.equal(urls[1], '/mes/pro/route/pqc-mapping?routeId=1')
+  assert.equal(form.readOnly.value, false)
+})
+
+test('order mapping never uses the active route when the order snapshot is missing', async () => {
+  const urls = []
+  const form = setup('../route/RoutePqcMapping', {}, {
+    get: async req => { urls.push(req.url); throw new Error('缺少工单锁定的检验规程') }
+  })
+  await form.openOrder('8', 'ORDER-1', 'IDI')
+  assert.deepEqual(urls, ['/mes/pro/route/pqc-mapping/in-process?activeOrderId=8'])
+  assert.equal(form.config.value, undefined)
+  assert.equal(form.error.value, '缺少工单锁定的检验规程')
+})
+
 test('small order notice is scoped to selected order and withdrawal takes precedence', () => {
   const src = readFileSync(__dirname + '/FrontlineFixedTemplatePanel.vue', 'utf8')
   const script = src.slice(src.indexOf('const pqcProductionNotice ='), src.indexOf('const getPqcProcessForTaskOption ='))

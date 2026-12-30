@@ -1,4 +1,9 @@
 import request from '@/config/axios'
+import type {
+  ProductionMaterialDocumentCreateRequest,
+  ProductionMaterialDocumentUpdateRequest,
+  ProductionMaterialDocumentEditDetail
+} from '../material-document'
 
 export interface ErpProductionPickListItemVO {
   id: number
@@ -50,6 +55,18 @@ export interface ErpProductionPickListVO {
 }
 
 export const ErpProductionPickListApi = {
+  delete: async (id: string | number): Promise<boolean> => {
+    return await request.delete({ url: '/erp/production-pick-list/delete', params: { id } })
+  },
+  get: async (id: number): Promise<ProductionMaterialDocumentEditDetail> => {
+    return await request.get({ url: '/erp/production-pick-list/get', params: { id } })
+  },
+  update: async (data: ProductionMaterialDocumentUpdateRequest): Promise<boolean> => {
+    return await request.put({ url: '/erp/production-pick-list/update', data })
+  },
+  create: async (data: ProductionMaterialDocumentCreateRequest): Promise<number> => {
+    return await request.post({ url: '/erp/production-pick-list/create', data })
+  },
   getPage: async (params: PageParam) => {
     return await request.get({ url: '/erp/production-pick-list/page', params })
   }

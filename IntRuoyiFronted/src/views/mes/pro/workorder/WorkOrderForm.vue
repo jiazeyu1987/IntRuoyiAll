@@ -1,6 +1,8 @@
 <!-- MES 生产订单表单 -->
 <template>
   <Dialog :title="dialogTitle" v-model="dialogVisible" width="960px">
+    <el-alert v-if="formType === 'update'" class="mb-15px" type="info" :closable="false"
+      title="编制状态可修改工单名称、需求日期和备注，其他状态可修改备注。修改会保留记录。" />
     <el-form
       ref="formRef"
       :model="formData"
@@ -24,7 +26,7 @@
             <el-input
               v-model="formData.name"
               placeholder="请输入工单名称"
-              :disabled="isHeaderReadonly"
+              :disabled="isBusinessReadonly"
             />
           </el-form-item>
         </el-col>
@@ -72,7 +74,25 @@
               <ProductCodeLink :code="formData.productCode" />
               <div>{{ formData.productName }}</div>
             </div>
-            <MdItemSelect v-else v-model="formData.productId" />
+            <el-select
+              v-else
+              v-model="formData.productId"
+              filterable
+              remote
+              clearable
+              :remote-method="loadProductOptions"
+              :loading="productOptionsLoading"
+              placeholder="输入产品名称搜索"
+              class="!w-1/1"
+              @visible-change="handleProductSelectVisible"
+            >
+              <el-option
+                v-for="item in productOptions"
+                :key="item.id"
+                :label="`${item.code} ${item.name}`"
+                :value="item.id"
+              />
+            </el-select>
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -89,7 +109,8 @@
         <el-col :span="8" v-if="formData.orderSourceType === MesProWorkOrderSourceTypeEnum.ORDER">
           <el-form-item label="客户" prop="clientId">
             <el-input v-if="isHeaderReadonly" :model-value="formData.clientName" disabled />
-            <MdClientSelect v-else v-model="formData.clientId" />
+            <MdClientSelect v-else-if="checkPermi(['mes:md-client:query'])" v-model="formData.clientId" />
+            <el-input v-else disabled placeholder="选择客户需要客户查询权限" />
           </el-form-item>
         </el-col>
       </el-row>
@@ -103,7 +124,8 @@
         >
           <el-form-item label="供应商" prop="vendorId">
             <el-input v-if="isHeaderReadonly" :model-value="formData.vendorName" disabled />
-            <MdVendorSelect v-else v-model="formData.vendorId" />
+            <MdVendorSelect v-else-if="checkPermi(['mes:md-vendor:query'])" v-model="formData.vendorId" />
+            <el-input v-else disabled placeholder="选择供应商需要供应商查询权限" />
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -123,7 +145,7 @@
               placeholder="请选择需求日期"
               value-format="x"
               class="!w-1/1"
-              :disabled="isHeaderReadonly"
+              :disabled="isBusinessReadonly"
             />
           </el-form-item>
         </el-col>
@@ -140,7 +162,7 @@
               type="textarea"
               v-model="formData.remark"
               placeholder="请输入备注"
-              :disabled="isHeaderReadonly"
+              :disabled="isDetail"
           />
         </el-form-item>
         </el-col>
@@ -207,7 +229,7 @@
       </template>
     </el-form>
 
-    <template v-if="formData.id">
+    <template v-if="formData.id && formType !== 'update'">
       <el-tabs v-model="activeTab" class="mt-15px">
         <el-tab-pane label="工单BOM" name="bom">
           <WorkOrderBomList
@@ -229,7 +251,7 @@
         保存
       </el-button>
       <el-button
-        v-if="isEditable && formData.status === MesProWorkOrderStatusEnum.PREPARE"
+        v-if="formType === 'create' && formData.status === MesProWorkOrderStatusEnum.PREPARE"
         @click="handleConfirm"
         type="warning"
         :disabled="formLoading"
@@ -268,7 +290,9 @@ import { formatDate, formatDateTimeValue, toDateTimeValue } from '@/utils/format
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { ProWorkOrderApi, ProWorkOrderVO } from '@/api/mes/pro/workorder'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
-import MdItemSelect from '@/views/mes/md/item/components/MdItemSelect.vue'
+import { MdItemApi, type MdItemVO } from '@/api/mes/md/item'
+import { checkPermi } from '@/utils/permission'
+import { CommonStatusEnum } from '@/utils/constants'
 import MdClientSelect from '@/views/mes/md/client/components/MdClientSelect.vue'
 import MdVendorSelect from '@/views/mes/md/vendor/components/MdVendorSelect.vue'
 import WorkOrderBomList from './WorkOrderBomList.vue'
@@ -295,12 +319,32 @@ const message = useMessage()
 const dialogVisible = ref(false)
 const formLoading = ref(false)
 const erpBomSyncLoading = ref(false)
+const productOptions = ref<MdItemVO[]>([])
+const productOptionsLoading = ref(false)
+let productOptionsRequest = 0
+const loadProductOptions = async (name: string) => {
+  const request = ++productOptionsRequest
+  productOptionsLoading.value = true
+  try {
+    const data = await MdItemApi.getItemPage({
+      pageNo: 1, pageSize: 50, name: name.trim() || undefined, status: CommonStatusEnum.ENABLE
+    })
+    if (request === productOptionsRequest) productOptions.value = data.list
+  } finally {
+    if (request === productOptionsRequest) productOptionsLoading.value = false
+  }
+}
+const handleProductSelectVisible = async (visible: boolean) => {
+  if (visible) await loadProductOptions('')
+}
 const formType = ref<string>('create')
 const isEditable = computed(() => ['create', 'update'].includes(formType.value))
 const isConfirm = computed(() => formType.value === 'confirm')
 const isFinish = computed(() => formType.value === 'finish')
 const isDetail = computed(() => ['detail', 'confirm', 'finish'].includes(formType.value))
-const isHeaderReadonly = computed(() => ['confirm', 'finish', 'detail'].includes(formType.value))
+const isHeaderReadonly = computed(() => ['update', 'confirm', 'finish', 'detail'].includes(formType.value))
+const isBusinessReadonly = computed(() => isDetail.value || (formType.value === 'update'
+  && formData.value.status !== MesProWorkOrderStatusEnum.PREPARE))
 const workOrderStatusValue = computed(() => formData.value.status as number)
 const canSyncErpBom = computed(
   () =>
@@ -356,7 +400,7 @@ const formData = ref<WorkOrderFormData>({
   remark: undefined
 })
 
-const formRules = reactive<FormRules<WorkOrderFormData>>({
+const createFormRules = reactive<FormRules<WorkOrderFormData>>({
   code: [{ required: true, message: '工单编码不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '工单名称不能为空', trigger: 'blur' }],
   type: [{ required: true, message: '工单类型不能为空', trigger: 'change' }],
@@ -365,6 +409,9 @@ const formRules = reactive<FormRules<WorkOrderFormData>>({
   quantity: [{ required: true, message: '工单数量不能为空', trigger: 'blur' }],
   requestDate: [{ required: true, message: '需求日期不能为空', trigger: 'change' }]
 })
+const formRules = computed(() => formType.value === 'update'
+  ? (isBusinessReadonly.value ? {} : { name: createFormRules.name, requestDate: createFormRules.requestDate })
+  : createFormRules)
 
 const formRef = ref()
 const barcodeDetailRef = ref()
@@ -398,17 +445,26 @@ const handleSyncErpBom = async () => {
   }
 }
 
+let formOpenRequestSequence = 0
 const open = async (type: string, id?: number | string, parentRow?: any) => {
+  if (type === 'update' && !id) throw new Error('修改生产订单缺少编号')
+  const request = ++formOpenRequestSequence
   dialogVisible.value = true
   formType.value = type
   activeTab.value = 'bom'
   resetForm()
+  formLoading.value = !!id
   if (id) {
-    formLoading.value = true
     try {
-      formData.value = await ProWorkOrderApi.getWorkOrder(id)
+      const data = await ProWorkOrderApi.getWorkOrder(id)
+      if (request !== formOpenRequestSequence) return
+      if (!data || String(data.id) !== String(id)) throw new Error('生产订单与所选行不一致，请刷新列表')
+      formData.value = data
+    } catch (error) {
+      if (request === formOpenRequestSequence) dialogVisible.value = false
+      throw error
     } finally {
-      formLoading.value = false
+      if (request === formOpenRequestSequence) formLoading.value = false
     }
   }
   if (parentRow) {
@@ -459,19 +515,26 @@ watch(
 )
 
 const submitForm = async () => {
-  await formRef.value.validate()
+  if (formLoading.value || !formRef.value) return
   formLoading.value = true
   try {
+    await formRef.value.validate()
     const data = formData.value as unknown as ProWorkOrderVO
     if (formType.value === 'create') {
-      const res = await ProWorkOrderApi.createWorkOrder(data)
+      await ProWorkOrderApi.createWorkOrder(data)
       message.success('新增成功')
-      formData.value.id = res
-      formData.value.status = MesProWorkOrderStatusEnum.PREPARE
-      formType.value = 'update'
+      dialogVisible.value = false
+      emit('success', { created: true })
+      return
     } else {
-      await ProWorkOrderApi.updateWorkOrder(data)
+      await ProWorkOrderApi.updateWorkOrder({
+        id: data.id,
+        remark: data.remark ?? null,
+        ...(data.status === MesProWorkOrderStatusEnum.PREPARE
+          ? { name: data.name, requestDate: data.requestDate } : {})
+      })
       message.success('修改成功')
+      dialogVisible.value = false
     }
     originalFormData.value = JSON.stringify(formData.value)
     emit('success')

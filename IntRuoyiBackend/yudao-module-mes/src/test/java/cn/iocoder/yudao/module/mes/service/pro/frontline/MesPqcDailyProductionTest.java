@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcProcessRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesPqcProductionMappingDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
@@ -65,6 +66,36 @@ class MesPqcDailyProductionTest {
         var reports = reader.reports(8L);
         assertTrue(reports.undated().contains("42"));
         assertTrue(reports.days(binding).isEmpty());
+    }
+
+    @Test void inProcessOrderOnlyUsesItsOwnVersionsForDisplayAndDailySave() {
+        setupReports(false);
+        var active = MesProcessPoolActiveOrderDO.builder().id(8L).routeVersionId(19L).build();
+        var task = MesPqcInspectionTaskDO.builder().activeOrderId(8L).routeVersionId(19L)
+                .regulationVersionId(21L).qaProcessId(9L).build();
+        var mapped = new MesPqcProductionMappingDO();
+        mapped.setBindingsJson(JsonUtils.toJsonString(List.of(binding)));
+        when(configs.latest(22L, 21L)).thenReturn(mapped);
+        var before = new MesFrontlinePqcProcessRespVO();
+        before.setRegulationVersionId(21L);
+        before.setQaProcessId(9L);
+        before.setPqcTaskOptions(List.of());
+        reader.apply(active, List.of(before));
+        assertTrue(before.getProductionProblem().contains("在制工单"));
+        assertTrue(before.getProductionDays().isEmpty());
+        assertThrows(ServiceException.class, () -> reader.requireDays(task));
+
+        when(configs.latest(19L, 21L)).thenReturn(mapped);
+        var refreshed = new MesFrontlinePqcProcessRespVO();
+        refreshed.setRegulationVersionId(21L);
+        refreshed.setQaProcessId(9L);
+        refreshed.setPqcTaskOptions(List.of());
+        reader.apply(active, List.of(refreshed));
+        assertNull(refreshed.getProductionProblem());
+        assertEquals(List.of(7000L, 5000L), refreshed.getProductionDays().stream()
+                .map(MesPqcDailyProduction.Day::quantity).toList());
+        assertEquals(refreshed.getProductionDays(), List.copyOf(reader.requireDays(task).values()));
+        verify(configs, never()).latest(22L, 21L);
     }
 
     @Test void signedSourceSurvivesMappingChangeWhilePendingReadsNewSource() {

@@ -94,7 +94,7 @@ test('unified action filters and action results use the same Chinese business la
 test('audit evidence preserves formal signing time, actual completion time and historical time evidence', () => {
   assert.ok(evidence.loc.source.includes('签名审计证据'))
   assert.equal(evidenceExpression('正式签名时间'), "formatSignatureSignedAt(row.signedAt) || '--'")
-  assert.equal(evidenceExpression('实际完成时间'), "formatSignatureSignedAt(row.businessOccurredAt) || '--'")
+  assert.equal(evidenceExpression('实际完成时间'), "formatSignatureSignedAt(row.businessOccurredAt ?? row.signedAt) || '--'")
   assert.equal(evidenceExpression('历史显示时间证据'), "formatSignatureSignedAt(row.signatureDisplayAt) || '--'")
   assert.equal(evidenceExpression('时间审计哈希'), "row.selectedTimeAuditHash || '--'")
   assert.equal(attribute(column('signedAt'), 'label'), '签名时间')

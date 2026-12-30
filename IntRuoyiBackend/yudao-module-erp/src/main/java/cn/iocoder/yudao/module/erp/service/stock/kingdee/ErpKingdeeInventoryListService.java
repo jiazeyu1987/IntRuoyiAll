@@ -5,10 +5,20 @@ import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.kingdee.ErpKingdeeI
 import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.kingdee.ErpKingdeeInventoryListRespVO;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryRow;
 
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.kingdee.ErpKingdeeInventoryListCreateReqVO;
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.kingdee.ErpKingdeeInventoryListUpdateReqVO;
 import java.time.LocalDateTime;
 import java.util.List;
 
 public interface ErpKingdeeInventoryListService {
+
+    ErpKingdeeInventoryListRespVO get(Long id);
+
+    void update(ErpKingdeeInventoryListUpdateReqVO reqVO);
+
+    void delete(Long id);
+
+    Long create(ErpKingdeeInventoryListCreateReqVO reqVO);
 
     PageResult<ErpKingdeeInventoryListRespVO> getPage(ErpKingdeeInventoryListPageReqVO pageReqVO);
 

@@ -15,6 +15,9 @@ import java.util.Arrays;
 @Getter
 public enum ErpStockRecordBizTypeEnum implements ArrayValuable<Integer> {
 
+    INITIAL_STOCK(90, "库存初始化"),
+    STOCK_ADJUSTMENT(91, "库存调整"),
+
     OTHER_IN(10, "其它入库"),
     OTHER_IN_CANCEL(11, "其它入库（作废）"),
 

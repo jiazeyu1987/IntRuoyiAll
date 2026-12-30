@@ -18,7 +18,7 @@ vm.runInNewContext(ts.transpileModule(availabilitySource, {
 }).outputText, { exports: availability })
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', script, ts.ScriptTarget.Latest, true)
-const names = ['buildPqcInspectionSubmitPayloads', 'handleConfirmPqcSubmit', 'handlePqcBatchSignatureAction',
+const names = ['buildPqcInspectionSubmitPayloads', 'handleConfirmPqcSubmit', 'handlePqcBatchSignatureAction', 'showSubmittedWarning',
   'savePendingInspectionDrafts', 'saveInspectionDraft', 'inspectionDraftKey', 'storedInspectionDraftKeys', 'requirePqcScrapQuantity',
   'assertPqcFormalSubmissionReady', 'getPqcProcessForTaskOption', 'isFrontlinePqcProcess', 'hasPqcTaskOptionSnapshot']
 const statements = ast.statements.filter(node => ts.isFunctionDeclaration(node)
@@ -50,7 +50,7 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
       setItem(k, v) { this.data.set(k, v) }, removeItem(k) { this.data.delete(k) } },
     exports: {}, ...loadUuid(crypto), ...availability,
     FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' },
-    message: { warning: text => warnings.push(text) },
+    ElMessage: { warning: ({ message }) => warnings.push(message) },
     persistCurrentPqcTaskDraft() {}, getPqcCurrentSubmitTaskContexts: () => options.map(taskOption => ({ taskOption })),
     pqcRowSignatureTaskId: rowId, pqcBatchSignatureTaskIds: batchIds,
     pqcBatchSignedCount: { value: 0 },
@@ -180,6 +180,7 @@ test('batch progress counts confirmed tasks only and reuses their receipts on re
   h.batchIds.value = [11, 12]
   h.payloads[1].qaProcessId = 4
   c.pqcBatchSignedCount.value = 5
+  c.pqcFields.capture = () => ({ signatureBusinessOccurredAt: '2026-12-28T09:00:00' })
   c.resolveErrorMessage = error => error.message
   c.recoverPqcSubmitReceiptAfterUncertainError = async () => false
   const attempts = []
@@ -198,8 +199,11 @@ test('batch progress counts confirmed tasks only and reuses their receipts on re
   assert.equal(c.pqcSignatureDialogVisible.value, true)
 
   c.pqcSignaturePassword.value = 'test-signature'
+  c.pqcFields.capture = () => ({ signatureBusinessOccurredAt: '2026-12-28T10:00:00' })
   await h.handleConfirmPqcSubmit()
   assert.deepEqual(attempts, [[11, 0, true], [12, 1, true], [12, 1, true]])
+  assert.equal(c.pqcMethodReceipts.get(11).businessOccurredAt, '2026-12-28T09:00:00')
+  assert.equal(c.pqcMethodReceipts.get(12).businessOccurredAt, '2026-12-28T10:00:00')
   assert.equal(c.pqcBatchSignedCount.value, 2)
   assert.equal(c.pqcActionInProgress.value, false)
   assert.equal(c.pqcSignatureDialogVisible.value, false)

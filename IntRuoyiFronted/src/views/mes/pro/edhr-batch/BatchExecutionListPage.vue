@@ -1196,7 +1196,9 @@ const operationHistoryRows = computed(() => {
       time: formatTraceTime(record.signedAt),
       description: record.businessOccurredAt != null
         ? `实际完成时间 ${formatTraceTime(record.businessOccurredAt)}，${record.comment || '签名记录'}`
-        : record.comment || '签名记录'
+        : record.signedAt != null
+          ? `实际完成时间按电子签名时间计算，${record.comment || '签名记录'}`
+          : record.comment || '签名记录'
     })),
     ...(timeline?.approvalRecords || []).map((record) => ({
       type: '审批',

@@ -873,7 +873,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
                         .setId(record.id()).setNode(node).setActorId(record.actorId())
                         .setActorDisplayName(record.actorDisplayName())
                         .setMeaningLabel(record.meaningLabel()).setReason(record.reason()).setSignedAt(record.signedAt())
-                        .setBusinessOccurredAt(record.businessOccurredAt()).setTimeZone(record.timeZone())
+                        .setBusinessOccurredAt(record.completedAt()).setTimeZone(record.timeZone())
                         .setTimeEvidenceId(record.timeEvidenceId())
                         .setVerificationStatus(record.verificationStatus()).setContentHash(record.contentHash())
                         .setEvidenceHash(record.evidenceHash())

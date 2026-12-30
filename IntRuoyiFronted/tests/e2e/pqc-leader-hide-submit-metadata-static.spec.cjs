@@ -31,7 +31,7 @@ assert.doesNotMatch(
 )
 assert.match(
   detailTabBlock,
-  /PQC项目明细[\s\S]*data-pqc-leader-item-snapshot-table/,
+  /<PqcInspectionReviewTable :detail="detail"/,
   'PQC detail tab must keep the formal PQC item detail table.'
 )
 

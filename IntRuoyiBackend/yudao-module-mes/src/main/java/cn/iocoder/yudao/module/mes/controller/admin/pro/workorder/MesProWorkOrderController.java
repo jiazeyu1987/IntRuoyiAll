@@ -82,9 +82,14 @@ public class MesProWorkOrderController {
     @Resource private MesKingdeeProductionOrderSyncRecordMapper productionOrderSyncRecordMapper;
 
     @PostMapping("/create") @Operation(summary = "Create work order") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:create')")
-    public CommonResult<Long> createWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO createReqVO) { throw manualOperationForbidden(); }
-    @PutMapping("/update") @Operation(summary = "Create work order") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
-    public CommonResult<Boolean> updateWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO updateReqVO) { throw manualOperationForbidden(); }
+    public CommonResult<Long> createWorkOrder(@Valid @RequestBody MesProWorkOrderCreateReqVO createReqVO) {
+        return success(workOrderService.createWorkOrder(BeanUtils.toBean(createReqVO, MesProWorkOrderSaveReqVO.class)));
+    }
+    @PutMapping("/update") @Operation(summary = "修改生产订单并保留修改记录") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
+    public CommonResult<Boolean> updateWorkOrder(@Valid @RequestBody MesProWorkOrderEditReqVO updateReqVO) {
+        workOrderService.editWorkOrder(updateReqVO);
+        return success(true);
+    }
 
     @PutMapping("/supplement-batch-code")
     @Operation(summary = "为缺少正式批号的生产订单补录批号")
@@ -95,8 +100,8 @@ public class MesProWorkOrderController {
         return success(true);
     }
 
-    @DeleteMapping("/delete") @Operation(summary = "Create work order") @Parameter(name = "id", description = "ID", required = true) @PreAuthorize("@ss.hasPermission('mes:pro-work-order:delete')")
-    public CommonResult<Boolean> deleteWorkOrder(@RequestParam("id") Long id) { throw manualOperationForbidden(); }
+    @DeleteMapping("/delete") @Operation(summary = "删除生产订单") @Parameter(name = "id", description = "ID", required = true) @PreAuthorize("@ss.hasPermission('mes:pro-work-order:delete')")
+    public CommonResult<Boolean> deleteWorkOrder(@RequestParam("id") Long id) { workOrderService.deleteWorkOrder(id); return success(true); }
     @GetMapping("/get") @Operation(summary = "Create work order") @Parameter(name = "id", description = "ID", required = true, example = "1024") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")
     public CommonResult<MesProWorkOrderRespVO> getWorkOrder(@RequestParam("id") Long id) { MesProWorkOrderDO workOrder = workOrderService.getWorkOrder(id); return success(workOrder == null ? null : buildWorkOrderRespVOList(ListUtil.of(workOrder)).get(0)); }
     @GetMapping("/page") @Operation(summary = "Get work order page") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")

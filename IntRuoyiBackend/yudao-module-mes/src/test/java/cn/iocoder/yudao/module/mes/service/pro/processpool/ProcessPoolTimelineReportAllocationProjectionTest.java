@@ -31,6 +31,17 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
                 .setReportUnallocatedQuantity(new BigDecimal("-140"));
         MesProProcessPoolTimelineReadMapper mapper = new MesProProcessPoolTimelineReadMapper() {
             @Override
+            public Long selectPqcReviewOrderCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
+                throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
+            }
+
+            @Override
+            public java.util.List<cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO> selectPqcReviewOrderPage(
+                    ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
+                throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
+            }
+
+            @Override
             public Long selectTimelineCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
                 return 1L;
             }
@@ -157,6 +168,17 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
                         """);
         MesProProcessPoolTimelineReadMapper mapper = new MesProProcessPoolTimelineReadMapper() {
             @Override
+            public Long selectPqcReviewOrderCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
+                throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
+            }
+
+            @Override
+            public java.util.List<cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO> selectPqcReviewOrderPage(
+                    ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
+                throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
+            }
+
+            @Override
             public Long selectTimelineCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
                 return 1L;
             }
@@ -228,6 +250,17 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
                 .setReportAllocatedQuantity(new BigDecimal("150"))
                 .setReportUnallocatedQuantity(new BigDecimal("-140"));
         MesProProcessPoolTimelineReadMapper mapper = new MesProProcessPoolTimelineReadMapper() {
+            @Override
+            public Long selectPqcReviewOrderCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
+                throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
+            }
+
+            @Override
+            public java.util.List<cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO> selectPqcReviewOrderPage(
+                    ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
+                throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
+            }
+
             @Override
             public Long selectTimelineCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
                 return 1L;

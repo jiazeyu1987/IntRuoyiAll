@@ -9,6 +9,12 @@ public class MesKingdeeBomListSyncResult {
     private int skippedCount;
     private int updatedCount;
 
+    public void merge(MesKingdeeBomListSyncResult other) {
+        createdCount += other.createdCount;
+        updatedCount += other.updatedCount;
+        skippedCount += other.skippedCount;
+    }
+
     public void addUpdated() { updatedCount++; }
 
     public void addCreated() {

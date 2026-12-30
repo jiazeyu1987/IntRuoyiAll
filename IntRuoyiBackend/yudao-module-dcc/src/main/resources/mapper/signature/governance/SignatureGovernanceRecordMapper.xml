@@ -244,7 +244,7 @@
                 AND fact.signed_at &lt; DATE_ADD(#{reqVO.signedAt[1]}, INTERVAL 1 SECOND)
             </if>
             <if test="reqVO.businessOccurredAt != null and reqVO.businessOccurredAt.length == 2">
-                AND fact.business_occurred_at BETWEEN #{reqVO.businessOccurredAt[0]} AND #{reqVO.businessOccurredAt[1]}
+                AND COALESCE(fact.business_occurred_at, fact.signed_at) BETWEEN #{reqVO.businessOccurredAt[0]} AND #{reqVO.businessOccurredAt[1]}
             </if>
         </where>
         ORDER BY fact.signed_at DESC, fact.source_record_id DESC

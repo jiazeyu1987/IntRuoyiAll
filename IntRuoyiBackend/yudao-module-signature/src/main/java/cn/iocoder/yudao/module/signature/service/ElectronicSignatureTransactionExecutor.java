@@ -28,7 +28,7 @@ record ElectronicSignatureTransactionExecutor(ElectronicSignatureRecordMapper re
     ElectronicSignatureResult executeAuthenticated(ElectronicSignatureCommand command, SignatureSubjectSnapshot subject,
             SignatureActionDefinition action, Signer signer, LocalDateTime signedAt, boolean micros, String requestHash) {
         Long tenant = TenantContextHolder.getRequiredTenantId();
-        LocalDateTime completedAt = SignatureBusinessTime.validate(command, signedAt);
+        LocalDateTime completedAt = SignatureBusinessTime.validate(command);
         if (!(JsonUtils.parseTree(subject.canonicalContentJson()) instanceof ObjectNode content)) {
             throw new IllegalArgumentException("SIGNATURE_CONTENT_INVALID");
         }

@@ -853,7 +853,7 @@ const resolveSignatureText = (marker: EdhrSignatureCellMarker | RawSignatureCell
   if (signature.businessOccurredAt != null) {
     return `${actor}\n完成于 ${formatEdhrDateTime(signature.businessOccurredAt)}\n签署于 ${signed}`
   }
-  return `${actor}\n${signed}`
+  return `${actor}\n完成并签署于 ${signed}`
 }
 
 const findSignatureRecord = (marker: EdhrSignatureCellMarker | RawSignatureCellMarker | undefined) => {

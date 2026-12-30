@@ -34,12 +34,12 @@ assert.match(
 )
 
 const openReviewBlock = source.match(
-  /const openReview = async \(event: ProcessPoolTimelineEventVO\) =>[\s\S]*?const openAllocation/
+  /const openReview = async \(event: ProcessPoolTimelineEventVO\) =>[\s\S]*?const openPqcSubmissionNonconformanceReview/
 )
 assert.ok(openReviewBlock, 'openReview guard must exist')
 assert.match(
   openReviewBlock[0],
-  /if \(!canReviewSubmission\(event\)\) \{[\s\S]*?已完成复核的提交不能重复复核/,
+  /if \(route\.query\.handoffReadOnly === '1' \|\| !canReviewSubmission\(event\)\) \{[\s\S]*?已完成复核的提交不能重复复核/,
   'manual review opening must reuse canReviewSubmission and show a deterministic message'
 )
 

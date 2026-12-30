@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.erp.dal.mysql.product;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Param;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
@@ -19,9 +22,67 @@ import java.util.List;
 @Mapper
 public interface ErpProductMapper extends BaseMapperX<ErpProductDO> {
 
+    default boolean hasDeletedBarCode(String code) {
+        return existsDeletedProduct(TenantContextHolder.getRequiredTenantId(), code);
+    }
+
+    @Select("SELECT EXISTS(SELECT 1 FROM erp_product WHERE tenant_id = #{tenantId} AND bar_code = #{code} AND deleted = 1)")
+    boolean existsDeletedProduct(@Param("tenantId") Long tenantId, @Param("code") String code);
+
+
+    @org.apache.ibatis.annotations.Select("""
+            SELECT
+              EXISTS(SELECT 1 FROM erp_stock WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_stock_record WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_stock_in_item WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_stock_out_item WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_stock_move_item WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_stock_check_item WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_purchase_order_items WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_purchase_in_items WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_purchase_return_items WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_sale_order_items WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_sale_out_items WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+              OR EXISTS(SELECT 1 FROM erp_sale_return_items WHERE product_id=#{id} AND tenant_id=#{tenantId} AND deleted=0)
+            """)
+    boolean hasBusinessReferences(@org.apache.ibatis.annotations.Param("id") Long id,
+                                  @org.apache.ibatis.annotations.Param("tenantId") Long tenantId);
+
+    default int deleteSelectedProduct(Long id) {
+        return delete(new LambdaQueryWrapperX<ErpProductDO>()
+                .eq(ErpProductDO::getId, id)
+                .apply("tenant_id = {0}", cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId()));
+    }
+
+    default ErpProductDO selectByIdForUpdate(Long id) {
+        return selectOne(new LambdaQueryWrapperX<ErpProductDO>()
+                .eq(ErpProductDO::getId, id)
+                .apply("tenant_id = {0}", cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())
+                .last("FOR UPDATE"));
+    }
+
+    default int updateBusinessFields(ErpProductDO row) {
+        return update(new ErpProductDO(), new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ErpProductDO>()
+                .eq(ErpProductDO::getId, row.getId())
+                .apply("tenant_id = {0}", cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())
+                .set(ErpProductDO::getName, row.getName())
+                .set(ErpProductDO::getBarCode, row.getBarCode())
+                .set(ErpProductDO::getCategoryId, row.getCategoryId())
+                .set(ErpProductDO::getUnitId, row.getUnitId())
+                .set(ErpProductDO::getStatus, row.getStatus())
+                .set(ErpProductDO::getStandard, row.getStandard())
+                .set(ErpProductDO::getRemark, row.getRemark())
+                .set(ErpProductDO::getExpiryDay, row.getExpiryDay())
+                .set(ErpProductDO::getWeight, row.getWeight())
+                .set(ErpProductDO::getPurchasePrice, row.getPurchasePrice())
+                .set(ErpProductDO::getSalePrice, row.getSalePrice())
+                .set(ErpProductDO::getMinPrice, row.getMinPrice()));
+    }
+
     default int updateErpMaterialSnapshot(ErpProductDO row) {
         return update(new ErpProductDO(), new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ErpProductDO>()
                 .eq(ErpProductDO::getId, row.getId())
+                .eq(ErpProductDO::getManualCreated, false)
                 .set(ErpProductDO::getName, row.getName())
                 .set(ErpProductDO::getCategoryId, row.getCategoryId())
                 .set(ErpProductDO::getUnitId, row.getUnitId())

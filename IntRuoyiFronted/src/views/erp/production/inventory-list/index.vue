@@ -2,7 +2,6 @@
 <template>
   <ContentWrap class="erp-viewport-list">
     <UnifiedListTemplate
-      ref="codeSyncListTemplate"
       table-key="erp.production.inventory-list.main"
       single-line-toolbar
       :query-model="queryParams"
@@ -24,9 +23,9 @@
 
     >
       <template #actions>
-        <SyncByCodeButton sync-type="INVENTORY_DETAIL" code-label="物料编码" :on-synced="handleCodeSynced" />
-        <el-button v-if="queryParams.syncCode" plain @click="clearCodeSyncFilter">显示全部</el-button>
-        <RecentFullSyncButton sync-type="STOCK" />
+        <el-button v-hasPermi="['erp:data-inventory:operate']" type="primary" plain @click="formRef?.open()">
+          <Icon icon="ep:plus" class="mr-5px" />新建
+        </el-button>
       </template>
       <template #table="{ resolveRows }">
         <el-table
@@ -90,14 +89,15 @@
             :width="getColumnWidthString('unitName', 90)"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isColumnVisible('quantity')"
             column-key="quantity"
             label="库存数量"
             align="center"
             prop="quantity"
             :width="getColumnWidthString('quantity', 120)"
-          />
+          >
+            <template #default="{ row }">{{ row.quantityText }}</template>
+          </el-table-column>
           <el-table-column
             v-if="isColumnVisible('stockOrgName')"
             column-key="stockOrgName"
@@ -106,6 +106,9 @@
             prop="stockOrgName"
             :width="getColumnWidthString('stockOrgName', 180)"
           />
+          <el-table-column v-if="isColumnVisible('sourceFormId')" column-key="sourceFormId" prop="sourceFormId" label="数据来源" align="center" :width="getColumnWidthString('sourceFormId', 110)">
+            <template #default="{ row }">{{ row.sourceFormId === 'LOCAL_MANUAL' ? '手工录入' : 'ERP同步' }}</template>
+          </el-table-column>
           <el-table-column
             v-if="isColumnVisible('sourceModifyTime')"
             column-key="sourceModifyTime"
@@ -124,20 +127,29 @@
             :formatter="dateFormatter"
             :width="getColumnWidthString('lastSyncTime', 180)"
           />
+          <el-table-column label="操作" fixed="right" width="170" align="center">
+            <template #default="{ row }">
+              <DataSyncEditHistory resource="inventory" :record-id="row.id" />
+              <DataSyncDelete
+                permission="erp:data-inventory:operate"
+                :label="`即时库存 ${row.materialNumber}（仓库 ${row.warehouseNumber}，批号 ${row.lotNumber}，编号 ${row.id}）`"
+                description="只在本系统删除，金蝶数据不变。只删除选中的库存明细，保留修改记录。后续同步会跳过这条明细。"
+                :remove="() => ErpInventoryListApi.delete(row.id)"
+                @success="handleDeleted"
+              />
+            </template>
+          </el-table-column>
         </el-table>
       </template>
     </UnifiedListTemplate>
+    <InventoryListForm ref="formRef" @success="handleCreated" />
   </ContentWrap>
 </template>
 <script setup lang="ts">
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
-import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
-import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
 
-import RecentFullSyncButton from '@/views/erp/components/RecentFullSyncButton.vue'
 import '@/views/erp/components/viewport-list.css'
 
-import { erpListIntegerColumnFormatter } from '@/views/erp/utils/integerDisplay'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import {
   useTableQuickFilter,
@@ -148,6 +160,9 @@ import {
   type UserTableColumnDefinition
 } from '@/hooks/web/useUserTableColumns'
 import { dateFormatter } from '@/utils/formatTime'
+import InventoryListForm from './InventoryListForm.vue'
+import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
+import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 import { ErpInventoryListApi, ErpInventoryListVO } from '@/api/erp/production/inventory-list'
 
 defineOptions({ name: 'ErpInventoryList' })
@@ -158,7 +173,6 @@ const list = ref<ErpInventoryListVO[]>([])
 const total = ref(0)
 const queryParams = reactive({
   listFilters: undefined as string | undefined,
-  syncCode: undefined as string | undefined,
   pageNo: 1,
   pageSize: 10,
   materialNumber: undefined,
@@ -263,6 +277,7 @@ const defaultColumns: UserTableColumnDefinition[] = [
     sortable: false,
     width: 180
   },
+  { key: 'sourceFormId', label: '数据来源', sortable: false, width: 110 },
   {
     key: 'sourceModifyTime',
     label: 'ERP修改时间',
@@ -296,8 +311,13 @@ onMounted(() => {
   getList()
 })
 
-const codeSyncListTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
-const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
-  queryParams, quickFilter.state, getList, () => codeSyncListTemplate.value!.resetColumnFilters()
-)
+const formRef = ref<InstanceType<typeof InventoryListForm>>()
+const handleDeleted = async () => {
+  if (queryParams.pageNo > 1 && list.value.length === 1) queryParams.pageNo--
+  await getList()
+}
+const handleCreated = async (updated: boolean) => {
+  if (!updated) queryParams.pageNo = 1
+  await getList()
+}
 </script>

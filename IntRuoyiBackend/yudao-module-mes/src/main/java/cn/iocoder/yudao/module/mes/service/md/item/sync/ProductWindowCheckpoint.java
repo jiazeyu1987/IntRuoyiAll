@@ -84,7 +84,10 @@ public class ProductWindowCheckpoint {
                 var unit=unitMap.get(product.getUnitId());
                 if(ordered.putIfAbsent(product.getBarCode(),new Mirror(product,unit))!=null) throw new IllegalStateException("ERP条码重复");
             }
-            if(!ordered.keySet().equals(new HashSet<>(keys))) throw new IllegalStateException("ERP镜像编码集与窗口不一致");
+            // 续传时不能只依赖本次运行的返回值。已删除物料不会出现在本地有效行中，也不应进入 MES。
+            var expected = new HashSet<>(keys);
+            expected.removeIf(code -> !ordered.containsKey(code) && products.hasDeletedBarCode(code));
+            if (!ordered.keySet().equals(expected)) throw new IllegalStateException("ERP镜像编码集与窗口不一致");
             snapshots.save(run,"MES",ordered.values().stream().map(JsonUtils::toJsonString).toList());
         }
         var mirrors=snapshots.read(run,"MES");

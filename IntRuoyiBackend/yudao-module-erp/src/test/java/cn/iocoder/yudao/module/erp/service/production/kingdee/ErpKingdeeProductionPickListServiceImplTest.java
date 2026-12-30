@@ -386,4 +386,16 @@ class ErpKingdeeProductionPickListServiceImplTest {
         return pickList;
     }
 
+    @Test
+    void deletedDocumentIsSkippedWithoutRecreatingItsLines() {
+        var bill = buildPickList();
+        var start = LocalDateTime.of(2025, 8, 22, 0, 0);
+        var end = LocalDateTime.of(2026, 8, 22, 13, 0);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(properties);
+        streamBatch(start, end, bill);
+        when(productionPickListMapper.hasDeletedSource(ErpKingdeeProductionPickList.FORM_ID, bill.getFid())).thenReturn(true);
+        assertEquals(1, service.syncAll(start, end).getSkippedCount());
+        verify(productionPickListMapper, org.mockito.Mockito.never()).insert(any(ErpKingdeeProductionPickListDO.class));
+        org.mockito.Mockito.verifyNoInteractions(productionPickListItemMapper);
+    }
 }

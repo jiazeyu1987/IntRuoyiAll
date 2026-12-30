@@ -169,12 +169,13 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
         }
     }
 
-    @Test
-    public void lateSignatureKeepsDeclarationSeparateAndDetectsChangedTime() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {2025, 2099})
+    public void signingKeepsDeclarationSeparateAndDetectsChangedTime(int year) {
         var command = new ElectronicSignatureCommand("TEST", "APPROVE", "TEST_RECORD", "R001", "V1",
                 "test", "审批通过", "late-signature", null, null);
         var request = new org.springframework.mock.web.MockHttpServletRequest();
-        request.addHeader(SignatureBusinessTime.HEADER, "2025-12-23T18:20:00");
+        request.addHeader(SignatureBusinessTime.HEADER, year + "-12-23T18:20:00");
         var previous = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
         org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
                 new org.springframework.web.context.request.ServletRequestAttributes(request));
@@ -182,11 +183,12 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
             var result = signatureService.sign(command);
             var record = signatureRecordMapper.selectById(result.signatureId());
-            assertEquals(LocalDateTime.of(2025, 12, 23, 18, 20), record.getBusinessOccurredAt());
+            assertEquals(LocalDateTime.of(year, 12, 23, 18, 20), record.getBusinessOccurredAt());
             assertEquals(result.signedAt(), record.getSignedAt());
             assertEquals(record.getBusinessOccurredAt(), result.businessOccurredAt());
+            assertEquals(record.getBusinessOccurredAt(), result.completedAt());
             assertEquals(result, signatureService.sign(command));
-            assertTrue(record.getSignedAt().isAfter(record.getBusinessOccurredAt()));
+            assertEquals(year == 2025, record.getSignedAt().isAfter(record.getBusinessOccurredAt()));
             assertEquals("CONSISTENT", signatureQueryService.verifyEvidence(record.getId()).digestStatus());
             request.removeHeader(SignatureBusinessTime.HEADER);
             assertServiceException(() -> signatureService.sign(command), ESIGN_DUPLICATE_IDEMPOTENCY_KEY);
@@ -206,6 +208,7 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
             var first = signatureService.sign(command);
             assertNull(first.businessOccurredAt());
+            assertEquals(first.signedAt(), first.completedAt());
             assertNotNull(first.signedAt());
             assertEquals(first, signatureService.sign(command));
             assertNull(signatureRecordMapper.selectById(first.signatureId()).getBusinessOccurredAt());

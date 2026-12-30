@@ -105,6 +105,48 @@ class MesProWorkOrderServiceImplTest {
     }
 
     @Test
+    void createWorkOrder_insertsDraftAndGeneratesBomAndBarcode() {
+        MesProWorkOrderSaveReqVO request = new MesProWorkOrderSaveReqVO();
+        request.setCode("WO-MANUAL-1");
+        request.setName("正式生产订单");
+        request.setProductId(10L);
+        request.setType(1);
+        request.setOrderSourceType(2);
+        request.setQuantity(BigDecimal.TEN);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProWorkOrderDO row = invocation.getArgument(0);
+            row.setId(101L);
+            return 1;
+        }).when(workOrderMapper).insert(any(MesProWorkOrderDO.class));
+
+        assertEquals(101L, workOrderService.createWorkOrder(request));
+
+        ArgumentCaptor<MesProWorkOrderDO> captor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
+        verify(workOrderMapper).insert(captor.capture());
+        MesProWorkOrderDO stored = captor.getValue();
+        assertEquals(request.getCode(), stored.getCode());
+        assertEquals(request.getQuantity(), stored.getQuantity());
+        assertEquals(MesProWorkOrderDO.PARENT_ID_NULL, stored.getParentId());
+        assertEquals(MesProWorkOrderStatusEnum.PREPARE.getStatus(), stored.getStatus());
+        assertFalse(stored.getTemporaryFrozen());
+        verify(itemService).validateItemExists(10L);
+        verify(workOrderBomService).generateWorkOrderBom(101L, request, false);
+        verify(barcodeService).autoGenerateBarcode(
+                cn.iocoder.yudao.module.mes.enums.wm.BarcodeBizTypeEnum.WORKORDER.getValue(),
+                101L, request.getCode(), request.getName());
+    }
+
+    @Test
+    void createWorkOrder_rejectsDuplicateBeforeInsertOrDownstreamGeneration() {
+        MesProWorkOrderSaveReqVO request = new MesProWorkOrderSaveReqVO();
+        request.setCode("WO-EXISTS");
+        when(workOrderMapper.selectByCode("WO-EXISTS")).thenReturn(new MesProWorkOrderDO().setId(1L));
+        assertThrows(RuntimeException.class, () -> workOrderService.createWorkOrder(request));
+        verify(workOrderMapper, never()).insert(any(MesProWorkOrderDO.class));
+        org.mockito.Mockito.verifyNoInteractions(workOrderBomService, barcodeService);
+    }
+
+    @Test
     void validateWorkOrderConfirmedForUpdate_shouldReadCurrentStateWithLock() {
         MesProWorkOrderDO current = new MesProWorkOrderDO().setId(901L)
                 .setStatus(MesProWorkOrderStatusEnum.CONFIRMED.getStatus());

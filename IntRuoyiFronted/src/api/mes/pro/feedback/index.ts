@@ -385,6 +385,7 @@ export interface FrontlinePqcTaskOptionVO {
   submittedByName?: string
   submittedById?: number
   submittedAt?: string | number
+  businessOccurredAt?: string | null
   submittedInspection?: {
     actualInspectionQuantity: number
     scrapQuantity: number

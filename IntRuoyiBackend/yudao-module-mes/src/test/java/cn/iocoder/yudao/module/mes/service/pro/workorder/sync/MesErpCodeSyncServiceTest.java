@@ -82,6 +82,16 @@ class MesErpCodeSyncServiceTest {
     }
 
     @Test
+    void deletedProductDoesNotStartMesImportOrReportSuccess() {
+        var result = new ErpKingdeeProductSyncResult();
+        result.addDeleted("REMOVED");
+        when(products.syncProductsByNumbers(List.of("REMOVED"))).thenReturn(result);
+        var error = assertThrows(ServiceException.class, () -> service.sync("PRODUCT", "REMOVED"));
+        assertTrue(error.getMessage().contains("已在本地删除"));
+        verifyNoInteractions(items);
+    }
+
+    @Test
     void missingErpProductDoesNotCreateMesItem() {
         when(products.syncProductsByNumbers(List.of("MISSING"))).thenReturn(new ErpKingdeeProductSyncResult());
         assertThrows(ServiceException.class, () -> service.sync("PRODUCT", "MISSING"));

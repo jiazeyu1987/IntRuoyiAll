@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.workflow.service;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -291,7 +292,7 @@ public class ShowroomPersistentWorkflowService {
         return new ShowroomApprovalSignatureRecord(record.getId(), record.getChangeRequestId(),
                 record.getApprovalStage(), record.getActionType(), record.getActorId(),
                 record.getSignatureMode(), record.getPasswordVerified(), record.getComment(),
-                signatureInstant(record.getSignedAt()), signatureInstant(record.getBusinessOccurredAt()));
+                signatureInstant(record.getSignedAt()), signatureInstant(SignatureBusinessTime.completedAt(record.getBusinessOccurredAt(), record.getSignedAt())));
     }
 
     private static Map<String, String> toProductFields(ShowroomProductRevision revision) {

@@ -10,6 +10,9 @@ import java.time.LocalDateTime;
 @Data
 public class MesKingdeeProductionMaterialListDetailRespVO {
 
+    @Schema(description = "来源表单标识")
+    private String sourceFormId;
+
     @Schema(description = "子项物料编码", example = "A001.02.014.300")
     private String childMaterialCode;
 

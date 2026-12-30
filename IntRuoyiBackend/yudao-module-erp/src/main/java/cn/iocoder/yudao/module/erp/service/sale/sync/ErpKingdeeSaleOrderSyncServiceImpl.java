@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.sale.sync;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
@@ -386,6 +387,9 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         ErpProductDO existingProduct = productMapper.selectByBarCode(line.getMaterialNumber());
         if (existingProduct != null) {
             return existingProduct.getId();
+        }
+        if (productMapper.hasDeletedBarCode(line.getMaterialNumber())) {
+            throw new ErpKingdeeSyncDataException("物料已在本地删除，无法自动创建：" + line.getMaterialNumber());
         }
         ErpKingdeeMaterialDetail detail = materialDetails.computeIfAbsent(
                 line.getMaterialNumber(),

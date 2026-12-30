@@ -302,14 +302,15 @@ public class MesKingdeeProductionMaterialListMapperXmlTest {
                         CREATE TABLE mes_kingdee_production_material_list (
                             id BIGINT PRIMARY KEY, tenant_id BIGINT, source_bill_no VARCHAR(64), deleted INT,
                             production_order_no VARCHAR(64), product_code VARCHAR(64), child_material_code VARCHAR(64),
-                            child_material_name VARCHAR(64), source_modify_time TIMESTAMP, last_sync_time TIMESTAMP)
+                            child_material_name VARCHAR(64), source_modify_time TIMESTAMP, last_sync_time TIMESTAMP,
+                            source_form_id VARCHAR(64), create_time TIMESTAMP)
                         """);
             }
         }
 
         void insert(long id, long tenant, String bill, String order, String product, String child, int deleted,
                     int hour) throws Exception {
-            try (var statement = connection.prepareStatement("INSERT INTO mes_kingdee_production_material_list VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+            try (var statement = connection.prepareStatement("INSERT INTO mes_kingdee_production_material_list VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PRD_PPBOM', NULL)")) {
                 statement.setLong(1, id);
                 statement.setLong(2, tenant);
                 statement.setString(3, bill);
@@ -457,7 +458,9 @@ public class MesKingdeeProductionMaterialListMapperXmlTest {
         assertTrue(selectSql(mapperXml, "MatchedBillFilters", "sql")
                         .contains("matched.child_material_name LIKE CONCAT('%', #{reqVO.childMaterialName}, '%')"),
                 "子项名称筛选必须作用于命中明细");
-        assertTrue(sql.contains("ORDER BY summary.source_modify_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC"),
+        assertTrue(sharedSql.contains("MAX(CASE WHEN base.source_form_id = 'LOCAL_MANUAL' THEN base.create_time ELSE base.source_modify_time END) AS sort_time"),
+                "手工新建按创建时间排序，ERP 单据按修改时间排序");
+        assertTrue(sql.contains("ORDER BY summary.sort_time DESC, summary.last_sync_time DESC, summary.source_bill_no DESC"),
                 "分组主表排序必须稳定");
     }
 

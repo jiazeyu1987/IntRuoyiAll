@@ -458,7 +458,6 @@
       <section class="form-template-fill-workspace__panel">
         <div class="form-template-dialog-panel-head">
           <strong>模板内填写</strong>
-          <span>左侧直接在模板格内模拟填写。</span>
         </div>
         <div class="form-template-fill-workspace__surface fit-to-viewport width-only">
           <EdhrExecutionTemplateEditableForm
@@ -475,7 +474,6 @@
       <section class="form-template-fill-workspace__panel">
         <div class="form-template-dialog-panel-head">
           <strong>表单显示</strong>
-          <span>右侧同步展示填写后的只读效果。</span>
         </div>
         <div class="form-template-fill-workspace__surface fit-to-viewport width-only">
           <EdhrExecutionReadonlyForm

@@ -5,6 +5,9 @@ import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockPageR
 import cn.iocoder.yudao.module.erp.dal.dataobject.stock.ErpStockDO;
 
 import java.math.BigDecimal;
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockCreateReqVO;
+import cn.iocoder.yudao.module.erp.controller.admin.stock.vo.stock.ErpStockUpdateReqVO;
+import jakarta.validation.Valid;
 
 /**
  * ERP 产品库存 Service 接口
@@ -12,6 +15,15 @@ import java.math.BigDecimal;
  * @author 瑛泰源码
  */
 public interface ErpStockService {
+
+    /** 初始化尚不存在的产品仓库库存，同时记录初始化流水。 */
+    Long createStock(@Valid ErpStockCreateReqVO reqVO);
+
+    /** 调整当前行数量，检查原值并记录差额流水和修改留痕。 */
+    void updateStock(@Valid ErpStockUpdateReqVO reqVO);
+
+    /** 仅软删除数量为零的库存，保留流水和修改历史。 */
+    void deleteStock(Long id);
 
     /**
      * 获得产品库存

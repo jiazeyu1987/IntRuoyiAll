@@ -2033,7 +2033,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                           type="textarea"
                           :autosize="{ minRows: 2, maxRows: 5 }"
                         />
-                        <div class="qa-regulation-page__source-label">按受控规程填写。此处修改不影响检验要求。</div>
+                        <div class="qa-regulation-page__source-label">请按受控规程填写，修改此项不影响检验要求。</div>
                       </template>
                       <template v-else>
                         <div class="qa-regulation-page__source-meta">
@@ -2153,7 +2153,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
       :close-on-click-modal="false"
       @closed="qaOrderGroups = []"
     >
-      <p>这里显示全部工序，不受列表筛选和分页影响。移动工序时，其检验项目会一起移动。</p>
+      <p>调整范围包含全部工序，移动工序时会一起移动其检验项目。</p>
       <div class="qa-order-list">
         <section v-for="(group, index) in qaOrderGroups" :key="group.code">
           <div class="qa-order-row qa-order-row--process">

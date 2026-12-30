@@ -2,7 +2,6 @@
 <template>
   <ContentWrap class="erp-viewport-list">
     <UnifiedListTemplate
-      ref="codeSyncListTemplate"
       table-key="erp.production.material-list.main"
       single-line-toolbar
       :query-model="queryParams"
@@ -25,9 +24,9 @@
       :column-filter-definitions="listColumnFilterDefinitions0"
     >
       <template #actions>
-        <SyncByCodeButton sync-type="PRODUCTION_MATERIAL_LIST" code-label="单据编号" :on-synced="handleCodeSynced" />
-        <el-button v-if="queryParams.syncCode" plain @click="clearCodeSyncFilter">显示全部</el-button>
-        <RecentFullSyncButton sync-type="PRODUCTION_MATERIAL_LIST" />
+        <el-button v-hasPermi="['erp:data-material:operate']" type="primary" plain @click="createFormRef?.open()">
+          <Icon icon="ep:plus" class="mr-5px" />新建
+        </el-button>
         <el-button v-hasPermi="['erp:data-material:operate']" :loading="refreshingWorkOrderLinks" @click="refreshWorkOrderLinks">
           更新工单关联
         </el-button>
@@ -40,7 +39,7 @@
           :show-overflow-tooltip="true"
           class="erp-production-material-list__table"
           border
-          row-key="id"
+          row-key="sourceBillNo"
           data-user-table-column-explicit
           data-user-table-key="erp.production.material-list.main"
           @header-dragend="handleHeaderDragend"
@@ -113,10 +112,21 @@
             :formatter="dateFormatter"
             :width="getColumnWidthString('lastSyncTime', 180)"
           />
+          <el-table-column label="操作" fixed="right" width="170" align="center">
+            <template #default="{ row }">
+              <DataSyncEditHistory resource="material" :record-id="row.sourceBillNo" />
+              <DataSyncDelete permission="erp:data-material:operate"
+                :label="`生产用料清单 ${row.sourceBillNo}`"
+                description="只在本系统删除，金蝶数据不变。将同时删除该单的全部明细。后续同步会跳过同号用料清单。"
+                :remove="() => ErpProductionMaterialListApi.delete(row.sourceBillNo)" @success="handleDeleted" />
+            </template>
+          </el-table-column>
         </el-table>
       </template>
     </UnifiedListTemplate>
   </ContentWrap>
+
+  <MaterialListCreateForm ref="createFormRef" @success="handleCreated" />
 
   <el-dialog
     v-model="detailDialogVisible"
@@ -188,7 +198,6 @@
             </template>
           </el-table-column>
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isDetailColumnVisible('numerator')"
             column-key="numerator"
             label="分子"
@@ -197,7 +206,6 @@
             :width="getDetailColumnWidthString('numerator', 110)"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isDetailColumnVisible('denominator')"
             column-key="denominator"
             label="分母"
@@ -222,7 +230,6 @@
             :width="getDetailColumnWidthString('drawingNumber', 140)"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isDetailColumnVisible('requiredQuantity')"
             column-key="requiredQuantity"
             label="应发数量"
@@ -271,16 +278,16 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import MaterialListCreateForm from './MaterialListCreateForm.vue'
+import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
+import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
 import KingdeeValueLabel from '@/views/erp/components/KingdeeValueLabel.vue'
 import { checkPermi } from '@/utils/permission'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
-import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
-import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
 
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
-import RecentFullSyncButton from '@/views/erp/components/RecentFullSyncButton.vue'
 import '@/views/erp/components/viewport-list.css'
 
 import { erpListIntegerColumnFormatter } from '@/views/erp/utils/integerDisplay'
@@ -431,7 +438,6 @@ const detailDialogTitle = computed(() =>
 )
 const queryParams = reactive({
   listFilters: undefined as string | undefined,
-  syncCode: undefined as string | undefined,
   pageNo: 1,
   pageSize: 10,
   sourceBillNo: undefined as string | undefined,
@@ -622,10 +628,16 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   }
 ])
 
-const codeSyncListTemplate = ref<InstanceType<typeof UnifiedListTemplate>>()
-const { handleCodeSynced, clearCodeSyncFilter } = useErpCodeSyncFilter(
-  queryParams, quickFilter.state, getList, () => codeSyncListTemplate.value!.resetColumnFilters()
-)
+const createFormRef = ref<InstanceType<typeof MaterialListCreateForm>>()
+const handleDeleted = async () => {
+  if (list.value.length === 1 && queryParams.pageNo > 1) queryParams.pageNo -= 1
+  await getList()
+}
+
+const handleCreated = async () => {
+  queryParams.pageNo = 1
+  await getList()
+}
 </script>
 
 <style scoped lang="scss">

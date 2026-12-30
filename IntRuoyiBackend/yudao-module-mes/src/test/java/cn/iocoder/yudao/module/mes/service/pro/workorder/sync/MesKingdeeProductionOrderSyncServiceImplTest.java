@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
@@ -198,6 +199,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any()))
                 .thenReturn(List.of(order));
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         org.mockito.Mockito.lenient().when(completionReceiptMapper.selectFirstByWorkOrderIdForUpdate(501L))
@@ -315,6 +317,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any()))
                 .thenReturn(List.of(order));
         when(workOrderService.getWorkOrder(order.getBillNo())).thenReturn(existing);
+        linkToErp(existing);
         when(workOrderMapper.selectByIdForUpdate(501L)).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         when(workOrderMapper.updateErpSnapshot(any())).thenReturn(0);
@@ -372,6 +375,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any()))
                 .thenReturn(List.of(order));
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -392,6 +396,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any()))
                 .thenReturn(List.of(order));
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         org.mockito.Mockito.lenient().when(completionReceiptMapper.selectFirstByWorkOrderIdForUpdate(501L)).thenReturn(
@@ -417,6 +422,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any()))
                 .thenReturn(List.of(order));
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(initial);
+        linkToErp(initial);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(initial.getId())).thenReturn(initial);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         when(workOrderMapper.selectByIdForUpdate(501L)).thenReturn(locked);
@@ -503,6 +509,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrders(kingdeeProperties)).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -513,7 +520,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         assertEquals(1, result.getUpdatedCount());
         verify(workOrderService, never()).createWorkOrder(any(MesProWorkOrderSaveReqVO.class));
         verify(workOrderMapper).updateErpSnapshot(any(MesProWorkOrderDO.class));
-        verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+        verify(syncRecordMapper).updateById(any(MesKingdeeProductionOrderSyncRecordDO.class));
         verify(productionOrderClient, never()).fetchProductionOrdersByBillNos(any(), any());
     }
 
@@ -542,6 +549,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -587,6 +595,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -735,6 +744,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 .setProductId(19L).setQuantity(BigDecimal.ONE)
                 .setRequestDate(LocalDateTime.of(2026, 3, 20, 0, 0)).setRemark("old");
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         when(workOrderMapper.selectByIdForUpdate(900L)).thenReturn(existing);
         when(workOrderService.getWorkOrder("881MO091050")).thenReturn(null);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(19L));
@@ -753,8 +763,8 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         verify(itemMapper).selectByCode("MAT-002");
         verify(workOrderMapper, org.mockito.Mockito.times(2)).updateById(any(MesProWorkOrderDO.class));
         verify(workOrderMapper).updateErpSnapshot(any(MesProWorkOrderDO.class));
-        verify(syncRecordMapper, org.mockito.Mockito.times(2))
-                .insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+        verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+        verify(syncRecordMapper).updateById(any(MesKingdeeProductionOrderSyncRecordDO.class));
     }
 
     @Test
@@ -849,6 +859,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         when(scheduleOrderMapper.selectEffectiveByWorkOrderId(501L)).thenReturn(scheduleOrder);
@@ -886,6 +897,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -922,6 +934,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -942,6 +955,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 .name("旧名称").batchCode("00106164").build();
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(source));
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(initial);
+        linkToErp(initial);
         when(workOrderMapper.selectByIdForUpdate(501L)).thenReturn(locked);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -975,6 +989,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        linkToErp(existing);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
@@ -986,33 +1001,40 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     }
 
     @Test
-    void syncWorkOrders_insertsSyncRecordWhenSameSourceExistsInAnotherTenant() {
-        ErpKingdeeProductionOrder order = buildOrder();
-        MesProWorkOrderDO existing = MesProWorkOrderDO.builder()
-                .id(501L)
-                .code("881MO091049")
-                .name("Old material")
-                .productId(20L)
-                .quantity(new BigDecimal("10"))
-                .requestDate(LocalDateTime.of(2026, 3, 24, 0, 0))
-                .remark("old")
-                .build();
+    void syncWorkOrders_keepsUnlinkedLocalOrderWhenErpBillNumberMatches() {
+        var order = buildOrder();
+        var existing = MesProWorkOrderDO.builder().id(501L).code(order.getBillNo()).build();
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(order));
-        when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
-        when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
-        org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existing.getId())).thenReturn(existing);
-        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
+        when(workOrderService.getWorkOrder(order.getBillNo())).thenReturn(existing);
 
-        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+        var error = assertThrows(ErpKingdeeSyncDataException.class, syncService::syncWorkOrders);
 
-        assertEquals(1, result.getUpdatedCount());
-        ArgumentCaptor<MesKingdeeProductionOrderSyncRecordDO> recordCaptor =
-                ArgumentCaptor.forClass(MesKingdeeProductionOrderSyncRecordDO.class);
-        verify(syncRecordMapper).insert(recordCaptor.capture());
-        assertEquals("310119", recordCaptor.getValue().getSourceFid());
-        assertEquals("MAT-001", recordCaptor.getValue().getSourceMaterialNumber());
-        assertEquals(501L, recordCaptor.getValue().getWorkOrderId());
+        assertTrue(error.getMessage().contains("已保留本地工单"));
+        verify(workOrderMapper, never()).updateErpSnapshot(any());
+        verify(syncRecordMapper, never()).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
         verify(syncRecordMapper, never()).updateById(any(MesKingdeeProductionOrderSyncRecordDO.class));
+    }
+
+    @Test
+    void skipsDeletedLocalOrderByCodeAndLinkedOrderById() {
+        var order = buildOrder();
+        when(productionOrderClient.fetchProductionOrders(kingdeeProperties)).thenReturn(List.of(order));
+        when(workOrderMapper.hasDeletedOrder(null, order.getBillNo())).thenReturn(true);
+        assertEquals(1, syncService.syncWorkOrdersFull().getSkippedCount());
+
+        when(syncRecordMapper.selectBySourceKey(order.getFid(), order.getMaterialNumber()))
+                .thenReturn(new MesKingdeeProductionOrderSyncRecordDO().setWorkOrderId(501L));
+        when(workOrderMapper.hasDeletedOrder(501L, null)).thenReturn(true);
+        assertEquals(1, syncService.syncWorkOrdersFull().getSkippedCount());
+        verify(workOrderService, never()).createWorkOrder(any());
+        verify(workOrderMapper, never()).updateErpSnapshot(any());
+    }
+
+    private void linkToErp(MesProWorkOrderDO order) {
+        when(syncRecordMapper.selectByWorkOrderId(order.getId())).thenReturn(
+                new MesKingdeeProductionOrderSyncRecordDO().setId(77L).setSourceFid("310119")
+                        .setSourceBillNo("881MO091049").setSourceMaterialNumber("MAT-001")
+                        .setWorkOrderId(order.getId()));
     }
 
     @Test

@@ -4,6 +4,9 @@ public interface MesTeamLeaderActiveOrderDetailService {
 
     MesTeamLeaderActiveOrderDetail getDetail(Long leaderUserId, Long activeOrderId);
 
+    /** Called only after the workbench authorizes the selected inspection event. */
+    MesTeamLeaderActiveOrderDetail.PqcOrderContext getPqcOrderContext(Long activeOrderId, Long workOrderId);
+
     MesTeamLeaderActiveOrderDetail getFormalDetail(Long activeOrderId);
 
     MesTeamLeaderActiveOrderDetail getArchivedFormalDetail(Long activeOrderId);

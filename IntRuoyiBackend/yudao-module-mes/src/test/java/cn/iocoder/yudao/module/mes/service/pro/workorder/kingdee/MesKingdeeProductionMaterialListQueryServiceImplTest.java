@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 @Import(MesKingdeeProductionMaterialListQueryServiceImpl.class)
 @TestPropertySource(properties = "yudao.info.base-package=cn.iocoder.yudao.module.mes")
@@ -34,6 +35,27 @@ class MesKingdeeProductionMaterialListQueryServiceImplTest extends BaseDbUnitTes
     @BeforeEach
     void setTenantIdToSqlDefault() {
         TenantContextHolder.setTenantId(0L);
+    }
+
+    @Test
+    void manualBillUsesLocalCreationTimeAndPreservesFractionalDetailWithoutSyncTimestamp() {
+        LocalDateTime older = LocalDateTime.of(2020, 1, 1, 8, 0);
+        insertMaterialRow("ERP-BILL", "P-1", "WO-1", 1, "M-1", "子项1", older, older);
+        materialListMapper.insert(MesKingdeeProductionMaterialListDO.builder()
+                .sourceFormId("LOCAL_MANUAL").sourceBillNo("LOCAL-PML-1")
+                .productCode("P-1").productionOrderNo("WO-1").productionOrderLineNo(1)
+                .childMaterialCode("M-2").childMaterialName("子项2")
+                .requiredQuantity(new BigDecimal("0.125")).build());
+
+        var page = queryService.getGroupPage(new MesKingdeeProductionMaterialListPageReqVO());
+        assertEquals(2L, page.getTotal());
+        var first = page.getList().get(0);
+        assertEquals("LOCAL-PML-1", first.getSourceBillNo());
+        assertNull(first.getSourceModifyTime());
+        assertNull(first.getLastSyncTime());
+        var detail = queryService.getDetailList(first.getSourceBillNo()).get(0);
+        assertEquals("LOCAL_MANUAL", detail.getSourceFormId());
+        assertEquals(new BigDecimal("0.125000"), detail.getRequiredQuantity());
     }
 
     @Test

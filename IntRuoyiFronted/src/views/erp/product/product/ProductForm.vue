@@ -176,35 +176,38 @@ const unitList = ref<ProductUnitVO[]>([]) // 产品单位列表
 
 /** 打开弹窗 */
 const open = async (type: string, id?: number) => {
+  if (formLoading.value) return
+  if (type === 'update' && id === undefined) throw new Error('修改物料缺少编号')
   dialogVisible.value = true
   dialogTitle.value = t('action.' + type)
   formType.value = type
   resetForm()
-  // 修改时，设置数据
-  if (id) {
-    formLoading.value = true
-    try {
-      formData.value = await ProductApi.getProduct(id)
-    } finally {
-      formLoading.value = false
+  formLoading.value = true
+  try {
+    if (type === 'update') {
+      const product = await ProductApi.getProduct(id!)
+      if (!product || product.id !== id) throw new Error('物料不存在或返回编号不匹配')
+      formData.value = product
     }
+    const categoryData = await ProductCategoryApi.getProductCategorySimpleList()
+    categoryList.value = handleTree(categoryData, 'id', 'parentId')
+    unitList.value = await ProductUnitApi.getProductUnitSimpleList()
+  } catch (error) {
+    dialogVisible.value = false
+    throw error
+  } finally {
+    formLoading.value = false
   }
-  // 产品分类
-  const categoryData = await ProductCategoryApi.getProductCategorySimpleList()
-  categoryList.value = handleTree(categoryData, 'id', 'parentId')
-  // 产品单位
-  unitList.value = await ProductUnitApi.getProductUnitSimpleList()
 }
 defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 
 /** 提交表单 */
 const emit = defineEmits(['success']) // 定义 success 事件，用于操作成功后的回调
 const submitForm = async () => {
-  // 校验表单
-  await formRef.value.validate()
-  // 提交请求
+  if (formLoading.value || !formRef.value) return
   formLoading.value = true
   try {
+    await formRef.value.validate()
     const data = formData.value as unknown as ProductVO
     if (formType.value === 'create') {
       await ProductApi.createProduct(data)
@@ -215,7 +218,7 @@ const submitForm = async () => {
     }
     dialogVisible.value = false
     // 发送操作成功的事件
-    emit('success')
+    emit('success', { created: formType.value === 'create' })
   } finally {
     formLoading.value = false
   }

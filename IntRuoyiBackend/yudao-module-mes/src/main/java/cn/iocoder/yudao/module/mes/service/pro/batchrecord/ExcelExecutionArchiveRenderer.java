@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -104,7 +105,7 @@ public class ExcelExecutionArchiveRenderer implements MesProBatchRecordExecution
                     signature.getSignatureMode(),
                     signature.getPasswordVerified(),
                     officialSignedAt(signature),
-                    signature.getBusinessOccurredAt(),
+                    SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt()),
                     officialSignedAt(signature),
                     signature.getSignatureTimeMode(),
                     signature.getSelectedTimeZone(),
