@@ -1,13 +1,16 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.*;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileTemporaryFileMapper;
 import cn.iocoder.yudao.module.dcc.service.audit.DccControlledFileAccessAuditService;
 import cn.iocoder.yudao.module.dcc.service.category.*;
 import cn.iocoder.yudao.module.dcc.service.file.access.DccBusinessFileAccessProvider;
+import cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderTemplateService;
 import cn.iocoder.yudao.module.dcc.service.upload.*;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
@@ -48,6 +51,7 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
     @Resource FileMapper fileMapper;
     @Resource DccControlledFileNameClaimMapper claims;
     @Resource DccControlledFileObsoleteAuditMapper obsoleteAudit;
+    @Resource DccProjectFolderMapper folderMapper;
     @Resource cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFilePlacementMapper placements;
     @Resource DccControlledFileAttachmentMapper attachments;
     private final DccOfflineRevisionService revisions = new DccOfflineRevisionService();
@@ -161,9 +165,16 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         when(scope.isWithinAssignedFileScope(eq(88L),anyLong())).thenReturn(true);
         var retention = new DccObsoleteRetentionService();
         wire(retention,"identities",names);
-        var resolver = mock(DccProjectFolderStorageService.class);
-        when(resolver.resolveControlledImport(eq(88L),eq(project),any(),eq(20L),eq(30L)))
-                .thenReturn(new DccDerivedUploadStorage(1L,88L,10L,12L,20L,2L,2L,4L,false));
+        jdbc.update("""
+                INSERT INTO dcc_project_code(id,tenant_id,project_name,project_code,status,library_scope) VALUES
+                (10,1,'Quality','Q1','ENABLE','PROJECT'), (20,1,'QMS','Q2','ENABLE','QMS')
+                """);
+        jdbc.update("""
+                INSERT INTO dcc_project_folder(id,tenant_id,project_code_id,parent_id,name,sort_order,active,in_archive) VALUES
+                (11,1,10,0,'SOP',0,1,0), (12,1,20,0,'已作废',0,1,1), (13,1,20,12,'历史版本',1,1,1)
+                """);
+        var folders = new DccFolderTemplateService();
+        wire(folders,"folderMapper",folderMapper);
         when(signatures.sign(any())).thenAnswer(invocation -> {
             ElectronicSignatureCommand command = invocation.getArgument(0);
             assertEquals("test-signing-credential", command.credential());
@@ -176,8 +187,7 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
                     command.expectedSubjectVersion(),"content-hash","evidence-hash","test","test");
         });
         wire(revisions,"signer",signer,"signatures",signatures,"audit",relationAudit,"files",files,"masters",masters,"permissions",permissions,"categories",categories,
-                "scope",scope,"placements",placements,"storage",resolver,"claims",claims,"retention",retention,
-                "folders",mock(cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderTemplateService.class),
+                "scope",scope,"placements",placements,"claims",claims,"retention",retention,"folders",folders,
                 "adapter",mock(DccControlledContentAdapter.class),"obsoleteAudit",obsoleteAudit,
                 "relations",new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStore(jdbc,relationAudit));
         request.setSignaturePassword("test-signing-credential");
@@ -195,8 +205,6 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
 
     @Test void revisionSearchChecksProjectAndFilePermissionsAndPlacement() throws Exception {
         Long old = prepareRevision();
-        jdbc.update("INSERT INTO dcc_project_code(id,tenant_id,project_name,project_code,status) VALUES(10,1,'Quality','Q1','ENABLE')");
-        jdbc.update("INSERT INTO dcc_project_folder(id,tenant_id,project_code_id,parent_id,name,sort_order,active) VALUES(11,1,10,0,'SOP',0,1)");
         var access = mock(cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService.class);
         wire(revisions,"projectAccess",access);
         assertTrue(revisions.search(88L,"QP-001").isEmpty());
@@ -235,6 +243,101 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         assertEquals(next, service.create(88L, request).id());
     }
 
+    @Test void projectRevisionRechecksGrantsAfterPickingWithoutGrantingArchiveReads() throws Exception {
+        Long old = prepareRevision();
+        var functions = mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class);
+        var access = mock(cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService.class);
+        var projects = mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper.class);
+        var project = cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO.builder()
+                .id(10L).status("ENABLE").libraryScope("PROJECT").build();
+        project.setTenantId(1L);
+        when(projects.selectById(10L)).thenReturn(project);
+        when(users.getUser(88L)).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO()
+                .setId(88L).setTenantId(1L).setStatus(0));
+        var rule = cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO.builder()
+                .categoryId(20L).actionType("EDIT").subjectType("USER").subjectId(88L).active(true).build();
+        var rules = mock(cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper.class);
+        when(rules.selectList()).thenReturn(List.of(rule));
+        when(rules.selectList(any(com.baomidou.mybatisplus.core.toolkit.support.SFunction.class),eq(20L)))
+                .thenReturn(List.of(rule));
+        var categories = new DccControlledFileCategoryPermissionSupport();
+        wire(categories,"permissionApi",functions,"adminUserApi",users,"projectAccessService",access,
+                "projectMapper",projects,"permissionRuleMapper",rules);
+        var imports = new DccControlledFileImportPermissionSupport();
+        wire(imports,"permissions",functions,"users",users,"projectAccess",access,"projects",projects,"categoryAccess",categories);
+        var scope = mock(DccControlledFileAssignmentScopeService.class);
+        wire(revisions,"permissions",imports,"categories",categories,"scope",scope);
+        var archive = new DccArchiveAccessService();
+        wire(archive,"adminUserApi",users,"permissionApi",functions);
+        when(access.listReadableProjectIds(88L)).thenReturn(List.of(10L));
+        when(access.hasProjectEditorOrOwner(88L,10L)).thenReturn(true);
+        when(scope.isWithinAssignedFileScope(88L,old)).thenReturn(true);
+        when(functions.hasAnyPermissions(88L,"dcc:controlled-file:import")).thenReturn(true);
+        when(functions.hasAnyPermissions(88L,"dcc:controlled-file:edit")).thenReturn(true);
+        assertEquals(2,revisions.archiveFolders(88L,old).size());
+        assertFalse(archive.canQuery(88L));
+
+        for (String missing : List.of("import","edit","project","category","assignment")) {
+            when(functions.hasAnyPermissions(88L,"dcc:controlled-file:import")).thenReturn(!missing.equals("import"));
+            when(functions.hasAnyPermissions(88L,"dcc:controlled-file:edit")).thenReturn(!missing.equals("edit"));
+            when(access.hasProjectEditorOrOwner(88L,10L)).thenReturn(!missing.equals("project"));
+            rule.setActionType(missing.equals("category") ? "VIEW" : "EDIT");
+            when(scope.isWithinAssignedFileScope(88L,old)).thenReturn(!missing.equals("assignment"));
+            assertThrows(ServiceException.class, () -> revisions.archiveFolders(88L,old), missing);
+            assertThrows(ServiceException.class, () -> uploadPdf("QP-001","A/1","revised.pdf"), missing);
+            assertEquals("ACTIVE",files.selectById(old).getStatus());
+            assertEquals(11L,placements.findFile(old).getProjectFolderId());
+        }
+        verifyNoInteractions(signatures);
+        when(scope.isWithinAssignedFileScope(88L,old)).thenReturn(true);
+        Long next = uploadPdf("QP-001","A/1","revised.pdf");
+        assertEquals("ACTIVE",files.selectById(next).getStatus());
+        assertFalse(archive.canDownload(88L,files.selectById(old),null));
+        assertFalse(archive.canDownload(88L,files.selectById(old),77L));
+    }
+
+    @Test void archivePickerListsOnlyEligibleDestinationsAndRejectsStaleSelections() throws Exception {
+        Long old = prepareRevision();
+        jdbc.update("""
+                INSERT INTO dcc_project_code(id,tenant_id,project_name,project_code,status,library_scope) VALUES
+                (21,2,'Other tenant','Q3','ENABLE','QMS'), (22,1,'Disabled','Q4','DISABLE','GENERAL')
+                """);
+        jdbc.update("""
+                INSERT INTO dcc_project_folder(id,tenant_id,project_code_id,parent_id,name,sort_order,active,in_archive,deleted) VALUES
+                (14,1,20,0,'普通目录',0,1,0,0), (15,1,20,0,'停用',0,0,1,0),
+                (16,1,20,0,'已删除',0,1,1,1), (17,2,21,0,'其他租户',0,1,1,0),
+                (18,1,22,0,'停用文件库',0,1,1,0), (19,1,10,0,'项目目录',0,1,0,0)
+                """);
+        var options = revisions.archiveFolders(88L,old);
+        assertEquals(2,options.size());
+        assertTrue(options.stream().anyMatch(f -> f.id()==12L && f.parentId()==0L && "已作废".equals(f.name())));
+        assertTrue(options.stream().anyMatch(f -> f.id()==13L && f.parentId()==12L && "历史版本".equals(f.name())));
+        assertThrows(ServiceException.class, () -> revisions.archiveFolders(89L,old));
+        jdbc.update("UPDATE dcc_project_folder SET in_archive=0,parent_id=0 WHERE id=13");
+        for (Long folder : List.of(13L,14L,15L,16L,17L,18L,19L,999L,-1L)) {
+            request.setObsoleteFolderId(folder);
+            assertThrows(ServiceException.class, () -> uploadPdf("QP-001","A/1","revised.pdf"), "folder " + folder);
+        }
+        verifyNoInteractions(signatures);
+        assertEquals("ACTIVE",files.selectById(old).getStatus());
+        assertEquals(11L,placements.findFile(old).getProjectFolderId());
+        assertEquals(1,files.selectList().size());
+    }
+
+    @Test void virtualArchiveRootIsValidEvenWithoutArchiveChildren() throws Exception {
+        Long old = prepareRevision();
+        jdbc.update("UPDATE dcc_project_folder SET deleted=1 WHERE in_archive=1");
+        assertTrue(revisions.archiveFolders(88L,old).isEmpty());
+        request.setObsoleteFolderId(0L);
+        Long next = uploadPdf("QP-001","A/1","revised.pdf");
+        assertEquals("ACTIVE",files.selectById(next).getStatus());
+        assertEquals("OBSOLETE",files.selectById(old).getStatus());
+        assertEquals(0L,placements.findFile(old).getProjectFolderId());
+        assertEquals(10L,placements.findFile(old).getProjectCodeId());
+        assertEquals(3L,placements.findFile(old).getStorageDirectoryId());
+        assertThrows(ServiceException.class, () -> revisions.archiveFolders(88L,old));
+    }
+
     @Test void offlineRevisionPreservesOldBodyAndCanRepeatWithChangedIdentity() throws Exception {
         Long old = prepareRevision();
         var before = files.selectById(old);
@@ -248,8 +351,11 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         assertEquals(before.getSourceFileId(),files.selectById(old).getSourceFileId());
         assertEquals(next,files.selectById(old).getSupersededByFileId());
         assertEquals(12L,placements.findFile(old).getProjectFolderId());
-        assertTrue(revisions.sources(88L,10L,12L).isEmpty());
-        assertEquals(4L,files.selectById(old).getDirectoryId());
+        assertTrue(placements.listFolder(10L,11L).isEmpty());
+        assertThrows(ServiceException.class, () -> revisions.sources(88L,10L,12L));
+        assertEquals(10L,placements.findFile(old).getProjectCodeId());
+        assertEquals(3L,placements.findFile(old).getStorageDirectoryId());
+        assertEquals(before.getDirectoryId(),files.selectById(old).getDirectoryId());
         assertEquals("新版名称",files.selectById(next).getFileName());
         assertEquals(old,files.selectById(next).getPredecessorControlledFileId());
         assertTrue(DccApplicationExecutionContractService.isControlledImport(files.selectById(next)));
@@ -257,6 +363,7 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
                 () -> uploadPdf("NEW-002","B/0","new.pdf"));
         place(next);
         request.setPredecessorId(next);
+        request.setObsoleteFolderId(13L);
         request.setChangeFormIncluded(false);
         request.setChangeForm(new MockMultipartFile("changeForm","form.pdf","application/pdf",original));
         var account = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
@@ -268,6 +375,8 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         assertEquals(last,masters.selectById(before.getMasterId()).getCurrentActiveControlledFileId());
         assertEquals(last,jdbc.queryForObject("SELECT controlled_file_id FROM dcc_current_file_relation_set WHERE tenant_id=1",Long.class));
         assertEquals("OBSOLETE",files.selectById(next).getStatus());
+        assertEquals(13L,placements.findFile(next).getProjectFolderId());
+        assertEquals(12L,placements.findFile(old).getProjectFolderId());
     }
 
     @Test void deletionAfterRevisionRetainsHistoryAndOnlyExactReuploadContinuesTheChain() throws Exception {

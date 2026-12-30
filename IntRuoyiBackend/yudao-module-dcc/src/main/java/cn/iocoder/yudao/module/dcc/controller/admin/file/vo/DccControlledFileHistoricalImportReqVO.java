@@ -16,7 +16,7 @@ public class DccControlledFileHistoricalImportReqVO {
     @NotBlank @Size(max=100) private String idempotencyKey;
     @Positive private Long predecessorId;
     @Positive private Long originalFolderId;
-    @Positive private Long obsoleteFolderId;
+    @PositiveOrZero private Long obsoleteFolderId; // 0 为作废文件夹根节点
     @Size(max=256) private String fileName;
     private Boolean changeFormIncluded;
     @lombok.ToString.Exclude

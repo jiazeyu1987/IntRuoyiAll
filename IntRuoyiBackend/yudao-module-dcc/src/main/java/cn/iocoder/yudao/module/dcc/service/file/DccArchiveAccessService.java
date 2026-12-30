@@ -18,7 +18,10 @@ public class DccArchiveAccessService {
     static final String ARCHIVE_FILES = """
             SELECT l.controlled_file_id FROM dcc_project_file_placement l
             JOIN dcc_project_folder d ON d.tenant_id=l.tenant_id AND d.id=l.project_folder_id
-              AND d.project_code_id=l.project_code_id AND d.deleted=0 AND d.active=1 AND d.in_archive=1
+              AND d.deleted=0 AND d.active=1 AND d.in_archive=1
+            JOIN dcc_controlled_file af ON af.id=l.controlled_file_id AND af.tenant_id=l.tenant_id
+              AND af.deleted=0 AND af.dcc_project_code_id=l.project_code_id
+              AND (d.project_code_id=l.project_code_id OR (af.status='OBSOLETE' AND af.superseded_by_file_id IS NOT NULL))
             WHERE l.deleted=0 AND l.tenant_id=
             """;
 

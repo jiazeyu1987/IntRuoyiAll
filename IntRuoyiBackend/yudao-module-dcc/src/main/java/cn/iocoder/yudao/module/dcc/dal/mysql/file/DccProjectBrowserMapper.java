@@ -20,10 +20,11 @@ public interface DccProjectBrowserMapper {
           AND placement.project_code_id=f.dcc_project_code_id AND placement.tenant_id=f.tenant_id
           AND placement.storage_directory_id=f.directory_id AND placement.deleted=0
         LEFT JOIN dcc_project_folder folder ON folder.id=placement.project_folder_id
-          AND folder.project_code_id=f.dcc_project_code_id AND folder.tenant_id=f.tenant_id
+          AND (folder.project_code_id=f.dcc_project_code_id OR folder.in_archive=1) AND folder.tenant_id=f.tenant_id
           AND folder.deleted=0 AND folder.active=1
         WHERE f.tenant_id=#{tenant} AND f.deleted=0
           AND (folder.id IS NULL OR folder.in_archive=0)
+          AND (placement.project_folder_id IS NULL OR placement.project_folder_id != 0)
           AND f.status != 'REJECTED'
           AND NOT (f.status='WITHDRAWN' AND f.controlled_time IS NULL)
           AND (f.status != 'WORKING' OR EXISTS (

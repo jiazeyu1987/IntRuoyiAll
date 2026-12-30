@@ -3,14 +3,14 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const ts = require('typescript')
 
-function load(upload) {
+function load(upload, get) {
   const exports = {}
   const source = fs.readFileSync('src/api/dcc/controlledFile/controlledImports.ts', 'utf8')
   new Function('exports', 'require', ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText)(exports, id => {
     assert.equal(id, '@/config/axios')
-    return { default: { upload } }
+    return { default: { upload, get } }
   })
   return exports
 }
@@ -33,6 +33,19 @@ test('conversion or transport failures remain failures without retrying or inven
   await assert.rejects(api.importControlledFile(new FormData()), error => error === failure)
   assert.equal(calls, 1)
   await assert.rejects(load(async () => ({ data: {} })).importControlledFile(new FormData()), /缺少正式文件身份/)
+})
+
+test('offline archive directories require an original file and exclude server-supplied virtual roots', async () => {
+  const predecessorId = '2054545668044084799'
+  const rows = [{ id: '88', parentId: 0, name: '技术归档' }]
+  const api = load(null, async command => {
+    assert.equal(command.url, '/dcc/controlled-file-imports/archive-folders')
+    assert.deepEqual(command.params, { predecessorId })
+    return rows
+  })
+  assert.equal(await api.getRevisionArchiveFolders(predecessorId), rows)
+  rows[0].id = '0'
+  await assert.rejects(api.getRevisionArchiveFolders(predecessorId), /目录数据无效/)
 })
 
 test('offline revisions never post to the ordinary import handler', async () => {

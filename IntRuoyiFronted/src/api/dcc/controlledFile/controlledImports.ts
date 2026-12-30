@@ -76,6 +76,18 @@ export const getRevisionSources = (dccProjectCodeId: string, folderId: string) =
     params: { dccProjectCodeId, folderId }
   })
 
+export const getRevisionArchiveFolders = async (predecessorId: string | number) => {
+  const rows = await request.get<ControlledImportOptions['folders']>({
+    url: '/dcc/controlled-file-imports/archive-folders',
+    params: { predecessorId }
+  })
+  if (!Array.isArray(rows) || rows.some(row => !/^[1-9]\d*$/.test(String(row?.id)) ||
+      !/^(0|[1-9]\d*)$/.test(String(row.parentId)) || !row.name?.trim())) {
+    throw new Error('作废文件夹目录数据无效')
+  }
+  return rows
+}
+
 export interface RevisionMatch {
   source: RevisionSource
   projectId: number | string
