@@ -5,7 +5,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_DUPLICATE;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.*;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.*;
@@ -48,6 +48,7 @@ class DccControlledFileHistoricalImportServiceTest {
         TenantContextHolder.setTenantId(1L);TransactionSynchronizationManager.initSynchronization();
         service=new DccControlledFileHistoricalImportService();
         files=mock(DccControlledFileMapper.class);masters=mock(DccControlledFileMasterMapper.class);
+        when(masters.lockDeletedImport(anyLong(),anyLong(),anyLong(),anyString(),anyString())).thenReturn(null);
         edit=mock(DccControlledFileImportPermissionSupport.class);
         storage=mock(FileService.class);converter=mock(DccDocumentPdfConversionService.class);
         platform=mock(ControlledContentLifecycleCoreService.class);ownership=mock(DccControlledFileSourceOwnershipService.class);
@@ -68,6 +69,7 @@ class DccControlledFileHistoricalImportServiceTest {
         when(placement.createControlledImport(eq(88L),any(DccControlledFileSubmitReqVO.class),any(Function.class)))
                 .thenAnswer(c->((Function<DccDerivedUploadStorage,Long>)c.getArgument(2)).apply(new DccDerivedUploadStorage(1L,88L,10L,11L,20L,1L,2L,3L,false)));
         doAnswer(c->{((DccControlledFileMasterDO)c.getArgument(0)).setId(100L);return 1;}).when(masters).insert(any(DccControlledFileMasterDO.class));
+        when(masters.lockDeletedImport(anyLong(), anyLong(), anyLong(), anyString(), anyString())).thenReturn(null);
         when(masters.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
         doAnswer(c->{var f=(DccControlledFileDO)c.getArgument(0);f.setId(101L);saved.put(101L,f);return 1;}).when(files).insert(any(DccControlledFileDO.class));
         when(files.selectById(anyLong())).thenAnswer(c->saved.get(c.getArgument(0)));
@@ -321,9 +323,18 @@ class DccControlledFileHistoricalImportServiceTest {
         verify(storage,times(1)).createFileAndReturnId(any(byte[].class),anyString(),anyString(),any());
     }
     @Test void rejectsDuplicateFormalIdentityBeforeAllocatingBytes() {
-        when(masters.selectByNewLogicalIdentity(1L,10L,30L,"E2E-IMPORT-001")).thenReturn(new DccControlledFileMasterDO());
+        var existing = DccControlledFileDO.builder().sourceOriginalFileName("original-controlled.pdf")
+                .fileNumber("e2e-import-001").versionNo("b / 2").build();
+        when(files.lockUploadCandidates(1L,10L,30L,"original-controlled.pdf")).thenReturn(List.of(existing));
         var duplicate=assertThrows(ServiceException.class,()->service.create(88L,request()));
-        assertEquals(CONTROLLED_FILE_FILE_NUMBER_CONFLICT.getCode(),duplicate.getCode());verifyNoInteractions(storage);
+        assertEquals(CONTROLLED_IMPORT_DUPLICATE.getCode(),duplicate.getCode());verifyNoInteractions(storage);
+    }
+    @Test void sameSourceAndNumberWithAnotherVersionIsAdmitted() throws Exception {
+        var existing = DccControlledFileDO.builder().sourceOriginalFileName("original-controlled.pdf")
+                .fileNumber("E2E-IMPORT-001").versionNo("B/1").build();
+        when(files.lockUploadCandidates(1L,10L,30L,"original-controlled.pdf")).thenReturn(List.of(existing));
+        var result = service.create(88L,request());
+        assertEquals("B/2",saved.get(result.id()).getVersionNo());
     }
     @Test void rejectsTargetScopeBeforeAllocatingStorage() {
         doThrow(exception(CONTROLLED_FILE_ACCESS_DENIED)).when(edit).assertProjectCategory(88L,10L,20L);

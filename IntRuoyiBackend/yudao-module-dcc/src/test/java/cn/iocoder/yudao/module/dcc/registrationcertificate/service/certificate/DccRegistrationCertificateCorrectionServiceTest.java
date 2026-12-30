@@ -56,6 +56,7 @@ class DccRegistrationCertificateCorrectionServiceTest {
         when(snapshots.selectById(100L)).thenReturn(snapshot);
         when(attributes.company(7L,5L)).thenReturn("Company");when(attributes.projectCodes(7L,List.of(30L))).thenReturn(List.of("P30"));
         when(attributes.resolve(eq(7L),eq(99L),eq(1L),any(),any(),eq(true))).thenReturn(new DccRegistrationCertificateAttributeService.Selection(5L,"Company",false,List.of(30L),"P30",null,List.of("P30")));
+        org.mockito.Mockito.doCallRealMethod().when(attributes).withProductCompany(eq(7L),any(),any(),anyMap());
         when(attributes.normalizeFactsChanges(any(),anyMap(),eq(true))).thenAnswer(inv->inv.getArgument(1));
         when(materials.replace(eq(7L),eq(99L),anyLong(),any(),anyMap(),anyMap())).thenReturn(List.of());
         when(snapshots.insert(any(DccRegistrationCertificateSnapshotDO.class))).thenAnswer(inv->{inv.<DccRegistrationCertificateSnapshotDO>getArgument(0).setId(101L);return 1;});
@@ -66,6 +67,32 @@ class DccRegistrationCertificateCorrectionServiceTest {
     DccRegistrationCertificateAttributeService.Input input(Map<String,Object> facts){return new DccRegistrationCertificateAttributeService.Input(3,5L,false,List.of(30L),"P30","修正录入错误",null,facts,Map.of("productName","After"));}
     DccRegistrationCertificateCorrectionService.Result save(){return service.save(7L,99L,1L,version.getId(),snapshot.getId(),"key",input(Map.of()),Map.of());}
     void pending(){version.setId(20L);version.setStatus("PENDING_EFFECTIVE");snapshot.setVersionId(20L);when(versions.selectById(20L)).thenReturn(version);when(snapshots.selectListByVersionId(20L)).thenReturn(List.of(snapshot));}
+    @Test void impactDistinguishesProductCompanyFromDataOwner() {
+        checkCompanyCorrection(6L, "Previous");
+    }
+    @Test void historicalProductWithoutCompanyCanBeAssignedWithoutChangingDataOwner() {
+        checkCompanyCorrection(null, null);
+    }
+    private void checkCompanyCorrection(Long previousId, String previousName) {
+        var facts = DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
+        facts.setOwnProduct(true);
+        facts.setProductCompanyId(previousId);
+        facts.setProductCompanyName(previousName);
+        snapshot.setFactsJson(facts.toJson());
+        when(attributes.company(7L,7L)).thenReturn("Product");
+        when(attributes.resolve(eq(7L),eq(99L),eq(1L),any(),any(),eq(true)))
+                .thenReturn(new DccRegistrationCertificateAttributeService.Selection(5L,"Company",true,List.of(30L),"P30",null,List.of("P30")));
+        var input = new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(30L),"P30","修正归属",null,
+                Map.of("productCompanyId",7L),Map.of());
+        var result = service.save(7L,99L,1L,10L,100L,"key",input,Map.of());
+        assertTrue(result.impact().contains("产品归属 Product，数据所属公司 Company"));
+        var saved = ArgumentCaptor.forClass(DccRegistrationCertificateSnapshotDO.class);
+        verify(snapshots).insert(saved.capture());
+        var finalFacts = DccRegistrationCertificateFacts.parse(saved.getValue().getFactsJson());
+        assertEquals(7L, finalFacts.getProductCompanyId());
+        assertEquals("Product", finalFacts.getProductCompanyName());
+        assertEquals(5L, certificate.getOwnerCompanyId());
+    }
     @Test void adminCanClearExistingProject() {
         certificate.setProjectCodeId(30L);
         when(attributes.resolve(eq(7L),eq(99L),eq(1L),any(),any(),eq(true)))

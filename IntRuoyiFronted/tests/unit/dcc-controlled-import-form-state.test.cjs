@@ -4,10 +4,21 @@ const fs = require('node:fs')
 const ts = require('typescript')
 const vue = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
-const { body } = require('./dcc-detail-read-test-loader.cjs')
+const { body, load } = require('./dcc-detail-read-test-loader.cjs')
+const qmsFolderOptions = load('src/views/dcc/controlled-file/controlled-upload/qms-folder-options.ts', {
+  '../basic-data/components/project-folder-tree': load('src/views/dcc/controlled-file/basic-data/components/project-folder-tree.ts')
+})
 const drain = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); await vue.nextTick() }
 const projects = [{ id: '11', projectName: '任务项目', projectCode: 'TASK' }, { id: '12', projectName: '另一项目', projectCode: 'NEXT' }]
-const options = () => ({ projects, folders: [{ id: '21', parentId: '0', name: '技术资料' }, { id: '22', parentId: '21', name: '规范' }], fileTypes: [{ categoryId: '31', fileTypeTaxonomyId: '41', label: '其他' }], departments: [{ id: '51', name: '文控' }] })
+const options = () => {
+  const folders = [{ id: '21', parentId: '0', name: '技术资料' }, { id: '22', parentId: '21', name: '规范' }]
+  return {
+    projects, folders,
+    qmsFolders: folders.map((folder, sortOrder) => ({ ...folder, projectCodeId: '71', sortOrder, active: true })),
+    fileTypes: [{ categoryId: '31', fileTypeTaxonomyId: '41', label: '其他' }],
+    departments: [{ id: '51', name: '文控' }]
+  }
+}
 function mount(api = {}) {
   const filename = 'src/views/dcc/controlled-file/controlled-upload/index.vue'
   const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename })
@@ -17,6 +28,8 @@ function mount(api = {}) {
   let uuid = 0
   new Function('exports', 'require', ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(exports, id => {
     if (id === 'vue') return vue
+    if (id === '@/components/SignatureCredentialInput/signatureTime') return load('src/components/SignatureCredentialInput/signatureTime.ts')
+    if (id === './qms-folder-options') return qmsFolderOptions
     if (id === 'vue-router') return { useRouter: () => ({ push: value => navigation.push(value) }) }
     if (id === '@/api/dcc/controlledFile/bodyReadContext') return body
     if (id === '@/utils') return { generateUUID: () => `uuid-${++uuid}` }
@@ -126,6 +139,11 @@ test('scope and project switches clear local files, preview source and registrat
       await pending
       cleared(key)
       assert.equal(s.optionsReady, scope !== 'PROJECT')
+      if (scope === 'QMS') {
+        const child = s.qmsFolderOptions[0].children[0]
+        assert.equal(child.path, '技术资料 / 规范')
+        assert.equal(child.disabled, false)
+      }
     }
     for (const project of ['12', '']) {
       select(); const key = s.idempotencyKey
@@ -200,5 +218,190 @@ test('blocked duplicate type stays visible but cannot submit while a valid type 
     c.state.categoryId = '31'; await c.state.submit(); assert.equal(c.calls.length, 1)
     const source = fs.readFileSync('src/views/dcc/controlled-file/controlled-upload/index.vue', 'utf8')
     assert.match(source, /:disabled="Boolean\(item.uploadBlocker\)"/)
+  } finally { c.app.unmount() }
+})
+
+test('controlled upload only normalizes manually entered fields and keeps the exact original name', async () => {
+  for (const slash of ['/', '∕', '／', '⁄']) {
+    const c = mount()
+    try {
+      await fill(c)
+      const filename = 'INT∕QP（E∕0）2025年质量方针与目标.pdf'
+      c.state.file = new File(['original'], filename, { type: 'application/pdf' })
+      c.state.fileNumber = ''
+      c.state.versionNo = ''
+      await c.state.submit()
+      assert.equal(c.calls.length, 0)
+      assert.equal(c.state.fileNumber, '')
+      assert.equal(c.state.versionNo, '')
+      c.state.fileNumber = ` Int ${slash} Pd ${slash} 7.1-01 `
+      c.state.versionNo = ` e ${slash} 2 `
+      await c.state.submit()
+      assert.equal(c.calls.length, 1)
+      assert.equal(c.calls[0].get('fileNumber'), 'INT/PD/7.1-01')
+      assert.equal(c.calls[0].get('versionNo'), 'E/2')
+      assert.equal(c.calls[0].get('file').name, filename)
+    } finally { c.app.unmount() }
+  }
+})
+
+test('offline revisions bind the chosen source, require evidence and explicit confirmation', async () => {
+  const c = mount()
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.switchMode()
+    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'OLD', fileName: '旧文件', versionNo: 'A/0' }, '21')
+    assert.equal(s.folderId, '21')
+    s.archiveFolder = '22'
+    const select = name => s.selectFile({ raw: new File(['body'], name) })
+    select('INT∕QP（E∕0）质量方针.pdf')
+    assert.deepEqual([s.fileNumber, s.versionNo, s.fileName], ['INT/QP', 'E/0', '质量方针'])
+    s.included = false
+    s.changeForms = [{ raw: new File(['form'], 'old.pdf') }]
+    select('QP-001 文件控制程序 A1.pdf')
+    assert.deepEqual([s.fileNumber, s.versionNo, s.fileName], ['QP-001', 'A/1', '文件控制程序'])
+    assert.equal(s.included, undefined)
+    assert.equal(s.changeForms.length, 0)
+    await s.submit()
+    assert.match(s.error, /请确认/)
+    s.included = false
+    await s.submit()
+    assert.match(s.error, /单独上传/)
+    s.changeForms = [{ raw: new File(['form'], 'form.pdf') }]
+    s.fileName = '修正名称'
+    await s.submit()
+    assert.equal(s.confirming, true)
+    assert.equal(c.calls.length, 0)
+    await s.confirmRevision()
+    assert.equal(c.calls.length, 0)
+    assert.match(s.error, /电子签名/)
+    s.signature.bind(() => ({ signatureBusinessOccurredAt: '2026-01-01T12:00:00' }))
+    s.credential = 'test-credential'
+    await s.confirmRevision()
+    assert.equal(s.credential, '')
+    assert.equal(s.confirming, false)
+    const data = c.calls[0]
+    assert.equal(data.get('signaturePassword'), 'test-credential')
+    for (const [k, v] of Object.entries({ predecessorId: '44', originalFolderId: '21', obsoleteFolderId: '22',
+      fileName: '修正名称', fileNumber: 'QP-001', versionNo: 'A/1', changeFormIncluded: 'false' })) assert.equal(data.get(k), v)
+    assert.equal(data.get('changeForm').name, 'form.pdf')
+    assert.equal(data.has('attachments'), false)
+  } finally { c.app.unmount() }
+})
+test('embedded evidence needs no separate file, unknown names leave number and version empty', async () => {
+  const c = mount()
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
+    s.archiveFolder = '22'
+    s.selectFile({ raw: new File(['body'], '新版规程.pdf') })
+    assert.deepEqual([s.fileName, s.fileNumber, s.versionNo], ['新版规程', '', ''])
+    s.fileNumber = 'DOC-2'
+    s.versionNo = 'B/0'
+    s.included = true
+    await s.submit()
+    s.signature.bind(() => ({}))
+    s.credential = 'test-credential'
+    await s.confirmRevision()
+    assert.equal(c.calls[0].get('changeFormIncluded'), 'true')
+    assert.equal(c.calls[0].has('changeForm'), false)
+  } finally { c.app.unmount() }
+})
+
+test('failed signature clears the credential and keeps the document for a new attempt', async () => {
+  const c = mount({ importControlledFile: async (data, fields) => {
+    assert.equal(fields.signatureBusinessOccurredAt, '2026-01-01T12:00:00')
+    assert.equal(data.get('signaturePassword'), 'test-credential')
+    throw new Error('签名未通过')
+  } })
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.chooseSource({ id: '44', categoryId: '31', fileName: '旧文件', fileNumber: 'OLD', versionNo: 'A/0' }, '21')
+    s.archiveFolder = '22'
+    s.selectFile({ raw: new File(['body'], 'QP-001 文件控制程序 A1.pdf') })
+    s.included = true
+    await s.submit()
+    s.signature.bind(() => ({ signatureBusinessOccurredAt: '2026-01-01T12:00:00' }))
+    s.credential = 'test-credential'
+    await s.confirmRevision()
+    assert.equal(s.error, '签名未通过')
+    assert.equal(s.credential, '')
+    assert.equal(s.confirming, true)
+    assert.equal(s.file.name, 'QP-001 文件控制程序 A1.pdf')
+    assert.equal(s.result, undefined)
+  } finally { c.app.unmount() }
+})
+
+test('search selection resolves the exact project or library and previews each document in order', async () => {
+  const c = mount()
+  try {
+    await drain()
+    const s = c.state
+    s.offline = true
+    s.switchMode()
+    const legacy = { id: '45', categoryId: '31', fileNumber: 'QMS-E2E-1230-1205',
+      fileName: 'QMS-E2E-1230-1205（A／0）升版测试.pdf', versionNo: 'A/0' }
+    await s.chooseMatch({ source: legacy, libraryScope: 'PROJECT', projectId: '12', folderId: '21' })
+    s.selectFile({ raw: new File(['body'], 'QMS-E2E-1230-1205（A／1）升版测试.pdf') })
+    assert.deepEqual(s.issues, [])
+    assert.equal(s.sourceLocation, '另一项目 / 技术资料')
+    s.projects = [{ id: '12', projectName: '技术资料', projectCode: 'NEXT' }]
+    assert.equal(s.sourceLocation, '技术资料')
+    s.fileName = '新名称'
+    assert.deepEqual(s.issues, ['名称变化：升版测试 → 新名称'])
+    s.reset()
+    const source = { id: '44', categoryId: '31', fileNumber: 'INT-SOP-001', fileName: '产品检验操作规程', versionNo: 'A/0' }
+    for (const [libraryScope, projectId] of [['PROJECT', '12'], ['QMS', '71'], ['GENERAL', '72']]) {
+      await s.chooseMatch({ source, libraryScope, projectId, folderId: '21' })
+      assert.equal(s.error, '')
+      assert.deepEqual([s.projectId, s.folderId, s.categoryId, s.preview], [projectId, '21', '31', 'old'])
+      assert.equal(s.archiveTree[0].disabled, true)
+      assert.equal(s.archiveTree[0].children[0].disabled, false)
+      s.selectFile({ raw: new File(['body'], 'INT-SOP-001 产品检验操作规程 A1.pdf') })
+      assert.deepEqual(s.issues, [])
+      assert.equal(s.editing, false)
+      assert.equal(s.preview, 'new')
+      s.included = false
+      s.changeForms = [{ raw: new File(['form'], '审批.pdf') }]
+      s.previewEvidence()
+      assert.equal(s.preview, 'form')
+      s.clearEvidence()
+      assert.equal(s.preview, 'new')
+      s.reset()
+      assert.equal(s.file, undefined)
+      assert.equal(s.source, undefined)
+      assert.equal(s.included, undefined)
+    }
+    await s.chooseMatch({ source, libraryScope: 'PROJECT', projectId: '11', folderId: '999' })
+    assert.match(s.error, /目录已不可用/)
+    assert.equal(s.source, undefined)
+  } finally { c.app.unmount() }
+})
+
+test('changed fields are expanded and reused versions cannot reach signature', async () => {
+  const c = mount()
+  try {
+    await fill(c)
+    const s = c.state
+    s.offline = true
+    s.chooseSource({ id: '44', categoryId: '31', fileNumber: 'QP-001', fileName: '原名', versionNo: 'A/0' }, '21')
+    s.selectFile({ raw: new File(['body'], 'QP-002 新名 A0.pdf') })
+    assert.equal(s.editing, true)
+    assert.equal(s.issues.length, 3)
+    s.archiveFolder = '22'
+    s.included = true
+    await s.submit()
+    assert.match(s.error, /版本号相同/)
+    assert.equal(s.confirming, false)
+    s.versionNo = 'A/1'
+    await s.submit()
+    assert.equal(s.confirming, true)
+    assert.equal(c.calls.length, 0)
   } finally { c.app.unmount() }
 })

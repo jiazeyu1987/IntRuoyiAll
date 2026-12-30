@@ -37,6 +37,8 @@ export function classificationLabel(type: string | undefined, value: unknown): s
 export interface CertificateFacts {
   certificateType: CertificateType
   ownProduct: boolean
+  productCompanyId?: number | string
+  productCompanyName?: string
   catalogDetailIds?: Array<number | string>
   projectCodeIds?: Array<number | string>
   noProjectCode?: boolean
@@ -58,6 +60,8 @@ export const filingFacts = (facts: CertificateFacts): CertificateFacts => ({
   certificateType: facts.certificateType,
   classification: classificationLabel(facts.certificateType, facts.classification),
   ownProduct: facts.ownProduct,
+  productCompanyId: facts.productCompanyId,
+  productCompanyName: facts.productCompanyName,
   certificateNo: facts.certificateNo?.trim(),
   approvalDate: facts.approvalDate
 })
@@ -81,6 +85,15 @@ export const hasFactValue = (value: unknown): boolean => {
 // 仅明确选择“无”的证书显示该文案，历史空值和已有项目关联保持原样。
 export const systemProjectText = (facts?: CertificateFacts, code?: string | null) =>
   code || (facts?.noProjectCode === true && !facts.projectCodeIds?.length ? '无' : '')
+
+export const productOwnershipLabel = (facts: CertificateFacts) =>
+  facts.ownProduct === false ? '其他' : facts.productCompanyName || '待确认'
+
+export function setProductCompany(facts: CertificateFacts, company: { id: number | string; name: string } | null) {
+  facts.ownProduct = company !== null
+  facts.productCompanyId = company?.id
+  facts.productCompanyName = company?.name
+}
 
 export const emptyFacts = (): CertificateFacts => ({ certificateType: 'DOMESTIC', ownProduct: true, classification: '', ceCertificates: [] })
 export const parseFacts = (json?: string): CertificateFacts => {

@@ -47,6 +47,8 @@ const fillDomestic = state => {
   Object.assign(state.facts, { certificateType: 'DOMESTIC', classification: '第二类', certificateNo: 'CN-01',
     approvalDate: '2024-02-01', firstObtainedDate: '2024-01-01', effectiveDate: '2024-02-01', expiryDate: '2029-01-31' })
   state.companyId = '21'
+  state.facts.productCompanyId = '22'
+  state.facts.productCompanyName = '产品归属公司'
   state.entrustedProduction = false
   state.selfProduction = true
   state.files = [file('cert.pdf')]
@@ -61,6 +63,7 @@ function mount(apiOverrides = {}, props = {}) {
     const module = { exports: {} }
     const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
     const resolve = id => {
+      if (id === '../shared/interruptedSubmission') return require('./registration-form-session.cjs')
       if (id === 'vue') return vue
       if (id.includes('registrationCertificate')) return api
       if (id === '@/utils/uuid') return run(fs.readFileSync(path.resolve(__dirname, '../../src/utils/uuid.ts'), 'utf8'))
@@ -87,6 +90,30 @@ function mount(apiOverrides = {}, props = {}) {
   return { state: instance.$.setupState, host, app, open: () => { instance.$.props.modelValue = true } }
 }
 function elements(host, type) { return [ ...(host.type === type ? [host] : []), ...host.children.flatMap(child => elements(child, type)) ] }
+
+test('缺少产品归属时不能从数据所属公司推断，选择其他无需填写其他名称', async () => {
+  const calls = []
+  const { state, app } = mount({ submitRegistrationCertificateUpload: async body => calls.push(body) })
+  try {
+    fillDomestic(state)
+    state.productName = '归属校验'
+    state.projectCodeIds = ['501']
+    delete state.facts.productCompanyId
+    delete state.facts.productCompanyName
+    await flush()
+    await state.submit()
+    assert.equal(state.error, '请选择产品归属')
+    assert.equal(calls.length, 0)
+    state.facts.ownProduct = false
+    await flush()
+    await state.submit()
+    assert.equal(state.error, '')
+    const sent = JSON.parse(calls[0].get('factsJson'))
+    assert.equal(sent.ownProduct, false)
+    assert.equal(sent.productCompanyId, undefined)
+    assert.equal(calls[0].get('companyId'), '21')
+  } finally { app.unmount() }
+})
 
 test('选定项目只绑定系统项目代码，证载名称可独立编辑且不衍生产品关联', async () => {
   const calls = []
@@ -115,6 +142,8 @@ test('选定项目只绑定系统项目代码，证载名称可独立编辑且�
     assert.equal(calls[0].get('projectCodeId'), '501')
     const sent = JSON.parse(calls[0].get('factsJson'))
     assert.deepEqual(sent.projectCodeIds, ['501'])
+    assert.equal(sent.productCompanyId, '22')
+    assert.equal(calls[0].get('companyId'), '21')
     assert.equal(sent.projectProduct, undefined)
     assert.equal(sent.projectProducts, undefined)
   } finally { app.unmount() }

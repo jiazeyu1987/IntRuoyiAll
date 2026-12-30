@@ -55,6 +55,12 @@ public class ControlledContentLifecycleCoreService {
     @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY, rollbackFor=Exception.class)
     public ControlledContentVersionRefDO projectDccControlledImport(ControlledContentKey key, Long masterId,
             Long versionId, Long actorId, LocalDateTime businessTime) {
+        return projectDccControlledImport(key, masterId, versionId, actorId, businessTime, null);
+    }
+
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY, rollbackFor=Exception.class)
+    public ControlledContentVersionRefDO projectDccControlledImport(ControlledContentKey key, Long masterId,
+            Long versionId, Long actorId, LocalDateTime businessTime, Long deletedHead) {
         requireDccKey(key);
         if (!Objects.equals(key.getTenantId(), cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())
                 || masterId==null || !masterId.toString().equals(key.getContentKey()) || versionId==null
@@ -87,7 +93,30 @@ public class ControlledContentLifecycleCoreService {
                 || target!=ACTIVE && (row[6]!=null || row[7]!=null))
             throw new IllegalStateException("DCC import execution pointer does not match its saved state");
         var chain=versionRefMapper.selectChainForUpdate(key.getTenantId(),key.getContentType().name(),key.getContentKey());
-        boolean offline = !chain.isEmpty() && chain.stream().noneMatch(r -> versionId.equals(r.getNativeVersionId()));
+        if (deletedHead != null) {
+            if (target != ACTIVE || !Objects.equals(actorId,row[2]) || chain.stream().noneMatch(ref ->
+                    deletedHead.equals(ref.getNativeVersionId()) && masterId.equals(ref.getNativeMasterId())
+                    && version.equals(ref.getVersionNo()) && ACTIVE.name().equals(ref.getCanonicalStatus())))
+                throw new IllegalStateException("重传文件与删除前的生效版本不一致");
+            int cleared = jdbcTemplate.update("""
+                    UPDATE controlled_content_version_ref SET active_unique_flag=NULL, deleted=1, updater=?
+                    WHERE tenant_id=? AND content_type=? AND content_key=? AND native_master_id=?
+                      AND native_version_id=? AND canonical_status='ACTIVE' AND active_unique_flag=1 AND deleted=0
+                      AND EXISTS (SELECT 1 FROM dcc_controlled_file prev JOIN dcc_controlled_file f
+                        ON f.master_id=prev.master_id AND f.tenant_id=prev.tenant_id
+                        AND f.version_no=prev.version_no AND f.file_number=prev.file_number
+                        AND f.source_original_file_name=prev.source_original_file_name
+                        AND f.category_id=prev.category_id AND f.dcc_project_code_id=prev.dcc_project_code_id
+                        AND f.file_type_taxonomy_id=prev.file_type_taxonomy_id
+                        WHERE prev.tenant_id=? AND prev.master_id=? AND prev.id=? AND prev.deleted=1
+                          AND prev.status='ACTIVE' AND prev.import_source='CONTROLLED_IMPORT'
+                          AND f.id=? AND f.deleted=0 AND f.change_type='NEW' AND f.revision_change_type='INITIAL'
+                          AND f.revision_attempt_no=COALESCE(prev.revision_attempt_no,1)+1)
+                    """, actorId.toString(),key.getTenantId(),key.getContentType().name(),key.getContentKey(),masterId,
+                    deletedHead,key.getTenantId(),masterId,deletedHead,versionId);
+            if (cleared != 1) throw new IllegalStateException("重传文件的原受控版本记录不一致");
+        }
+        boolean offline = deletedHead == null && !chain.isEmpty() && chain.stream().noneMatch(r -> versionId.equals(r.getNativeVersionId()));
         if (offline) {
             Long predecessor = jdbcTemplate.queryForObject("""
                     SELECT prev.id FROM dcc_controlled_file f JOIN dcc_controlled_file prev
@@ -101,7 +130,7 @@ public class ControlledContentLifecycleCoreService {
                     && "OBSOLETE".equals(r.getCanonicalStatus())))
                 throw new IllegalStateException("线下升版缺少已作废的原受控版本");
         }
-        if(chain.isEmpty() || offline) {
+        if(chain.isEmpty() || offline || deletedHead != null) {
             if(!Objects.equals(actorId,row[2])) throw new IllegalArgumentException("DCC import actor differs from its uploader");
             var action=ControlledContentTransitionAction.REGISTER_CONTROLLED_IMPORT;
             validateSupportedAction(key,action);stateMachine.validateTransition(null,target,action);
@@ -110,7 +139,9 @@ public class ControlledContentLifecycleCoreService {
                     .canonicalStatus(domain).domainStatus(domain).activeUniqueFlag(target==ACTIVE?1:null)
                     .lastTransitionTime(businessTime).build();
             versionRefMapper.insert(ref);
-            insertAudit(key,ref.getId(),null,target,null,domain,action,actorId,offline?"线下升版提交":"已受控文件导入；保留原受控及生效时间",null,businessTime);
+            insertAudit(key,ref.getId(),null,target,null,domain,action,actorId,
+                    deletedHead != null ? "受控文件删除后重新上传，原记录 #" + deletedHead
+                            : offline?"线下升版提交":"已受控文件导入；保留原受控及生效时间",null,businessTime);
             return ref;
         }
         var ref=chain.stream().filter(r->Objects.equals(versionId,r.getNativeVersionId())).findFirst()

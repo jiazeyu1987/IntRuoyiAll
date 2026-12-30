@@ -43,6 +43,36 @@ public class DccOfflineRevisionService {
     @Resource private ElectronicSignatureService signatures;
     @Resource private GxpAuditService audit;
 
+    @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService projectAccess;
+
+    public record Match(Source source, Long projectId, String libraryScope, String projectName,
+                        String projectCode, Long folderId, String folderName) {}
+
+    public List<Match> search(Long actor, String keyword) {
+        permissions.requireImporter(actor);
+        if (keyword == null || keyword.isBlank() || keyword.length() > 256) throw invalid("请输入文件编号或名称（最多256字）");
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        var editable = new HashMap<Long, Boolean>();
+        var matches = new ArrayList<Match>();
+        long after = 0;
+        // Limit the visible results after checking permissions, so inaccessible rows cannot hide a match.
+        while (true) {
+            var batch = files.searchRevisionCandidates(tenant, keyword.strip(), after);
+            for (var file : batch) {
+                Long project = file.getDccProjectCodeId();
+                if (!editable.computeIfAbsent(project, id -> projectAccess.hasProjectEditorOrOwner(actor, id))
+                        || !eligible(actor, project, file)) continue;
+                var source = new Source(file.getId(), file.getCategoryId(), file.getFileName(),
+                        file.getFileNumber(), file.getVersionNo());
+                matches.add(new Match(source, project, file.getLibraryScope(), file.getProjectName(),
+                        file.getProjectCode(), file.getFolderId(), file.getFolderName()));
+                if (matches.size() == 51) return matches;
+            }
+            if (batch.size() < 100) return matches;
+            after = batch.get(batch.size() - 1).getId();
+        }
+    }
+
     public record Source(Long id, Long categoryId, String fileName, String fileNumber, String versionNo) {}
     record Locked(DccControlledFileDO old, DccControlledFileMasterDO master,
                   DccProjectFilePlacementDO location, DccDerivedUploadStorage archive) {}

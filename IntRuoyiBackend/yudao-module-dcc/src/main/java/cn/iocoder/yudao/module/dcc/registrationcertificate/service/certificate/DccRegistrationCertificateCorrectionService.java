@@ -95,7 +95,7 @@ public class DccRegistrationCertificateCorrectionService {
         var merged = mergeProjects(input, before);
         var after = attributes.resolve(tenant, actor, certificateId, merged, before, true);
         Long projectId = after.projectCodeIds().isEmpty() ? null : after.projectCodeIds().get(0);
-        var changes = correctionFields(current, input, version);
+        var changes = attributes.withProductCompany(tenant, current, input, correctionFields(current, input, version));
         var snapshotChanges = new LinkedHashMap<>(normalizeSnapshotChanges(input.snapshotChanges(), current));
         var existing = snapshotValues(original);
         snapshotChanges.entrySet().removeIf(entry -> Objects.equals(existing.get(entry.getKey()), entry.getValue())
@@ -128,8 +128,12 @@ public class DccRegistrationCertificateCorrectionService {
         String impact = pending ? "已更新待生效版本，现行版本和附件未变" : "已更新现行版本";
         if (target.isExpired(clock.businessDate())) impact += "，该证已过有效期";
         if (target.getExpiryDate() != null) impact += "，有效期至 " + target.getExpiryDate();
-        if (!sameAssignment(before, merged)) impact += "，归属公司 " + after.ownerCompanyName()
-                + "，系统项目 " + (after.projectCodes().isEmpty() ? "未绑定" : String.join("、", after.projectCodes()));
+        if (!sameAssignment(before, merged) || changes.containsKey("productCompanyId")) {
+            String productOwner = Boolean.FALSE.equals(target.getOwnProduct()) ? "其他" : target.getProductCompanyName();
+            impact += "，产品归属 " + (productOwner == null || productOwner.isBlank() ? "待确认" : productOwner)
+                    + "，数据所属公司 " + after.ownerCompanyName()
+                    + "，系统项目 " + (after.projectCodes().isEmpty() ? "未绑定" : String.join("、", after.projectCodes()));
+        }
         if (pending && target.getEffectiveDate() != null) impact += "，生效日期 " + target.getEffectiveDate();
         if (pending && target.getApprovalDate() != null && "DOMESTIC".equals(target.getCertificateType())
                 && "RENEWAL_CERTIFICATE".equals(version.getVersionType()))
@@ -229,6 +233,8 @@ public class DccRegistrationCertificateCorrectionService {
                                                   DccRegistrationCertificateVersionDO version) {
         var fields = new LinkedHashMap<String, Object>();
         if (input.factsChanges() != null) fields.putAll(input.factsChanges());
+        fields.remove("productCompanyId");
+        fields.remove("productCompanyName");
         if (fields.containsKey("catalogDetailIds") || fields.containsKey("certificateStatus")
                 && !Objects.equals(fields.get("certificateStatus"), current.getCertificateStatus()))
             throw invalidParamException("目录关联、证件生效和撤销不能通过直接修改办理");

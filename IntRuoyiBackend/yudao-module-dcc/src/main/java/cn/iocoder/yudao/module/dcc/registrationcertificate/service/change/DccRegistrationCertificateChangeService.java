@@ -783,7 +783,7 @@ public class DccRegistrationCertificateChangeService {
         Map<?,?> newValues=JsonUtils.parseObject(normalizedChangeFacts(before.factsJson(), changes.get("CERTIFICATE_INFORMATION")),Map.class);
         // Missing imported ownership is completed explicitly in the reviewed change.
         // Existing ownership and all product/company associations remain protected.
-        Set<String> protectedFields = Set.of("projectCodeIds", "projectProduct", "projectProducts", "projectCode", "ownerCompanyId", "projectCodeId", "productMasterId", "domesticChangeIds");
+        Set<String> protectedFields = Set.of("productCompanyId", "productCompanyName", "projectCodeIds", "projectProduct", "projectProducts", "projectCode", "ownerCompanyId", "projectCodeId", "productMasterId", "domesticChangeIds");
         for (String field : protectedFields) if (!Objects.equals(oldValues.get(field), newValues.get(field)))
             throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_TYPE_INVALID);
         for (var entry : oldValues.entrySet()) {

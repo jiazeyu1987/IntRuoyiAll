@@ -25,9 +25,9 @@
       <p v-if="restoring" role="status">{{ prefillError || '正在读取申请内容…' }}</p>
       <form v-else novalidate :inert="saving || hydrating || undefined" @submit.prevent="submit">
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">选择所属公司和系统项目代码</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">选择所属公司和系统项目代码</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct === false || facts.productCompanyId ? productOwnershipLabel(facts) : '请选择产品归属' }}</span></div>
           <div class="certificate-field-grid columns-3">
-            <div class="field-wrap"><label for="creation-ownership"><span class="required-mark">*</span>产品归属</label><select id="creation-ownership" v-model="facts.ownProduct" class="form-control"><option :value="true">瑛泰产品</option><option :value="false">其他</option></select></div>
+            <div class="field-wrap"><label for="creation-ownership"><span class="required-mark">*</span>产品归属</label><ProductCompanySelect id="creation-ownership" :facts="facts" :load="loadProductCompanies" @change="setProductCompany(facts, $event)" /></div>
             <div class="field-wrap"><label for="creation-company"><span class="required-mark">*</span>数据所属公司</label><el-select id="creation-company" data-testid="registration-certificate-upload-owner-company" v-model="companyId" filterable remote :remote-method="searchOwnerCompanies" :loading="companyLoading"><el-option v-for="item in companies" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
             <div class="field-wrap"><label for="creation-project"><span class="required-mark">*</span>系统项目代码</label><el-select id="creation-project" v-model="projectSelection" aria-required="true" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading">
               <el-option v-if="taskProjectId == null" label="无" :value="NO_PROJECT"/>
@@ -112,6 +112,8 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import ProductCompanySelect from '../shared/ProductCompanySelect.vue'
+import { setProductCompany, productOwnershipLabel } from '../shared/facts'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { createSecureUuid } from '@/utils/uuid'
 import { getUploadDraft, saveUploadDraft, downloadUploadDraftFile, type UploadDraftFile } from '@/api/dcc/registrationCertificate'
@@ -233,7 +235,7 @@ const completion = computed(() => {
  const checks: Array<[string, boolean]> = []
  const check = (name: string, value: unknown) => checks.push([name, hasFactValue(value)])
  check('注册证类型', f.certificateType)
- check('产品归属', f.ownProduct)
+ check('产品归属', f.ownProduct === false ? '其他' : f.productCompanyId)
  check('数据所属公司', companyId.value)
  if (taskProjectId.value != null) checks.push(['任务所属项目', projectCodeIds.value.some(id => String(id) === String(taskProjectId.value))])
  else check('系统项目代码', projectSelection.value)
@@ -291,6 +293,7 @@ const completionHint = computed(() => {
 const message=useMessage()
 let generation = 0
 let companySearchVersion = 0
+const loadProductCompanies = (keyword: string) => getUploadOwnerCompanies({ keyword })
 const searchOwnerCompanies = async (keyword = '') => {
  const current = generation
  const version = ++companySearchVersion
@@ -532,7 +535,7 @@ watch([companyId, productName, () => projectSelection.value.join(','), () => fac
   () => facts.value.customerHeld, () => facts.value.customerName, () => facts.value.certificateHolder,
   () => facts.value.customerTradeName, () => facts.value.tradeName, () => facts.value.productCode,
   () => facts.value.approvalLetterStatus, () => facts.value.approvalLetterRevocationDate,
-  () => facts.value.ownProduct, entrustedProduction, selfProduction, () => entrustedEnterpriseIds.value.join(',')], () => {
+  () => facts.value.ownProduct, () => facts.value.productCompanyId, entrustedProduction, selfProduction, () => entrustedEnterpriseIds.value.join(',')], () => {
   // 回填生产方式等字段时，不能清掉前一步的项目核验错误。
   if (hydrating.value || !localValidationError.value || error.value !== localValidationError.value) return
   localValidationError.value = invalidDates.value
@@ -546,6 +549,7 @@ const submit=async()=>{
  error.value=''
  try{
   if (!projectSelection.value.length) throw new Error('请选择系统项目代码或“无”')
+  if (facts.value.ownProduct !== false && !facts.value.productCompanyId) throw new Error('请选择产品归属')
   validateCreationFacts(facts.value)
   // 后端用首项目绑定办理任务，申请中的项目顺序和 multipart 主项目必须一致。
   const selectedProjects = selectedProjectIds()
@@ -611,7 +615,7 @@ watch(certificateType, (type, previous) => {
    restoringType = false
   }
  } else {
-  facts.value = { certificateType: type, ownProduct: facts.value.ownProduct, classification: '', ...(type === 'CE' ? { ceCertificates: [] } : {}) }
+  facts.value = { certificateType: type, ownProduct: facts.value.ownProduct, productCompanyId: facts.value.productCompanyId, productCompanyName: facts.value.productCompanyName, classification: '', ...(type === 'CE' ? { ceCertificates: [] } : {}) }
   projectCodeIds.value = taskProjectId.value != null ? [String(taskProjectId.value)] : []
   productName.value=''
   entrustedProduction.value = undefined
@@ -633,8 +637,8 @@ watch(certificateType, (type, previous) => {
 
 watch([facts, filing], ([form, current], [previousForm, previous]) => {
   if (hydrating.value || current === previous || form !== previousForm || form.certificateType !== 'DOMESTIC') return
-  const { certificateType, ownProduct, classification, noProjectCode } = facts.value
-  facts.value = { certificateType, ownProduct, classification, noProjectCode }
+  const { certificateType, ownProduct, productCompanyId, productCompanyName, classification, noProjectCode } = facts.value
+  facts.value = { certificateType, ownProduct, productCompanyId, productCompanyName, classification, noProjectCode }
   clearFiles()
   retainedFiles.value = []
   originalMaterials = undefined
