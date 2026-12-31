@@ -1,5 +1,10 @@
 {
   "changes": [
+    {"source":"IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/index.vue","kind":"permission","value":"report:go-view-project:query","reason":"文控看板设计入口沿用 GoView 已有项目查询和修改权限，不授予文控用户额外报表权限。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/index.vue","kind":"permission","value":"report:go-view-project:update","reason":"文控看板设计入口沿用 GoView 已有项目查询和修改权限，不授予文控用户额外报表权限。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/index.vue","kind":"page","value":"dcc/controlled-file/dashboard/index","migrations":["IntRuoyiBackend/sql/mysql/20261231_dcc_document_dashboard.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccDashboardController.java","kind":"permission","value":"dcc:controlled-file:dashboard","migrations":["IntRuoyiBackend/sql/mysql/20261231_dcc_document_dashboard.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccDashboardController.java","kind":"permission","value":"dcc:controlled-file:query","reason":"文控看板复用受控浏览查询权限，菜单 6807 的授权范围保持不变。"},
     {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccLibraryMoveAccess.java","kind":"permission","value":"dcc:controlled-file:archive:query","reason":"文件和文件夹迁移复用已有作废文件夹浏览权限，并校验文控 2.0 角色。未新增菜单、路由、权限标识或角色、租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccLibraryMoveAccess.java","kind":"permission","value":"dcc:library:qms:edit","reason":"文件和文件夹迁移复用已有QMS 文件夹编辑权限，并校验文控 2.0 角色。未新增菜单、路由、权限标识或角色、租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccLibraryMoveAccess.java","kind":"permission","value":"dcc:library:general:edit","reason":"文件和文件夹迁移复用已有通用文件夹编辑权限，并校验文控 2.0 角色。未新增菜单、路由、权限标识或角色、租户套餐授权。"},
