@@ -384,7 +384,6 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `selected_iteration_controlled_file_id` BIGINT NULL,
   `selected_iteration_version_no` VARCHAR(64) NULL,
   `import_source` VARCHAR(32) NULL,
-  `change_form_included` BIT NULL,
   `imported_by` BIGINT NULL,
   `imported_time` DATETIME NULL,
   `source_original_file_name` VARCHAR(256) NULL,
