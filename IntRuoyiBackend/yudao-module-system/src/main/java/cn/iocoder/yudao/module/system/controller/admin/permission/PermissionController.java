@@ -16,6 +16,9 @@ import org.springframework.web.bind.annotation.*;
 
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -82,7 +85,28 @@ public class PermissionController {
     @GetMapping("/list-user-roles")
     @PreAuthorize("@ss.hasPermission('system:permission:assign-user-role')")
     public CommonResult<Set<Long>> listAdminRoles(@RequestParam("userId") Long userId) {
-        return success(permissionService.getUserRoleIdListByUserId(userId));
+        return success(permissionService.getDirectRoleIds(userId));
+    }
+
+    @GetMapping("/role-targets")
+    @PreAuthorize("@ss.hasPermission('system:permission:assign-user-role')")
+    public CommonResult<PermissionService.RoleTargets> roleTargets(@RequestParam("roleId") Long roleId) {
+        return success(permissionService.getRoleTargets(roleId));
+    }
+
+    public record DepartmentAssignment(@NotNull @Positive Long roleId,
+                                       @NotNull Set<@NotNull @Positive Long> expectedDeptIds,
+                                       @NotNull Set<@NotNull @Positive Long> deptIds,
+                                       @NotNull Set<@NotNull @Positive Long> expectedExcludedUserIds,
+                                       @NotNull Set<@NotNull @Positive Long> excludedUserIds,
+                                       @NotBlank String reason, @NotBlank String idempotencyKey) {}
+
+    @PostMapping("/assign-role-departments")
+    @PreAuthorize("@ss.hasPermission('system:permission:assign-user-role')")
+    public CommonResult<Boolean> assignRoleDepartments(@Valid @RequestBody DepartmentAssignment request) {
+        permissionService.assignRoleDepartments(request.roleId(), request.expectedDeptIds(), request.deptIds(),
+                request.expectedExcludedUserIds(), request.excludedUserIds(), request.reason(), request.idempotencyKey());
+        return success(true);
     }
 
     @GetMapping("/registration-scopes")

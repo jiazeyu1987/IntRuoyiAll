@@ -1,6 +1,7 @@
 <template>
   <el-table :data="page?.list" height="100%" row-key="id" empty-text="没有符合条件的人员">
-    <el-table-column v-if="selected" width="42">
+    <slot name="before-selection"></slot>
+    <el-table-column v-if="selected" :label="selectionLabel" :width="selectionLabel ? 64 : 42">
       <template #default="{ row }">
         <el-checkbox
           :model-value="selected.includes(row.id)" :aria-label="'选择 ' + row.username"
@@ -25,7 +26,7 @@
 </template>
 <script setup lang="ts">
 import type { Options } from './qms-grants'
-defineProps<{ hidePositions?: boolean; sourceLabel?: string; page?: Options['users']; pageNo: number; selected?: string[]; original?: string[] }>()
+defineProps<{ selectionLabel?: string; hidePositions?: boolean; sourceLabel?: string; page?: Options['users']; pageNo: number; selected?: string[]; original?: string[] }>()
 const emit = defineEmits<{ toggle: [id: string]; page: [page: number] }>()
 </script>
 <style scoped>

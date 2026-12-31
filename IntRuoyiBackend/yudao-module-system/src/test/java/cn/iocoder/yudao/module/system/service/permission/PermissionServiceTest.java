@@ -119,6 +119,69 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void departmentGrantFollowsMovesAndKeepsDirectAssignments() {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(commandDataSource);
+        jdbc.update("INSERT INTO system_dept(id,parent_id,status,tenant_id) VALUES (10,0,0,1),(11,10,0,1),(12,11,0,1),(13,10,0,2)");
+        jdbc.update("UPDATE system_users SET dept_id=12 WHERE id=1");
+        jdbc.update("INSERT INTO system_users(id,username,canonical_username,nickname,dept_id,status,tenant_id) VALUES "
+                + "(2,'second','second','second',10,0,1),(3,'third','third','third',13,0,2),(4,'inactive','inactive','inactive',11,1,1)");
+        permissionService.assignRoleDepartments(1L, Set.of(), Set.of(10L, 11L), Set.of(), Set.of(), "部门测试", "grant-departments");
+        assertEquals(Set.of(10L, 11L), permissionService.getRoleTargets(1L).deptIds());
+        assertEquals(Set.of(1L), permissionService.getUserRoleIdListByUserIdFromCache(1L));
+        assertEquals(Set.of(1L, 2L), permissionService.getUserRoleIdListByRoleId(Set.of(1L)));
+        assertTrue(permissionService.getDirectRoleIds(1L).isEmpty());
+        assertThrows(ServiceException.class, () -> permissionService.assignRoleDepartments(
+                1L, Set.of(), Set.of(10L), Set.of(), Set.of(), "冲突", "conflicting-grant"));
+        permissionService.assignRoleDepartments(1L, Set.of(10L, 11L), Set.of(11L), Set.of(), Set.of(), "取消父级", "remove-parent");
+        assertEquals(Set.of(1L), permissionService.getUserRoleIdListByRoleId(Set.of(1L)));
+        jdbc.update("UPDATE system_users SET dept_id=10 WHERE id=1");
+        assertTrue(permissionService.getUserRoleIdListByUserIdFromCache(1L).isEmpty());
+        jdbc.update("UPDATE system_users SET dept_id=12 WHERE id=1");
+        assertEquals(Set.of(1L), permissionService.getUserRoleIdListByUserIdFromCache(1L));
+        userRoleMapper.insert(new UserRoleDO().setTenantId(1L).setRoleId(1L).setUserId(1L));
+        assertEquals(Set.of(1L), permissionService.getRoleTargets(1L).userIds());
+        permissionService.assignRoleDepartments(1L, Set.of(11L), Set.of(), Set.of(), Set.of(), "取消部门", "remove-department");
+        assertEquals(Set.of(1L), permissionService.getUserRoleIdListByUserId(1L));
+        var logs = ArgumentCaptor.forClass(OperateLogDO.class);
+        verify(operateLogs, times(3)).insert(logs.capture());
+        assertTrue(logs.getValue().getExtra().contains("system.permission.role-department.assign"));
+    }
+
+    @Test
+    public void redCheckExcludesAllDepartmentSourcesButNotDirectRoles() {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(commandDataSource);
+        jdbc.update("INSERT INTO system_dept(id,parent_id,status,tenant_id) VALUES (10,0,0,1),(11,10,0,1)");
+        jdbc.update("UPDATE system_users SET dept_id=11 WHERE id=1");
+        Set<Long> roots = Set.of(10L, 11L);
+        permissionService.assignRoleDepartments(1L, Set.of(), roots, Set.of(), Set.of(1L), "排除", "exclude");
+        assertEquals(Set.of(1L), permissionService.getRoleTargets(1L).excludedUserIds());
+        assertTrue(permissionService.getUserRoleIdListByUserId(1L).isEmpty());
+        assertTrue(permissionService.getUserRoleIdListByRoleId(Set.of(1L)).isEmpty());
+        jdbc.update("UPDATE system_users SET dept_id=10 WHERE id=1");
+        assertTrue(permissionService.getUserRoleIdListByUserIdFromCache(1L).isEmpty());
+        assertThrows(ServiceException.class, () -> permissionService.assignRoleDepartments(
+                1L, roots, roots, Set.of(), Set.of(), "过期名单", "stale"));
+        assertThrows(ServiceException.class, () -> permissionService.assignRoleDepartments(
+                1L, roots, roots, Set.of(1L), Set.of(999L), "无效人员", "invalid"));
+        userRoleMapper.insert(new UserRoleDO().setTenantId(1L).setRoleId(1L).setUserId(1L));
+        assertEquals(Set.of(1L), permissionService.getUserRoleIdListByUserId(1L));
+        userRoleMapper.deleteListByUserId(1L);
+        permissionService.assignRoleDepartments(1L, roots, roots, Set.of(1L), Set.of(), "恢复", "restore");
+        assertEquals(Set.of(1L), permissionService.getUserRoleIdListByUserId(1L));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"tenant_admin", "super_admin", "dcc_registration_certificate_approver", "dcc_executive_viewer"})
+    public void restrictedRolesCannotBeGrantedByDepartment(String code) {
+        new org.springframework.jdbc.core.JdbcTemplate(commandDataSource)
+                .update("UPDATE system_role SET code=? WHERE id=1", code);
+        assertFalse(permissionService.getRoleTargets(1L).allowDepartments());
+        assertThrows(ServiceException.class, () -> permissionService.assignRoleDepartments(
+                1L, Set.of(), Set.of(10L), Set.of(), Set.of(), "禁止批量授权", "restricted-grant"));
+        assertTrue(userRoleMapper.departmentIds(1L, 1L).isEmpty());
+    }
+
+    @Test
     public void testHasAnyPermissions_superAdmin() {
         try (MockedStatic<SpringUtil> springUtilMockedStatic = mockStatic(SpringUtil.class)) {
             springUtilMockedStatic.when(() -> SpringUtil.getBean(eq(PermissionServiceImpl.class)))

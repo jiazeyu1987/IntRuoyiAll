@@ -202,8 +202,8 @@ public class UserController {
     }
 
     @GetMapping("/department-tree")
-    @Operation(summary = "用户查询所需的组织树及主管状态")
-    @PreAuthorize("@ss.hasPermission('system:user:query')")
+    @Operation(summary = "用户查询和权限角色分配所需的组织树及主管状态")
+    @PreAuthorize("@ss.hasAnyPermissions('system:user:query', 'system:permission:assign-user-role')")
     public CommonResult<List<cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptSimpleRespVO>> getDepartmentTree() {
         List<DeptDO> depts = deptService.getSimpleDeptList();
         var supervisors = supervisorService.describe(depts);

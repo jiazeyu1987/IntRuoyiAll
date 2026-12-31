@@ -131,6 +131,7 @@ public class PermissionCommandProtocol {
         Long subjectId = Long.valueOf(receipt.getSubjectId().substring(receipt.getSubjectId().indexOf(':') + 1));
         String subType = switch (operation) {
             case "system.permission.user-role.assign" -> "用户角色分配";
+            case "system.permission.role-department.assign" -> "角色部门分配";
             case "system.permission.role-menu.assign" -> "角色菜单分配";
             case "system.permission.tenant-common-menu.assign" -> "租户通用权限分配";
             case "system.permission.role-data-scope.assign" -> "角色数据范围分配";
@@ -158,13 +159,26 @@ public class PermissionCommandProtocol {
         detail.put("subjectLabel", subjectLabel);
         String action = subType + "；对象：" + subjectLabel;
         if (!"system.permission.role-data-scope.assign".equals(operation)) {
-            String field = "system.permission.user-role.assign".equals(operation) ? "roleIds" : "menuIds";
+            String field = switch (operation) {
+                case "system.permission.user-role.assign" -> "roleIds";
+                case "system.permission.role-department.assign" -> "deptIds";
+                default -> "menuIds";
+            };
             var previous = new TreeSet<>((List<String>) before.get(field));
             var current = new TreeSet<>((List<String>) after.get(field));
             var added = new TreeSet<>(current); added.removeAll(previous);
             var removed = new TreeSet<>(previous); removed.removeAll(current);
             detail.put("addedIds", added);
             detail.put("removedIds", removed);
+            if (before.containsKey("excludedUserIds")) {
+                var exclusions = new TreeSet<>((List<String>) after.get("excludedUserIds"));
+                var restored = new TreeSet<>((List<String>) before.get("excludedUserIds"));
+                exclusions.removeAll(restored);
+                restored.removeAll((List<String>) after.get("excludedUserIds"));
+                detail.put("excludedUserIds", exclusions);
+                detail.put("restoredUserIds", restored);
+                action += "；排除 " + exclusions.size() + " 人，恢复 " + restored.size() + " 人";
+            }
             if (before.containsKey("registrationTypes") || after.containsKey("registrationTypes")) {
                 action += "；注册证审批范围 " + before.getOrDefault("registrationTypes", List.of())
                         + " → " + after.getOrDefault("registrationTypes", List.of());
@@ -214,6 +228,8 @@ public class PermissionCommandProtocol {
     /** Closed domain data. Collection IDs are numeric-sorted decimal strings, not JSON numbers. */
     static void validateData(String operation, Long id, Map<String, Object> data) {
         Set<String> fields = switch (operation) {
+            case "system.permission.role-department.assign" -> Set.of("roleId", "deptIds", "expectedDeptIds",
+                    "excludedUserIds", "expectedExcludedUserIds");
             case "system.permission.role-menu.assign" -> Set.of("roleId", "menuIds");
             case "system.permission.tenant-common-menu.assign" -> Set.of("tenantId", "menuIds");
             case "system.permission.user-role.assign" -> {

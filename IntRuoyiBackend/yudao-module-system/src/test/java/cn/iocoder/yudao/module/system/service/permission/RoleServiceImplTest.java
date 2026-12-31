@@ -43,6 +43,15 @@ import static org.mockito.Mockito.verify;
 @Import(RoleServiceImpl.class)
 public class RoleServiceImplTest extends BaseDbUnitTest {
 
+    @MockitoBean
+    private cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi approvalAuthority;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUpAuthority() {
+        org.mockito.Mockito.when(approvalAuthority.lockTenantApprovalAuthority(1L)).thenReturn(
+                new cn.iocoder.yudao.module.system.api.permission.dto.ApprovalAuthorityRevisionDTO(1L, 1L));
+    }
+
     @Resource
     private RoleServiceImpl roleService;
 
@@ -318,6 +327,23 @@ public class RoleServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, pageResult.getTotal());
         assertEquals(1, pageResult.getList().size());
         assertPojoEquals(dbRole, pageResult.getList().get(0));
+    }
+
+    @Resource private javax.sql.DataSource dataSource;
+
+    @Test
+    public void countsDepartmentAndPersonalGrantsOnceAndSkipsExclusions() {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.update("INSERT INTO system_role(id,name,code,sort,status,type,tenant_id) VALUES(5,'r','r',1,0,2,1)");
+        jdbc.update("INSERT INTO system_dept(id,parent_id,status,tenant_id) VALUES (10,0,0,1),(11,10,0,1)");
+        for (long id : List.of(1L, 2L, 3L)) {
+            jdbc.update("INSERT INTO system_users(id,username,canonical_username,nickname,dept_id,tenant_id) VALUES (?,?,?,'user',11,1)",
+                    id, "u"+id, "u"+id);
+        }
+        userRoleMapper.insertDepartments(1L, 5L, Set.of(10L, 11L));
+        userRoleMapper.insertExclusions(1L, 5L, Set.of(3L));
+        userRoleMapper.insert(new UserRoleDO().setTenantId(1L).setRoleId(5L).setUserId(1L));
+        assertEquals(Map.of(5L, 2L), roleService.getAssignedUserCountMap(Set.of(5L)));
     }
 
     @Test

@@ -1965,7 +1965,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         }
         List<AdminUserDO> selectedUsers = selectDeterministicAttachmentUsers(definition, enabledUsers);
         for (AdminUserDO user : selectedUsers) {
-            Set<Long> nextRoleIds = new LinkedHashSet<>(permissionService.getUserRoleIdListByUserId(user.getId()));
+            Set<Long> nextRoleIds = new LinkedHashSet<>(permissionService.getDirectRoleIds(user.getId()));
             if (nextRoleIds.add(role.getId())) {
                 permissionService.assignUserRole(user.getId(), nextRoleIds,
                         "工艺路线批记录附件默认上传角色初始化",

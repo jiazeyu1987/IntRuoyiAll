@@ -44,7 +44,7 @@ public class MesTeamRosterImportService {
             throw invalidParamException("生产组长角色缺少工作台查询或人员维护权限，请先配置角色");
         }
         AdminUserDO user = ensureUser(leader);
-        Set<Long> ids = new HashSet<>(permissionService.getUserRoleIdListByUserId(user.getId()));
+        Set<Long> ids = new HashSet<>(permissionService.getDirectRoleIds(user.getId()));
         if (ids.add(role.getId())) {
             permissionService.assignUserRole(user.getId(), ids,
                     "导入车间人员名单，授予生产组长角色：" + leader.getWorkshop(),

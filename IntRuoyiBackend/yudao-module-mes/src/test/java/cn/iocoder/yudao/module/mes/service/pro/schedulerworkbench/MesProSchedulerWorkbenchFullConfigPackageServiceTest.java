@@ -75,7 +75,7 @@ class MesProSchedulerWorkbenchFullConfigPackageServiceTest {
         when(manualReplanDataPackageService.exportPackage()).thenReturn("{\"packageVersion\":\"scheduler-manual-replan-data.v2\"}"
                 .getBytes(StandardCharsets.UTF_8));
         when(schedulerWorkbenchService.getPolicySettings()).thenReturn(policySettings());
-        when(permissionService.getUserRoleIdListByRoleId(Set.of(11L, 12L))).thenReturn(Set.of(101L));
+        when(permissionService.getDirectUserIds(Set.of(11L, 12L))).thenReturn(Set.of(101L));
         when(roleService.getRoleList()).thenReturn(List.of(
                 role(11L, "super_admin", "超级管理员"),
                 role(12L, "mes_scheduler", "排产员")
@@ -83,7 +83,7 @@ class MesProSchedulerWorkbenchFullConfigPackageServiceTest {
         when(adminUserService.getUserList(Set.of(101L))).thenReturn(List.of(
                 AdminUserDO.builder().id(101L).username("smokeplan1").nickname("排产冒烟员").build()
         ));
-        when(permissionService.getUserRoleIdListByUserId(101L)).thenReturn(Set.of(11L, 12L));
+        when(permissionService.getDirectRoleIds(101L)).thenReturn(Set.of(11L, 12L));
 
         byte[] exported = service.exportPackage();
         JsonNode root = objectMapper.readTree(new String(exported, StandardCharsets.UTF_8));

@@ -103,7 +103,7 @@ public class EdhrPermissionTransferService {
             if (granted.isEmpty()) roleRows.add(List.of(role.getCode(), code, name, scope, "", "", "精确业务身份角色；不隐含菜单权限"));
             for (MenuDO menu : granted) roleRows.add(List.of(role.getCode(), code, name, scope,
                     menu.getPermission(), menuPath(menu, menus), catalog.get(menu.getPermission()).purpose()));
-            Set<Long> members = permissionService.getUserRoleIdListByRoleId(Set.of(role.getId()));
+            Set<Long> members = permissionService.getDirectUserIds(Set.of(role.getId()));
             for (AdminUserDO user : users) if (members.contains(user.getId())) {
                 accountRows.add(List.of(user.getUsername(), Objects.toString(user.getNickname(), ""),
                         enabled(user.getStatus()) ? "启用" : "停用", user.getUsername(), role.getCode(), code));
@@ -216,7 +216,7 @@ public class EdhrPermissionTransferService {
                 if (user == null || !user.getUsername().equals(entry.getKey())) throw invalid("目标账号不存在或大小写不一致：" + entry.getKey());
                 user = userMapper.selectPermissionSubjectForUpdate(TenantContextHolder.getRequiredTenantId(), user.getId());
                 if (user == null || !enabled(user.getStatus())) throw invalid("目标账号已停用：" + entry.getKey());
-                Set<Long> current = new TreeSet<>(permissionService.getUserRoleIdListByUserId(user.getId()));
+                Set<Long> current = new TreeSet<>(permissionService.getDirectRoleIds(user.getId()));
                 Set<String> codes = rows.stream().map(AccountRow::targetRole).collect(Collectors.toCollection(TreeSet::new));
                 List<String> added = codes.stream().filter(code -> roleByCode.get(code).roleId() == null
                         || !current.contains(roleByCode.get(code).roleId())).toList();
