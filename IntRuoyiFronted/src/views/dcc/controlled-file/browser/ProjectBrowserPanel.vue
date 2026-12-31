@@ -75,11 +75,11 @@
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('delete')">删除文件夹</el-button>
       </div>
-      <div v-if="state.project && libraryScope && libraryCanEdit && canDeleteControlledFiles" class="project-browser__folder-actions library-actions" data-testid="dcc-library-folder-maintenance">
-        <el-button :disabled="state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('create')">新增文件夹</el-button>
-        <el-button :disabled="!editableFolder" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
-        <el-button :disabled="!editableFolder" @click="libraryDialog?.open('MOVE', editableFolder)">移动文件夹</el-button>
-        <el-button :disabled="!editableFolder" @click="libraryDialog?.open('DELETE', editableFolder)">删除文件夹</el-button>
+      <div v-if="state.project && libraryScope && libraryCanEdit && (canDeleteControlledFiles || moveAllowed)" class="project-browser__folder-actions library-actions" data-testid="dcc-library-folder-maintenance">
+        <el-button v-if="canDeleteControlledFiles" :disabled="state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('create')">新增文件夹</el-button>
+        <el-button v-if="canDeleteControlledFiles" :disabled="!editableFolder" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
+        <el-button v-if="moveAllowed" :disabled="!editableFolder" @click="libraryDialog?.open('MOVE', editableFolder)">移动文件夹</el-button>
+        <el-button v-if="canDeleteControlledFiles" :disabled="!editableFolder" @click="libraryDialog?.open('DELETE', editableFolder)">删除文件夹</el-button>
         <LibraryFolderDialog ref="libraryDialog" @saved="handleFolderMaintenanceSaved(state.project!.id)" />
       </div>
       <div v-if="canGrantQmsFolder && state.project" class="project-browser__folder-actions library-actions">
@@ -298,7 +298,7 @@
     <ProjectFileRelationsDialog v-if="relationsVisible && relationsSource" v-model="relationsVisible" :source="relationsSource" :context-key="listContextKey" />
     <DccReferenceUsageDialog v-if="usageVisible && usageSource" v-model="usageVisible" :source="usageSource" :context-key="listContextKey" :return-to="route.fullPath" />
     <QmsFileMoveDialog v-if="moveSource" :key="moveSource" ref="moveDialog" :source="moveSource"
-      :tree="state.directories" :paths="libraryPaths" @saved="state.loadFiles()" />
+      @saved="state.loadFiles()" />
     <QmsFolderDownloadGrants v-if="canGrantQmsFolder" ref="downloadGrants" @saved="state.loadFiles()" />
     <ProjectFolderEditor v-if="state.project" :key="state.project.id" ref="folderEditor" :project-is-leader="state.canMaintainFolders" :library-scope="libraryScope" :library-can-edit="libraryCanEdit" @saved="handleFolderMaintenanceSaved" @deleted="handleFolderMaintenanceSaved" />
   </section>
@@ -359,6 +359,7 @@ const route = useRoute(), router = useRouter(), user = useUserStore()
 const downloadGrants = ref<InstanceType<typeof QmsFolderDownloadGrants>>()
 const message = useMessage()
 const grantAllowed = ref(false)
+const moveAllowed = ref(false)
 const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin', 'doc_control'].includes(role)))
 const canGrantQmsFolder = computed(() => props.libraryScope === 'QMS' && grantAllowed.value)
 const grantTypes = ['BROWSE', 'DOWNLOAD'] as const
@@ -458,7 +459,7 @@ const canModifyIdentity = (file: FileCandidate) =>
   file.currentActiveControlledFileId === file.controlledFileId
 const moveDialog = ref<InstanceType<typeof QmsFileMoveDialog>>()
 const moveSelection = ref<FileCandidate[]>([])
-const moveSource = computed(() => canGrantQmsFolder.value && state.scope === 'directory' ? state.folder?.folderId : undefined)
+const moveSource = computed(() => moveAllowed.value && state.scope === 'directory' ? state.folder?.folderId : undefined)
 watch([moveSource, () => state.rows], () => { moveSelection.value = [] })
 const libraryDialog = ref<InstanceType<typeof LibraryFolderDialog>>()
 const editableFolder = computed(() => {
@@ -710,6 +711,7 @@ onMounted(async () => {
       throw new Error('独立文件库身份或权限响应不完整')
     libraryCanEdit.value=library.canEdit
     grantAllowed.value = library.canGrantDownload === true
+    moveAllowed.value = library.canMove === true
     await state.selectLibrary({...library,id:String(library.id)})
   } catch (error) {
     state.projectError = error instanceof Error ? error.message : String(error)

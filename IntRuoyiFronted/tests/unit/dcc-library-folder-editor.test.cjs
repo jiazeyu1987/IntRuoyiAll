@@ -485,7 +485,7 @@ async function run() {
   })
   await test('library move signs the displayed scope and clears PIN after a failed attempt', async () => {
     const nodes = [
-      [1, 0, 'QMS', 'QMS'], [2, 1, 'A', 'QMS'], [3, 2, 'B', 'QMS'],
+      [0, 0, '作废文件夹', 'ARCHIVE'], [1, 0, 'QMS', 'QMS'], [2, 1, 'A', 'QMS'], [3, 2, 'B', 'QMS'],
       [4, 0, '通用', 'GENERAL'], [5, 0, '历史', 'ARCHIVE'], [6, 1, 'C', 'QMS']
     ].map(([id, parentId, name, scope]) => ({ id, parentId, name, scope, files: id === 3 ? 2 : 0, root: id === 1 || id === 4 }))
     const calls = [], warnings = []
@@ -501,7 +501,7 @@ async function run() {
     assert.equal(warnings.length, 1)
     assert.equal(ui.visible.value, false)
     await instance.exposed.open('MOVE', '2')
-    assert.deepEqual(plain(ui.options.value.map(n => n.id)), ['0', '5', '6'])
+    assert.deepEqual(plain(ui.options.value.map(n => n.id)), ['0', '4', '5', '6'])
     ui.target.value = '5'
     ui.reason.value = '整理'
     ui.pin.value = 'wrong'
@@ -522,15 +522,22 @@ async function run() {
   await test('QMS批量移动只提交所选文件，禁止同目录，签名失败后清空 PIN', async () => {
     const calls = []
     const instance = setup('src/views/dcc/controlled-file/browser/QmsFileMoveDialog.vue', {
-      '@/config/axios': { default: { post: async ({ data }) => {
+      '@/config/axios': { default: { get: async () => [
+        {id:'0',parentId:'0',scope:'ARCHIVE',name:'作废文件夹'},
+        {id:'1',parentId:'0',scope:'QMS',name:'原目录'},
+        {id:'2',parentId:'0',scope:'GENERAL',name:'目标'},
+        {id:'3',parentId:'0',scope:'ARCHIVE',name:'历史'}
+      ], post: async ({ data }) => {
         calls.push(data)
         if (calls.length === 1) throw new Error('签名失败')
         return true
       } } },
       'element-plus': { ElMessage: { success() {} } }
-    }, { source: '1', tree: [], paths: new Map([['1','原目录'],['2','目标']]) })
+    }, { source: '1' })
     const ui = instance.bindings
-    instance.exposed.open([{controlledFileId:'9007199254740993'}, {controlledFileId:'13'}])
+    await instance.exposed.open([{controlledFileId:'9007199254740993'}, {controlledFileId:'13'}])
+    assert.equal(ui.paths.get('0'), '作废文件夹')
+    assert.equal(ui.paths.get('3'), '作废文件夹 / 历史')
     ui.reason.value = '整理'
     ui.target.value = '1'
     ui.pin.value = 'wrong'
@@ -543,7 +550,7 @@ async function run() {
     assert.equal(instance.events.length, 0)
     ui.pin.value = 'test-pin'
     await ui.submit()
-    assert.deepEqual(plain(calls[1]), {sourceId:'1',targetId:'2',fileIds:['9007199254740993','13'],reason:'整理',signaturePassword:'test-pin'})
+    assert.deepEqual(plain(calls[1]), {sourceId:'1',targetId:'2',sourceScope:'QMS',targetScope:'GENERAL',fileIds:['9007199254740993','13'],reason:'整理',signaturePassword:'test-pin'})
     assert.equal(ui.pin.value, '')
     assert.equal(instance.events[0][0], 'saved')
     instance.stop()

@@ -6,7 +6,7 @@ import cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextH
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccQmsFolderDownloadGrantMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccQmsFolderDownloadGrantMapper.*;
-import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.dcc.service.file.DccLibraryMoveAccess;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccQmsFolderDownloadGrantVO.*;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import cn.iocoder.yudao.module.system.service.dept.DeptSupervisorService;
@@ -26,7 +26,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class DccQmsFolderDownloadGrantServiceTest {
     @Mock private DccQmsFolderDownloadGrantMapper mapper;
-    @Mock private PermissionApi permissionApi;
+    @Mock private DccLibraryMoveAccess moveAccess;
     @Mock private DccProjectAccessService projectAccess;
     @Mock private DeptSupervisorService supervisors;
     @Mock private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderSignature signer;
@@ -46,7 +46,7 @@ class DccQmsFolderDownloadGrantServiceTest {
         MockedStatic<SecurityFrameworkUtils> login = mockStatic(SecurityFrameworkUtils.class);
         login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(7L);
         when(mapper.users(42L, 7L)).thenReturn(List.of(user(7, 1)));
-        when(permissionApi.hasAnyRoles(7L, "doc_control")).thenReturn(true);
+        when(moveAccess.isController(7L)).thenReturn(true);
         return login;
     }
 
@@ -110,7 +110,7 @@ class DccQmsFolderDownloadGrantServiceTest {
         try (var login = mockStatic(SecurityFrameworkUtils.class)) {
             login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(7L);
             when(mapper.users(42L, 7L)).thenReturn(List.of(user(7, 1)));
-            when(permissionApi.hasAnyRoles(7L, "doc_control")).thenReturn(false);
+            when(moveAccess.isController(7L)).thenReturn(false);
             assertThrows(ServiceException.class, () -> service.get(Kind.DOWNLOAD, 9L));
             verify(mapper, never()).lockFolder(any(), any());
         }

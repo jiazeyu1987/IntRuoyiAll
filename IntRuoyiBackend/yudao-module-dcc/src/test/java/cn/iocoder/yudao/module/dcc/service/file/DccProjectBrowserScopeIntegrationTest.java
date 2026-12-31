@@ -280,11 +280,11 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
             config = @org.springframework.test.context.jdbc.SqlConfig(encoding = "UTF-8"))
     void qmsFolderGrantsUseCurrentMembershipAndPlacementWithoutOpeningTheLibrary() {
         var grants = new DccQmsFolderDownloadGrantService();
-        var roles = mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class);
-        when(roles.hasAnyRoles(99L, "doc_control")).thenReturn(true);
+        var roles = mock(DccLibraryMoveAccess.class);
+        when(roles.isController(99L)).thenReturn(true);
         ReflectionTestUtils.setField(grants, "mapper", grantMapper);
         ReflectionTestUtils.setField(grants, "signer", mock(cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderSignature.class));
-        ReflectionTestUtils.setField(grants, "permissionApi", roles);
+        ReflectionTestUtils.setField(grants, "moveAccess", roles);
         ReflectionTestUtils.setField(grants, "projectAccess", projects);
         ReflectionTestUtils.setField(grants, "supervisors", mock(cn.iocoder.yudao.module.system.service.dept.DeptSupervisorService.class));
         when(projects.hasProjectEditorOrOwner(99L, 5L)).thenReturn(true);

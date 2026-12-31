@@ -10,8 +10,8 @@
   </div>
   <ProjectBrowserPanel v-if="browserMode === 'project' || browserMode === 'QMS' || browserMode === 'GENERAL'" :key="browserMode" :library-scope="browserMode === 'project' ? undefined : browserMode" />
   <ArchiveBrowserPanel v-if="browserMode === 'archive' && canAccessArchive" />
-  <el-alert v-else-if="browserMode === 'archive' && checkingArchive" title="正在核对作废归档权限" type="info" :closable="false" />
-  <el-alert v-else-if="browserMode === 'archive'" :title="archiveCheckError || '当前账号缺少「文控作废归档」权限，请联系管理员。'" type="error" :closable="false" />
+  <el-alert v-else-if="browserMode === 'archive' && checkingArchive" title="正在核对作废文件夹浏览权限" type="info" :closable="false" />
+  <el-alert v-else-if="browserMode === 'archive'" :title="archiveCheckError || '当前账号无法浏览作废文件夹，请联系管理员核对文控 2.0 中的「文控」角色及其浏览权限。'" type="error" :closable="false" />
   <el-row v-show="browserMode === 'storage' || browserMode === 'working'" :gutter="8" class="browser-page-layout">
     <el-col :span="6">
       <ContentWrap class="browser-directory-wrap">
@@ -1167,7 +1167,7 @@ watch(browserMode, async mode => {
   try {
     await userStore.setUserInfoAction()
   } catch {
-    archiveCheckError.value = '核对作废归档权限失败，请刷新页面重试。'
+    archiveCheckError.value = '核对作废文件夹浏览权限失败，请刷新页面重试。'
   } finally {
     checkingArchive.value = false
   }

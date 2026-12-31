@@ -21,13 +21,27 @@ public class DccLibraryController {
     @Resource private DccLibraryTreeService tree;
     @Resource private cn.iocoder.yudao.module.dcc.service.file.DccQmsFileMoveService fileMoves;
 
-    @PostMapping("/qms/move-files")
+    @PostMapping("/move-files")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<Boolean> moveFiles(@RequestBody cn.iocoder.yudao.module.dcc.service.file.DccQmsFileMoveService.Move input) {
-        fileMoves.move(getLoginUserId(), require("QMS").getId(), input);
+        fileMoves.move(getLoginUserId(), input);
         return success(true);
     }
 
+
+    @Resource private cn.iocoder.yudao.module.dcc.service.file.DccLibraryMoveAccess moveAccess;
+
+    @GetMapping("/move-tree")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<java.util.List<DccLibraryTreeService.Node>> moveTree() {
+        return success(tree.moveTree(getLoginUserId()));
+    }
+
+    @GetMapping("/move-scopes")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<java.util.Set<String>> moveScopes() {
+        return success(moveAccess.scopes(getLoginUserId()));
+    }
 
     @GetMapping("/tree")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
@@ -46,7 +60,7 @@ public class DccLibraryController {
     @Resource private DccProjectAccessService access;
     @Resource private DccQmsFolderDownloadGrantService qmsAccess;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccProjectFolderMaintenanceService folders;
-    public record Library(Long id, String projectName, String projectCode, String status, String libraryScope, boolean canEdit, boolean canGrantDownload) {}
+    public record Library(Long id, String projectName, String projectCode, String status, String libraryScope, boolean canEdit, boolean canGrantDownload, boolean canMove) {}
 
     private cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO require(String scope) {
         if (!"QMS".equals(scope) && !"GENERAL".equals(scope)) throw new ServiceException(400,"目录类型必须为QMS或GENERAL");
@@ -65,7 +79,8 @@ public class DccLibraryController {
         access.assertProjectViewerOrAbove(actor, p.getId());
         boolean editor = access.hasProjectEditorOrOwner(actor, p.getId());
         return success(new Library(p.getId(), p.getProjectName(), p.getProjectCode(), p.getStatus(),
-                p.getLibraryScope(), editor, "QMS".equals(scope) && editor && qmsAccess.canManage(actor)));
+                p.getLibraryScope(), editor, "QMS".equals(scope) && editor && qmsAccess.canManage(actor),
+                editor && moveAccess.scopes(actor).contains(scope)));
     }
     @PutMapping("/folders")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")

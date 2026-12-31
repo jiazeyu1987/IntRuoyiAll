@@ -7,7 +7,7 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccQmsFolderDownloadGrantVO.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccQmsFolderDownloadGrantMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccQmsFolderDownloadGrantMapper.*;
-import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.dcc.service.file.DccLibraryMoveAccess;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
-import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
 import cn.iocoder.yudao.module.system.service.dept.DeptSupervisorService;
@@ -29,7 +28,7 @@ import java.util.stream.Collectors;
 @Service
 public class DccQmsFolderDownloadGrantService {
     @Resource private DccQmsFolderDownloadGrantMapper mapper;
-    @Resource private PermissionApi permissionApi;
+    @Resource private DccLibraryMoveAccess moveAccess;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderSignature signer;
     @Resource private cn.iocoder.yudao.module.signature.api.ElectronicSignatureService signatures;
 
@@ -57,7 +56,7 @@ public class DccQmsFolderDownloadGrantService {
     public boolean canManage(Long userId) {
         return userId != null && mapper.users(tenant(), userId).stream()
                 .anyMatch(u -> u.id().equals(userId) && u.unavailable(LocalDateTime.now()).isEmpty())
-                && permissionApi.hasAnyRoles(userId, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE);
+                && moveAccess.isController(userId);
     }
 
     public Set<Long> getGrantedRootIds(Kind kind, Long userId, Long projectId) {

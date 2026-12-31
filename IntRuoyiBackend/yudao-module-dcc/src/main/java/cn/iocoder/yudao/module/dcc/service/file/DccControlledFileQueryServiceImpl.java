@@ -1751,7 +1751,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             if(!Objects.equals(placement.getTenantId(),file.getTenantId()) || !Objects.equals(placement.getProjectCodeId(),project.getId())
                     || !Objects.equals(placement.getControlledFileId(),file.getId()) || !Objects.equals(placement.getStorageDirectoryId(),file.getDirectoryId())
                     || folder==null || !Objects.equals(folder.getTenantId(),file.getTenantId())
-                    || (!isRevisionArchive(file, folder) && !Objects.equals(folder.getProjectCodeId(),project.getId()))
+                    || (!isLogicalArchive(file, folder) && !Objects.equals(folder.getProjectCodeId(),project.getId()))
                     || !Boolean.TRUE.equals(folder.getActive()) || StrUtil.isBlank(folder.getName()))
                 throw new IllegalStateException("relation metadata registered project folder identity is inconsistent");
             folderId=folder.getId();folderName=folder.getName();
@@ -4791,12 +4791,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     /** Resolve only this file's registered location; never borrow another version's or a reference folder. */
-    // 线下升版只移动旧版的逻辑位置。作废根没有实体目录，子目录可由另一文件库维护。
+    // 移入作废库只修改逻辑位置。作废根没有实体目录，子目录可由另一文件库维护。
     private DccProjectFolderDO resolvePlacementFolder(
             DccControlledFileDO file, Long id) {
         if (id == null) return null;
         if (id != 0L) return projectFolderMapper.selectById(id);
-        if (!"OBSOLETE".equals(file.getStatus()) || file.getSupersededByFileId() == null) return null;
+        if (!"ACTIVE".equals(file.getStatus()) && (!"OBSOLETE".equals(file.getStatus()) || file.getSupersededByFileId() == null)) return null;
         var root = new DccProjectFolderDO();
         root.setId(0L);
         root.setTenantId(file.getTenantId());
@@ -4806,10 +4806,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return root;
     }
 
-    private static boolean isRevisionArchive(DccControlledFileDO file,
+    private static boolean isLogicalArchive(DccControlledFileDO file,
             DccProjectFolderDO folder) {
-        return "OBSOLETE".equals(file.getStatus()) && file.getSupersededByFileId() != null
-                && Boolean.TRUE.equals(folder.getInArchive());
+        return Boolean.TRUE.equals(folder.getInArchive()) && ("ACTIVE".equals(file.getStatus())
+                || ("OBSOLETE".equals(file.getStatus()) && file.getSupersededByFileId() != null));
     }
 
     private void populateDetailProjectStorageLocation(DccControlledFileRespVO response, DccControlledFileDO file) {
@@ -4839,13 +4839,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 || file.getDirectoryId() == null || !Objects.equals(placement.getStorageDirectoryId(), file.getDirectoryId())
                 || folder == null || !Objects.equals(folder.getId(), placement.getProjectFolderId())
                 || !Objects.equals(folder.getTenantId(), tenant)
-                || (!isRevisionArchive(file, folder) && !Objects.equals(folder.getProjectCodeId(), file.getDccProjectCodeId()))
+                || (!isLogicalArchive(file, folder) && !Objects.equals(folder.getProjectCodeId(), file.getDccProjectCodeId()))
                 || Boolean.TRUE.equals(folder.getDeleted()) || !Boolean.TRUE.equals(folder.getActive()) || StrUtil.isBlank(folder.getName())) {
             throw new IllegalStateException("DCC_FILE_PROJECT_LOCATION_INVALID");
         }
         if (derived != null && (!Objects.equals(derived.getTenantId(), tenant) || Boolean.TRUE.equals(derived.getDeleted())
                 || !Objects.equals(derived.getProjectCodeId(), file.getDccProjectCodeId())
-                || (!isRevisionArchive(file, folder) && !Objects.equals(derived.getProjectFolderId(), placement.getProjectFolderId()))
+                || (!isLogicalArchive(file, folder) && !Objects.equals(derived.getProjectFolderId(), placement.getProjectFolderId()))
                 || !Objects.equals(derived.getStorageDirectoryId(), file.getDirectoryId())
                 || !Objects.equals(derived.getCategoryId(), file.getCategoryId()))) {
             throw new IllegalStateException("DCC_FILE_PROJECT_STORAGE_MAPPING_INVALID");
