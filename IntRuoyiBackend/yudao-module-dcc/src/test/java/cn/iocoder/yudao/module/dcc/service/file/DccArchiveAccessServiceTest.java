@@ -26,29 +26,36 @@ class DccArchiveAccessServiceTest extends BaseMockitoUnitTest {
         actor();
         when(permissionApi.hasAnyRoles(99L,"super_admin","tenant_admin")).thenReturn(true);
         assertTrue(service.canRead(99L,archived()));
+        assertTrue(service.canManageLibrary(99L));
+    }
+    @Test void existingLibraryManagersKeepWriteAccess() {
+        grantArchivePermission();
+        when(permissionApi.hasAnyRoles(99L,"doc_control")).thenReturn(true);
+        assertTrue(service.canManageLibrary(99L));
     }
     private void actor() {
         lenient().when(permissionApi.hasAnyRoles(99L,"super_admin","tenant_admin")).thenReturn(false);
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0));
     }
-    private void documentControl() {
+    private void grantArchivePermission() {
         actor();
-        when(permissionApi.hasAnyRoles(99L,"doc_control")).thenReturn(true);
         when(permissionApi.hasAnyPermissions(99L,"dcc:controlled-file:archive:query")).thenReturn(true);
     }
     @Test void requesterAndEditorDoNotGrantArchiveRead() {
         actor();assertFalse(service.canRead(99L,archived()));
     }
-    @Test void archivePermissionAloneDoesNotGrantDocumentControlAccess() {
-        actor();lenient().when(permissionApi.hasAnyPermissions(99L,"dcc:controlled-file:archive:query")).thenReturn(true);
-        assertFalse(service.canQuery(99L));assertFalse(service.canDownload(99L,archived(),null));
+    @Test void migratedRoleWithArchivePermissionCanQueryWithoutLegacyRole() {
+        grantArchivePermission();
+        assertTrue(service.canQuery(99L));
+        assertFalse(service.canManageLibrary(99L));
+        assertTrue(service.canDownload(99L,archived(),null));
     }
     @Test void documentControlRoleStillRequiresArchivePermission() {
-        actor();when(permissionApi.hasAnyRoles(99L,"doc_control")).thenReturn(true);
+        actor();lenient().when(permissionApi.hasAnyRoles(99L,"doc_control")).thenReturn(true);
         assertFalse(service.canQuery(99L));assertFalse(service.canRead(99L,archived()));
     }
     @Test void documentControlReadsAndDownloadsBodyAndAttachmentsAcrossProjectScope() {
-        documentControl();var file=archived();
+        grantArchivePermission();var file=archived();
         assertTrue(service.canRead(99L,file));assertTrue(service.canDownload(99L,file,null));
         file.setStatus("SUPERSEDED");assertTrue(service.canDownload(99L,file,77L));
     }

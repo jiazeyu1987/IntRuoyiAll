@@ -2,7 +2,7 @@
   <div class="archive-layout">
     <aside>
       <h4>作废文件夹</h4>
-      <div class="archive-actions">
+      <div v-if="canDelete" class="archive-actions">
         <el-button @click="dialog?.open('CREATE', selected)">新增文件夹</el-button>
         <el-button :disabled="!selected" @click="dialog?.open('RENAME', selected)">编辑文件夹</el-button>
         <el-button :disabled="!selected" @click="dialog?.open('MOVE', selected)">移动文件夹</el-button>
