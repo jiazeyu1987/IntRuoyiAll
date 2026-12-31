@@ -5,6 +5,35 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_unique_catalog_and_registration_dashboard(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
+        self.assertEqual(len(entries), len(set(entries)))
+        self.assertEqual(1, entries.count('20261230_registration_certificate_dashboard.sql'))
+
+    def test_dashboard_grants_come_from_registration_not_file_taxonomy(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        mid = '20261230_registration_certificate_dashboard'
+        sql = (root / (mid + '.sql')).read_text('utf8')
+        self.assertIn('dependsOn=20261023_registration_certificate_management_menu_hierarchy_identity;', sql)
+        self.assertIn('requiresTargetPreflight=true', sql.splitlines()[0])
+        self.assertIn('src.menu_id=991601', sql)
+        self.assertEqual(1, sql.count('INSERT INTO system_role_menu'))
+        self.assertEqual(1, sql.count('CALL install_registration_dashboard_20261230();'))
+        self.assertEqual(1, sql.count('DROP PROCEDURE '))
+        self.assertIn("JSON_CONTAINS(CAST(menu_ids AS JSON),'991601','$')", sql)
+        preflight = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+        for text in (sql, preflight):
+            self.assertNotIn('990230', text)
+            for clause in ('id=991601', 'parent_id=990253', "component='dcc/registration-certificate/index/index'",
+                           "permission='dcc:registration-certificate:query-current'", 'id=992630',
+                           "component_name='RegistrationDashboard'", 'JSON_VALID(menu_ids)'):
+                self.assertIn(clause, text)
+        self.assertEqual(1, preflight.count('TARGET_PREFLIGHT_PASS:' + mid))
+        for reason in ('ROUTINE_CONFLICT', 'INVALID_SOURCE', 'TARGET_CONFLICT', 'INVALID_PACKAGE',
+                       'GRANT_CONFLICT', 'SORT_OVERFLOW'):
+            self.assertIn('TARGET_PREFLIGHT_BLOCKED:' + mid + ':' + reason, preflight)
+
     def test_release_rehearsal_scope_and_operation_preferences(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         mid = '20261221_mes_release_rehearsal_config'
