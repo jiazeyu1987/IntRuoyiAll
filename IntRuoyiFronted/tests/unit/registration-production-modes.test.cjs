@@ -26,6 +26,7 @@ const script = compileScript(parse(source).descriptor, { id: 'production-modes' 
 async function setup(type) {
   const submissions = [], searches = []
   const component = load(script, id => {
+    if (id === '../shared/interruptedSubmission') return require('./registration-form-session.cjs')
     if (id === 'vue') return vue
     if (id === '@/utils/uuid') return uuid
     if (id === './draftMaterials') return draftMaterials

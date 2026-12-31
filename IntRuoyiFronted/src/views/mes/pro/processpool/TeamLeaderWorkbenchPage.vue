@@ -752,25 +752,17 @@
           </el-table-column>
           <el-table-column
             v-if="isSubmissionColumnVisible('submittedAt')"
-            label="提交时间"
+            label="提交签名"
             prop="submittedAt"
             :width="getSubmissionColumnWidthString('submittedAt')"
-            :min-width="getSubmissionColumnMinWidthString('submittedAt', 160)"
+            :min-width="getSubmissionColumnMinWidthString('submittedAt', 188)"
           >
             <template #default="{ row }">
-              <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(row.submittedAt) }}</div>
-              <small v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTime(row.initialSubmittedAt) }}</small>
-            </template>
-          </el-table-column>
-          <el-table-column
-            v-if="isSubmissionColumnVisible('employeeUser')"
-            :label="employeeColumnLabel"
-            prop="employeeUser"
-            :width="getSubmissionColumnWidthString('employeeUser')"
-            :min-width="getSubmissionColumnMinWidthString('employeeUser', 140)"
-          >
-            <template #default="{ row }">
-              {{ row.actualEmployeeUserName || '--' }}
+              <div v-for="signature in row.submissionSignatures" :key="signature.signatureId">
+                <SignatureTimeLink :signature-id="signature.signatureId" :signer="signature.signerName"
+                  :signed-at="signature.signedAt" :completed-at="signature.completedAt" show-signer />
+              </div>
+              <span v-if="!row.submissionSignatures?.length">--</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -1276,29 +1268,18 @@
             </template>
           </el-table-column>
           <el-table-column
-            v-if="isProductionReportHistoryTab && isSubmissionColumnVisible('approvedBy')"
-            label="处理人"
-            prop="approvedBy"
-            :width="getSubmissionColumnWidthString('approvedBy')"
-            :min-width="getSubmissionColumnMinWidthString('approvedBy', 140)"
-          >
-            <template #default="{ row }">
-              <span data-team-leader-report-history-handler>
-                {{ row.submissionReviewLeaderUserName || row.submissionReviewLeaderUserId || '--' }}
-              </span>
-            </template>
-          </el-table-column>
-          <el-table-column
             v-if="isProductionReportHistoryTab && isSubmissionColumnVisible('approvedAt')"
-            label="处理时间"
+            label="审核签名"
             prop="approvedAt"
             :width="getSubmissionColumnWidthString('approvedAt')"
-            :min-width="getSubmissionColumnMinWidthString('approvedAt', 160)"
+            :min-width="getSubmissionColumnMinWidthString('approvedAt', 188)"
           >
             <template #default="{ row }">
-              <span data-team-leader-report-history-handled-at>
-                {{ formatDateTime(row.submissionReviewedAt) }}
-              </span>
+              <div v-for="signature in row.reviewSignatures" :key="signature.signatureId">
+                <SignatureTimeLink :signature-id="signature.signatureId" :signer="signature.signerName"
+                  :signed-at="signature.signedAt" :completed-at="signature.completedAt" show-signer />
+              </div>
+              <span v-if="!row.reviewSignatures?.length">--</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -1327,29 +1308,18 @@
             </template>
           </el-table-column>
           <el-table-column
-            v-if="isPqcFormHistoryTab && isSubmissionColumnVisible('approvedBy')"
-            label="审核通过人"
-            prop="approvedBy"
-            :width="getSubmissionColumnWidthString('approvedBy')"
-            :min-width="getSubmissionColumnMinWidthString('approvedBy', 140)"
-          >
-            <template #default="{ row }">
-              <span data-pqc-leader-history-approved-by>
-                {{ row.submissionReviewLeaderUserName || row.submissionReviewLeaderUserId || '--' }}
-              </span>
-            </template>
-          </el-table-column>
-          <el-table-column
             v-if="isPqcFormHistoryTab && isSubmissionColumnVisible('approvedAt')"
-            label="审核通过时间"
+            label="审核签名"
             prop="approvedAt"
             :width="getSubmissionColumnWidthString('approvedAt')"
-            :min-width="getSubmissionColumnMinWidthString('approvedAt', 160)"
+            :min-width="getSubmissionColumnMinWidthString('approvedAt', 188)"
           >
             <template #default="{ row }">
-              <span data-pqc-leader-history-approved-at>
-                {{ formatDateTime(row.submissionReviewedAt) }}
-              </span>
+              <div v-for="signature in row.reviewSignatures" :key="signature.signatureId">
+                <SignatureTimeLink :signature-id="signature.signatureId" :signer="signature.signerName"
+                  :signed-at="signature.signedAt" :completed-at="signature.completedAt" show-signer />
+              </div>
+              <span v-if="!row.reviewSignatures?.length">--</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -1495,13 +1465,6 @@
         <template v-if="detail">
           <PqcReviewOrderContext v-if="detail.pqcOrderContext" :order="detail.pqcOrderContext" />
           <el-descriptions :column="1" border data-team-leader-structured-detail>
-            <el-descriptions-item v-if="!multiplePqcSubmissions" label="服务端提交时间">
-              <div>{{ detail.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTime(detail.submittedAt) }}</div>
-              <small v-if="detail.initialSubmittedAt != null">首次提交 {{ formatDateTime(detail.initialSubmittedAt) }}</small>
-            </el-descriptions-item>
-            <el-descriptions-item v-if="!multiplePqcSubmissions" :label="employeeDetailLabel">
-              {{ detail.actualEmployeeUserName || '--' }}
-            </el-descriptions-item>
             <el-descriptions-item label="工序">
               {{ detail.processName || detail.processCode || '--' }}
             </el-descriptions-item>
@@ -1531,7 +1494,14 @@
                 {{ formatPqcJudgement(detail.pqcSummary || detail.pqcResult) }}
               </el-tag>
             </el-descriptions-item>
+            <el-descriptions-item v-if="isPqcSubmissionRow(detail)" label="检验文件">
+              <PqcInspectionFileLinks
+                :files="detail.inspectionFiles"
+                @preview="inspectionViewer?.openLeaderRegulation(String(detail.id), isPqcFormHistoryTab || handoffReadOnly, $event)"
+              />
+            </el-descriptions-item>
           </el-descriptions>
+          <RouteSopPreviewDialog :key="String(detail.id)" ref="inspectionViewer" />
         </template>
       </aside>
 
@@ -2728,15 +2698,15 @@
           label-width="400px"
           data-team-leader-structured-detail
         >
-          <el-descriptions-item label="服务端提交时间">
-            {{ formatDateTime(detail.submittedAt) }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="employeeDetailLabel">
-            {{ detail.actualEmployeeUserName || '--' }}
+          <el-descriptions-item label="提交签名">
+            <div v-for="signature in detail.submissionSignatures" :key="signature.signatureId">
+              <SignatureTimeLink :signature-id="signature.signatureId" :signer="signature.signerName"
+                :signed-at="signature.signedAt" :completed-at="signature.completedAt" show-signer />
+            </div>
+            <span v-if="!detail.submissionSignatures?.length">--</span>
           </el-descriptions-item>
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="完成数量">{{ resolveSubmissionCompletionQuantity(detail) }}</el-descriptions-item>
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="损耗数量">{{ resolveSubmissionLossQuantity(detail) }}</el-descriptions-item>
-          <el-descriptions-item label="电子签名编号">{{ detail.electronicSignatureId }}</el-descriptions-item>
           <el-descriptions-item label="复核结果">{{ resolveSubmissionReviewStatusText(detail.submissionReviewStatus) }}</el-descriptions-item>
           <el-descriptions-item label="复核说明">{{ detail.submissionReviewRemark }}</el-descriptions-item>
           <el-descriptions-item label="修改记录">{{ detail.modificationHistorySummary }}</el-descriptions-item>
@@ -2758,9 +2728,10 @@
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="清场确认">{{ resolveProductionClearanceConfirmationText(detail, 'workplace') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'workplace') }}</el-descriptions-item>
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="物料确认">{{ resolveProductionClearanceConfirmationText(detail, 'material') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'material') }}</el-descriptions-item>
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="清洁确认">{{ resolveProductionClearanceConfirmationText(detail, 'cleaning') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'cleaning') }}</el-descriptions-item>
-          <el-descriptions-item v-if="detail.displayedReviewEvidence?.length" label="复核签名记录">
-            <div v-for="evidence in detail.displayedReviewEvidence" :key="evidence.reviewId">
-              {{ evidence.status }} / {{ evidence.reason }} / 签名编号：{{ evidence.signatureId }} / 签名人编号：{{ evidence.signatureActorId }}
+          <el-descriptions-item v-if="detail.reviewSignatures?.length" label="复核签名记录">
+            <div v-for="signature in detail.reviewSignatures" :key="signature.signatureId">
+              <SignatureTimeLink :signature-id="signature.signatureId" :signer="signature.signerName"
+                :signed-at="signature.signedAt" :completed-at="signature.completedAt" show-signer />
             </div>
           </el-descriptions-item>
           <el-descriptions-item label="工序">
@@ -4129,12 +4100,15 @@ const ownerOnlyActionReason = (row: TeamLeaderActiveOrderRespVO) =>
   isOwnedActiveOrder(row) ? undefined : '此操作仅限订单所属生产组长办理'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import PqcReviewOrderContext from './components/PqcReviewOrderContext.vue'
 import PqcProjectNotificationsDialog from './components/PqcProjectNotificationsDialog.vue'
 import PqcReviewProductionOverview from './components/PqcReviewProductionOverview.vue'
 import PqcInspectionReviewTable from './components/PqcInspectionReviewTable.vue'
+import PqcInspectionFileLinks from './components/PqcInspectionFileLinks.vue'
+import RouteSopPreviewDialog from '../route/components/RouteSopPreviewDialog.vue'
 import { pqcReviewContextKey, formatPqcReviewStandard, formatPqcReviewJudgement } from './components/pqcInspectionReview'
 import { submissionListProblem, submissionReviewProblem, type ReviewProblem } from './components/submissionReviewProblem'
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
@@ -4595,6 +4569,7 @@ const submissionTotal = ref(0)
 const submissionList = ref<ProcessPoolTimelineEventVO[]>([])
 const submissionMaterialNameCache = ref<Record<string, string>>({})
 const detail = ref<ProcessPoolTimelineDetailVO>()
+const inspectionViewer = ref<InstanceType<typeof RouteSopPreviewDialog>>()
 const reviewEvent = ref<ProcessPoolTimelineEventVO>()
 const correctionEvent = ref<ProcessPoolTimelineEventVO>()
 const correctionCredentialType = ref<'PIN' | 'PASSWORD'>()
@@ -4804,8 +4779,7 @@ const submissionQuickFilterDefinitions: any[] = []
 const submissionQuickFilterState = reactive({})
 const submissionOperatorOptions: any[] = []
 const productionSubmissionDefaultColumns: UserTableColumnDefinition[] = [
-  { key: 'submittedAt', label: '提交时间', minWidth: 160 },
-  { key: 'employeeUser', label: '员工', minWidth: 140 },
+  { key: 'submittedAt', label: '提交签名', minWidth: 188 },
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'reportQuantity', label: '报工数量', minWidth: 110 },
   { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
@@ -4815,23 +4789,20 @@ const productionSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'operation', label: '操作', width: 190, hideable: false, business: false }
 ]
 const productionReportHistoryDefaultColumns: UserTableColumnDefinition[] = [
-  { key: 'submittedAt', label: '提交时间', minWidth: 160 },
-  { key: 'employeeUser', label: '员工', minWidth: 140 },
+  { key: 'submittedAt', label: '提交签名', minWidth: 188 },
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'reportQuantity', label: '报工数量', minWidth: 110 },
   { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
   { key: 'processReportedQuantity', label: '工单历次累计报工', minWidth: 160 },
   { key: 'reportLossQuantity', label: '损耗量', minWidth: 110 },
   { key: 'workOrder', label: '生产订单', minWidth: 160 },
-  { key: 'approvedBy', label: '处理人', minWidth: 140 },
-  { key: 'approvedAt', label: '处理时间', minWidth: 160 },
+  { key: 'approvedAt', label: '审核签名', minWidth: 188 },
   { key: 'reviewStatus', label: '处理结果', minWidth: 120 },
   { key: 'reviewRemark', label: '处理说明', minWidth: 220 },
   { key: 'operation', label: '操作', width: 110, hideable: false, business: false }
 ]
 const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
-  { key: 'submittedAt', label: '提交时间', minWidth: 160 },
-  { key: 'employeeUser', label: 'PQC检验员', minWidth: 140 },
+  { key: 'submittedAt', label: '提交签名', minWidth: 188 },
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'inspectionItems', label: '检验项目', minWidth: 190 },
   { key: 'inspectionTask', label: '检验类型/轮次', minWidth: 150, hideable: false },
@@ -4846,8 +4817,7 @@ const pqcFormHistoryDefaultColumns: UserTableColumnDefinition[] = [
   ...pqcSubmissionDefaultColumns.filter(
     (column) => column.key !== 'operation' && column.key !== 'inspectionItems'
   ),
-  { key: 'approvedBy', label: '审核通过人', minWidth: 140 },
-  { key: 'approvedAt', label: '审核通过时间', minWidth: 160 },
+  { key: 'approvedAt', label: '审核签名', minWidth: 188 },
   { key: 'operation', label: '操作', width: 110, hideable: false, business: false }
 ]
 const productionSubmissionColumnControl = useUserTableColumns(
@@ -4971,9 +4941,6 @@ const showPqcDetailModule = computed(
   () => showPqcDetailAsTab.value && activePqcModuleTab.value === 'detail'
 )
 const employeeColumnLabel = computed(() => (activeLeaderTab.value === 'PQC' ? 'PQC检验员' : '员工'))
-const employeeDetailLabel = computed(() =>
-  activeLeaderTab.value === 'PQC' ? 'PQC检验员' : '实际员工'
-)
 const completionQuantityColumnLabel = computed(() =>
   activeLeaderTab.value === 'PQC' ? '检验数量' : '完成数量'
 )

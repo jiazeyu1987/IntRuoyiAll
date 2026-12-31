@@ -10,10 +10,13 @@ export interface PqcReviewItem {
   inspectionType: string
   roundNo?: number
   businessDate?: string | number[]
-  submittedAt?: string | number | Date
-  initialSubmittedAt?: string | number | Date
+  signature?: {
+    signatureId: number | string
+    signer?: string
+    signedAt: string | number
+    completedAt?: string | number
+  }
   submissionReviewStatus?: string
-  employeeName?: string
   standardLowerLimit?: number | string
   standardUpperLimit?: number | string
   standardPrecision?: number
@@ -50,6 +53,9 @@ export function buildPqcReviewItems(detail: ProcessPoolTimelineDetailVO): { rows
       if (!record(snapshot) || !Array.isArray(snapshot.pqcItemDetails) || !snapshot.pqcItemDetails.length) {
         throw new Error(`检验记录 ${submission.id} 缺少正式项目明细`)
       }
+      const { signatureId, signerName, signedAt, completedAt } = submission
+      const signature = signatureId != null && signedAt != null
+        ? { signatureId, signer: signerName, signedAt, completedAt } : undefined
       for (const [index, item] of snapshot.pqcItemDetails.entries()) {
         if (!record(item) || !item.itemCode || !item.itemName || !Array.isArray(item.sampleValues) ||
             !item.sampleValues.length || item.sampleValues.some((value: unknown) => value == null || String(value).trim() === '')) {
@@ -67,10 +73,8 @@ export function buildPqcReviewItems(detail: ProcessPoolTimelineDetailVO): { rows
             item.standardPrecision, configured?.inspectionTool, configured?.samplingPlanText]),
           eventId: String(submission.id), processName, itemName: item.itemName,
           inspectionType: submission.inspectionType || '', roundNo: submission.roundNo,
-          businessDate: snapshot.businessDate, submittedAt: submission.submittedAt,
-          initialSubmittedAt: submission.initialSubmittedAt,
+          businessDate: snapshot.businessDate, signature,
           submissionReviewStatus: submission.submissionReviewStatus,
-          employeeName: submission.actualEmployeeUserName,
           standardText: item.standardText, inspectionMethod: item.inspectionMethod, standardUnit: item.standardUnit,
           standardLowerLimit: item.standardLowerLimit, standardUpperLimit: item.standardUpperLimit,
           standardPrecision: item.standardPrecision, inspectionTool: configured?.inspectionTool,

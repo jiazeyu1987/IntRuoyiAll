@@ -109,7 +109,8 @@ public class ApprovalCenterReviewExecutor {
         diagnostic.stage("INSERT_RECEIPT");
         if(receiptMapper.insert(row)!=1) throw new IllegalStateException("APPROVAL_RECEIPT_INSERT_FAILED");
         diagnostic.stage("VERIFY_PERSISTED_RECEIPT");
-        receipts.findVerified(actor,command.getIdempotencyKey()); return response.withCompletion(verified.completedAt());
+        receipts.findVerified(actor,command.getIdempotencyKey()); return response.withCompletion(verified.completedAt())
+                .withSigner(ApprovalContentJson.parse(verified.canonicalContentJson()).path("signatureIdentity").path("displayName").asText(), verified.signedAt());
         });
     }
 }

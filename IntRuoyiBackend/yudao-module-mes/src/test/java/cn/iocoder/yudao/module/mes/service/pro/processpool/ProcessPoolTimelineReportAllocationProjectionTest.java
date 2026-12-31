@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackMat
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineReportAllocationReadDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineSignatureReadDO;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -54,6 +55,11 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
             @Override
             public ProcessPoolTimelineEventReadDO selectTimelineDetailById(Long id) {
                 return event;
+            }
+
+            @Override
+            public List<ProcessPoolTimelineSignatureReadDO> selectSignaturesByEventIds(List<Long> eventIds) {
+                return List.of();
             }
 
             @Override
@@ -194,6 +200,11 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
             }
 
             @Override
+            public List<ProcessPoolTimelineSignatureReadDO> selectSignaturesByEventIds(List<Long> eventIds) {
+                return List.of();
+            }
+
+            @Override
             public List<PqcProcessSubmission> selectPqcProcessSubmissions(
                     Long eventId, Long activeOrderId, Set<Long> allowedIds, boolean history) {
                 throw new AssertionError("不应查询PQC工序详情");
@@ -274,6 +285,11 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
             @Override
             public ProcessPoolTimelineEventReadDO selectTimelineDetailById(Long id) {
                 return event;
+            }
+
+            @Override
+            public List<ProcessPoolTimelineSignatureReadDO> selectSignaturesByEventIds(List<Long> eventIds) {
+                return List.of();
             }
 
             @Override

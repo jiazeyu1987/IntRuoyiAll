@@ -18,7 +18,6 @@ const ALWAYS_AVAILABLE_HIDDEN_SHELL_NAMES = new Set(['DccCenterHidden'])
 const HIDDEN_MODULE_MENU_PATHS = new Set([
   '/mes',
   '/infra',
-  '/report',
   '/mdm/form-center/template',
   '/mdm/form-center/parser',
   '/mdm/form-center/inspection-parser',
@@ -104,6 +103,7 @@ const MANAGEMENT_REPRESENTATIVE_HIDDEN_MENU_PATHS = new Set([
 const filterHiddenModuleMenus = (
   routes: AppRouteRecordRaw[],
   roles: string[],
+  currentTenantName = '',
   parentPath = ''
 ): AppRouteRecordRaw[] =>
   routes.flatMap((route) => {
@@ -116,7 +116,7 @@ const filterHiddenModuleMenus = (
         return []
       }
       const children = route.children
-        ? filterHiddenModuleMenus(route.children, roles, normalizedPath)
+        ? filterHiddenModuleMenus(route.children, roles, currentTenantName, normalizedPath)
         : undefined
       if (!['/erp/finance/fenbeitong-voucher', '/erp/finance/invoice-voucher-print'].includes(normalizedPath) &&
           !children?.some((child) => !child.meta?.hidden)) {
@@ -126,6 +126,7 @@ const filterHiddenModuleMenus = (
     }
     if (
       HIDDEN_MODULE_MENU_PATHS.has(normalizedPath) ||
+      (normalizedPath === '/report' && currentTenantName !== '12月测试') ||
       (!isDataSyncPage && normalizedPath === '/mes/md/erp-stock') ||
       (roles.includes('MES_MANAGEMENT_REPRESENTATIVE') &&
         MANAGEMENT_REPRESENTATIVE_HIDDEN_MENU_PATHS.has(normalizedPath)) ||
@@ -136,7 +137,7 @@ const filterHiddenModuleMenus = (
     return [{
       ...route,
       ...(route.children
-        ? { children: filterHiddenModuleMenus(route.children, roles, normalizedPath) }
+        ? { children: filterHiddenModuleMenus(route.children, roles, currentTenantName, normalizedPath) }
         : {})
     }]
   })
@@ -861,6 +862,7 @@ const mergeStaticRoutesWithDynamicRoutes = (
 }
 
 export interface PermissionState {
+  currentTenantName: string
   initializationError: string
   staticRouteNamesToRemove: string[]
   routers: AppRouteRecordRaw[]
@@ -870,6 +872,7 @@ export interface PermissionState {
 
 export const usePermissionStore = defineStore('permission', {
   state: (): PermissionState => ({
+    currentTenantName: '',
     initializationError: '',
     staticRouteNamesToRemove: [],
     routers: [],
@@ -880,7 +883,7 @@ export const usePermissionStore = defineStore('permission', {
     getRouters(): AppRouteRecordRaw[] {
       const user = useUserStore()
       const routes = orderMenus(filterSignatureMenus(
-        filterOperationLogMenus(filterHiddenModuleMenus(this.routers, user.getRoles), user.getRoles), user.getRoles, user.getPermissions
+        filterOperationLogMenus(filterHiddenModuleMenus(this.routers, user.getRoles, this.currentTenantName), user.getRoles), user.getRoles, user.getPermissions
       ))
       return hideEmptyMenuParents(
         useTestModeStore().enabled === true ? routes : filterTestModeMenus(routes),
@@ -893,7 +896,7 @@ export const usePermissionStore = defineStore('permission', {
     getMenuTabRouters(): AppRouteRecordRaw[] {
       const user = useUserStore()
       const routes = orderMenus(filterSignatureMenus(
-        filterOperationLogMenus(filterHiddenModuleMenus(this.menuTabRouters, user.getRoles), user.getRoles), user.getRoles, user.getPermissions
+        filterOperationLogMenus(filterHiddenModuleMenus(this.menuTabRouters, user.getRoles, this.currentTenantName), user.getRoles), user.getRoles, user.getPermissions
       ))
       return hideEmptyMenuParents(
         useTestModeStore().enabled === true ? routes : filterTestModeMenus(routes),

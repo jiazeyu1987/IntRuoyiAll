@@ -29,17 +29,10 @@
           <el-button :loading="signatureLoading" @click="loadSignatures">查询签名证据</el-button>
           <el-alert v-if="signatureError" :title="signatureError" type="error" :closable="false" />
           <el-table v-if="signatures" :data="signatures" empty-text="此条报工没有关联的正式生产提交签名">
-            <el-table-column prop="eventId" label="提交记录" />
-            <el-table-column prop="signatureId" label="签名编号" />
-            <el-table-column prop="signerId" label="签署身份编号" />
-            <el-table-column prop="signerName" label="签署人" />
-            <el-table-column label="身份类型"><template #default="{ row }">{{ row.identityDomain === 'SYSTEM_USER' ? '系统用户' : row.identityDomain === 'MES_EMPLOYEE_PROFILE' ? '员工档案' : row.identityDomain }}</template></el-table-column>
-            <el-table-column label="实际完成时间" min-width="180"><template #default="{ row }">
-              <SignatureTimeLink :signer="row.signerName" :signature-id="row.signatureId"
+            <el-table-column label="电子签名"><template #default="{ row }">
+              <SignatureTimeLink show-signer :signer="row.signerName" :signature-id="row.signatureId"
                 :completed-at="row.completedAt" :signed-at="row.signedAt" />
             </template></el-table-column>
-            <el-table-column prop="meaning" label="签署含义" />
-            <el-table-column prop="evidenceHash" label="证据摘要" min-width="180" show-overflow-tooltip />
           </el-table>
         </template>
       </template>

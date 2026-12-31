@@ -37,6 +37,7 @@ public final class MesPqcSubmissionTimeSql {
             """;
 
     static final String RESUBMITTED_AT = "(SELECT resub.server_revision_time " + RESUBMISSION_SOURCE + ")";
+    public static final String RESUBMISSION_SIGNATURE_ID = "(SELECT resub_sign.id " + RESUBMISSION_SOURCE + ")";
     // 未手选完成时间时只取同一笔签名的签署时间，重签不可借用首签。
     static final String ORIGINAL_COMPLETED_AT = "COALESCE(s.business_occurred_at, s.signed_at)";
     static final String COMPLETED_AT = "CASE WHEN " + HAS_RESUBMISSION

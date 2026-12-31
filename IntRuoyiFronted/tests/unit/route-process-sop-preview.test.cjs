@@ -35,7 +35,7 @@ function setup(metadata, download = async () => new Blob(['PDF'])) {
     return env.exports
   }
   const preview = parse(fs.readFileSync(path.join(path.dirname(filename), 'RouteSopPreviewDialog.vue'), 'utf8')).descriptor
-  const reader = load(preview, 'open,openPqcRegulation,openPqcSop,closePreview,previewVisible,previewTitle,previewMetadata,previewBlob,previewError')
+  const reader = load(preview, 'open,openPqcRegulation,openLeaderRegulation,openPqcSop,closePreview,previewVisible,previewTitle,previewMetadata,previewBlob,previewError')
   const editor = load(descriptor, 'viewer,openPreview,beforeUpload,openDelete,confirmDelete,deleting,reason')
   editor.viewer.value = reader
   return { ...reader, ...editor, calls, props, events, authContextRevision }
@@ -161,6 +161,105 @@ test('PQC process documents open the execution original and hide missing origina
   assert.match(text, /清洗/)
   assert.doesNotMatch(text, /无法确认 SOP 原件|包装|工艺文件1/)
   assert.doesNotMatch(text, /V99/)
+})
+
+function inspectionCell(page, context) {
+  const root = path.resolve(__dirname, '../../src/views/mes/pro')
+  const pageSource = fs.readFileSync(path.join(root, page), 'utf8')
+  const tag = pageSource.match(/<PqcInspectionFileLinks\b[^]*?\/>/)[0]
+  const parent = vue.compile(tag, { isCustomElement: () => true })(context, [])
+  const source = fs.readFileSync(path.join(root, 'processpool/components/PqcInspectionFileLinks.vue'), 'utf8')
+  const child = parse(source).descriptor
+  compileScript(child, { id: 'inspection-file-links' })
+  const render = vue.compile(child.template.content, { isCustomElement: name => name === 'el-link' })
+  const nodes = []
+  function visit(node) {
+    nodes.push(node)
+    if (Array.isArray(node.children)) node.children.forEach(visit)
+  }
+  visit(render({
+    files: parent.props.files,
+    emit: (event, taskId) => {
+      assert.equal(event, 'preview')
+      return parent.props.onPreview(taskId)
+    }
+  }, []))
+  return {
+    links: nodes.filter(node => node.type === 'el-link'),
+    text: nodes.map(node => typeof node.children === 'string' ? node.children : '').join('')
+  }
+}
+
+const listPage = 'production-release/PqcProductionReleasePage.vue'
+const leaderPage = 'processpool/TeamLeaderWorkbenchPage.vue'
+const original = { taskId: '9007199254740997', fileName: '旧版.pdf', versionNo: 'V1', status: 'AVAILABLE', common: false }
+
+test('放行列表点击检验时版本，预览请求只携带本行申请及原始检验任务', async () => {
+  const downloads = []
+  const reader = setup(async () => ({ previewKind: 'PDF', contentType: 'application/pdf' }), async options => {
+    downloads.push(options)
+    return new Blob(['old version'])
+  })
+  const row = { applicationId: '9007199254740995', regulationFileName: '新版.docx', inspectionFiles: [
+    original, { taskId: '88', status: 'NOT_UPLOADED', versionNo: 'V3', common: true }
+  ] }
+  const { links, text } = inspectionCell(listPage, { row, listViewer: reader })
+  assert.equal(links.length, 1)
+  assert.match(text, /旧版.pdf.*V1.*在线查看.*通用.*V3.*未上传/s)
+  assert.doesNotMatch(text, /新版/)
+  await links[0].props.onClick({ stopPropagation() {} })
+  assert.equal(reader.calls[0].url, '/mes/pro/production-release/pqc/inspection-regulation/metadata')
+  assert.equal(downloads[0].url, '/mes/pro/production-release/pqc/inspection-regulation/content')
+  for (const call of [reader.calls[0], downloads[0]]) {
+    assert.deepEqual({ ...call.params }, { applicationId: row.applicationId, taskId: original.taskId })
+  }
+  assert.equal(await reader.previewBlob.value.text(), 'old version')
+})
+
+test('检验组长从当前、历史和已完成交接进入详情，均按原复核范围在线阅读 Word', async () => {
+  for (const [isPqcFormHistoryTab, handoffReadOnly, history] of [
+    [false, false, false], [true, false, true], [false, true, true]
+  ]) {
+    const reader = setup(async () => ({
+      previewKind: 'OFFICE', onlyofficeBaseUrl: '/office', onlyofficeDocumentUrl: '/signed.docx'
+    }), () => assert.fail('Word must use the inline Office reader'))
+    const detail = { id: '9007199254740999', inspectionFiles: [
+      original, { ...original, taskId: '92', common: true, fileName: '包装.docx' }
+    ] }
+    const { links } = inspectionCell(leaderPage, { detail, inspectionViewer: reader, isPqcFormHistoryTab, handoffReadOnly })
+    assert.equal(links.length, 2)
+    assert.equal(links[1].props.title, '包装.docx')
+    await links[1].props.onClick({ stopPropagation() {} })
+    assert.equal(reader.calls[0].url, '/mes/pro/process-pool/team-leader/submission/inspection-regulation/metadata')
+    assert.deepEqual({ ...reader.calls[0].params }, { eventId: detail.id, history, taskId: '92' })
+    assert.equal(reader.previewMetadata.value.previewKind, 'OFFICE')
+  }
+})
+
+test('未上传、无对应任务、无效规程和接口缺字段都没有可点击链接', () => {
+  for (const [inspectionFiles, message] of [
+    [[{ taskId: '1', status: 'NOT_UPLOADED' }], '未上传'],
+    [[], '无对应检验任务'],
+    [[{ taskId: '2', status: 'INVALID_VERSION' }], '规程版本异常'],
+    [undefined, '未返回检验文件信息']
+  ]) {
+    const cell = inspectionCell(listPage, { row: { inspectionFiles } })
+    assert.equal(cell.links.length, 0)
+    assert.ok(cell.text.includes(message))
+  }
+})
+
+test('检验组长 PDF 的元数据和内容读取使用同一工序和复核范围', async () => {
+  const downloads = []
+  const reader = setup(async () => ({ previewKind: 'PDF', contentType: 'application/pdf' }), async options => {
+    downloads.push(options)
+    return new Blob(['inspection'])
+  })
+  await reader.openLeaderRegulation('100', true, '200')
+  assert.equal(downloads[0].url, '/mes/pro/process-pool/team-leader/submission/inspection-regulation/content')
+  for (const call of [reader.calls[0], downloads[0]]) {
+    assert.deepEqual({ ...call.params }, { eventId: '100', history: true, taskId: '200' })
+  }
 })
 
 test('closing the reader discards a late metadata response', async () => {

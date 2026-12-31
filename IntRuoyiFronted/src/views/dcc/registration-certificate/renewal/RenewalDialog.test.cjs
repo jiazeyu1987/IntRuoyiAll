@@ -18,6 +18,7 @@ function load(type, valid = true, historyResult = Promise.resolve([])) {
     computed: getter => typeof getter === 'function' ? { get value() { return getter() } } : { get value() { return getter.get() }, set value(v) { getter.set(v) } },
     watch: (_source, callback) => callback(),
     ...facts, ...validity, trackDraft() {}, formatRegistrationCertificateChangeType: type => ({MODEL_SPECIFICATION: '型号规格'})[type] || '未识别变更项目', FormData, Date, generateUUID: () => 'uuid',
+    ...require('../../../../../tests/unit/registration-form-session.cjs'),
     createSubmissionKey: () => { let key; return { get: () => key ??= 'uuid', clear: () => { key = undefined } } },
     formatRegistrationCertificateDate: String, resolveRegistrationCertificateUserMessage: error => error.message,
     submitRegistrationCertificateRenewal: async (...args) => calls.push(args),

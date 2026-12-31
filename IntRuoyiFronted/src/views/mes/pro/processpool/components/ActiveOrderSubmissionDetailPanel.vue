@@ -421,8 +421,8 @@
                       <th>清场确认</th>
                       <th>物料确认</th>
                       <th>清洁确认</th>
-                      <th>操作人<small class="block">实际完成时间</small></th>
-                      <th>复核人<small class="block">实际完成时间</small></th>
+                      <th>操作人签名</th>
+                      <th>复核人签名</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -640,7 +640,7 @@
                           <strong>{{ formatPqcSubmissionQuantity(submission.scrapQuantity) }}</strong><small v-if="submission.scrapQuantity !== submission.submittedScrapQuantity">原始：{{ formatPqcSubmissionQuantity(submission.submittedScrapQuantity) }} · 已更正</small>
                         </div>
                         <div>
-                          <span>提交人 / 实际完成时间</span>
+                          <span>提交签名</span>
                           <strong>
                             <template
                               v-for="signature in submission.submitterSignatures ?? []"
@@ -662,7 +662,7 @@
                           </strong>
                         </div>
                         <div>
-                          <span>复核人 / 实际完成时间 · {{ resolvePqcReviewStatusText(submission) }}</span>
+                          <span>复核人签名 · {{ resolvePqcReviewStatusText(submission) }}</span>
                           <strong>
                             <template
                               v-for="signature in submission.reviewerSignatures ?? []"
@@ -696,7 +696,7 @@
                             <th>检验项目</th>
                             <th>检验方法</th>
                             <th>接收标准</th>
-                            <th>检测结果</th>
+                            <th v-if="!hidePqcOriginalResult">检测结果</th>
                             <th>检验设备</th>
                             <th>判定</th>
                           </tr>
@@ -711,7 +711,7 @@
                             <td>{{ row.itemNameText }}</td>
                             <td>{{ row.inspectionMethodText }}</td>
                             <td>{{ row.standardText }}</td>
-                            <td>
+                            <td v-if="!hidePqcOriginalResult">
                               {{ row.resultSummaryText }}
                               <details v-if="pqcReleaseApplicationId != null">
                                 <summary>原始样本记录</summary>
@@ -807,8 +807,8 @@
                   <th>检测结果</th>
                   <th>检验设备</th>
                   <th>判定</th>
-                  <th>检验人/日期</th>
-                  <th>复核人/日期</th>
+                  <th>检验员签名</th>
+                  <th>复核人签名</th>
                 </tr>
               </thead>
               <tbody>
@@ -1527,7 +1527,7 @@
                         data-active-order-pqc-loss-production-signature
                         @click="openActiveOrderSignatureRecord(signature)"
                       >
-                        {{ formatLossReportSignatureDateText(signature) }}
+                        {{ formatActiveOrderSignatureCellText(signature) }}
                       </button>
                     </template>
                     <span v-if="!row.productionOperatorSignatures.length">
@@ -1545,7 +1545,7 @@
                         data-active-order-pqc-loss-inspector-signature
                         @click="openActiveOrderSignatureRecord(signature)"
                       >
-                        {{ formatLossReportSignatureDateText(signature) }}
+                        {{ formatActiveOrderSignatureCellText(signature) }}
                       </button>
                     </template>
                     <span v-if="!row.inspectorSignatures.length">
@@ -1563,7 +1563,7 @@
                         data-active-order-pqc-loss-approver-signature
                         @click="openActiveOrderSignatureRecord(signature)"
                       >
-                        {{ formatLossReportSignatureDateText(signature) }}
+                        {{ formatActiveOrderSignatureCellText(signature) }}
                       </button>
                     </template>
                     <span v-if="!row.approverSignatures.length">
@@ -1856,8 +1856,8 @@
                 <th>清场确认</th>
                 <th>物料确认</th>
                 <th>清洁确认</th>
-                <th>操作人<small class="block">实际完成时间</small></th>
-                <th>复核人<small class="block">实际完成时间</small></th>
+                <th>操作人签名</th>
+                <th>复核人签名</th>
               </tr>
             </thead>
             <tbody>
@@ -2077,8 +2077,8 @@
                 <th>检测结果</th>
                 <th>检验设备</th>
                 <th>判定</th>
-                <th>检验人/日期</th>
-                <th>复核人/日期</th>
+                <th>检验员签名</th>
+                <th>复核人签名</th>
               </tr>
             </thead>
             <tbody>
@@ -2357,7 +2357,7 @@ import {
 } from '@/api/mes/pro/edhr/activeOrderSignature'
 import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrderSignature'
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
-import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
+import { formatSignatureLinkText, signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { summaryReportReviewLines } from './activeOrderSummaryReportReview'
 import { formatInputMaterialSource, hasFormalInputMaterialEvidence, inputMaterialEvidenceKey } from './activeOrderMaterialTrace'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
@@ -2392,6 +2392,7 @@ const props = defineProps<{
   releasedBatchId?: string
   readOnly?: boolean
   handoffReadOnly?: boolean
+  hidePqcOriginalResult?: boolean
   displayMode?: 'full' | 'production' | 'pqc'
   recordScope?: 'DETAIL_RECORD' | 'FORMAL_BATCH_SOURCE_DETAIL'
   productionRouteProcessId?: number | string
@@ -3258,13 +3259,13 @@ const formatActiveOrderSignatureCellText = (
   const simulated = signature?.role === 'SIMULATION_SESSION'
   if (!signature || (!signature.signatureId && !simulated)) return '未签名'
   const signerName = String(signature.signerName || '').trim() || '签名人未记录'
-  const prefix = simulated ? '模拟记录：' : signature.role === 'PQC_RESUBMIT' ? '重新提交 · ' : signature.role === 'PQC_SUBMIT' ? '首次提交 · ' : ''
+  const warning = signature.verification && signature.verification.verificationStatus !== 'VALID'
+    ? ' · ' + signatureVerificationDisplay(signature.verification).label : ''
+  if (!simulated) return formatSignatureLinkText(signature.signerName, signature.completedAt, signature.signedAt) + warning
   const completedAt = signature.completedAt == null
     ? '实际完成时间未记录'
     : signatureRecordSignedAt(signature.completedAt, false)
-  const warning = signature.verification && signature.verification.verificationStatus !== 'VALID'
-    ? ' · ' + signatureVerificationDisplay(signature.verification).label : ''
-  return `${prefix}${signerName}（${completedAt}）${warning}`
+  return `模拟记录：${signerName}（${completedAt}）${warning}`
 }
 
 const openActiveOrderSignatureRecord = (
@@ -5763,6 +5764,11 @@ span.input-material-code--unmatched {
   display: grid;
   gap: 10px;
   min-width: 0;
+}
+
+.team-leader-workbench__pqc-original-submission-block .team-leader-workbench__signature-link + .team-leader-workbench__signature-link,
+.team-leader-workbench__pqc-loss-report-table .team-leader-workbench__signature-link + .team-leader-workbench__signature-link {
+  margin-left: 12px;
 }
 
 .team-leader-workbench__pqc-original-submission-table {

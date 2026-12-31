@@ -24,14 +24,37 @@ class ApprovalCenterReceiptBindingTest {
                 "RELEASED","2026-12-30T17:54:11+08:00", null);
         String json = JsonUtils.toJsonString(original);
         assertFalse(ApprovalContentJson.parse(json).has("completedAt"));
+        assertFalse(ApprovalContentJson.parse(json).has("signerName"));
+        assertFalse(ApprovalContentJson.parse(json).has("signedAt"));
         var row = new BpmApprovalReviewReceiptDO();
         row.setResponseJson(json);
         row.setVerifiedCompletedAt(LocalDateTime.of(2026,12,29,17,54,4));
+        row.setVerifiedSignerName("原签署人");
+        row.setVerifiedSignedAt(LocalDateTime.of(2026,12,30,17,54,11));
         var response = new ApprovalCenterReceiptService(null,null,null,null,null).response(row);
         assertEquals("2026-12-29T17:54:04+08:00", response.completedAt());
+        assertEquals("原签署人", response.signerName());
+        assertEquals("2026-12-30T17:54:11+08:00", response.signedAt());
         assertEquals(original.committedAt(), response.committedAt());
         assertEquals(json, row.getResponseJson());
         assertNull(original.completedAt());
+    }
+
+    @Test void receiptWithoutManualBusinessTimeUsesTheSameOriginalSigningTime() {
+        var original = new ApprovalDecisionReceipt("1","key","2","3","hash","APPROVE",
+                "RELEASED","2026-12-30T17:54:11+08:00", null);
+        var row = new BpmApprovalReviewReceiptDO();
+        row.setResponseJson(JsonUtils.toJsonString(original));
+        var signedAt = LocalDateTime.of(2026,12,30,17,54,11);
+        row.setVerifiedCompletedAt(SignatureBusinessTime.completedAt(null, signedAt));
+        row.setVerifiedSignerName("冻结姓名");
+        row.setVerifiedSignedAt(signedAt);
+
+        var response = new ApprovalCenterReceiptService(null,null,null,null,null).response(row);
+
+        assertEquals("冻结姓名", response.signerName());
+        assertEquals(response.signedAt(), response.completedAt());
+        assertEquals(original, JsonUtils.parseObject(row.getResponseJson(), ApprovalDecisionReceipt.class));
     }
 
     @Test void sameKeyCannotReplayThroughAnotherModuleAndNoAuthenticationRuns() {

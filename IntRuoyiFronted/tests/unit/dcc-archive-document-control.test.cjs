@@ -12,7 +12,7 @@ const { setImmediate: flushPromises } = require('node:timers/promises')
 const start = ast.statements.findIndex(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => d.name.text === 'archiveAdmin'))
 const end = ast.statements.findIndex((s, i) => i > start && ts.isExpressionStatement(s) && s.getText(ast).startsWith('watch(browserMode,'))
 const access = ast.statements.slice(start, end + 1).map(s => s.getText(ast)).join('\n')
-const script = ts.transpileModule(access + '\nexports = { showArchiveTab, canAccessArchive, archiveCheckError, checkingArchive }', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+const script = ts.transpileModule(access + '\nexports = { canAccessArchive, archiveCheckError, checkingArchive }', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 function browser(roles, granted, refresh, mode = 'project') {
   const browserMode = ref(mode)
   const context = { userStore: { getRoles: roles, setUserInfoAction: refresh }, computed, ref, watch, browserMode,
@@ -21,22 +21,21 @@ function browser(roles, granted, refresh, mode = 'project') {
   return { ...context.exports, browserMode }
 }
 
-test('document control sees the top-level tab, archive contents still require a grant', () => {
-  for (const roles of [[], ['super_admin'], ['tenant_admin'], ['dcc_project_leader'], ['dcc_uncontrolled_upload_v2'], ['dcc_20261203_910233'], ['dcc_20261203_910233', 'doc_control']]) {
+test('archive tab and contents require archive permission or administrator status', () => {
+  for (const roles of [[], ['doc_control'], ['migrated_document_control'], ['super_admin'], ['tenant_admin'], ['dcc_project_leader'], ['dcc_uncontrolled_upload_v2'], ['dcc_20261203_910233'], ['dcc_20261203_910233', 'doc_control']]) {
     for (const granted of [false, true]) {
       const state = browser(roles, ref(granted))
       const admin = roles.includes('super_admin') || roles.includes('tenant_admin')
-      assert.equal(state.showArchiveTab.value, admin || roles.includes('doc_control'))
-      assert.equal(state.canAccessArchive.value, admin || (roles.includes('doc_control') && granted))
+      assert.equal(state.canAccessArchive.value, admin || granted)
     }
   }
-  assert.match(source, /<el-radio-button v-if="showArchiveTab" value="archive">作废文件夹/)
+  assert.match(source, /<el-radio-button v-if="canAccessArchive" value="archive">作废文件夹/)
   assert.match(source, /<ArchiveBrowserPanel v-if="browserMode === 'archive' && canAccessArchive"/)
 })
 
-test('opening the tab refreshes a missing grant and direct links fail closed on errors', async () => {
+test('opening an archive link refreshes a missing grant and direct links fail closed on errors', async () => {
   const granted = ref(false)
-  const state = browser(['doc_control'], granted, async () => { granted.value = true })
+  const state = browser(['migrated_document_control'], granted, async () => { granted.value = true })
   assert.equal(state.canAccessArchive.value, false)
   state.browserMode.value = 'archive'
   await flushPromises()

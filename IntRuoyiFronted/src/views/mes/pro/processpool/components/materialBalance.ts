@@ -8,6 +8,7 @@ export function inputLossDetails(order: Order, stages = order.processes) {
   return stages.flatMap(stage => stage.submissions.flatMap(s =>
     (s.inputLosses ?? []).map((row, index, rows) => ({
       ...row, process: stage.processName, eventId: s.eventId, status: s.reviewStatus,
+      submitterSignature: s.submitterSignature,
       submissionReasons: s.inputLossReasons?.map(reason => reason.reasonName).join('、'),
       reasonSpan: s.inputLossReasons?.length ? (index === 0 ? rows.length : 0) : 1,
       pickLots: lots.get(row.materialCode) || (order.completionPickSnapshotPresent ? '未匹配领料批号' : '待完工回填'),

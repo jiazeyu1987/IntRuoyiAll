@@ -78,7 +78,7 @@ function loadViewer({ pages = ['first needle', 'second NEEDLE needle', 'last'], 
       if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')(); if (id === '@/utils/uuid') return require('../helpers/load-secure-uuid.cjs')(); throw new Error(id)
     }
   }
-  const names = ['loadPreview', 'pageEntries', 'bindCanvasRef', 'bindPdfPageRef', 'viewerFrameRef', 'pdfTextPages',
+  const names = ['setFit', 'measurePdfWidth', 'loadPreview', 'pageEntries', 'bindCanvasRef', 'bindPdfPageRef', 'viewerFrameRef', 'pdfTextPages',
     'pdfPaintOrder', 'pdfMatchBoxes', 'pdfSearchQuery', 'pdfSearchMatches', 'pdfSearchMatchIndex', 'pdfSearchMessage', 'pdfSearchError',
     'pdfCurrentPage', 'pdfPageInput', 'pdfNavigationError', 'handlePdfPageJump', 'goToPdfPage',
     'handlePdfSearch', 'handlePdfSearchNext', 'handlePdfSearchPrevious', 'handlePdfScroll',
@@ -360,3 +360,19 @@ test('first paint and a distant jump never wait for the full text index or inter
 })
 
 module.exports = { loadTs, loadViewer, deferred }
+
+test('reading mode fits the full PDF within the frame and restores width after rotation', async () => {
+  const r = loadViewer()
+  r.props.readingMode = true
+  await r.api.loadPreview()
+  r.api.measurePdfWidth()
+  const page = r.api.pageEntries.value[0]
+  const size = () => r.api.getPdfPageViewportStyle(page)
+  r.api.setFit(true)
+  assert.ok(parseInt(size().height) <= 668)
+  assert.ok(parseInt(size().width) <= 896)
+  r.api.handleRotateRight()
+  assert.ok(parseInt(size().height) <= 668)
+  r.api.setFit(false)
+  assert.equal(size().width, '896px')
+})

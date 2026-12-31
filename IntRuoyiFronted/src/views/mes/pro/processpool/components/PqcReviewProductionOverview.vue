@@ -18,7 +18,14 @@
           <div class="pqc-production-overview__process">
             <h4>关键生产参数</h4>
             <el-table :data="productionParameters(process)" border empty-text="本工序的生产提交未记录设备参数">
-              <el-table-column prop="eventId" label="生产记录编号" min-width="160" />
+              <el-table-column label="生产提交" min-width="210">
+                <template #default="{ row }">
+                  <SignatureTimeLink v-if="row.submitterSignature?.signatureId != null && row.submitterSignature.signedAt != null" show-signer
+                    :signature-id="row.submitterSignature.signatureId" :signer="row.submitterSignature.signerName"
+                    :signed-at="row.submitterSignature.signedAt" :completed-at="row.submitterSignature.completedAt" />
+                  <span v-else>—</span>
+                </template>
+              </el-table-column>
               <el-table-column label="物料" min-width="160">
                 <template #default="{ row }">{{ row.materialCode ? `${row.materialCode} ${row.materialName || ''}` : '产品报工' }}</template>
               </el-table-column>
@@ -38,10 +45,6 @@
                 <template #default="{ row }">{{ recordedQuantity(row.upperLimit) }}</template>
               </el-table-column>
               <el-table-column prop="parameterStatus" label="参数状态" min-width="120" />
-              <el-table-column prop="submitterName" label="生产提交人" min-width="120" />
-              <el-table-column label="提交时间" min-width="180">
-                <template #default="{ row }">{{ formatDateTimeValue(row.submittedAt) }}</template>
-              </el-table-column>
             </el-table>
             <h4>生产记录</h4>
             <el-table :data="process.submissions" border empty-text="本工序尚无分配到该订单的生产提交记录">
@@ -65,7 +68,14 @@
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column prop="eventId" label="生产记录编号" min-width="160" />
+              <el-table-column label="生产提交" min-width="210">
+                <template #default="{ row }">
+                  <SignatureTimeLink v-if="row.submitterSignature?.signatureId != null && row.submitterSignature.signedAt != null" show-signer
+                    :signature-id="row.submitterSignature.signatureId" :signer="row.submitterSignature.signerName"
+                    :signed-at="row.submitterSignature.signedAt" :completed-at="row.submitterSignature.completedAt" />
+                  <span v-else>—</span>
+                </template>
+              </el-table-column>
               <el-table-column label="当前订单分配数量" min-width="150">
                 <template #default="{ row }">{{ recordedQuantity(row.submittedQuantity) }}</template>
               </el-table-column>
@@ -75,13 +85,16 @@
               <el-table-column label="原始报工损耗" min-width="130">
                 <template #default="{ row }">{{ recordedQuantity(row.originalLossQuantity) }} {{ row.productLossQuantityUnit }}</template>
               </el-table-column>
-              <el-table-column prop="submitterName" label="生产提交人" min-width="120" />
-              <el-table-column prop="reviewerName" label="生产审查人" min-width="120" />
+              <el-table-column label="生产审查" min-width="210">
+                <template #default="{ row }">
+                  <SignatureTimeLink v-if="row.reviewerSignature?.signatureId != null && row.reviewerSignature.signedAt != null" show-signer
+                    :signature-id="row.reviewerSignature.signatureId" :signer="row.reviewerSignature.signerName"
+                    :signed-at="row.reviewerSignature.signedAt" :completed-at="row.reviewerSignature.completedAt" />
+                  <span v-else>—</span>
+                </template>
+              </el-table-column>
               <el-table-column label="审查状态" min-width="120">
                 <template #default="{ row }">{{ reviewStatusLabel(row.reviewStatus) }}</template>
-              </el-table-column>
-              <el-table-column label="提交时间" min-width="180">
-                <template #default="{ row }">{{ formatDateTimeValue(row.submittedAt) }}</template>
               </el-table-column>
             </el-table>
           </div>
@@ -114,9 +127,9 @@
 
 <script setup lang="ts">
 import { Tooltip } from '@/components/Tooltip'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import type { TeamLeaderActiveOrderDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
 import { displayDecimal } from '@/utils/decimalDisplay'
-import { formatDateTimeValue } from '@/utils/formatTime'
 import { productionParameters, productionParameterValue, productionProgress } from './pqcReviewProductionOverview'
 
 defineProps<{ detail: Pick<TeamLeaderActiveOrderDetailRespVO, 'processes'> }>()

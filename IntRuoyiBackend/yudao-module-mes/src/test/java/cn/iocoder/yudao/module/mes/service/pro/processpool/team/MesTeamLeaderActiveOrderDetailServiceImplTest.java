@@ -112,6 +112,37 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
+    void pqcProductionContextCarriesPersistedSubmissionAndReviewSignaturesWithTheirOwnTimes() {
+        var submittedAt = LocalDateTime.parse("2026-12-30T10:00:00");
+        var completedAt = submittedAt.minusHours(1);
+        var reviewCompletedAt = submittedAt.plusMinutes(10);
+        var reviewSignedAt = submittedAt.plusMinutes(11);
+        var submitted = row(1L, 21L, 31L, "组装", "10", 41L, "4", "当前姓名", "复核人", submittedAt.toString())
+                .setReviewerSignatureId(20041L).setReviewerSignedAt(reviewSignedAt)
+                .setReviewerBusinessOccurredAt(reviewCompletedAt);
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(submitted));
+        when(timelineReadMapper.selectSignaturesByEventIds(List.of(41L))).thenReturn(List.of(
+                new cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineSignatureReadDO()
+                        .setEventId(41L).setSignatureId(10041L).setSignerName("冻结签名人").setSignatureType("SUBMISSION")
+                        .setCompletedAt(completedAt).setSignedAt(submittedAt.minusSeconds(1)),
+                new cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineSignatureReadDO()
+                        .setEventId(41L).setSignatureId(20041L).setSignatureType("REVIEW")
+                        .setSignedAt(reviewSignedAt).setCompletedAt(reviewCompletedAt)));
+
+        var submission = service.getPqcOrderContext(8101L, 9001L).processes().get(0).getSubmissions().get(0);
+
+        assertEquals(10041L, submission.getSubmitterSignature().getSignatureId());
+        assertEquals("冻结签名人", submission.getSubmitterSignature().getSignerName());
+        assertEquals(completedAt, submission.getSubmitterSignature().getCompletedAt());
+        assertEquals(20041L, submission.getReviewerSignature().getSignatureId());
+        assertEquals(reviewSignedAt, submission.getReviewerSignature().getSignedAt());
+        assertEquals(reviewCompletedAt, submission.getReviewerSignature().getCompletedAt());
+        assertNull(submission.getOriginalBusinessIdentityJson());
+        verify(marketReleaseAccess).requireActiveOrderReadable(8101L);
+        org.mockito.Mockito.verifyNoInteractions(submissionSignatureIdentityReader);
+    }
+
+    @Test
     void submissionLossDetailsUseTheSubmittedSnapshotWithoutResolvingLiveConfiguration() {
         var row = new MesTeamLeaderActiveOrderDetailReadDO();
         row.setOriginalPayloadJson("{\"lossDetails\":[{\"reasonId\":\"2000000000000000001\",\"reasonCode\":\"SHYY-001\",\"reasonName\":\"调机损耗\",\"quantity\":2},{\"reasonId\":82,\"reasonCode\":\"SHYY-002\",\"reasonName\":\"裁切损耗\",\"quantity\":3}]}");
@@ -132,6 +163,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Mock private MesPackagingLeaderAccess packagingAccess;
+    @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper timelineReadMapper;
     @Mock private MesTeamLeaderActiveOrderReleaseLossSourceReader formalLossSourceReader;
     @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper formalLossReceiptMapper;
     @Test void formalLossDetailReadsTheSamePortAndShowsPendingWithoutApproval() {
@@ -1542,6 +1574,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                                 .setBlockerType("LOSS_SOURCE_NOT_FORMED").setReason("本测试未形成批准来源"))));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "packagingAccess", packagingAccess);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "marketReleaseAccess", marketReleaseAccess);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "timelineReadMapper", timelineReadMapper);
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "businessReviewMapper", businessReviewMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "correctionSignatureEvidenceReader", correctionSignatureEvidenceReader);

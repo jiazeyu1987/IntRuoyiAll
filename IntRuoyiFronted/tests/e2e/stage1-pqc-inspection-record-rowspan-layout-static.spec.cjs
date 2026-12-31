@@ -55,8 +55,8 @@ assert(/<th[^>]*>检测数量（支）<\/th>/.test(tableBlock), '纸质表头必
 assert(/<th[^>]*>检测结果<\/th>/.test(tableBlock), '纸质表头必须包含检测结果')
 assert(/<th[^>]*>检验设备<\/th>/.test(tableBlock), '纸质表头必须包含检验设备')
 assert(/<th[^>]*>判定<\/th>/.test(tableBlock), '纸质表头必须包含判定')
-assert(/<th[^>]*>检验人\/日期<\/th>/.test(tableBlock), '纸质表头必须包含检验人/日期')
-assert(/<th[^>]*>复核人\/日期<\/th>/.test(tableBlock), '纸质表头必须包含复核人/日期')
+assert(/<th[^>]*>检验员签名<\/th>/.test(tableBlock), '纸质表头必须包含检验员签名')
+assert(/<th[^>]*>复核人签名<\/th>/.test(tableBlock), '纸质表头必须包含复核人签名')
 assert(
   /data-pqc-inspection-record-common-cell/.test(tableBlock),
   '检验项目层级单元格必须有稳定 DOM 标识'

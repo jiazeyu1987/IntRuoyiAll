@@ -48,13 +48,14 @@ async function view(signature, changedAt) {
     })
   }
   const link = parse(read('views/signature-governance/components/SignatureTimeLink.vue')).descriptor
-  const { signatureRecordSignedAt } = evaluate(
-    read('views/signature-governance/components/signatureRecordEvidence.ts'), {}, 'signatureRecordSignedAt')
+  const { signatureRecordSignedAt, formatSignatureLinkText } = evaluate(
+    read('views/signature-governance/components/signatureRecordEvidence.ts'), {}, 'signatureRecordSignedAt,formatSignatureLinkText')
   app.component('SignatureTimeLink', {
-    props: ['signatureId', 'signer', 'signedAt', 'completedAt'],
+    props: ['signatureId', 'signer', 'signedAt', 'completedAt', 'showSigner'],
     setup(props) {
       return evaluate(link.scriptSetup.content, {
-        defineProps: () => props, ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, signatureRecordSignedAt
+        defineProps: () => props, withDefaults: value => value, ref: Vue.ref, computed: Vue.computed,
+        watch: Vue.watch, signatureRecordSignedAt, formatSignatureLinkText
       }, 'completionText,visible,signatureRecordSignedAt')
     },
     render: Vue.compile(link.template.content)

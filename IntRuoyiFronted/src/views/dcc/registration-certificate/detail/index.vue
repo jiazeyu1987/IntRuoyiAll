@@ -36,17 +36,18 @@ v-if="attachmentActionError" type="error" show-icon :closable="false"
       <el-alert v-if="historyError" type="warning" show-icon :closable="false" :title="historyError" class="mb-12px" />
       <ArchiveWorkspace
 v-model:active-tab="activeTab" :detail="detail" :historical-record="detail.status === 'OLD'"
-        :previewing="!!selectedPreviewSource" :expanded="expanded"
+        :previewing="!!selectedPreviewSource"
         :authorized="downloadAuthorizedFileIds" :requested-id="routeDownloadFileId"
         :request-picker="requestPicker" :can-download="canDownloadRegistrationFiles" :busy="downloadingBusinessFileId"
         @archive="handleArchive" @load-error="handleEvidenceError" @current="returnCurrent"
         @preview="openMaterial" @reset-preview="closePreview" @download="downloadAttachment" @merge="downloadMerged">
-        <template #preview="{ download }">
+        <template #preview="{ download, product }">
           <MaterialPreview
-v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItems"
-            :file-id="previewId" :title="selectedPreviewTitle" :expanded="expanded"
+            v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItems"
+            :file-id="previewId" :title="selectedPreviewTitle" :product="product"
+            :request-state="requestPicker?.states.get(previewId)" :error="attachmentActionError"
             :allow-download="canDirectDownload(previewId)" :busy="downloadingBusinessFileId"
-            @close="closePreview" @expand="expanded = !expanded" @switch="switchPreview" @download="download" />
+            @close="closePreview" @open-picker="requestPreviewDownload" @switch="switchPreview" @download="download" />
         </template>
         <template #supplement>
           <HistoricalApprovalDateSupplement v-if="!isFiling(certificateFacts)" :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
@@ -102,6 +103,7 @@ v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItem
 </template>
 
 <script setup lang="ts">
+import { materialGroupTitle } from './materials'
 import HistoricalApprovalDateSupplement from './HistoricalApprovalDateSupplement.vue'
 
 import ArchiveWorkspace from './ArchiveWorkspace.vue'
@@ -365,15 +367,19 @@ watch([visibleMainTabs, loading], ([mainTabs]) => {
 }, { flush: 'post' })
 
 
-const previewItems = ref<Array<{ id: Id; originalName: string; meta?: string }>>([])
+const previewItems = ref<Array<{ id: Id; originalName: string; group?: string; meta?: string }>>([])
 const previewId = ref('')
-const expanded = ref(false)
 const closePreview = () => {
   selectedPreviewSource.value = null
   previewItems.value = []
   previewId.value = ''
   selectedPreviewTitle.value = ''
-  expanded.value = false
+}
+const requestPreviewDownload = () => {
+  const id = previewId.value
+  if (requestPicker.value?.states.get(id) !== '') return
+  closePreview()
+  openDownload(id)
 }
 const openAttachmentPreview = (businessFileId: Id, fileName: string) => {
   attachmentActionError.value = ''
@@ -385,10 +391,11 @@ const openAttachmentPreview = (businessFileId: Id, fileName: string) => {
   selectedPreviewTitle.value = fileName
 }
 const openMaterial = (row: Material, rows: Material[]) => {
-  previewItems.value = rows.map(({ id, originalName, label, source, status }) => ({
-    id, originalName,
-    meta: [label, source.facts.kpNumber, operationLabel[source.operation], source.date, status].filter(Boolean).join(' · ')
-  }))
+  previewItems.value = rows.map(file => {
+    const { id, originalName, label, source, status } = file
+    return { id, originalName, group: materialGroupTitle(file),
+      meta: [label, operationLabel[source.operation], source.date, status].filter(Boolean).join(' · ') }
+  })
   openAttachmentPreview(row.id, row.originalName)
 }
 const switchPreview = (index: number) => {

@@ -1,5 +1,6 @@
 import type {
   TeamLeaderActiveOrderProcessDetailRespVO,
+  TeamLeaderActiveOrderSignatureDetailRespVO,
   TeamLeaderActiveOrderSubmissionDeviceParameterRespVO
 } from '@/api/mes/pro/processpool/teamLeader'
 
@@ -20,6 +21,7 @@ export interface PqcReviewProductionParameter extends TeamLeaderActiveOrderSubmi
   eventId: number | string
   submittedAt: string | number
   submitterName: string
+  submitterSignature?: TeamLeaderActiveOrderSignatureDetailRespVO
   materialCode?: string
   materialName?: string
 }
@@ -32,13 +34,15 @@ export const productionParameters = (
     ...parameter,
     eventId: submission.eventId,
     submittedAt: submission.submittedAt,
-    submitterName: submission.submitterName
+    submitterName: submission.submitterName,
+    submitterSignature: submission.submitterSignature
   })),
   ...submission.materials.flatMap(material => material.deviceParameters.map(parameter => ({
     ...parameter,
     eventId: submission.eventId,
     submittedAt: submission.submittedAt,
     submitterName: submission.submitterName,
+    submitterSignature: submission.submitterSignature,
     materialCode: material.materialCode,
     materialName: material.materialName
   })))

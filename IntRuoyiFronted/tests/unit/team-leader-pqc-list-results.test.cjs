@@ -5,6 +5,11 @@ const path = require('node:path')
 const ts = require('typescript')
 const { parse } = require('vue/compiler-sfc')
 
+const signatureEvidence = {}
+Function('exports', ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
+  '../../src/views/signature-governance/components/signatureRecordEvidence.ts'), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+}).outputText)(signatureEvidence)
 const read = file => fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8')
 const script = parse(read('views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')).descriptor.scriptSetup.content
 const ast = ts.createSourceFile('leader.ts', script, ts.ScriptTarget.Latest, true)
@@ -94,11 +99,49 @@ test('PQC approval and history keep each resubmission time separate from its fir
     ...resolvePqcInspectionTasks({ ...source, id: 2, submittedAt: first, submissionReviewStatus: 'APPROVED' })
   ])
   assert.deepEqual(rows.map(row => [row.submittedAt, row.initialSubmittedAt]), [[current, first], [first, undefined]])
-  const template = parse(read('views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')).descriptor.template.content
+})
+
+test('PQC detail displays the signer and signature time only in the inspector column', async () => {
   const review = parse(read('views/mes/pro/processpool/components/PqcInspectionReviewTable.vue')).descriptor.template.content
-  assert.match(template, /首次提交 {{ formatDateTime\(row.initialSubmittedAt\) }}/)
-  assert.match(review, /首次提交 {{ formatDateTimeValue\(row.initialSubmittedAt\) }}/)
-  assert.match(template, /首次提交 {{ formatDateTime\(detail.initialSubmittedAt\) }}/)
+  const column = review.match(/<el-table-column label="检验员签名"[^>]*>([\s\S]*?)<\/el-table-column>/)
+  assert.ok(column)
+  assert.match(column[1], /<SignatureTimeLink\b[^>]*v-bind="row.signature"[^>]*show-signer\s*\/>/)
+  const vue = require('vue')
+  const { compileTemplate } = require('vue/compiler-sfc')
+  const { renderToString } = require('vue/server-renderer')
+  const compiled = compileTemplate({ source: column[0], filename: 'inspector-signature.vue', id: 'inspector-signature' })
+  assert.deepEqual(compiled.errors, [])
+  const output = {}
+  new Function('require', 'exports', ts.transpileModule(compiled.code, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS }
+  }).outputText)(() => vue, output)
+  const render = async signature => {
+    const app = vue.createSSRApp({ render: output.render })
+    app.component('el-table-column', {
+      setup: (_, { slots }) => () => vue.h('div', slots.default({ row: { signature } }))
+    })
+    app.component('SignatureTimeLink', {
+      props: { signatureId: String, signer: String, signedAt: String, completedAt: String, showSigner: Boolean },
+      setup: (props, { slots }) => {
+        assert.equal(slots.default, undefined)
+        assert.equal(props.showSigner, true)
+        return () => vue.h('a', { 'data-signature-id': props.signatureId }, signatureEvidence.formatSignatureLinkText(props.signer, props.completedAt, props.signedAt))
+      }
+    })
+    return renderToString(app)
+  }
+  const formal = { signatureId: '601', signer: '检验员甲', signedAt: '2026-12-30T09:00:00' }
+  for (const completedAt of ['2026-12-29T08:00:00', undefined]) {
+    const signed = await render({ ...formal, completedAt })
+    const text = `检验员甲（${(completedAt ?? formal.signedAt).replace('T', ' ')}）`
+    assert.ok(signed.includes(`<a data-signature-id="601">${text}</a>`))
+    assert.equal(signed.replace(/<[^>]+>/g, '').trim(), text)
+  }
+  for (const signature of [undefined, null]) {
+    const unsigned = await render(signature)
+    assert.equal(unsigned.replace(/<[^>]+>/g, '').trim(), '--')
+    assert.doesNotMatch(unsigned, /<a\b/)
+  }
 })
 
 test('same pending review status does not merge results or mistake failures for loss', () => {

@@ -130,7 +130,7 @@ public class MesVersionFileService {
         return ids;
     }
 
-    /** 仅供已通过放行申请、订单和提交任务归属校验的预览调用。 */
+    /** 仅供已校验放行申请或组长可见工序、订单和提交任务归属的预览调用。 */
     public FileDO readSubmittedInspection(Long regulationId, Long versionId) {
         var version = versions.selectById(versionId);
         if (!isFormalInspection(version) || !Objects.equals(version.getRegulationId(), regulationId)) throw denied();

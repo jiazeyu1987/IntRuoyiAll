@@ -2,6 +2,7 @@
   <ContentWrap :class="{ 'edhr-record-viewport': !orderDetailVisible && activeTab !== 'review', 'edhr-ncr-review-viewport': !orderDetailVisible && activeTab === 'review' }">
     <ActiveOrderDetailLayout v-if="orderDetailVisible" data-edhr-ncr-active-order-detail>
       <ActiveOrderSubmissionDetailPanel
+        hide-pqc-original-result
         :detail="orderDetail"
         :focus-pqc-event-id="orderDetailReview?.sourceType === SOURCE_TYPE_PQC_SUBMISSION ? orderDetailReview.sourceId : undefined"
         :loading="orderDetailLoading"

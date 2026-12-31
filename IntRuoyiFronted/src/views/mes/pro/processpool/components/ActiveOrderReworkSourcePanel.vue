@@ -12,11 +12,11 @@
       <el-descriptions-item label="QA处置">返工</el-descriptions-item>
       <el-descriptions-item label="不合格原因">{{ source.nonconformanceReason }}</el-descriptions-item>
       <el-descriptions-item label="QA意见">{{ source.reviewOpinion }}</el-descriptions-item>
-      <el-descriptions-item label="QA签署人">{{ source.qaSignature.signerName }}（账号 {{ source.qaUserId }}）</el-descriptions-item>
-      <el-descriptions-item label="QA签名编号"><span data-active-order-rework-qa-signature>{{ source.qaSignature.signatureId }}</span></el-descriptions-item>
-      <el-descriptions-item label="QA实际完成时间">
-        <SignatureTimeLink :signer="source.qaSignature.signerName" :signature-id="source.qaSignature.signatureId"
-          :signed-at="source.qaSignature.signedAt" :completed-at="source.qaSignature.completedAt" />
+      <el-descriptions-item label="QA电子签名">
+        <span data-active-order-rework-qa-signature>
+          <SignatureTimeLink show-signer :signer="source.qaSignature.signerName" :signature-id="source.qaSignature.signatureId"
+            :signed-at="source.qaSignature.signedAt" :completed-at="source.qaSignature.completedAt" />
+        </span>
       </el-descriptions-item>
       <el-descriptions-item label="证据核验">{{ verificationStatusLabel(source.qaSignatureVerification.verificationStatus) }}</el-descriptions-item>
     </el-descriptions>

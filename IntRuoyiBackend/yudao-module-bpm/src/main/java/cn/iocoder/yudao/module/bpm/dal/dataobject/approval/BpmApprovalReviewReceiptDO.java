@@ -36,4 +36,8 @@ public class BpmApprovalReviewReceiptDO {
     // 仅供回执展示，由已核验的同一笔签名提供，不写入原回执。
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private LocalDateTime verifiedCompletedAt;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String verifiedSignerName;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private LocalDateTime verifiedSignedAt;
 }

@@ -39,7 +39,7 @@ public class DccLibraryTreeService {
     private static final String ARCHIVE = "ARCHIVE";
 
     public List<Node> tree(Long actor) {
-        requireManager(actor);
+        if (!archive.canQuery(actor)) throw new ServiceException(403,"无权查看文件库目录");
         Map<Long,Boolean> editable=new HashMap<>();
         return nodes(TenantContextHolder.getRequiredTenantId(),false).stream()
                 .filter(n -> ARCHIVE.equals(n.scope()) || editable.computeIfAbsent(n.projectId(),
@@ -47,7 +47,7 @@ public class DccLibraryTreeService {
     }
 
     private void requireManager(Long actor) {
-        if (!archive.canQuery(actor)) throw new ServiceException(403,"仅文控或管理员可管理文件库目录");
+        if (!archive.canManageLibrary(actor)) throw new ServiceException(403,"仅文控或管理员可管理文件库目录");
     }
 
     private List<Node> nodes(Long tenant, boolean lock) {

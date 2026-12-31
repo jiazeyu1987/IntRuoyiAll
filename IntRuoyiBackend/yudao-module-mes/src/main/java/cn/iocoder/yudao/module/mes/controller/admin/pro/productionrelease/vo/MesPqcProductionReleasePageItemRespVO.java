@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionFileService;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -30,6 +31,8 @@ public class MesPqcProductionReleasePageItemRespVO {
     private String projectCode;
     @JsonInclude(JsonInclude.Include.ALWAYS)
     private String regulationFileName;
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private java.util.List<MesPqcInspectionFileService.Link> inspectionFiles;
     private Long productId;
     private Long batchExecutionId;
     private LocalDateTime appliedAt;

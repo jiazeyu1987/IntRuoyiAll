@@ -47,8 +47,8 @@ assert.match(
 )
 assert.match(
   page,
-  /const activePqcModuleTab = ref<'personnel' \| 'management' \| 'equipment' \| 'detail' \| 'history'>\s*\(\s*'management'\s*\)/,
-  'activePqcModuleTab 类型必须包含 history。'
+  /const activePqcModuleTab = ref<'personnel' \| 'management' \| 'equipment' \| 'detail' \| 'history'>\(\s*props\.showPqcModuleTabs && !Object\.keys\(route\.query\)\.length\s*\? preferredOption\('leader\.inspectionTab', \['personnel', 'management', 'history'\] as const, 'management'\)\s*: 'management'\s*\)/,
+  '历史表单可作为个人偏好页签，未设置偏好和带查询参数时默认进入管理。'
 )
 assert.match(
   page,
@@ -68,8 +68,8 @@ assert.match(
 )
 assert.match(
   page,
-  /const pqcFormHistoryDefaultColumns[\s\S]*key: 'approvedBy'[\s\S]*label: '审核通过人'[\s\S]*key: 'approvedAt'[\s\S]*label: '审核通过时间'/,
-  '历史表单默认列必须增加审核通过人和审核通过时间。'
+  /const pqcFormHistoryDefaultColumns[\s\S]*key: 'approvedAt'[\s\S]*label: '审核签名'/,
+  '历史表单必须保留审核时间字段供筛选，默认列设置同步显示审核签名。'
 )
 assert.match(
   page,
@@ -79,12 +79,12 @@ assert.match(
 
 assert.match(
   page,
-  /const isPqcFormHistoryTab = computed\(\s*\(\)\s*=>\s*activeLeaderTab\.value === 'PQC' && activePqcModuleTab\.value === 'history'\s*\)/,
+  /const isPqcFormHistoryTab = computed\(\s*\(\)\s*=>\s*activeLeaderTab\.value === 'PQC' &&\s*\(activePqcModuleTab\.value === 'history' \|\|\s*\(activePqcModuleTab\.value === 'detail' && pqcDetailSourceTab\.value === 'history'\)\)\s*\)/,
   '历史表单必须有稳定 computed 状态供查询与操作边界复用。'
 )
 assert.match(
   page,
-  /submissionReviewStatus:\s*isPqcFormHistoryTab\.value\s*\?\s*'APPROVED'\s*:\s*queryParams\.submissionReviewStatus \|\| undefined/,
+  /submissionReviewStatus:\s*isPqcFormHistoryTab\.value\s*\?\s*'APPROVED'\s*:\s*activeLeaderTab\.value === 'PQC' \|\| showProductionReportModule\.value\s*\? 'PENDING'\s*:\s*queryParams\.submissionReviewStatus \|\| undefined/,
   '历史表单查询必须强制提交 submissionReviewStatus=APPROVED。'
 )
 assert.match(
@@ -93,24 +93,23 @@ assert.match(
   '历史表单切换或重置时必须把查询状态保持为 APPROVED。'
 )
 
+const approvedAtMarker = page.indexOf('v-if="isPqcFormHistoryTab && isSubmissionColumnVisible(\'approvedAt\')"')
+assert.ok(approvedAtMarker >= 0, '历史表单必须存在审核签名列。')
+const approvedAtBlock = page.slice(page.lastIndexOf('<el-table-column', approvedAtMarker), page.indexOf('</el-table-column>', approvedAtMarker))
+assert.match(approvedAtBlock, /label="审核签名"/, '历史表单审核人员与时间合并为审核签名列。')
+assert.match(approvedAtBlock, /v-for="signature in row\.reviewSignatures"/, '历史表单必须逐项显示真实复核签名。')
+assert.match(approvedAtBlock, /<SignatureTimeLink[\s\S]*:signature-id="signature\.signatureId"[\s\S]*:signer="signature\.signerName"[\s\S]*:signed-at="signature\.signedAt"[\s\S]*:completed-at="signature\.completedAt" show-signer \/>/,
+  '审核签名必须使用每笔正式签名的编号、姓名及时间，入口显示签名人及选择时间，未选时显示同笔签署时间。')
+assert.doesNotMatch(approvedAtBlock, /formatDateTime\(row\.submissionReviewedAt\)|\{\{\s*row\.submissionReviewLeaderUser/,
+  '审核签名列不得额外叠加审核人字段、人员编号或提交时间。')
 assert.match(
   page,
-  /label="审核通过人"[\s\S]*data-pqc-leader-history-approved-by[\s\S]*submissionReviewLeaderUserName/,
-  '历史表单表格必须显示审核通过人姓名。'
-)
-assert.match(
-  page,
-  /label="审核通过时间"[\s\S]*data-pqc-leader-history-approved-at[\s\S]*formatDateTime\(row\.submissionReviewedAt\)/,
-  '历史表单表格必须显示审核通过时间。'
-)
-assert.match(
-  page,
-  /const canReviewSubmission = \(row: ProcessPoolTimelineEventVO\) =>\s*!\(isProductionReportHistoryTab\.value \|\| isPqcFormHistoryTab\.value\)[\s\S]*!row\.released[\s\S]*Boolean\(row\.id\)/,
+  /const canReviewSubmission = \(row: ProcessPoolTimelineEventVO\) =>\s*route\.query\.handoffReadOnly !== '1' &&\s*!\(isProductionReportHistoryTab\.value \|\| isPqcFormHistoryTab\.value\)[^;]*?!row\.released[^;]*?Boolean\(row\.id\)/,
   '历史表单行不得出现复核入口。'
 )
 assert.match(
   page,
-  /const canCorrectSubmission = \(row: ProcessPoolTimelineEventVO\) =>\s*!\(isProductionReportHistoryTab\.value \|\| isPqcFormHistoryTab\.value\)[\s\S]*\(isProductionLeader\.value \|\| !row\.released\)[\s\S]*Boolean\(row\.id\)/,
+  /const canCorrectSubmission = \(row: ProcessPoolTimelineEventVO\) =>\s*checkPermi\(\['mes:pro-process-pool:event-revision:update'\]\) &&\s*route\.query\.handoffReadOnly !== '1' &&\s*!isPqcFormHistoryTab\.value &&\s*!row\.released &&[^;]*?Boolean\(row\.id\)/,
   '历史表单行不得出现修改入口。'
 )
 

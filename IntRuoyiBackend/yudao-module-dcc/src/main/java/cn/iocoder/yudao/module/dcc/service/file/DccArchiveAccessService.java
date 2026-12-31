@@ -42,9 +42,13 @@ public class DccArchiveAccessService {
     private boolean loadCanQuery(Long actor) {
         return actor != null && DccAccessUserIdentity.isEnabledTenantUser(actor, adminUserApi.getUser(actor))
                 && (permissionApi.hasAnyRoles(actor, "super_admin", "tenant_admin")
-                || permissionApi.hasAnyRoles(actor, "doc_control")
-                && permissionApi.hasAnyPermissions(actor, "dcc:controlled-file:archive:query"));
+                || permissionApi.hasAnyPermissions(actor, "dcc:controlled-file:archive:query"));
     }
+    public boolean canManageLibrary(Long actor) {
+        return canQuery(actor) && (permissionApi.hasAnyRoles(actor, "super_admin", "tenant_admin")
+                || permissionApi.hasAnyRoles(actor, "doc_control"));
+    }
+
     public boolean canDownload(Long actor, DccControlledFileDO file, Long attachmentId) {
         return canRead(actor, file);
     }

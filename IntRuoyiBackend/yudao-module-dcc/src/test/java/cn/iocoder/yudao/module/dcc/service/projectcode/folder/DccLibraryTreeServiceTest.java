@@ -29,6 +29,7 @@ class DccLibraryTreeServiceTest {
     @BeforeEach void init() {
         TenantContextHolder.setTenantId(1L);
         when(archive.canQuery(7L)).thenReturn(true);
+        when(archive.canManageLibrary(7L)).thenReturn(true);
         db.execute("CREATE TABLE dcc_project_code(id bigint,tenant_id bigint,project_name varchar,library_scope varchar,status varchar,deleted int)");
         db.execute("INSERT INTO dcc_project_code VALUES(10,1,'QMS','QMS','ENABLE',0),(20,1,'通用','GENERAL','ENABLE',0)");
         db.execute("CREATE TABLE dcc_project_folder(id bigint,tenant_id bigint,project_code_id bigint,parent_id bigint,name varchar,in_archive int,sort_order int default 0,active int default 1,deleted int default 0)");
@@ -52,6 +53,14 @@ class DccLibraryTreeServiceTest {
         });
     }
     @AfterEach void clear() { TenantContextHolder.clear(); }
+
+    @Test void archiveReaderCanListButCannotMoveFolders() {
+        service.change(7L, move);
+        when(archive.canQuery(8L)).thenReturn(true);
+        assertEquals(2, service.tree(8L).size());
+        assertThrows(ServiceException.class, () -> service.change(8L, move));
+        verify(archive).canManageLibrary(8L);
+    }
 
     @Test void moveAndReturnPreserveStatusAndHierarchy() {
         service.change(7L,move);

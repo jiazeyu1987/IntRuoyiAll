@@ -24,6 +24,7 @@ function mountPage(overrides={}){
    new Function('exports','require',transpile(fs.readFileSync('src/views/dcc/registration-certificate/handling/options.ts','utf8')))(mod,resolve)
    return mod
   }
+  if (id === '@/utils/sessionExit') return { sessionExit: { pending: false } }
   if(id==='vue')return vue
   if(id==='vue-router')return {useRoute:()=>route,useRouter:()=>router,onBeforeRouteLeave:fn=>guards.leave=fn,onBeforeRouteUpdate:fn=>guards.update=fn}
   if(id==='element-plus')return {ElMessageBox:{confirm:async(...args)=>{confirmations.push(args);if(overrides.cancel)throw Error('cancel')}}}
@@ -49,7 +50,7 @@ test('保存本页签不丢弃其他页签草稿；深链接成功返回真实�
  const c=mountPage();try{await drain();c.state.setDraft('renewal',{dirty:true,busy:false});c.state.saved('modify');await drain();assert.equal(c.moves.length,0);assert.equal(c.state.drafts.renewal.dirty,true);assert.equal(c.state.active,'renewal');assert.match(c.state.notice,/仍保留/);c.state.setDraft('renewal',{dirty:false,busy:false});c.state.saved('renewal');assert.deepEqual(c.moves,['/mdm/registration-certificate'])}finally{c.app.unmount()}
 })
 test('同组件路由更新必须询问未保存内容；取消不重置原稿，繁忙时不允许离开',async()=>{
- const c=mountPage({cancel:true});try{await drain();c.state.setDraft('change',{dirty:true,busy:false});assert.equal(await c.guards.update({params:{id:'11'},query:{versionId:'22'}}),false);assert.equal(c.state.drafts.change.dirty,true);assert.equal(c.confirmations.length,1);c.state.setDraft('change',{dirty:true,busy:true});assert.equal(await c.guards.leave(),false);assert.match(c.state.error,/正在读取或提交/)}finally{c.app.unmount()}
+ const c=mountPage({cancel:true});try{await drain();c.state.setDraft('change',{dirty:true,busy:false});assert.equal(await c.guards.update({params:{id:'11'},query:{versionId:'22'}}),false);assert.equal(c.state.drafts.change.dirty,true);assert.equal(c.confirmations.length,1);c.state.setDraft('change',{dirty:true,busy:true});assert.equal(await c.guards.leave({ path: '/other' }),false);assert.match(c.state.error,/正在读取或提交/)}finally{c.app.unmount()}
 })
 test('切换证件重新查询版本，失效证管理员直接修改页签关闭',async()=>{
  const c=mountPage({detail:{expiryDate:'2000-01-01'}});try{await drain();assert.equal(c.state.mayModify,false);c.route.params.id='11';c.route.query.versionId='21';await drain();assert.equal(c.queries.length,2);assert.deepEqual(c.queries[1],['11','21'])}finally{c.app.unmount()}

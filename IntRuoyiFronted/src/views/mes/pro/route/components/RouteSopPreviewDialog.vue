@@ -61,6 +61,10 @@ const open = (title: string, params: Record<string, unknown>, published = false)
 }
 const openPqcRegulation = (applicationId: string, taskId: string) =>
   loadPreview('检验规程', '/mes/pro/production-release/pqc/inspection-regulation/', { applicationId, taskId })
+const openLeaderRegulation = (eventId: string, history: boolean, taskId: string) =>
+  loadPreview('检验规程', '/mes/pro/process-pool/team-leader/submission/inspection-regulation/', {
+    eventId, history, taskId
+  })
 const openPqcSop = (applicationId: string, eventId: string) =>
   loadPreview('工艺文件', '/mes/pro/production-release/pqc/process-sop/', { applicationId, eventId })
 
@@ -112,5 +116,5 @@ const loadPreview = async (
 }
 watch(authContextRevision, closePreview)
 onBeforeUnmount(closePreview)
-defineExpose({ open, openPqcRegulation, openPqcSop, closePreview })
+defineExpose({ open, openPqcRegulation, openLeaderRegulation, openPqcSop, closePreview })
 </script>

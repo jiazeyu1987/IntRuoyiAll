@@ -392,11 +392,9 @@
                 </dd>
               </div>
               <template v-if="confirmedMarketReceipt">
-                <div><dt>正式回执编号</dt><dd>{{ confirmedMarketReceipt.receiptId }}</dd></div>
-                <div><dt>电子签名编号</dt><dd>{{ confirmedMarketReceipt.signatureId }}</dd></div>
-                <div><dt>实际完成时间</dt><dd>
-                  <SignatureTimeLink :signature-id="confirmedMarketReceipt.signatureId"
-                    :signed-at="confirmedMarketReceipt.committedAt" :completed-at="confirmedMarketReceipt.completedAt" />
+                <div><dt>电子签名</dt><dd>
+                  <SignatureTimeLink show-signer :signer="confirmedMarketReceipt.signerName" :signature-id="confirmedMarketReceipt.signatureId"
+                    :signed-at="confirmedMarketReceipt.signedAt" :completed-at="confirmedMarketReceipt.completedAt" />
                 </dd></div>
               </template>
             </dl>

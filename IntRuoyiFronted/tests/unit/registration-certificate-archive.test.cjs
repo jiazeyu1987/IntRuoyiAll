@@ -795,7 +795,7 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
   // The native v-model text directive reads the focused element on updates.
   const previousDocument=global.document
   if(!previousDocument) global.document={activeElement:null}
-  const create=type=>({type,props:{},children:[],scrollTop:0,addEventListener(name,listener){this.props['on'+name]=listener},
+  const create=type=>({type,props:{},children:[],scrollTop:0,showModal(){this.open=true},close(){this.open=false},addEventListener(name,listener){this.props['on'+name]=listener},
     get options(){return this.children.filter(n=>n.type==='option')},getBoundingClientRect(){return {top:this.top??0}},
     scrollTo({top,behavior}){this.scrollTop=top;this.behavior=behavior}})
   const detach=el=>{ if(el.parent){const list=el.parent.children;list.splice(list.indexOf(el),1);el.parent=null} }
@@ -1541,6 +1541,7 @@ test('detail keeps historical-only CE evidence accessible and clears preview on 
   const a=archive('CE',ceFacts)
   addFiles(a,[initial,'CE_PRODUCT_PROOF_LETTER','CE_DOC'])
   a.files[1].originalName='独立历史证明信.pdf'
+  a.files[2].originalName='初始声明.pdf'
   const c=await mountWorkspace(a,[],undefined,true)
   try{
     const page=c.instances.index
@@ -1551,17 +1552,15 @@ test('detail keeps historical-only CE evidence accessible and clears preview on 
     await c.flush()
     strict.deepEqual(c.panel.groups.flatMap(g=>g.rows.map(f=>f.id)),[1001])
     await c.click('预览',c.buttons('预览').length-1)
-    strict.equal(c.nodes('el-dialog').length,0)
-    strict.ok(c.nodes('aside').some(n=>n.props.class==='right' && c.walk(n).some(child=>child.type==='section' && child.props.class==='previewpane material-preview')))
-    strict.equal(c.instances.MaterialPreview.selected.originalName,'独立历史证明信.pdf')
+    strict.equal(c.nodes('dialog')[0].open,true)
+    strict.equal(c.nodes('nav').length,1)
     strict.equal(page.selectedPreviewTitle,'独立历史证明信.pdf')
     strict.deepEqual(page.selectedPreviewSource,{type:'DCC_REGISTRATION_CERTIFICATE',businessFileId:1001})
-    await c.click('扩大预览')
-    strict.equal(page.expanded,true)
+    await c.click('附件目录')
+    strict.equal(c.nodes('nav').length,0)
     await c.click('关闭预览')
     await c.flush()
-    strict.equal(c.nodes('aside').some(n=>n.props.class==='right' && c.walk(n).some(child=>child.type==='section' && child.props.class==='previewpane material-preview')),false)
-    strict.equal(page.expanded,false)
+    strict.equal(c.nodes('dialog').length,0)
     strict.equal(page.selectedPreviewSource,null)
     strict.deepEqual(page.previewItems,[])
     await c.click('预览',c.buttons('预览').length-1)
@@ -1570,15 +1569,15 @@ test('detail keeps historical-only CE evidence accessible and clears preview on 
     strict.equal(page.selectedPreviewSource,null)
     strict.deepEqual(c.panel.groups.flatMap(g=>g.rows.map(f=>f.id)),[1000,1002])
     await c.click('预览',0)
-    await c.click('下一份 ›')
+    await c.click('预览 '+page.previewItems[1].originalName)
     strict.equal(page.selectedPreviewSource.businessFileId,1002)
-    await c.click('‹ 上一份')
+    await c.click('预览 '+page.previewItems[0].originalName)
     strict.equal(page.selectedPreviewSource.businessFileId,1000)
     c.route.params.id='502'
     await c.flush()
     strict.equal(page.detail.certificateId,'502')
     strict.equal(page.activeTab,'basic')
-    strict.equal(c.nodes('aside').some(n=>n.props.class==='right' && c.walk(n).some(child=>child.type==='section' && child.props.class==='previewpane material-preview')),false)
+    strict.equal(c.nodes('dialog').length,0)
     strict.equal(page.selectedPreviewSource,null)
     strict.equal(page.selectedPreviewTitle,'')
     strict.equal(c.instances.MaterialPanel.scope,'current')
@@ -1881,4 +1880,33 @@ test('办理表单与详情使用同一快照的当前文件，替换的说明�
   strict.throws(() => approvedVersionFiles(a, 50, a.snapshotId), /版本或快照已变化/)
   a.version.status = 'OLD'
   strict.throws(() => approvedVersionFiles(a, a.version.id, a.snapshotId), /版本或快照已变化/)
+})
+
+test('预览申请下载仅打开申请表，保留当前材料勾选',async()=>{
+  const a=archive('DOMESTIC')
+  addFiles(a,[initial,'DOMESTIC_INSTRUCTIONS'])
+  const c=await mountWorkspace(a,[],undefined,true)
+  try {
+    await c.click('查看全部材料 ›')
+    const page=c.instances.index
+    page.downloadAuthorizedFileIds.clear()
+    await c.flush()
+    await c.click('预览')
+    const id=page.previewId
+    const dialog=c.nodes('dialog')[0]
+    c.walk(dialog).find(n=>n.type==='el-button' && c.label(n)==='申请下载').props.onClick()
+    await c.flush()
+    strict.equal(dialog.open,false)
+    strict.equal(page.checkedIds.has(id),true)
+    strict.equal(c.nodes('access-panel').length,1)
+  } finally {c.app.unmount()}
+})
+
+test('CE 详情中文名、证书编号和复制按钮位于同一行',async()=>{
+  const c=await mountWorkspace(archive('CE',ceFacts))
+  try {
+    const row=c.nodes('div').find(node=>node.props.class==='row certificate-identity')
+    strict.match(c.label(row),/中文名.*CE-2.*复制/)
+    strict.ok(c.walk(row).some(node=>node.props['data-field']==='number'))
+  } finally {c.app.unmount()}
 })

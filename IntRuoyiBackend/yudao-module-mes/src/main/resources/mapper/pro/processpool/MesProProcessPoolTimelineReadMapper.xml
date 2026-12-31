@@ -994,12 +994,71 @@
           AND pool_event.id = #{id}
     </select>
 
+    <!-- Only enrich events already selected by the existing scope. Missing formal signatures do not hide events. -->
+    <select id="selectSignaturesByEventIds"
+            resultType="cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineSignatureReadDO">
+        <bind name="hasResubmissionSql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesPqcSubmissionTimeSql@HAS_RESUBMISSION"/>
+        <bind name="resubmissionSignatureIdSql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesPqcSubmissionTimeSql@RESUBMISSION_SIGNATURE_ID"/>
+        SELECT pool_event.id AS eventId, 'SUBMISSION' AS signatureType,
+               signature.id AS signatureId,
+               NULLIF(JSON_UNQUOTE(JSON_EXTRACT(signature.canonical_content_json, '$.signatureIdentity.displayName')), 'null') AS signerName,
+               signature.signed_at AS signedAt,
+               COALESCE(signature.business_occurred_at, signature.signed_at) AS completedAt
+        FROM mes_pro_process_pool_event pool_event
+        JOIN system_electronic_signature signature
+          ON signature.tenant_id = pool_event.tenant_id AND signature.deleted = 0
+         AND signature.id = CASE WHEN ${hasResubmissionSql} THEN ${resubmissionSignatureIdSql}
+                                 ELSE pool_event.signature_id END
+         AND signature.actor_id = pool_event.actual_employee_id
+         AND signature.actor_id = pool_event.signature_user_id
+         AND signature.module_code = 'MES' AND signature.subject_type = 'MES_BATCH_RECORD'
+         AND signature.action_code = CASE WHEN ${hasResubmissionSql} THEN 'FIELD_CHANGE'
+                                          WHEN pool_event.event_type = 'PQC_INSPECTION' THEN 'PQC_SUBMIT'
+                                          ELSE 'PRODUCTION_SUBMIT' END
+         AND signature.verification_status = 'VALID' AND signature.signed_at IS NOT NULL
+        WHERE pool_event.deleted = 0 AND pool_event.simulated = 0
+          AND pool_event.event_type IN ('PQC_INSPECTION', 'PRODUCTION_SUBMIT')
+          AND pool_event.id IN
+          <foreach collection="eventIds" item="eventId" open="(" separator="," close=")">#{eventId}</foreach>
+        UNION ALL
+        SELECT pool_event.id AS eventId, 'REVIEW' AS signatureType,
+               signature.id AS signatureId,
+               NULLIF(JSON_UNQUOTE(JSON_EXTRACT(signature.canonical_content_json, '$.signatureIdentity.displayName')), 'null') AS signerName,
+               signature.signed_at AS signedAt,
+               COALESCE(signature.business_occurred_at, signature.signed_at) AS completedAt
+        FROM mes_pro_process_pool_event pool_event
+        JOIN mes_pro_process_pool_submission_review review
+          ON review.tenant_id = pool_event.tenant_id AND review.event_id = pool_event.id
+         AND review.deleted = 0
+         AND review.id = (SELECT latest.id FROM mes_pro_process_pool_submission_review latest
+                         WHERE latest.tenant_id = pool_event.tenant_id AND latest.event_id = pool_event.id
+                           AND latest.deleted = 0
+                         ORDER BY latest.reviewed_at DESC, latest.id DESC LIMIT 1)
+        JOIN system_electronic_signature signature
+          ON signature.id = review.review_signature_id AND signature.tenant_id = review.tenant_id
+         AND signature.deleted = 0 AND signature.actor_id = review.review_signature_user_id
+         AND signature.actor_id = review.leader_user_id
+         AND signature.module_code = 'MES' AND signature.subject_type = 'MES_BATCH_RECORD'
+         AND signature.action_code = 'TEAM_LEADER_REVIEW'
+         AND signature.verification_status = 'VALID' AND signature.signed_at IS NOT NULL
+        WHERE pool_event.deleted = 0 AND pool_event.simulated = 0 AND review.simulated = 0
+          AND pool_event.event_type IN ('PQC_INSPECTION', 'PRODUCTION_SUBMIT')
+          AND pool_event.id IN
+          <foreach collection="eventIds" item="eventId" open="(" separator="," close=")">#{eventId}</foreach>
+        ORDER BY eventId, signatureType, signatureId
+    </select>
+
     <!-- 按提交时的检验工序区分同名工序。逐事件读取，不按签名组取代表行。 -->
     <select id="selectPqcProcessSubmissions"
             resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO$PqcProcessSubmission">
+        <bind name="resubmissionSignatureIdSql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesPqcSubmissionTimeSql@RESUBMISSION_SIGNATURE_ID"/>
         SELECT pool_event.id,
                <include refid="SubmissionTimeColumns"/>,
                COALESCE(NULLIF(inspector.nickname, ''), NULLIF(inspector.username, '')) AS actualEmployeeUserName,
+               submit_signature.id AS signatureId,
+               NULLIF(JSON_UNQUOTE(JSON_EXTRACT(submit_signature.canonical_content_json, '$.signatureIdentity.displayName')), 'null') AS signerName,
+               submit_signature.signed_at AS signedAt,
+               COALESCE(submit_signature.business_occurred_at, submit_signature.signed_at) AS completedAt,
                pool_event.qa_process_id AS qaProcessId, inspection_process.process_name AS qaProcessName,
                task.inspection_type AS inspectionType,
                task.round_no AS roundNo,
@@ -1027,6 +1086,15 @@
         LEFT JOIN system_users inspector
           ON inspector.id = pool_event.actual_employee_id
          AND inspector.tenant_id = pool_event.tenant_id AND inspector.deleted = 0
+        <!-- 退回重签仍沿用原事件，签名人和时间必须来自本次检验员签名。 -->
+        LEFT JOIN system_electronic_signature submit_signature
+          ON submit_signature.id = CASE WHEN ${hasResubmissionSql} THEN ${resubmissionSignatureIdSql}
+                                        ELSE pool_event.signature_id END
+         AND submit_signature.tenant_id = pool_event.tenant_id AND submit_signature.deleted = 0
+         AND pool_event.simulated = 0 AND submit_signature.actor_id = pool_event.actual_employee_id
+         AND submit_signature.module_code = 'MES' AND submit_signature.subject_type = 'MES_BATCH_RECORD'
+         AND submit_signature.action_code = CASE WHEN ${hasResubmissionSql} THEN 'FIELD_CHANGE' ELSE 'PQC_SUBMIT' END
+         AND submit_signature.verification_status = 'VALID'
         <include refid="LatestSubmissionReviewJoin"/>
         WHERE selected_event.id = #{eventId} AND selected_event.deleted = 0
           AND selected_event.event_type = 'PQC_INSPECTION'

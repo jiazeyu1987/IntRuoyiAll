@@ -17,7 +17,14 @@
     <h3>全批配件损耗明细</h3>
     <el-table :data="details" :span-method="spanReasons" border empty-text="暂无输入损耗记录">
       <el-table-column prop="process" label="工序" />
-      <el-table-column prop="eventId" label="报工记录" />
+      <el-table-column label="报工记录" min-width="210">
+        <template #default="{ row }">
+          <SignatureTimeLink v-if="row.submitterSignature?.signatureId != null && row.submitterSignature.signedAt != null" show-signer
+            :signature-id="row.submitterSignature.signatureId" :signer="row.submitterSignature.signerName"
+            :signed-at="row.submitterSignature.signedAt" :completed-at="row.submitterSignature.completedAt" />
+          <span v-else>—</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="materialCode" label="物料编码" />
       <el-table-column prop="materialName" label="输入物料" />
       <el-table-column prop="pickLots" label="领料批号" />
@@ -38,6 +45,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import request from '@/config/axios'
 import type { TeamLeaderActiveOrderDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
 import { inputLossDetails, materialBalance, type PickLine } from './materialBalance'

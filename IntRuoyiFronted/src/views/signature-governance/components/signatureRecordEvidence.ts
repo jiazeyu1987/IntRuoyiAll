@@ -85,6 +85,15 @@ export const signatureRecordSignedAt = (value: SignatureTime, showZone = true) =
   return `${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date)}${zoneLabel}`
 }
 
+export const formatSignatureLinkText = (signer: string | null | undefined,
+  completedAt: SignatureTime, signedAt: SignatureTime) => {
+  const time = completedAt == null || completedAt === '' ? signedAt : completedAt
+  const name = signer?.trim() ? signer : '签名人未记录'
+  const displayTime = signatureRecordSignedAt(time, false)
+    .replace(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\.\d+$/, '$1')
+  return `${name}（${displayTime}）`
+}
+
 export const signatureTimeLines = (signedAt: SignatureTime, businessOccurredAt: SignatureTime) => {
   const lines = ['签名时间（北京时间） ' + signatureRecordSignedAt(signedAt, false)]
   const completedAt = businessOccurredAt ?? signedAt

@@ -2,6 +2,7 @@
   <ContentWrap>
     <ActiveOrderDetailLayout data-edhr-batch-active-order-detail-page>
       <ActiveOrderSubmissionDetailPanel
+        :hide-pqc-original-result="hidePqcOriginalResult"
         :detail="detail"
         :order-exceptions="orderExceptions"
         :order-exceptions-error="orderExceptionsError"
@@ -68,6 +69,10 @@ const hasBatchExecutionId = computed(() => /^\d+$/.test(batchExecutionId.value) 
 const isHistoryDetail = computed(() => {
   const source = typeof route.query.from === 'string' ? route.query.from.trim() : ''
   return source === 'history' || source === '/mes/pro/feedback/edhr-batch-history'
+})
+const hidePqcOriginalResult = computed(() => {
+  const source = typeof route.query.from === 'string' ? route.query.from.trim() : ''
+  return isHistoryDetail.value || source === 'execution' || source === '/mes/pro/feedback/edhr-batch-execution'
 })
 const canOpenReverseTrace = computed(() => hasBatchExecutionId.value && isHistoryDetail.value && canReverseTrace())
 const reverseTraceRestoreKey = computed(() => typeof route.query.reverseTraceRestore === 'string' ? route.query.reverseTraceRestore : undefined)

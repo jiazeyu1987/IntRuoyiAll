@@ -170,9 +170,9 @@ for (const token of [
   'getRegistrationCatalogPage',
   'cellValue',
   'data-testid="registration-certificate-read-page"',
-  'data-testid="registration-certificate-tabs"',
-  'el-tab-pane',
-  'activeTab',
+  'data-testid="registration-certificate-current-tab"',
+  '<ProductDirectory',
+  '<ListFilters',
   '注册证'
 ]) {
   assert.match(
@@ -293,11 +293,11 @@ const setupWorkspace = selectBindings(workspace, [
   'versionId', 'snapshotId', 'archive', 'snapshot', 'historical', 'data', 'view',
   'keyword', 'query', 'matches', 'hit', 'topMatches', 'highlighted', 'matching', 'groupElements', 'setGroup',
   'rowProps', 'tab', 'focus', 'downloadTarget', 'download',
-  'wideField', 'canCopy', 'linkedFiles', 'fieldFiles', 'relatedKey', 'pending', 'activeField',
+  'wideField', 'canCopy', 'linkedFiles', 'fieldFiles', 'relatedKey', 'pending',
   'preview', 'previewField', 'showRelated', 'materialScroll', 'showMaterials', 'copy'
 ], ['props', 'archives', 'computed', 'ref', 'same', 'snapshotFor', 'buildFields', 'materialView', 'emit', 'message',
   'beforeActivation', 'fieldMaterials'])
-const setupRows = selectBindings(materialRows, ['anchor', 'sections'], ['props', 'computed'])
+const setupRows = selectBindings(materialRows, ['anchor', 'sections'], ['props', 'computed', 'materialGroupTitle'])
 const summaryTemplate = workspace.match(/<template v-for="\(row, index\) in data\.summaryRows"[\s\S]*?<\/template>(?=\s*<\/div>\s*<div id="tabs")/)
 assert.ok(summaryTemplate, 'the visible rows must render in the header')
 const groupTemplate = workspace.match(/<section v-for="g in matching"[\s\S]*?<\/section>/)
@@ -348,7 +348,7 @@ async function renderArchive({ old = false, bound = true, authorized = false, re
   app.component('MaterialRows', {
     props: { rows: Array, compact: Boolean, batch: Boolean, historical: Boolean, busy: String, authorized: Set, requestPicker: Object },
     emits: ['preview', 'download'],
-    setup: (props, { emit }) => ({ ...setupRows(props, vue.computed), emit, operationLabel: materials.operationLabel }),
+    setup: (props, { emit }) => ({ ...setupRows(props, vue.computed, materials.materialGroupTitle), emit, operationLabel: materials.operationLabel }),
     render: renderRows
   })
   assert.doesNotMatch(workspace, /ProductBindings|追加产品|关联产品/)

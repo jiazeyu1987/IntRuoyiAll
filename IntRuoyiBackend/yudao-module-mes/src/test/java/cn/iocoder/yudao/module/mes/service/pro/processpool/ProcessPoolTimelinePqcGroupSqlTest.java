@@ -252,8 +252,12 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                         + "after_payload=(SELECT raw_payload FROM mes_pro_process_pool_event WHERE id=101),"
                         + "revision_signature_snapshot=REPLACE(revision_signature_snapshot,'2026-10-02','2026-10-03'),"
                         + "server_revision_time='2026-10-03 13:00:01' WHERE id=501");
-                st.executeUpdate("INSERT INTO system_electronic_signature(id,tenant_id,module_code,action_code,actor_id,"
-                        + "verification_status,signed_at) VALUES(901,1,'MES','FIELD_CHANGE',7,'VALID','2026-10-03 13:00:00')");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET signature_id=900 WHERE id=101");
+                st.executeUpdate("INSERT INTO system_electronic_signature(id,tenant_id,module_code,subject_type,action_code,actor_id,"
+                        + "verification_status,signed_at,business_occurred_at,canonical_content_json) VALUES"
+                        + "(900,1,'MES','MES_BATCH_RECORD','PQC_SUBMIT',7,'VALID','2026-10-02 10:00:00',NULL,'{}'),"
+                        + "(901,1,'MES','MES_BATCH_RECORD','FIELD_CHANGE',7,'VALID','2026-10-03 13:00:00',"
+                        + "'2026-10-03 12:30:00','{\"signatureIdentity\":{\"displayName\":\"重签检验员\"}}')");
             }
             var params = request("PENDING", 1, 1);
             var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
@@ -298,6 +302,12 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 assertEquals(101L, rows.getLong("id"));
                 assertEquals(java.sql.Timestamp.valueOf("2026-10-03 13:00:01"), rows.getTimestamp("submittedAt"));
                 assertEquals(java.sql.Timestamp.valueOf("2026-10-02 10:00:00"), rows.getTimestamp("initialSubmittedAt"));
+                if ("selectPqcProcessSubmissions".equals(query)) {
+                    assertEquals(901L, rows.getLong("signatureId"));
+                    assertEquals("重签检验员", rows.getString("signerName"));
+                    assertEquals(java.sql.Timestamp.valueOf("2026-10-03 13:00:00"), rows.getTimestamp("signedAt"));
+                    assertEquals(java.sql.Timestamp.valueOf("2026-10-03 12:30:00"), rows.getTimestamp("completedAt"));
+                }
                 assertFalse(rows.next(), query);
             }
         }
@@ -702,7 +712,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         try (var st = db.createStatement()) {
             st.execute("CREATE TABLE mes_pro_edhr_nonconformance_review(tenant_id BIGINT,work_order_id BIGINT,deleted INT DEFAULT 0,review_status VARCHAR(40))");
             for (String column : List.of("server_submit_time TIMESTAMP", "process_id BIGINT", "device_id BIGINT",
-                    "template_type VARCHAR(40)", "pool_id BIGINT", "device_account_id BIGINT", "workstation_id BIGINT",
+                    "template_type VARCHAR(40)", "simulated INT DEFAULT 0", "pool_id BIGINT", "device_account_id BIGINT", "workstation_id BIGINT",
                     "route_id BIGINT", "qa_process_id BIGINT", "pqc_task_id BIGINT", "feedback_source_type VARCHAR(40)",
                     "feedback_source_id BIGINT", "recordbook_source_id BIGINT", "report_output_quantity DECIMAL",
                     "report_allocated_quantity DECIMAL", "report_unallocated_quantity DECIMAL", "report_release_status VARCHAR(40)")) {
@@ -715,6 +725,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 st.execute("CREATE TABLE " + table + "(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,code VARCHAR(40),name VARCHAR(40))");
             }
             st.execute("CREATE TABLE system_users(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,nickname VARCHAR(40),username VARCHAR(40))");
+            st.execute("ALTER TABLE system_electronic_signature ADD business_occurred_at TIMESTAMP");
             st.execute("CREATE TABLE mes_pro_process_pool_team_employee_profile(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,display_name VARCHAR(40),employee_name VARCHAR(40))");
             st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,daily_production_quantity BIGINT,superseded INT NOT NULL DEFAULT 0,tenant_id BIGINT,deleted INT DEFAULT 0,active_order_id BIGINT,inspection_type VARCHAR(40),business_date DATE,shift_code VARCHAR(40),round_no INT,inspection_group_no INT,task_status VARCHAR(40),submitted_event_id BIGINT)");
             st.execute("CREATE TABLE mes_pro_process_pool_active_order(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,joined_at TIMESTAMP,active_status VARCHAR(40),business_status VARCHAR(40),release_decision_id BIGINT,released_at TIMESTAMP)");
@@ -809,6 +820,12 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=81,qa_process_id=41");
                 st.executeUpdate("UPDATE mes_pqc_inspection_task SET active_order_id=11 WHERE id!=104");
                 st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=42 WHERE id IN (101,105)");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET actual_employee_id=7,signature_id=id+800");
+                st.executeUpdate("INSERT INTO system_electronic_signature(id,tenant_id,module_code,subject_type,action_code,actor_id,"
+                        + "verification_status,signed_at,canonical_content_json) VALUES"
+                        + "(901,1,'MES','MES_BATCH_RECORD','PQC_SUBMIT',7,'VALID','2026-10-02 09:00:00','{\"signatureIdentity\":{\"displayName\":\"首检员\"}}'),"
+                        + "(902,1,'MES','MES_BATCH_RECORD','PQC_SUBMIT',7,'VALID','2026-10-02 09:30:00','{\"signatureIdentity\":{\"displayName\":\"巡检员\"}}'),"
+                        + "(903,1,'MES','MES_BATCH_RECORD','PQC_SUBMIT',8,'VALID','2026-10-02 10:00:00','{}')");
                 st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=82 WHERE id=106");
                 st.executeUpdate("UPDATE mes_pqc_inspection_task SET task_status='CANCELLED' WHERE id=107");
             }
@@ -823,7 +840,17 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 try (var st = db.prepareStatement(tenantSql(sql))) {
                     bind(st, sql, params);
                     try (var rows = st.executeQuery()) {
-                        while (rows.next()) ids.add(rows.getLong("id"));
+                        while (rows.next()) {
+                            long id = rows.getLong("id");
+                            ids.add(id);
+                            if (id == 103) {
+                                org.junit.jupiter.api.Assertions.assertNull(rows.getObject("signatureId"));
+                            } else {
+                                assertEquals(id + 800, rows.getLong("signatureId"));
+                                assertEquals(id == 101 ? "首检员" : "巡检员", rows.getString("signerName"));
+                                assertEquals(rows.getTimestamp("signedAt"), rows.getTimestamp("completedAt"));
+                            }
+                        }
                     }
                 }
                 assertEquals(history ? List.of(102L) : List.of(101L, 102L, 103L), ids);

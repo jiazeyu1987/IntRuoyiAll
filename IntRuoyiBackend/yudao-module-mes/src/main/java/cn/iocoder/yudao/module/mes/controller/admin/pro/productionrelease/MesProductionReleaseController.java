@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionFileService;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
@@ -45,6 +46,7 @@ public class MesProductionReleaseController {
 
     private final MesPqcProductionReleaseService pqcProductionReleaseService;
     @jakarta.annotation.Resource private MesReleaseRehearsalService signatureFlows;
+    @jakarta.annotation.Resource private MesPqcInspectionFileService inspectionFiles;
     @jakarta.annotation.Resource private PermissionApi permissions;
 
     public MesProductionReleaseController(MesPqcProductionReleaseService pqcProductionReleaseService) {
@@ -152,8 +154,11 @@ public class MesProductionReleaseController {
                         .setBatchCode(reqVO.getBatchCode())
                         .setApplicationId(reqVO.getApplicationId())
                         .setPqcReleaseWorkTaskId(reqVO.getPqcReleaseWorkTaskId()));
+        if (page.getList().isEmpty()) return success(new PageResult<>(page.getTotal()));
+        var links = inspectionFiles.releaseLinks(page.getList());
         return success(new PageResult<>(page.getList().stream()
-                .map(item -> toPageItemResp(item).setSignatureFlow(flows.get(item.getApplicationId())))
+                .map(item -> toPageItemResp(item).setSignatureFlow(flows.get(item.getApplicationId()))
+                        .setInspectionFiles(links.getOrDefault(item.getApplicationId(), java.util.List.of())))
                 .toList(), page.getTotal()));
     }
 

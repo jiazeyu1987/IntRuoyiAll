@@ -455,6 +455,16 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void voidDomesticWithoutOptionalOriginalPreservesBusinessDate() {
+        seedCurrentCertificate();
+        jdbcTemplate.update("DELETE FROM dcc_registration_certificate_file WHERE id=4001");
+        var request = command("void-domestic-no-file", 3, Map.of(), null, null, null, "验证撤销");
+        assertEquals("VOIDED", service.voidCertificate(request, "123456").status());
+        var detail = text("SELECT detail_json FROM dcc_registration_certificate_lifecycle_event WHERE certificate_id=1001 AND event_type='CERTIFICATE_VOIDED'");
+        assertEquals(request.approvalDate(), JsonUtils.parseObject(detail, "approvalDate", LocalDate.class));
+    }
+
+    @Test
     void staleRevisionAndTopLevelVoidAreFailClosed() {
         seedCurrentCertificate();
 

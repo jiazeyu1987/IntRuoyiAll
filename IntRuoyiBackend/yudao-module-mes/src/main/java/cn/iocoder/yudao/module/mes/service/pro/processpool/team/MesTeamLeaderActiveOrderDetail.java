@@ -293,6 +293,10 @@ public class MesTeamLeaderActiveOrderDetail {
         private String role;
         private String signerNameStatus;
         private cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO verification;
+
+        public LocalDateTime getCompletedAt() {
+            return SignatureBusinessTime.completedAt(businessOccurredAt, signedAt);
+        }
     }
 
     @Data

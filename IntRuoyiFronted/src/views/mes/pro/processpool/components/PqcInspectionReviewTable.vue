@@ -59,12 +59,10 @@
         <el-table-column label="损耗数量（支）" width="125"><template #default="{ row }">{{ row.lossQuantity }}</template></el-table-column>
         <el-table-column label="检验设备" min-width="112"><template #default="{ row }"><div>{{ row.selectedEquipmentName }}</div><div>{{ row.selectedEquipmentCode }}</div><div>{{ row.selectedEquipmentNumber }}</div></template></el-table-column>
         <el-table-column label="判定" width="72"><template #default="{ row }">{{ formatPqcReviewJudgement(row.judgement) }}</template></el-table-column>
-        <el-table-column label="检验员 / 提交时间" min-width="188">
+        <el-table-column label="检验员签名" min-width="188" align="center">
           <template #default="{ row }">
-            <div>{{ row.employeeName }}</div>
-            <div>{{ row.initialSubmittedAt != null ? '重新提交 ' : '' }}{{ formatDateTimeValue(row.submittedAt) }}</div>
-            <div v-if="row.initialSubmittedAt != null">首次提交 {{ formatDateTimeValue(row.initialSubmittedAt) }}</div>
-            <small>事件 {{ row.eventId }}</small>
+            <SignatureTimeLink v-if="row.signature" v-bind="row.signature" show-signer />
+            <span v-else>--</span>
           </template>
         </el-table-column>
       </el-table>
@@ -75,7 +73,7 @@
 import { computed, ref, watch } from 'vue'
 import type { ProcessPoolTimelineDetailVO } from '@/api/mes/pro/processpool'
 import { displayDecimal } from '@/utils/decimalDisplay'
-import { formatDateTimeValue } from '@/utils/formatTime'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { formatPqcBusinessDate } from '@/api/mes/pro/feedback/pqcProjection'
 import FrontlinePqcSampleResults from '../../feedback/FrontlinePqcSampleResults.vue'
 import { buildPqcReviewItems, isPqcReviewComplete, formatPqcReviewStandard, formatPqcReviewJudgement } from './pqcInspectionReview'

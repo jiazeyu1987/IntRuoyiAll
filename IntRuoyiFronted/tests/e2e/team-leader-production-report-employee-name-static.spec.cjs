@@ -8,45 +8,36 @@ const page = fs.readFileSync(
   'utf8'
 )
 
-const employeeColumnStart = page.indexOf('prop="employeeUser"')
-assert.ok(employeeColumnStart >= 0, '生产组长/PQC 组长提交列表必须存在员工列。')
-const employeeColumnBlockStart = page.lastIndexOf('<el-table-column', employeeColumnStart)
-const employeeColumnBlockEnd = page.indexOf('</el-table-column>', employeeColumnStart)
+const submissionColumnStart = page.indexOf('prop="submittedAt"')
+assert.ok(submissionColumnStart >= 0, '生产组长/PQC 组长提交列表必须存在提交签名列。')
+const submissionColumnBlockStart = page.lastIndexOf('<el-table-column', submissionColumnStart)
+const submissionColumnBlockEnd = page.indexOf('</el-table-column>', submissionColumnStart)
 assert.ok(
-  employeeColumnBlockStart >= 0 && employeeColumnBlockEnd > employeeColumnBlockStart,
-  '员工列表列模板必须可定位。'
+  submissionColumnBlockStart >= 0 && submissionColumnBlockEnd > submissionColumnBlockStart,
+  '提交签名列模板必须可定位。'
 )
-const employeeColumnBlock = page.slice(employeeColumnBlockStart, employeeColumnBlockEnd)
+const submissionColumnBlock = page.slice(submissionColumnBlockStart, submissionColumnBlockEnd)
 
 assert.match(
-  employeeColumnBlock,
-  /row\.actualEmployeeUserName\s*\|\|\s*'--'/,
-  '员工列必须显示后端返回的实际员工姓名；姓名缺失时显示空态，不得退回显示用户编号。'
+  submissionColumnBlock,
+  /label="提交签名"[\s\S]*v-for="signature in row\.submissionSignatures"[\s\S]*<SignatureTimeLink[\s\S]*:signature-id="signature\.signatureId"[\s\S]*:signer="signature\.signerName"[\s\S]*:signed-at="signature\.signedAt"[\s\S]*:completed-at="signature\.completedAt" show-signer \/>/,
+  '提交签名必须逐笔使用后端返回的真实签名，入口显示签名人及选择时间，未选时显示同笔签署时间。'
 )
 assert.doesNotMatch(
-  employeeColumnBlock,
-  /actualEmployeeUserId/,
-  '员工列不得把 actualEmployeeUserId 当作显示文案，否则用户会看到编号而不是姓名。'
+  submissionColumnBlock,
+  /actualEmployeeUserId|\{\{\s*row\.actualEmployeeUserName|formatDateTime\(/,
+  '提交签名列不得额外叠加员工字段、人员编号或提交时间。'
 )
+assert.match(submissionColumnBlock, /<span v-if="!row\.submissionSignatures\?\.length">--<\/span>/,
+  '未签名记录保留空态，不得使用员工或事件编号伪造签名。')
 
-for (const detailMarker of [
-  '<el-descriptions-item :label="employeeDetailLabel">',
-  '<el-descriptions-item label="PQC检验员">'
-]) {
-  const detailStart = page.indexOf(detailMarker)
-  if (detailStart < 0) continue
-  const detailEnd = page.indexOf('</el-descriptions-item>', detailStart)
-  const detailBlock = page.slice(detailStart, detailEnd)
-  assert.match(
-    detailBlock,
-    /actualEmployeeUserName\s*\|\|\s*'--'/,
-    '提交详情中的员工字段也必须显示姓名空态，不得显示编号。'
-  )
-  assert.doesNotMatch(
-    detailBlock,
-    /actualEmployeeUserId/,
-    '提交详情员工字段不得退回显示 actualEmployeeUserId。'
-  )
-}
+const detailMarker = '<el-descriptions-item label="提交签名">'
+const detailStart = page.indexOf(detailMarker)
+assert.ok(detailStart >= 0, '提交详情必须提供提交签名入口。')
+const detailBlock = page.slice(detailStart, page.indexOf('</el-descriptions-item>', detailStart))
+assert.match(detailBlock, /v-for="signature in detail\.submissionSignatures"[\s\S]*:signer="signature\.signerName"[\s\S]*show-signer \/>/,
+  '提交详情必须逐笔使用真实签名人快照，入口显示签名人及选择时间，未选时显示同笔签署时间。')
+assert.doesNotMatch(detailBlock, /actualEmployeeUserId|\{\{\s*detail\.actualEmployeeUserName/,
+  '提交详情签名入口不得额外叠加员工编号或姓名字段。')
 
-console.log('PASS: team leader production report employee column renders employee name only')
+console.log('PASS: team leader submission list and detail use signer and signature completion time')

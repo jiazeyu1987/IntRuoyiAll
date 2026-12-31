@@ -123,9 +123,16 @@ class ApprovalCenterReviewExecutorTest {
             TenantContextHolder.setTenantId(1L);
             var result=f.tx.execute(s -> f.executor.execute(4L,f.command,f.signer,"c".repeat(64)));
             assertNotNull(result);
+            assertEquals("原签署人", result.signerName());
+            assertEquals("2026-10-10T09:00+08:00", result.signedAt());
+            assertEquals("2026-10-09T08:00+08:00", result.completedAt());
             var row=f.mapper.selectExact(1L,f.command.getIdempotencyKey());
             assertNotNull(row);assertEquals(result.receiptId(),row.getId().toString());
             assertEquals(700L,row.getReceiptAuditId());
+            var storedResponse = ApprovalContentJson.parse(row.getResponseJson());
+            assertFalse(storedResponse.has("completedAt"));
+            assertFalse(storedResponse.has("signerName"));
+            assertFalse(storedResponse.has("signedAt"));
             assertEquals(ApprovalCenterReceiptService.recordHash(row),row.getReceiptRecordHash());
             assertEquals(List.of("SIGNATURE","DOMAIN","IMAGE","AUDIT"),f.jdbc.queryForList("SELECT stage FROM committed_effect ORDER BY ordinal",String.class));
             // Winning retry returns the original result without new domain/image/signature effects.
@@ -207,13 +214,17 @@ class ApprovalCenterReviewExecutorTest {
             var receipts=mock(ApprovalCenterReceiptService.class);
             when(receipts.findVerifiedCurrent(4L,command.getIdempotencyKey())).thenAnswer(i -> mapper.selectExactCurrent(1L,command.getIdempotencyKey()));
             when(receipts.findVerified(4L,command.getIdempotencyKey())).thenAnswer(i -> {var row=mapper.selectExact(1L,command.getIdempotencyKey());assertNotNull(row);assertEquals(ApprovalCenterReceiptService.recordHash(row),row.getReceiptRecordHash());return row;});
-            when(receipts.response(any())).thenAnswer(i -> cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(((cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO)i.getArgument(0)).getResponseJson(),ApprovalDecisionReceipt.class));
+            when(receipts.response(any())).thenAnswer(i -> cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(((cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO)i.getArgument(0)).getResponseJson(),ApprovalDecisionReceipt.class)
+                    .withCompletion(LocalDateTime.of(2026,10,9,8,0)).withSigner("原签署人", LocalDateTime.of(2026,10,10,9,0)));
             var signatures=mock(ElectronicSignatureService.class);when(signatures.executeAuthenticated(any(),any())).thenAnswer(i -> {
                 AuthenticatedSignatureRequest request = i.getArgument(0);
                 assertEquals(command.getReason(), request.command().reason());
                 assertEquals(command.getReason(), ApprovalContentJson.parse(request.subject().canonicalContentJson()).path("reason").asText());
                 effect("SIGNATURE");return new ElectronicSignatureResult(500L,"VERIFIED",LocalDateTime.of(2026,10,10,9,0), null,"clock",version,hash,"b".repeat(64),"SHA-256","digest-format-v2");});
             var fact=mock(ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);when(fact.auditEventId()).thenReturn(600L);
+            when(fact.canonicalContentJson()).thenReturn("{\"signatureIdentity\":{\"displayName\":\"原签署人\"}}");
+            when(fact.signedAt()).thenReturn(LocalDateTime.of(2026,10,10,9,0));
+            when(fact.completedAt()).thenReturn(LocalDateTime.of(2026,10,9,8,0));
             var verifier=mock(ElectronicSignatureVerifiedFactService.class);when(verifier.requireVerifiedFact(500L)).thenReturn(fact);
             var images=mock(ApprovalSignatureImageSnapshotProvider.class);when(images.requireActiveSnapshotLocked(4L)).thenReturn(ApprovalSignatureImageSnapshot.builder().imageId(10L).versionNo(1).fileId(11L).fileUrl("/signature.png").sha256("a".repeat(64)).contentType("image/png").fileSize(12L).imageStatus("ACTIVE").verifiedStatus("VERIFIED").build());doAnswer(i -> {effect("IMAGE");return null;}).when(images).markReferencedLocked(4L,10L);
             var users=mock(AdminUserApi.class);when(users.getUser(4L)).thenReturn(new AdminUserRespDTO().setId(4L).setNickname("Reviewer"));

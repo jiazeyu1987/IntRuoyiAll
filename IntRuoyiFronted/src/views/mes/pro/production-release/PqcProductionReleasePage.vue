@@ -155,7 +155,7 @@
             >
               <template #header>
                 <el-tooltip content="显示该项目当前已发布的检验规程文件名" placement="top">
-                  <span>检验规程文件名</span>
+                  <span>检验规程文件名（项目当前版）</span>
                 </el-tooltip>
               </template>
               <template #default="{ row }">
@@ -163,6 +163,19 @@
                 <span v-else class="pqc-release-page__secondary">
                   {{ row.regulationFileName === undefined ? '接口未返回规程文件名' : '未查到已发布规程的文件名' }}
                 </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="检验文件" min-width="180">
+              <template #header>
+                <el-tooltip content="查看这张订单在检验时实际使用的规程原件" placement="top">
+                  <span>检验文件（实际使用版）</span>
+                </el-tooltip>
+              </template>
+              <template #default="{ row }">
+                <PqcInspectionFileLinks
+                  :files="row.inspectionFiles"
+                  @preview="listViewer?.openPqcRegulation(row.applicationId, $event)"
+                />
               </template>
             </el-table-column>
             <el-table-column label="操作" width="320" fixed="right">
@@ -221,6 +234,7 @@
           </el-table>
         </template>
       </UnifiedListTemplate>
+      <RouteSopPreviewDialog v-if="!detailVisible" :key="activeView" ref="listViewer" />
 
     </div>
 
@@ -333,6 +347,7 @@ import CryptoJS from 'crypto-js'
 import { createSecureUuid } from '@/utils/uuid'
 import ActiveOrderSubmissionDetailPanel from '../processpool/components/ActiveOrderSubmissionDetailPanel.vue'
 import RouteSopPreviewDialog from '../route/components/RouteSopPreviewDialog.vue'
+import PqcInspectionFileLinks from '../processpool/components/PqcInspectionFileLinks.vue'
 import ReleaseOrderExceptions from './components/ReleaseOrderExceptions.vue'
 import ActiveOrderDetailLayout from '../processpool/components/ActiveOrderDetailLayout.vue'
 import {
@@ -374,6 +389,7 @@ const detailError = ref('')
 const detailRow = ref<MesPqcProductionReleasePageItemRespVO>()
 const detailApplicationId = ref<string>()
 const regulationViewer = ref<InstanceType<typeof RouteSopPreviewDialog>>()
+const listViewer = ref<InstanceType<typeof RouteSopPreviewDialog>>()
 const detailReadOnly = ref(false)
 const rejectedDecision = ref<MesPqcProductionReleaseDecisionRespVO>()
 const orderDetail = ref<Awaited<ReturnType<typeof getPqcProductionReleaseOrderDetail>>>()

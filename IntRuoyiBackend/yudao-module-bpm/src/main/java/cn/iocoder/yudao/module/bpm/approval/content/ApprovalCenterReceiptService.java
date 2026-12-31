@@ -120,11 +120,14 @@ public class ApprovalCenterReceiptService {
             if (!"APPROVAL_CENTER_REVIEW_COMMIT".equals(source.path("operationId").asText()) || !sourceLocator(row.getId()).equals(source.path("sourceLocator").asText()) || !Objects.equals(source.path("subjectId").asText(),row.getId().toString()) || !Objects.equals(ApprovalContentJson.parse(source.path("afterStateJson").asText()),ApprovalContentJson.parse(JsonUtils.toJsonString(protectedState(row))))) throw new IllegalStateException("APPROVAL_RECEIPT_CREATION_MISMATCH");
         }
         row.setVerifiedCompletedAt(signature.completedAt());
+        row.setVerifiedSignerName(content.path("signatureIdentity").path("displayName").asText());
+        row.setVerifiedSignedAt(signature.signedAt());
         return row;
     }
     public ApprovalDecisionReceipt response(BpmApprovalReviewReceiptDO row) {
         return JsonUtils.parseObject(row.getResponseJson(), ApprovalDecisionReceipt.class)
-                .withCompletion(row.getVerifiedCompletedAt());
+                .withCompletion(row.getVerifiedCompletedAt())
+                .withSigner(row.getVerifiedSignerName(), row.getVerifiedSignedAt());
     }
     static void requireCenterSignatureBinding(BpmApprovalReviewReceiptDO row,
             ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact,com.fasterxml.jackson.databind.JsonNode content) {

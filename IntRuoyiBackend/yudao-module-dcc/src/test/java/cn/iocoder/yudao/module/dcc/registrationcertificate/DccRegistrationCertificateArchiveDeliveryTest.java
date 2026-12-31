@@ -80,6 +80,34 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
                 .snapshotId(701L).status("CURRENT").build();
     }
 
+    @Test
+    void initialExpiryRecalculationPreservesArchiveAndRejectsUnrelatedMissingOrigins() throws Exception {
+        insertSnapshot(701,601,1,"{\"certificateType\":\"DOMESTIC\",\"expiryDate\":\"2030-01-01\"}");
+        document(1,"VERSION",601,"REGISTRATION_CERTIFICATE",pdf("original",1));
+        var original = archive.load(1L,99L,detail);
+        assertEquals(1, original.files().size());
+
+        insertSnapshot(702,601,2,"{\"certificateType\":\"DOMESTIC\",\"expiryDate\":\"2029-12-31\"}");
+        updatePointer(702);
+        String audit = """
+                INSERT INTO dcc_registration_certificate_audit
+                (tenant_id,owner_company_id,certificate_id,version_id,snapshot_id,event_key,event_type,
+                 actor_id,result,request_trace_id,detail_json,occurred_at)
+                VALUES(1,20,501,601,702,?,'MODIFY_CERTIFICATE_ATTRIBUTES',?,'SUCCESS',?,?,CURRENT_TIMESTAMP)
+                """;
+        jdbc.update(audit, "DIRECT_CORRECTION:INITIAL_EXPIRY_20261229:701", 0, "INITIAL_EXPIRY_20261229:701", """
+                {"mode":"DIRECT","migration":"20261229_dcc_registration_initial_expiry","snapshotId":701,
+                 "actorId":0,"before":{"expiryDate":"2030-01-01"},"after":{"expiryDate":"2029-12-31"}}
+                """);
+        var updated = archive.load(1L,99L,detail);
+        assertEquals(702L, updated.snapshotId());
+        assertEquals(original.files(), updated.files());
+
+        jdbc.update(audit, "DIRECT_CORRECTION:99:manual", 99, "manual", "{\"mode\":\"DIRECT\"}");
+        var error = assertThrows(ServiceException.class, () -> archive.load(1L,99L,detail));
+        assertEquals("修改记录缺少文件来源", error.getMessage());
+    }
+
     private void manager() {
         when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(true);
         when(permissionApi.hasAnyPermissions(99L,"dcc:registration-certificate:access-request:approve")).thenReturn(true);

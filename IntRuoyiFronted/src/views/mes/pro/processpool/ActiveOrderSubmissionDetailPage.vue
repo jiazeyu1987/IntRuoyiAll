@@ -11,6 +11,7 @@
         "
         :read-only="handoffReadOnly"
         :handoff-read-only="handoffReadOnly"
+        hide-pqc-original-result
         :detail="detail"
         :source-work-order="sourceWorkOrder"
         :production-material-lists="productionMaterialLists"

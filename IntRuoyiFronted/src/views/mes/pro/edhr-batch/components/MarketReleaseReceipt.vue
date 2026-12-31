@@ -8,10 +8,9 @@
       <el-descriptions v-if="receipt" :column="1" border>
         <el-descriptions-item label="核验结果">本人原签署回执核验通过</el-descriptions-item>
         <el-descriptions-item label="审批结果">批准上市放行</el-descriptions-item>
-        <el-descriptions-item label="正式回执编号">{{ receipt.receiptId }}</el-descriptions-item>
-        <el-descriptions-item label="电子签名编号">{{ receipt.signatureId }}</el-descriptions-item>
-        <el-descriptions-item label="实际完成时间">
-          <SignatureTimeLink :signature-id="receipt.signatureId" :signed-at="receipt.committedAt" :completed-at="receipt.completedAt" />
+        <el-descriptions-item label="电子签名">
+          <SignatureTimeLink show-signer :signer="receipt.signerName" :signature-id="receipt.signatureId"
+            :signed-at="receipt.signedAt" :completed-at="receipt.completedAt" />
         </el-descriptions-item>
       </el-descriptions>
     </div>

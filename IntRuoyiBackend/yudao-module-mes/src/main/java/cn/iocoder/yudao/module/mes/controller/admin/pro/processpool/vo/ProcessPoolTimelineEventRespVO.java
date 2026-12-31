@@ -51,6 +51,12 @@ public class ProcessPoolTimelineEventRespVO {
     @Schema(description = "电子签名编号", example = "8001")
     private Long electronicSignatureId;
 
+    @Schema(description = "当前显示提交对应的真实电子签名，PQC分组包含各来源事件的签名")
+    private List<SignatureRespVO> submissionSignatures;
+
+    @Schema(description = "当前显示的最新正式复核对应的真实电子签名")
+    private List<SignatureRespVO> reviewSignatures;
+
     @Schema(description = "设备编号", example = "9001")
     private Long deviceId;
 
@@ -258,6 +264,15 @@ public class ProcessPoolTimelineEventRespVO {
 
     @Schema(description = "修改历史摘要")
     private String modificationHistorySummary;
+
+    @Data
+    @Accessors(chain = true)
+    public static class SignatureRespVO {
+        private Long signatureId;
+        private String signerName;
+        private LocalDateTime signedAt;
+        private LocalDateTime completedAt;
+    }
 
     @Data
     @Accessors(chain = true)

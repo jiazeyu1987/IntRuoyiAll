@@ -125,6 +125,7 @@ export interface MesPqcProductionReleasePageItemRespVO {
   batchCode?: string
   projectCode?: string | null
   regulationFileName?: string | null
+  inspectionFiles: import('../processpool').PqcInspectionFileLink[]
   productId?: string
   batchExecutionId?: string
   appliedAt?: string | number

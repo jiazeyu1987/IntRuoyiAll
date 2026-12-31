@@ -600,6 +600,27 @@ public class OAuth2PasswordSessionTransactionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void independentPasswordLoginsSurviveOtherDeviceRefreshAndLogout() {
+        seedUserAndRelations();
+        setFreshPasswordTime();
+        var first = tokenService.createPasswordAccessToken(
+                AdminPasswordAuthenticationSnapshot.from(userMapper.selectById(USER)), "client-a", List.of("read"))
+                .getAccessToken();
+        var second = tokenService.createPasswordAccessToken(
+                AdminPasswordAuthenticationSnapshot.from(userMapper.selectById(USER)), "client-a", List.of("read"))
+                .getAccessToken();
+        assertNotEquals(first.getRefreshToken(), second.getRefreshToken());
+        assertNotNull(tokenService.checkAccessToken(first.getAccessToken()));
+        expireSessionAccess(first.getAccessToken());
+        var renewed = tokenService.refreshAdminAccessToken(first.getRefreshToken(), "client-a").getAccessToken();
+        assertNotNull(tokenService.checkAccessToken(second.getAccessToken()));
+        tokenService.removeAccessToken(renewed.getAccessToken());
+        assertThrows(ServiceException.class, () -> tokenService.refreshAdminAccessToken(first.getRefreshToken(), "client-a"));
+        assertNotNull(tokenService.checkAccessToken(second.getAccessToken()));
+        assertNotNull(tokenService.refreshAdminAccessToken(second.getRefreshToken(), "client-a"));
+    }
+
+    @Test
     void twoTabsRefreshingExpiredAccessReceiveTheSameUsableToken() throws Exception {
         seedUserAndRelations();
         seedSession(TENANT, USER, UserTypeEnum.ADMIN.getValue(), "two-tabs", "client-a");

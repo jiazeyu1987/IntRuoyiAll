@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.security.core.LoginUser;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.MesProductionReleaseController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.vo.MesPqcProductionReleasePageReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionFileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
@@ -299,6 +300,7 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
         var flows = mock(MesReleaseRehearsalService.class);
         var permissions = mock(PermissionApi.class);
         ReflectionTestUtils.setField(controller, "signatureFlows", flows);
+        ReflectionTestUtils.setField(controller, "inspectionFiles", mock(MesPqcInspectionFileService.class));
         ReflectionTestUtils.setField(controller, "permissions", permissions);
         when(permissions.hasAnyPermissions(ACTOR_USER_ID, "mes:pro-production-release:pqc-approve")).thenReturn(true);
         when(flows.completedApplicationIds()).thenReturn(Set.of(3L));

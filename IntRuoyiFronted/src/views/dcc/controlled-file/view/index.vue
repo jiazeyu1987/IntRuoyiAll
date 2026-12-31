@@ -39,7 +39,11 @@
       <el-button size="small" aria-label="放大" :disabled="!compactCanZoomIn" @click="resolvedPreviewKind === 'OFFICE' ? officeViewerRef?.increaseZoom() : handleZoomIn()">放大</el-button>
       <el-button v-if="canTransformPreview || resolvedPreviewKind === 'OFFICE'" size="small" aria-label="旋转" @click="resolvedPreviewKind === 'OFFICE' ? officeViewerRef?.rotatePreview() : handleRotateRight()">旋转</el-button>
       <el-button v-if="canTransformPreview || resolvedPreviewKind === 'OFFICE'" size="small" aria-label="复原" @click="resolvedPreviewKind === 'OFFICE' ? officeViewerRef?.resetView() : handleResetViewerTransform()">复原</el-button>
-      <el-button size="small" @click="expanded = !expanded">{{ expanded ? '退出放大预览' : '放大预览' }}</el-button>
+      <template v-if="readingMode && pageEntries.length">
+        <el-button size="small" :type="!fitPage && viewerZoomPercent === 100 ? 'primary' : 'default'" plain @click="setFit(false)">适应宽度</el-button>
+        <el-button size="small" :type="fitPage && viewerZoomPercent === 100 ? 'primary' : 'default'" plain @click="setFit(true)">适应整页</el-button>
+      </template>
+      <el-button v-if="!readingMode" size="small" @click="expanded = !expanded">{{ expanded ? '退出放大预览' : '放大预览' }}</el-button>
       <div v-if="reviewToolbar && resolvedWatermarkText" class="protected-preview-badge review-preview-badge" data-testid="protected-preview-badge">
         <span>{{ resolvedWatermarkLabel }}</span>
         <span class="protected-preview-badge__hint">禁止截图/外传</span>
@@ -79,7 +83,7 @@
 
     <template v-if="resolvedPreviewKind === 'PDF'">
       <div v-if="pageEntries.length" class="protected-viewer-pdf-tools" data-testid="protected-viewer-pdf-tools">
-        <div class="protected-viewer-pdf-tools__row">
+        <div v-if="!readingMode || pdfCanSearch" class="protected-viewer-pdf-tools__row">
           <el-input v-model="pdfSearchQuery" class="protected-viewer-pdf-tools__query" size="small" aria-label="PDF 正文关键字" :disabled="!pdfCanSearch" placeholder="搜索 PDF 正文" @keyup.enter="handlePdfSearch" />
           <el-button size="small" aria-label="搜索 PDF 正文" :disabled="!pdfCanSearch || !pdfSearchQuery.trim()" @click="handlePdfSearch">搜索</el-button>
           <el-button size="small" aria-label="上一处匹配" :disabled="!pdfSearchMatches.length" @click="handlePdfSearchPrevious">上一处</el-button>
@@ -153,7 +157,7 @@
         </div>
 
         <div v-for="page in pageEntries" :key="`${renderVersion}-${page.pageNumber}`" :ref="(element) => bindPdfPageRef(page.pageNumber, element)" class="protected-viewer-page">
-          <div class="protected-viewer-page__header">第 {{ page.pageNumber }} / {{ pageEntries.length }} 页</div>
+          <div v-if="!readingMode" class="protected-viewer-page__header">第 {{ page.pageNumber }} / {{ pageEntries.length }} 页</div>
           <div class="protected-viewer-page__canvas-wrap">
             <div class="protected-viewer-page__canvas-viewport" :style="getPdfPageViewportStyle(page)">
               <div class="protected-viewer-transform-stage" :style="getPdfPreviewTransformStyle(page)">
@@ -485,17 +489,27 @@ const props = defineProps<{
   title?: string
   compact?: boolean
   reviewToolbar?: boolean
+  readingMode?: boolean
   hideReadingDetails?: boolean
 }>()
 const expanded = ref(false)
 const viewerShellRef = ref<HTMLDivElement>()
 const pdfAvailableWidth = ref(0)
+const pdfAvailableHeight = ref(0)
+const fitPage = ref(false)
+const setFit = (whole: boolean) => {
+  fitPage.value = whole
+  viewerZoomPercent.value = DEFAULT_VIEWER_ZOOM_PERCENT
+}
 let pdfResizeObserver: ResizeObserver | null = null
 const pdfOutputPixelRatio = ref(window.devicePixelRatio || 1)
 let pdfRedrawTimer: ReturnType<typeof setTimeout> | undefined
 let pdfPaintQueue: Promise<void> = Promise.resolve()
 const measurePdfWidth = () => {
   const width = viewerFrameRef.value?.clientWidth || viewerShellRef.value?.clientWidth
+  if (props.readingMode && viewerFrameRef.value) {
+    pdfAvailableHeight.value = Math.max(1, viewerFrameRef.value.clientHeight - 32)
+  }
   if (width) pdfAvailableWidth.value = Math.max(1, width - 64)
   pdfOutputPixelRatio.value = window.devicePixelRatio || 1
 }
@@ -707,8 +721,13 @@ const viewerScale = computed(() => viewerZoomPercent.value / 100)
 const previewTransform = computed(
   () => `scale(${viewerScale.value}) rotate(${viewerRotationDegrees.value}deg)`
 )
-const getPdfScale = (page: { width: number; height: number }) =>
-  viewerScale.value * getProtectedPdfFitScale(page.width, page.height, pdfAvailableWidth.value, viewerRotationDegrees.value)
+const getPdfScale = (page: { width: number; height: number }) => {
+  const rotation = viewerRotationDegrees.value
+  const widthScale = getProtectedPdfFitScale(page.width, page.height, pdfAvailableWidth.value, rotation)
+  const height = rotation % 180 === 0 ? page.height : page.width
+  const scale = fitPage.value && pdfAvailableHeight.value ? Math.min(widthScale, pdfAvailableHeight.value / height) : widthScale
+  return viewerScale.value * scale
+}
 const getPdfPreviewTransformStyle = (page: { width: number; height: number }) => ({
   transform: `translate(-50%, -50%) scale(${getPdfScale(page)}) rotate(${viewerRotationDegrees.value}deg)`,
   transformOrigin: 'center center'
@@ -1126,6 +1145,7 @@ const blockPreviewInteraction = (event: Event) => {
 }
 
 const resetViewerTransformState = () => {
+  fitPage.value = false
   viewerZoomPercent.value = DEFAULT_VIEWER_ZOOM_PERCENT
   viewerRotationDegrees.value = 0
 }
@@ -1526,8 +1546,21 @@ const schedulePdfPaint = (force = false) => {
   }, 0)
 }
 
-watch(viewerFrameRef, measurePdfWidth)
-watch([pdfAvailableWidth, viewerZoomPercent, viewerRotationDegrees, pdfOutputPixelRatio, loading],
+watch(viewerFrameRef, (frame, previous) => {
+  if (props.readingMode) {
+    if (previous) pdfResizeObserver?.unobserve(previous)
+    if (frame) pdfResizeObserver?.observe(frame)
+  }
+  measurePdfWidth()
+})
+watch([fitPage, pdfAvailableHeight, pdfAvailableWidth, viewerRotationDegrees, viewerZoomPercent], () => {
+  if (!props.readingMode || !viewerFrameRef.value || loading.value) return
+  const page = pdfCurrentPage.value
+  void nextTick(() => {
+    if (pdfPageRefMap.has(page)) goToPdfPage(page)
+  })
+})
+watch([pdfAvailableWidth, viewerZoomPercent, viewerRotationDegrees, pdfOutputPixelRatio, loading, fitPage, pdfAvailableHeight],
   () => schedulePdfPaint(true), { flush: 'post' })
 
 const loadPdfTextIndex = async (document: ViewerCanvasDocumentProxy, currentRenderVersion: number) => {

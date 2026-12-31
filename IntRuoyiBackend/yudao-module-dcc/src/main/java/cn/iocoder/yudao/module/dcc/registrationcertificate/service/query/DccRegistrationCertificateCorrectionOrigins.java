@@ -28,13 +28,16 @@ public final class DccRegistrationCertificateCorrectionOrigins {
                                                                    Long certificateId, Long versionId) {
         var origins = new DccRegistrationCertificateCorrectionOrigins();
         jdbc.query("""
-                SELECT a.snapshot_id, a.detail_json FROM dcc_registration_certificate_audit a
+                SELECT a.snapshot_id, a.detail_json, a.event_key, a.actor_id FROM dcc_registration_certificate_audit a
                 JOIN dcc_registration_certificate_snapshot s ON s.tenant_id=a.tenant_id AND s.id=a.snapshot_id
                  AND s.version_id=a.version_id AND s.deleted=0
                 WHERE a.tenant_id=? AND a.certificate_id=? AND a.version_id=? AND a.result='SUCCESS'
                   AND a.event_type='MODIFY_CERTIFICATE_ATTRIBUTES' AND a.event_key LIKE 'DIRECT_CORRECTION:%'
                 """, (org.springframework.jdbc.core.RowCallbackHandler) row -> {
-            var audit = JsonUtils.parseObject(row.getString(2), Details.class);
+            String json = row.getString(2);
+            // The initial expiry migration only recalculated dates. It never assigned files to its new snapshot.
+            if ("0".equals(row.getString(4)) && isInitialExpiryRecalculation(row.getString(3), json)) return;
+            var audit = JsonUtils.parseObject(json, Details.class);
             if (!"DIRECT".equals(audit.mode()) || audit.fileChanges() == null)
                 throw invalidParamException("修改记录缺少文件来源");
             for (var change : audit.fileChanges()) {
@@ -45,6 +48,17 @@ public final class DccRegistrationCertificateCorrectionOrigins {
             }
         }, tenantId, certificateId, versionId);
         return origins;
+    }
+
+    private static boolean isInitialExpiryRecalculation(String key, String json) {
+        String prefix = "DIRECT_CORRECTION:INITIAL_EXPIRY_20261229:";
+        if (!key.startsWith(prefix)) return false;
+        var detail = JsonUtils.parseTree(json);
+        var snapshot = detail.path("snapshotId");
+        return snapshot.isIntegralNumber() && key.equals(prefix + snapshot.asText())
+                && "DIRECT".equals(detail.path("mode").asText())
+                && "20261229_dcc_registration_initial_expiry".equals(detail.path("migration").asText())
+                && !detail.has("fileChanges");
     }
 
     public Long snapshot(Long fileId, String kind) {

@@ -21,8 +21,10 @@ assert.throws(() => productionProgress({ submittedQuantity: 1, requiredQuantity:
 assert.throws(() => productionProgress({ submittedQuantity: null, requiredQuantity: 10 }))
 
 const parameter = { parameterCode: 'TEMP', value: 0, lowerLimit: 0, upperLimit: 10 }
+const signature = { signatureId: 501, signerName: '张三', signedAt: '2026-12-29 10:00:00', completedAt: '2026-12-29 09:00:00' }
 const records = [{
   eventId: '9007199254740993', submittedAt: '2026-12-29 10:00:00', submitterName: '张三',
+  submitterSignature: signature,
   deviceParameters: [parameter],
   materials: [{ materialCode: 'M01', materialName: '原料', deviceParameters: [{ ...parameter, textValue: '合格' }] }]
 }, {
@@ -33,6 +35,9 @@ const parameters = productionParameters({ submissions: records })
 assert.equal(parameters.length, 3)
 assert.equal(parameters[0].eventId, '9007199254740993')
 assert.equal(parameters[0].value, 0)
+assert.equal(parameters[0].submitterSignature, signature)
+assert.equal(parameters[1].submitterSignature, signature)
+assert.equal(parameters[2].submitterSignature, undefined)
 assert.equal(parameters[1].materialCode, 'M01')
 assert.equal(parameters[1].materialName, '原料')
 assert.equal(parameters[2].submitterName, '李四')
@@ -43,16 +48,17 @@ assert.equal(productionParameterValue({ parameterCode: 'TEMP' }), '未记录')
 assert.deepEqual(productionParameters({ submissions: [] }), [])
 assert.equal(records[0].deviceParameters.length, 1)
 
-const filename = 'PqcReviewProductionOverview.vue'
-const { descriptor, errors } = parse(fs.readFileSync(path.join(componentDirectory, filename), 'utf8'), { filename })
-assert.deepEqual(errors, [])
-const script = compileScript(descriptor, { id: 'pqc-review-production-overview' })
-const template = compileTemplate({
-  source: descriptor.template.content,
-  filename,
-  id: 'pqc-review-production-overview',
-  compilerOptions: { bindingMetadata: script.bindings }
-})
-assert.deepEqual(template.errors, [])
-assert.ok(!script.content.includes('request.get'))
-console.log('PQC生产全况参数来源、零值、精确编号、缺失值、空记录及Vue编译检查通过')
+for (const filename of ['PqcReviewProductionOverview.vue', 'MaterialBalance.vue']) {
+  const { descriptor, errors } = parse(fs.readFileSync(path.join(componentDirectory, filename), 'utf8'), { filename })
+  assert.deepEqual(errors, [])
+  const script = compileScript(descriptor, { id: filename })
+  const template = compileTemplate({
+    source: descriptor.template.content,
+    filename,
+    id: filename,
+    compilerOptions: { bindingMetadata: script.bindings }
+  })
+  assert.deepEqual(template.errors, [])
+  if (filename === 'PqcReviewProductionOverview.vue') assert.ok(!script.content.includes('request.get'))
+}
+console.log('PQC生产全况参数来源、零值、精确编号、缺失值、空记录及生产全况/物料平衡Vue编译检查通过')

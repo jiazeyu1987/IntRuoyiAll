@@ -99,7 +99,16 @@ export interface TimelineReviewEvidence {
   verification: string; contentHash: string; evidenceHash: string; signatureContent: string; reviewSnapshot: string; rawPayloadHash: string; signaturePayloadHash: string;
 }
 
+export interface ProcessPoolTimelineSignatureVO {
+  signatureId: number | string
+  signerName?: string
+  signedAt: string | number
+  completedAt: string | number
+}
+
 export interface ProcessPoolTimelineEventVO {
+  submissionSignatures?: ProcessPoolTimelineSignatureVO[]
+  reviewSignatures?: ProcessPoolTimelineSignatureVO[]
   batchRangeName?: string
   displayedReviewEvidence?: TimelineReviewEvidence[]
   displayedRevisionId?: number
@@ -187,11 +196,27 @@ export interface ProcessPoolTimelineEventVO {
   modificationHistorySummary?: string
 }
 
+export interface PqcInspectionFileLink {
+  taskId: string
+  versionNo?: string
+  common: boolean
+  fileName?: string
+  status: 'AVAILABLE' | 'NOT_UPLOADED' | 'INVALID_VERSION'
+}
+
 export interface ProcessPoolTimelineDetailVO extends ProcessPoolTimelineEventVO {
+  inspectionFiles?: PqcInspectionFileLink[]
   readonlyActions?: ProcessPoolTimelineReadonlyActionsVO
   pqcOrderContext?: Pick<import('./teamLeader').TeamLeaderActiveOrderDetailRespVO,
     'workOrderQuantity' | 'batchCode' | 'productSpecification' | 'processes'>
-  pqcProcessSubmissions?: Array<{ qaProcessId?: number | string; qaProcessName?: string } & Pick<ProcessPoolTimelineEventVO,
+  pqcProcessSubmissions?: Array<{
+    qaProcessId?: number | string
+    qaProcessName?: string
+    signatureId?: number | string
+    signerName?: string
+    signedAt?: string | number
+    completedAt?: string | number
+  } & Pick<ProcessPoolTimelineEventVO,
     'id' | 'submittedAt' | 'initialSubmittedAt' | 'actualEmployeeUserName' | 'inspectionType' | 'roundNo' |
     'submissionReviewStatus' | 'originalPayloadJson'>>
 }

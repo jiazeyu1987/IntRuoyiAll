@@ -22,6 +22,46 @@ const item = (overrides = {}) => ({ itemCode: 'I1', itemName: '直径', standard
 const submission = (id, changes = {}, itemChanges = {}, config = {}) => ({ id, qaProcessId: 10, qaProcessName: '工序A', inspectionType: 'FIRST', roundNo: 1,
   originalPayloadJson: JSON.stringify({ businessDate: '2026-01-01', scrapQuantity: 3, pqcItemDetails: [item(itemChanges)], selectedProcess: { inspectionItems: [{ itemCode: 'I1', inspectionTool: '游标卡尺', samplingPlanText: '全检', ...config }] } }), ...changes })
 const detail = submissions => ({ expectedReviews: submissions.map(row => expected(row.id)), pqcProcessSubmissions: submissions })
+test('检验项目只关联本次提交的签名，缺失时不借用组内签名或提交时间', () => {
+  const first = { signatureId: '9007199254740993', signerName: '首检员', signedAt: 1100, completedAt: 1000 }
+  const patrol = { signatureId: 22, signerName: '巡检员', signedAt: 2100, completedAt: 2000 }
+  const value = detail([
+    submission(1, first),
+    submission(2, { ...patrol, inspectionType: 'PATROL', initialSubmittedAt: 1200, submittedAt: 2200 }),
+    submission(3, { actualEmployeeUserName: '检验员', submittedAt: 3100, signatureId: 33 })
+  ])
+  const { rows } = buildPqcReviewItems(value)
+  assert.deepEqual(rows.map(row => row.signature), [
+    { signatureId: first.signatureId, signer: '首检员', signedAt: 1100, completedAt: 1000 },
+    { signatureId: 22, signer: '巡检员', signedAt: 2100, completedAt: 2000 },
+    undefined
+  ])
+})
+
+test('缺少展示名或实际完成时间时仍保留有编号和签署时间的真实签名', () => {
+  const { rows, error } = buildPqcReviewItems(detail([
+    submission(1, { signatureId: '9007199254740993', signedAt: 1100 }),
+    submission(2, { signatureId: 22, signerName: '', signedAt: 2100, completedAt: 2000 }),
+    submission(3, { signatureId: 33, signerName: '检验员', signedAt: 3100 }),
+    submission(4, { signerName: '未签人员', signedAt: 4100, submittedAt: 4200 })
+  ]))
+  assert.equal(error, undefined)
+  assert.deepEqual(rows.map(row => row.signature), [
+    { signatureId: '9007199254740993', signer: undefined, signedAt: 1100, completedAt: undefined },
+    { signatureId: 22, signer: '', signedAt: 2100, completedAt: 2000 },
+    { signatureId: 33, signer: '检验员', signedAt: 3100, completedAt: undefined },
+    undefined
+  ])
+})
+
+test('缺签只在签名单元格显示空态，不增加整表红色提示', () => {
+  const source = fs.readFileSync(path.join(root, 'src/views/mes/pro/processpool/components/PqcInspectionReviewTable.vue'), 'utf8')
+  const column = source.match(/<el-table-column label="检验员签名"[^>]*>([\s\S]*?)<\/el-table-column>/)[1]
+  assert.match(column, /<SignatureTimeLink v-if="row.signature" v-bind="row.signature" show-signer \/>/)
+  assert.match(column, /<span v-else>--<\/span>/)
+  assert.doesNotMatch(source, /result\.rows\.some\(row => !row\.signature\)|部分检验记录缺少完整的电子签名信息/)
+})
+
 test('same formal item merges across rounds while retaining every sample, equipment and per-inspection loss', () => {
   const value = detail([submission(1), submission(2, { inspectionType: 'PATROL', roundNo: 2 })])
   value.scrapQuantity = 999

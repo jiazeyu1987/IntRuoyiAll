@@ -56,6 +56,19 @@ const order = { processes: [stage, pack, { ...stage, processName: '外包装' }]
   inputMaterialUsages: [{ materialCode: 'A', batchCodes: ['L1'], actualQuantity: 2010, unitName: '个',
     sourcePickListDocuments: [{ actualQuantity: 2010 }] }] }
 
+test('全批配件损耗明细保留对应报工的真实签名，缺签不影响原损耗明细', () => {
+  const signature = { signatureId: 501, signerName: '张三', signedAt: '2026-12-30 10:00:00', completedAt: '2026-12-30 09:00:00' }
+  const signed = { ...event, eventId: '1001', submitterSignature: signature, inputLosses: [loss] }
+  const unsigned = { ...event, eventId: '1002', inputLosses: [loss] }
+  const details = inputLossDetails({ ...order, processes: [{ ...stage, submissions: [signed, unsigned] }] })
+  assert.equal(details.length, 2)
+  assert.equal(details[0].submitterSignature, signature)
+  assert.equal(details[1].submitterSignature, undefined)
+  assert.deepEqual(details.map(row => [row.eventId, row.quantity, row.status]), [
+    ['1001', 10, 'APPROVED'], ['1002', 10, 'APPROVED']
+  ])
+})
+
 test('同次报工两种配件共用多项原因，各自只计一次损耗', () => {
   const inputLossReasons = [{ reasonId: 1, reasonName: '划伤' }, { reasonId: 2, reasonName: '脱管' },
     { reasonId: -1, reasonName: '其他损耗' }]

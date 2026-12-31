@@ -615,6 +615,7 @@
               >
                 <component
                   :is="ActiveOrderSubmissionDetailPanel"
+                  :hide-pqc-original-result="route.name === 'MesProEdhrBatchExecutionDetail'"
                   :detail="inlineActiveOrderSubmissionDetail"
                   :loading="inlineActiveOrderSubmissionDetailLoading"
                   :error="inlineActiveOrderSubmissionDetailError"

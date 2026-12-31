@@ -14,7 +14,7 @@ const renderer = vue.createRenderer({
 })
 
 function mount(t, filename, props, api = {}) {
-  const hooks = {}, messages = []
+  const hooks = { session: { pending: false } }, messages = []
   const browser = new EventTarget()
   const load = file => {
     let source = fs.readFileSync(file, 'utf8')
@@ -24,6 +24,8 @@ function mount(t, filename, props, api = {}) {
     }).outputText
     const exports = {}
     new Function('exports', 'require', 'window', 'useMessage', code)(exports, id => {
+      if (id === '@/utils/sessionExit') return { sessionExit: hooks.session }
+      if (id === '../shared/interruptedSubmission') return require('./registration-form-session.cjs')
       if (id === 'vue') return vue
       if (id === 'vue-router') return {
         onBeforeRouteLeave: fn => { hooks.leave = fn },
@@ -54,7 +56,7 @@ test('关闭和页面返回共用确认，继续编辑或暂存失败都不放�
   Object.defineProperty(e, 'returnValue', { writable: true })
   browser.dispatchEvent(e)
   assert.equal(e.defaultPrevented, true)
-  let result = hooks.leave()
+  let result = hooks.leave({ path: '/other' })
   assert.equal(s.confirming, true)
   assert.equal(await hooks.update(), false)
   s.finish(false)
@@ -68,7 +70,7 @@ test('关闭和页面返回共用确认，继续编辑或暂存失败都不放�
   await s.saveAndLeave()
   assert.equal(await result, true)
   assert.equal(closes, 1)
-  result = hooks.leave()
+  result = hooks.leave({ path: '/other' })
   s.finish(true)
   assert.equal(await result, true)
   assert.equal(closes, 2)
@@ -191,3 +193,11 @@ for (const [from, to] of [['DOMESTIC','CE'],['DOMESTIC','FDA'],['CE','DOMESTIC']
     assert.equal(s.dirty, false)
   })
 }
+
+test('只有统一退出前往登录页时放行，不绕过正常业务离开确认', async t => {
+  const { hooks } = mount(t, 'UploadLeaveGuard.vue', { dirty: true, busy: true })
+  assert.equal(await hooks.leave({ path: '/login' }), false)
+  hooks.session.pending = true
+  assert.equal(await hooks.leave({ path: '/other' }), false)
+  assert.equal(await hooks.leave({ path: '/login' }), true)
+})

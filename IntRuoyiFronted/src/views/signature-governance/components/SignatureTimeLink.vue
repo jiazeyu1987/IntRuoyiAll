@@ -8,7 +8,7 @@
     width="min(460px, 94vw)" destroy-on-close>
     <el-descriptions :column="1" border>
       <el-descriptions-item v-if="signer" label="签名人">{{ signer }}</el-descriptions-item>
-      <el-descriptions-item label="实际完成时间">{{ completionText }}</el-descriptions-item>
+      <el-descriptions-item label="实际完成时间">{{ completedAt == null ? '实际完成时间未记录' : signatureRecordSignedAt(completedAt, false) }}</el-descriptions-item>
       <el-descriptions-item label="签署时间">{{ signatureRecordSignedAt(signedAt, false) }}</el-descriptions-item>
       <el-descriptions-item label="时区">北京时间（UTC+8）</el-descriptions-item>
       <el-descriptions-item v-if="signatureId != null" label="签名编号">{{ signatureId }}</el-descriptions-item>
@@ -19,19 +19,23 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
+import { formatSignatureLinkText, signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 
 type Time = string | number | readonly number[] | null
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   signer?: string
   signatureId?: string | number
   signedAt?: Time
   completedAt?: Time
-}>()
+  showSigner?: boolean
+}>(), { showSigner: false })
 const visible = ref(false)
-const completionText = computed(() => props.completedAt == null
-  ? '实际完成时间未记录'
-  : signatureRecordSignedAt(props.completedAt, false))
+const completionText = computed(() => {
+  if (!props.showSigner) return props.completedAt == null
+    ? '实际完成时间未记录'
+    : signatureRecordSignedAt(props.completedAt, false)
+  return formatSignatureLinkText(props.signer, props.completedAt, props.signedAt)
+})
 watch(() => [props.signatureId, props.signedAt, props.completedAt, props.signer], () => { visible.value = false })
 </script>
 

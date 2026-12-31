@@ -99,6 +99,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
 
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
     @jakarta.annotation.Resource private MesCorrectionSignatureEvidenceReader correctionSignatureEvidenceReader;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper timelineReadMapper;
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper recordChangeEventMapper;
     @jakarta.annotation.Resource
@@ -238,6 +239,20 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             var process = processes.computeIfAbsent(key, ignored -> new ProcessAccumulator(row));
             if (row.getEventId() != null) {
                 process.addProductionRecord(row, activeOrderId);
+            }
+        }
+        var submissionsByEventId = processes.values().stream().flatMap(process -> process.submissions.stream())
+                .collect(Collectors.groupingBy(MesTeamLeaderActiveOrderDetail.SubmissionDetail::getEventId));
+        if (!submissionsByEventId.isEmpty()) {
+            for (var row : timelineReadMapper.selectSignaturesByEventIds(List.copyOf(submissionsByEventId.keySet()))) {
+                var submissions = submissionsByEventId.get(row.getEventId());
+                if (submissions == null) continue;
+                var signature = new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                        .setSignatureId(row.getSignatureId()).setSignerName(row.getSignerName())
+                        .setSignedAt(row.getSignedAt()).setBusinessOccurredAt(row.getCompletedAt())
+                        .setRole(row.getSignatureType());
+                if ("SUBMISSION".equals(row.getSignatureType())) submissions.forEach(submission -> submission.setSubmitterSignature(signature));
+                if ("REVIEW".equals(row.getSignatureType())) submissions.forEach(submission -> submission.setReviewerSignature(signature));
             }
         }
         var first = rows.get(0);

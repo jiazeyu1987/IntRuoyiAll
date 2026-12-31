@@ -177,6 +177,12 @@ final class ProcessPoolTimelineTestSupport {
         }
 
         @Override
+        public List<cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineSignatureReadDO>
+                selectSignaturesByEventIds(List<Long> eventIds) {
+            return List.of();
+        }
+
+        @Override
         public List<PqcProcessSubmission> selectPqcProcessSubmissions(
                 Long eventId, Long activeOrderId, Set<Long> allowedIds, boolean history) {
             throw new AssertionError("不应查询PQC工序详情");

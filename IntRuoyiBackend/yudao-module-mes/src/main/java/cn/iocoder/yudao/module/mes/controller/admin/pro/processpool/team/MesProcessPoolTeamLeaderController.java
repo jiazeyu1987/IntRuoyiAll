@@ -163,6 +163,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderExceptio
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionFileService;
 
 import java.util.List;
 
@@ -175,6 +176,8 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class MesProcessPoolTeamLeaderController {
 
     private final MesTeamLeaderWorkbenchService workbenchService;
+    @jakarta.annotation.Resource
+    private MesPqcInspectionFileService inspectionFiles;
     private final MesTeamLeaderSubmissionReviewService submissionReviewService;
     private final MesWorkOrderAbnormalReportService abnormalReportService;
     private final MesDefectReasonCatalogService defectReasonCatalogService;
@@ -275,7 +278,8 @@ public class MesProcessPoolTeamLeaderController {
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:query')")
     public CommonResult<ProcessPoolTimelineDetailRespVO> getPqcProcessDetail(
             @RequestParam("id") Long id, @RequestParam("history") boolean history) {
-        return success(workbenchService.getPqcProcessDetail(SecurityFrameworkUtils.getLoginUserId(), id, history));
+        var detail = workbenchService.getPqcProcessDetail(SecurityFrameworkUtils.getLoginUserId(), id, history);
+        return success(detail.setInspectionFiles(inspectionFiles.leaderLinks(detail)));
     }
 
     @org.springframework.web.bind.annotation.DeleteMapping("/submission/delete-orphan")

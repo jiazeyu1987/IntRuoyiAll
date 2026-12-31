@@ -94,7 +94,8 @@ function serviceHarness() {
     axios: { ...axios, default: { create: () => instance } },
     'element-plus': { ElMessage: { error: value => notices.push(value) }, ElNotification: { error: value => notices.push(value) } },
     qs: {}, '@/config/axios/config': { config: { result_code: 200 } },
-    '@/utils/auth': {}, './errorCode': codes,
+    '@/utils/sessionExit': { sessionExit: { active: false, pending: false } },
+    '@/utils/auth': { getAuthSessionId: () => 'error-message-test' }, './errorCode': codes,
     '@/hooks/web/useCache': {}, '@/utils/encrypt': { ApiEncrypt: { getEncryptHeader: () => 'encrypt' } }
   }, { useI18n: () => ({ t: key => key }), console: { log() {}, error() {} } })
   return { responseHandlers, notices }
@@ -127,17 +128,17 @@ test('conversion business failures reject with specific toast and inline text wh
   }
 })
 
-test('HTTP/network failure passes the same Chinese error to both toast and inline callers', async () => {
+test('network errors use a short toast and retain detailed Chinese guidance for inline callers', async () => {
   for (const ignoreErrorMessage of [false, true]) {
     const h = serviceHarness()
     const error = new axios.AxiosError('Network Error', 'ERR_NETWORK', { ignoreErrorMessage })
     await assert.rejects(h.responseHandlers[1](error), caught => {
       assert.equal(caught, error)
-      assert.match(caught.message, /网络连接异常/)
+      assert.equal(caught.message, '网络连接异常，未收到服务响应，请检查网络或联系管理员')
       assert.equal(caught.originalMessage, 'Network Error')
       return true
     })
-    assert.deepEqual(h.notices, ignoreErrorMessage ? [] : [error.message])
+    assert.deepEqual(h.notices, ignoreErrorMessage ? [] : ['网络连接异常'])
   }
 })
 
@@ -903,4 +904,13 @@ test('localized approval failures retain expired-preview invalidation and uncert
     assert.equal(error.message, raw)
     assert.equal(notices.length, 1)
   }
+})
+
+test('上传策略缺失时提示配置入口和单独上传变更单的用途', () => {
+  const raw = 'DCC upload size policy is missing or invalid'
+  const message = messages.toChineseErrorMessage(raw, 1080000108)
+  assert.match(message, /文控权限 → 类别列表 → 上传策略/)
+  assert.match(message, /单独上传的文件变更单按附件处理/)
+  assert.equal(messages.toChineseErrorMessage(raw), message)
+  assert.equal(messages.toChineseErrorMessage('附件大小超过限制', 1080000109), '附件大小超过限制')
 })

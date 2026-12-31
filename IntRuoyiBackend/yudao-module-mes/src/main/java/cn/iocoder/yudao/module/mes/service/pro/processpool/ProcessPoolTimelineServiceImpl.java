@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionR
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineReportAllocationReadDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineSignatureReadDO;
 import cn.iocoder.yudao.module.mes.service.qa.regulation.QaProcessDisplayName;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -120,6 +121,7 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         }
         log.info("pqc_submission_list stage=ENRICH_END traceId={} pqc={} elapsedMs={} rowCount={}", traceId, pqc,
                 elapsedMs(stageStartedAt), list.size());
+        fillSignatures(list);
         stageStartedAt = System.nanoTime();
         log.info("pqc_submission_list stage=MATERIAL_BEGIN traceId={} pqc={} rowCount={}", traceId, pqc, list.size());
         try {
@@ -182,10 +184,41 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
             throw new IllegalArgumentException("工序池提交事件不存在，eventId=" + eventId);
         }
         ProcessPoolTimelineDetailRespVO detail = toDetailRespVO(event);
+        fillSignatures(List.of(detail));
         fillFeedbackMaterialDetails(List.of(detail));
         fillReportAllocations(List.of(detail));
         fillProductionOrderQuantities(List.of(detail));
         return detail;
+    }
+
+    private void fillSignatures(List<? extends ProcessPoolTimelineEventRespVO> events) {
+        List<Long> eventIds = events.stream().flatMap(event -> signatureEventIds(event).stream()).distinct().toList();
+        if (eventIds.isEmpty()) return;
+        Map<Long, List<ProcessPoolTimelineSignatureReadDO>> signaturesByEvent = timelineReadMapper
+                .selectSignaturesByEventIds(eventIds).stream()
+                .collect(Collectors.groupingBy(ProcessPoolTimelineSignatureReadDO::getEventId,
+                        LinkedHashMap::new, Collectors.toList()));
+        for (ProcessPoolTimelineEventRespVO event : events) {
+            List<ProcessPoolTimelineSignatureReadDO> signatures = signatureEventIds(event).stream()
+                    .flatMap(id -> signaturesByEvent.getOrDefault(id, List.of()).stream()).toList();
+            event.setSubmissionSignatures(signatureLinks(signatures, "SUBMISSION"));
+            event.setReviewSignatures(signatureLinks(signatures, "REVIEW"));
+        }
+    }
+
+    private static List<Long> signatureEventIds(ProcessPoolTimelineEventRespVO event) {
+        return event.getGroupedEventIds() == null || event.getGroupedEventIds().isEmpty()
+                ? List.of(event.getId()) : event.getGroupedEventIds();
+    }
+
+    private static List<ProcessPoolTimelineEventRespVO.SignatureRespVO> signatureLinks(
+            List<ProcessPoolTimelineSignatureReadDO> signatures, String type) {
+        Map<Long, ProcessPoolTimelineEventRespVO.SignatureRespVO> links = new LinkedHashMap<>();
+        signatures.stream().filter(signature -> type.equals(signature.getSignatureType())).forEach(signature ->
+                links.putIfAbsent(signature.getSignatureId(), new ProcessPoolTimelineEventRespVO.SignatureRespVO()
+                        .setSignatureId(signature.getSignatureId()).setSignerName(signature.getSignerName())
+                        .setSignedAt(signature.getSignedAt()).setCompletedAt(signature.getCompletedAt())));
+        return List.copyOf(links.values());
     }
 
     private void fillProductionOrderQuantities(List<? extends ProcessPoolTimelineEventRespVO> events) {

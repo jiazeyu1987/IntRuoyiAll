@@ -1,10 +1,11 @@
 <script lang="tsx">
-import { defineComponent, computed, ref, watch } from 'vue'
+import { defineComponent, computed, ref, toRef, watch } from 'vue'
 import { Message } from '@/layout/components//Message'
 import { Collapse } from '@/layout/components/Collapse'
 import { UserInfo } from '@/layout/components/UserInfo'
 import { Breadcrumb } from '@/layout/components/Breadcrumb'
 import RouterSearch from '@/components/RouterSearch/index.vue'
+import { usePermissionStore } from '@/store/modules/permission'
 import { useAppStore } from '@/store/modules/app'
 import { useDesign } from '@/hooks/web/useDesign'
 import { getTenantList } from '@/api/system/tenant'
@@ -26,7 +27,7 @@ export default defineComponent({
   name: 'ToolHeader',
   setup() {
     const tenantEnabled = import.meta.env.VITE_APP_TENANT_ENABLE === 'true'
-    const tenantName = ref('')
+    const tenantName = toRef(usePermissionStore(), 'currentTenantName')
     const tenantError = ref('')
     const currentTenantId = computed(() => {
       void authContextRevision.value
@@ -38,7 +39,10 @@ export default defineComponent({
         currentTenantId,
         async (tenantId, _, onCleanup) => {
           let active = true
-          onCleanup(() => (active = false))
+          onCleanup(() => {
+            active = false
+            tenantName.value = ''
+          })
           tenantName.value = ''
           tenantError.value = ''
           if (!tenantId) {

@@ -1,4 +1,5 @@
 -- release-target-preflight: migrationId=20261228_system_registration_approval_types; allowedEnvironments=test,backup,prod
+-- The forward migration uses ADD COLUMN. Never replay it over existing approval assignments.
 SELECT CASE
   WHEN NOT EXISTS (
     SELECT 1 FROM information_schema.TABLES

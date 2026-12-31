@@ -10,12 +10,15 @@ function loadDisplayModule(path){const out={};new Function('exports','require',t
 const pathModule=require('node:path')
 const loadTs=file=>{const exports={};new Function('exports','require',transpile(fs.readFileSync(file,'utf8')))(exports,id=>id==='vue'?vue:id==='@/utils/uuid'?{createSecureUuid:()=>require('node:crypto').randomUUID()}:loadTs(id.startsWith('@/')?'src/'+id.slice(2)+'.ts':pathModule.join(pathModule.dirname(file),id+'.ts')));return exports}
 const drain=async()=>{for(let i=0;i<30;i++)await Promise.resolve();await vue.nextTick()}
-function mount(path,props,api={},permissions=[],roles=[]){
+function mount(path,props,api={},permissions=[],roles=[],verifyReceipt=false){
  const source=fs.readFileSync('src/views/dcc/registration-certificate/'+path,'utf8')
  const script=compileScript(parse(source).descriptor,{id:path})
  const template=compileTemplate({id:path,source:parse(source).descriptor.template.content,compilerOptions:{bindingMetadata:script.bindings}});assert.deepEqual(template.errors,[])
  const exports={},messages=[]
  new Function('exports','require','useMessage',transpile(script.content))(exports,id=>{
+  if (id === '../shared/interruptedSubmission') return verifyReceipt
+    ? require('../helpers/registration-interrupted-submission.cjs')(transpile)
+    : require('./registration-form-session.cjs')
   if(id==='vue')return vue
   if(id==='element-plus')return {ElDialog:{}}
   if(id==='@/utils/uuid')return {createSecureUuid:()=>require('node:crypto').randomUUID()}
@@ -31,7 +34,6 @@ function mount(path,props,api={},permissions=[],roles=[]){
   if(id.endsWith('/applicationDisplay'))return loadDisplayModule('src/views/dcc/registration-certificate/shared/applicationDisplay.ts')
   if(id.endsWith('/state')){const state={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(state);return state}
   if(id.endsWith('/facts'))return factsModule
-  if(id==='../shared/interruptedSubmission')return require('../helpers/registration-interrupted-submission.cjs')(transpile)
   if(id.startsWith('../shared/')&&!id.endsWith('.vue'))return loadTs('src/views/dcc/registration-certificate/shared/'+id.split('/').pop()+'.ts')
   if(id==='./fdaChange')return loadTs('src/views/dcc/registration-certificate/change/fdaChange.ts')
   if(id.endsWith('.vue'))return {default:{}}
@@ -135,7 +137,7 @@ test('Shanghai domestic creation accepts partial materials without a project',as
  const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({getUploadOwnerCompanies:async()=>[{id:10,name:"上海瑛泰医疗器械股份有限公司"}],submitRegistrationCertificateUpload:async data=>calls.push(data)}))
  try{
   c.props.modelValue=true;await drain();await fillUpload(c.state,{...domestic(),certificateStatus:undefined})
-  c.state.projectCodeIds=[]
+  c.state.projectSelection=['none']
   c.state.domesticTechnicalFiles=[raw('tech1.pdf'),raw('tech2.pdf')]
   c.state.domesticInstructionFiles=[raw('instructions.pdf')]
   await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
@@ -741,7 +743,7 @@ for (const scene of ['change', 'renewal']) {
           selfProduction:true,entrustedEnterprisesJson:'[]'}),
         getApprovedMaterials:async()=>({files:[]}),
         submitRegistrationCertificateChange:send,submitRegistrationCertificateRenewal:send
-      })
+      }, [], [], true)
     try {
       c.props.modelValue=true
       await drain()

@@ -147,6 +147,7 @@
                   data-edhr-source-detail-record
                 >
                   <ActiveOrderSubmissionDetailPanel
+                    hide-pqc-original-result
                     v-if="!selectedRecordSubmissionFormError"
                     embedded
                     :detail="activeOrderDetail"
