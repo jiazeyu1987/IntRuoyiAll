@@ -1,3 +1,5 @@
+CREATE TABLE IF NOT EXISTS dcc_qms_folder_browse_grant (tenant_id bigint NOT NULL,folder_id bigint NOT NULL,subject_type varchar(8) NOT NULL,subject_id bigint NOT NULL,granted_by bigint NOT NULL,granted_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(tenant_id,folder_id,subject_type,subject_id));
+DELETE FROM dcc_qms_folder_browse_grant;
 CREATE TABLE IF NOT EXISTS dcc_qms_folder_download_grant (tenant_id bigint NOT NULL,folder_id bigint NOT NULL,subject_type varchar(8) NOT NULL,subject_id bigint NOT NULL,granted_by bigint NOT NULL,granted_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(tenant_id,folder_id,subject_type,subject_id));
 CREATE TABLE IF NOT EXISTS system_dept (id bigint PRIMARY KEY, tenant_id bigint NOT NULL, name varchar(64), status int NOT NULL, deleted bit NOT NULL);
 DELETE FROM dcc_qms_folder_download_grant;

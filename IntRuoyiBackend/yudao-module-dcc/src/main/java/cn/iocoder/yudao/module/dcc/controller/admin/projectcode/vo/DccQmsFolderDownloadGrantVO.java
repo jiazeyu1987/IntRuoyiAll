@@ -7,7 +7,13 @@ import java.util.List;
 public final class DccQmsFolderDownloadGrantVO {
     private DccQmsFolderDownloadGrantVO() {}
 
-    public record Save(List<Long> deptIds, List<Long> userIds, String revision, String preview) {}
+    public record Save(List<Long> deptIds, List<Long> userIds, String revision, String preview,
+                       @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+                       String signaturePassword) {
+        public Save(List<Long> deptIds, List<Long> userIds, String revision, String preview) {
+            this(deptIds, userIds, revision, preview, null);
+        }
+    }
     public record Filter(Save draft, Long department, String keyword, Boolean granted,
                          int page, int size, boolean allResults) {}
     public record Department(String id, String parentId, String name, String supervisor,

@@ -804,7 +804,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 "activeElectronicRecipientFileIds"));
         var permission = browserSqlAuthorization.scope(userId,manager,resolveActiveAssignedControlledFileIds(userId),true,true,blacklist);
         // Fixed references can point outside the folder. They still require full project access.
-        boolean folderUnion="PROJECT_FOLDER".equals(request.getBrowserScope());
+        boolean folderUnion=!qms && "PROJECT_FOLDER".equals(request.getBrowserScope());
         if (folderUnion) projectReferences.assertListContext(userId,request.getDccProjectCodeId(),request.getProjectFolderId());
         var filters=cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(request,
                 folderUnion ? cn.iocoder.yudao.module.dcc.dal.mysql.file.DccBrowserListFilterSql.folderUnionFields()
@@ -813,9 +813,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         long total;
         List<DccControlledFileSelectorRecord> selected;
         if (qms) {
-            var matches=folderUnion
-                    ? projectBrowserMapper.selectFolderUnionList(tenant,request,permission,filters)
-                    : projectBrowserMapper.selectScopedList(tenant,request,permission,filters);
+            // QMS lists owned files only. A project reference cannot make an ungranted folder visible.
+            var matches=projectBrowserMapper.selectScopedList(tenant,request,permission,filters);
             total=matches.size();
             selected=DccQmsClauseOrder.page(matches,offset,request.getPageSize());
         } else {
@@ -1712,6 +1711,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     public DccFileRelationPermissions getProjectReferencePermissions(Long userId, Long projectId, Long folderId, Long controlledFileId) {
         projectAccessService.assertProjectViewerOrAbove(userId,projectId);
         var file=requireRelationIdentity(controlledFileId);
+        if (permissionSupport.blocksQmsRead(userId, file)) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         Long matches=referenceJdbc.queryForObject("""
             SELECT COUNT(*) FROM dcc_project_file_reference r
             JOIN dcc_project_folder d ON d.id=r.folder_id AND d.project_code_id=r.project_id
@@ -3708,6 +3708,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                                    Map<DccAccessTypeEnum, Set<Long>> directoryAccessByType,
                                    Set<Long> activeElectronicRecipientFileIds, Boolean assignedScopeAllowed) {
         if (archiveAccess.includes(file)) return archiveAccess.canRead(userId, file);
+        if (file != null && "ACTIVE".equals(file.getStatus()) && permissionSupport.blocksQmsRead(userId, file)) return false;
         if (DccOfflineTrainingRecordService.isNativeWaitingFile(file) && offlineTraining.canUpload(userId, file)) {
             return true;
         }
@@ -3830,6 +3831,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             if (context.intent() != DccControlledFileBodyReadContext.Intent.DAILY)
                 return resolvePreviewReferenceId(file) != null;
         }
+        if (file != null && "ACTIVE".equals(file.getStatus()) && distributionPreviewContext.get() == null
+                && permissionSupport.blocksQmsRead(userId, file)) return false;
         if (accessType == DccAccessTypeEnum.PREVIEW && detailAuthorizationGuard.canReadProjectReference(userId, file)) return true;
         if (userId == null || file == null || "CONTROLLED_PENDING_EFFECTIVE".equals(file.getStatus())) {
             return false;
@@ -4069,6 +4072,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private boolean hasReadableProjectScope(Long userId, DccControlledFileDO file) {
         return userId != null && file != null && file.getDccProjectCodeId() != null
+                && !permissionSupport.blocksQmsRead(userId, file)
                 && projectAccessService.listReadableProjectIds(userId).contains(file.getDccProjectCodeId());
     }
 

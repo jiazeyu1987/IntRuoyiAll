@@ -19,7 +19,15 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 /** 项目逻辑目录的显式维护；不改模板来源、NAS目录、文件位置或引用。 */
 @Service
 public class DccProjectFolderMaintenanceService {
-    public record Save(Long id, Long parentId, String name, Integer sortOrder, String changeReason) {}
+    public record Save(Long id, Long parentId, String name, Integer sortOrder, String changeReason,
+                       @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+                       String signaturePassword) {
+        public Save(Long id, Long parentId, String name, Integer sortOrder, String changeReason) {
+            this(id, parentId, name, sortOrder, changeReason, null);
+        }
+    }
+    @org.springframework.context.annotation.Lazy @Resource private DccFolderSignature signer;
+    @org.springframework.context.annotation.Lazy @Resource private cn.iocoder.yudao.module.signature.api.ElectronicSignatureService signatures;
     @Resource private DccProjectCodeMapper projects;
     @Resource private DccProjectFolderMapper folders;
     @Resource private DccProjectAccessService access;
@@ -133,6 +141,10 @@ public class DccProjectFolderMaintenanceService {
         var persisted=folders.selectById(id);
         if(persisted==null || !Objects.equals(persisted.getProjectCodeId(),projectId) || !Objects.equals(persisted.getTenantId(),tenant)) throw fail(FOLDER_INVALID);
         String version=UUID.randomUUID().toString();
+        if ("QMS".equals(project.getLibraryScope())) {
+            signer.sign(signatures, userId, previous == null ? "CREATE" : "RENAME", id.toString(), version,
+                    JsonUtils.toJsonString(persisted), input.changeReason().trim(), input.signaturePassword());
+        }
         audit.append(GxpAuditCommand.builder().operationId(previous==null?"dcc.project-folder.create":"dcc.project-folder.update")
                 .subjectId("DCC_PROJECT_FOLDER:"+id).subjectVersion(version).reason(input.changeReason().trim())
                 .source("DccProjectFolderMaintenanceService.save").idempotencyKey("DCC:B:FOLDER:"+version)

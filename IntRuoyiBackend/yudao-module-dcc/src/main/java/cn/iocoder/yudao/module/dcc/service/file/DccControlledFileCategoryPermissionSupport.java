@@ -21,6 +21,17 @@ import java.util.List;
 @Component
 public class DccControlledFileCategoryPermissionSupport {
     @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper projectMapper;
+    @org.springframework.context.annotation.Lazy @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService qmsAccess;
+
+    public boolean blocksQmsRead(Long actor, DccControlledFileDO file) {
+        if (file == null || file.getDccProjectCodeId() == null || !isLibrary(file.getDccProjectCodeId())) return false;
+        Long id = file.getDccProjectCodeId();
+        var project = DccReadRequestSnapshot.read("qmsProject." + id, () -> projectMapper.selectById(id));
+        return project != null && "QMS".equals(project.getLibraryScope())
+                && (!cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService.isEnabledQms(project)
+                    || !qmsAccess.canBrowse(actor, file));
+    }
+
     public boolean isLibrary(Long projectId) {
         if(projectId==null) return false;
         Long tenant=TenantContextHolder.getRequiredTenantId();
@@ -117,6 +128,7 @@ public class DccControlledFileCategoryPermissionSupport {
                                      DccFileCategoryPermissionActionEnum action) {
         if (action == null || userId == null || file == null || Boolean.TRUE.equals(file.getDeleted()) || TenantContextHolder.isIgnore()
                 || !java.util.Objects.equals(file.getTenantId(), TenantContextHolder.getTenantId())) return false;
+        if (action == DccFileCategoryPermissionActionEnum.VIEW && blocksQmsRead(userId, file)) return false;
         // The formal leader can read/download this project's files, without acquiring category editing.
         if ((action == DccFileCategoryPermissionActionEnum.VIEW || action == DccFileCategoryPermissionActionEnum.DOWNLOAD)
                 && isProjectLeader(userId, file.getDccProjectCodeId())) return true;

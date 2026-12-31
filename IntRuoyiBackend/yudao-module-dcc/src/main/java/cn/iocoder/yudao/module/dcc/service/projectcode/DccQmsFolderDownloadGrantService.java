@@ -30,6 +30,8 @@ import java.util.stream.Collectors;
 public class DccQmsFolderDownloadGrantService {
     @Resource private DccQmsFolderDownloadGrantMapper mapper;
     @Resource private PermissionApi permissionApi;
+    @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderSignature signer;
+    @Resource private cn.iocoder.yudao.module.signature.api.ElectronicSignatureService signatures;
 
     private record Actor(Long tenant, Long user) {}
 
@@ -58,7 +60,7 @@ public class DccQmsFolderDownloadGrantService {
                 && permissionApi.hasAnyRoles(userId, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE);
     }
 
-    public Set<Long> getGrantedRootIds(Long userId, Long projectId) {
+    public Set<Long> getGrantedRootIds(Kind kind, Long userId, Long projectId) {
         Long tenantId = tenant();
         if (userId == null || projectId == null) return Set.of();
         var users = mapper.users(tenantId, userId);
@@ -69,7 +71,7 @@ public class DccQmsFolderDownloadGrantService {
         var org = new DccQmsGrantScope(hierarchy, users);
         var keys = new HashSet<>(org.keys(users.get(0)));
         if (keys.isEmpty()) return Set.of();
-        return mapper.grants(tenantId, projectId).stream().filter(g -> keys.contains(subject(g)))
+        return mapper.grants(kind, tenantId, projectId).stream().filter(g -> keys.contains(subject(g)))
                 .map(Grant::folderId).collect(Collectors.toSet());
     }
 
@@ -93,7 +95,7 @@ public class DccQmsFolderDownloadGrantService {
         return folder;
     }
 
-    private Snapshot snapshot(Long folderId) {
+    private Snapshot snapshot(Kind kind, Long folderId) {
         Actor actor = manager();
         Folder folder = managedFolder(actor, folderId);
         var all = mapper.folders(actor.tenant(), folder.projectId());
@@ -104,18 +106,18 @@ public class DccQmsFolderDownloadGrantService {
         var ids = DccQmsFolderAccessService.expand(actor.tenant(), folder.projectId(), Set.of(folderId), all).downloadIds();
         if (!ids.contains(folderId)) throw new ServiceException(400, "文件夹层级无效");
         var descendants = all.stream().filter(f -> ids.contains(f.id()) && !folderId.equals(f.id())).toList();
-        var grants = mapper.grants(actor.tenant(), folder.projectId()).stream()
+        var grants = mapper.grants(kind, actor.tenant(), folder.projectId()).stream()
                 .filter(g -> chain.contains(index.get(g.folderId()))).toList();
         var org = new DccQmsGrantScope(mapper.departments(actor.tenant()), mapper.users(actor.tenant(), null));
-        String revision = DigestUtil.sha256Hex(JsonUtils.toJsonString(List.of(actor, chain, grants, descendants,
+        String revision = DigestUtil.sha256Hex(JsonUtils.toJsonString(List.of(kind, actor, chain, grants, descendants,
                 org.departments.values(), org.users.values(), new TreeMap<>(org.unavailable))));
         return new Snapshot(actor, folder, chain, descendants, org,
                 grants.stream().collect(Collectors.groupingBy(Grant::folderId)), revision);
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public View get(Long folderId) {
-        Snapshot s = snapshot(folderId);
+    public View get(Kind kind, Long folderId) {
+        Snapshot s = snapshot(kind, folderId);
         List<Inherited> inherited = new ArrayList<>();
         for (Folder parent : s.chain()) {
             if (parent.id().equals(folderId)) continue;
@@ -201,8 +203,8 @@ public class DccQmsFolderDownloadGrantService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public Options options(Long folderId, Filter filter) {
-        Snapshot s = snapshot(folderId);
+    public Options options(Kind kind, Long folderId, Filter filter) {
+        Snapshot s = snapshot(kind, folderId);
         Preview p = preview(s, filter.draft());
         var org = s.org();
         var eligible = new ArrayList<String>();
@@ -236,26 +238,30 @@ public class DccQmsFolderDownloadGrantService {
     }
 
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.SERIALIZABLE)
-    public void save(Long folderId, Save req) {
-        Snapshot s = snapshot(folderId);
+    public void save(Kind kind, Long folderId, Save req) {
+        Snapshot s = snapshot(kind, folderId);
         Preview p = preview(s, req);
         if (req == null || !p.token().equals(req.preview())) throw conflict();
         if (p.added().isEmpty() && p.removed().isEmpty()) throw new ServiceException(400, "授权没有变化");
         Long tenant = s.actor().tenant(), actor = s.actor().user();
-        if (!p.removed().isEmpty() && mapper.remove(tenant, folderId, p.removed()) != p.removed().size()) throw conflict();
-        if (!p.added().isEmpty() && mapper.addAll(tenant, folderId, actor, p.added()) != p.added().size()) throw conflict();
+        String version = UUID.randomUUID().toString();
+        Long signatureId = signer.sign(signatures, actor, "GRANT_" + kind.name(), folderId.toString(), version,
+                JsonUtils.toJsonString(Map.of("kind", kind, "change", p.change(), "revision", s.revision())),
+                kind.label, req.signaturePassword());
+        if (!p.removed().isEmpty() && mapper.remove(kind, tenant, folderId, p.removed()) != p.removed().size()) throw conflict();
+        if (!p.added().isEmpty() && mapper.addAll(kind, tenant, folderId, actor, p.added()) != p.added().size()) throw conflict();
         String action = "新增 " + p.added().size() + " 项，移除 " + p.removed().size() + " 项，覆盖人数 "
                 + p.change().before() + " → " + p.change().after();
-        if (mapper.log(tenant, folderId, actor, UserTypeEnum.ADMIN.getValue(), action,
-                JsonUtils.toJsonString(p.change())) != 1) throw new IllegalStateException("下载授权日志写入失败");
+        if (mapper.log(kind, tenant, folderId, actor, UserTypeEnum.ADMIN.getValue(), action + "，签名编号 " + signatureId,
+                JsonUtils.toJsonString(p.change())) != 1) throw new IllegalStateException(kind.label + "日志写入失败");
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public Page<History> history(Long folderId, String actor, String target, int page, int size) {
+    public Page<History> history(Kind kind, Long folderId, String actor, String target, int page, int size) {
         Actor manager = manager();
         Folder folder = managedFolder(manager, folderId);
         ancestors(folder, folderIndex(manager.tenant(), folder.projectId()));
-        var rows = mapper.history(manager.tenant(), folderId).stream()
+        var rows = mapper.history(kind, manager.tenant(), folderId).stream()
                 .map(row -> new History(row.id().toString(), row.time(), JsonUtils.parseObject(row.extra(), Change.class)))
                 .filter(row -> contains(row.change().actor(), actor))
                 .filter(row -> Stream.concat(row.change().added().stream(), row.change().removed().stream())

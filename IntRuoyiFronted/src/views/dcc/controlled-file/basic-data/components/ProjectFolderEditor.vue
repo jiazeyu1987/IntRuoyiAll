@@ -11,9 +11,12 @@
       </el-form-item>
       <el-form-item label="排序" required><el-input-number v-model="form.sortOrder" :disabled="deleteMode" :min="0" :precision="0" /></el-form-item>
       <el-form-item label="修改原因" required><el-input v-model="form.changeReason" maxlength="500" /></el-form-item>
+      <el-form-item v-if="libraryScope === 'QMS'" label="签名 PIN" required>
+        <el-input v-model="pin" type="password" autocomplete="off" placeholder="请输入本人电子签名 PIN 码" />
+      </el-form-item>
     </el-form>
     <template #footer>
-      <el-button v-if="canMaintain" :type="deleteMode ? 'danger' : 'primary'" :disabled="!ready || loading" :loading="saving" @click="deleteMode ? remove() : save()">{{ deleteMode ? '删除' : '保存' }}</el-button>
+      <el-button v-if="canMaintain" :type="deleteMode ? 'danger' : 'primary'" :disabled="!ready || loading || (libraryScope === 'QMS' && !pin.trim())" :loading="saving" @click="deleteMode ? remove() : save()">{{ deleteMode ? '删除' : '保存' }}</el-button>
       <el-button @click="close">关闭</el-button>
     </template>
   </Dialog>
@@ -29,6 +32,7 @@ const canMaintain = computed(() => props.libraryScope ? props.libraryCanEdit ===
 const emit = defineEmits<{ saved: [projectId: number | string, folder: ProjectFolder]; deleted: [projectId: number | string, folderId: number | string] }>()
 const visible = ref(false), loading = ref(false), saving = ref(false), ready = ref(false), error = ref('')
 const projectId = ref<number | string>(), rows = ref<ProjectFolder[]>([])
+const pin = ref('')
 const deleteMode = ref(false)
 const form = reactive<ProjectFolderSave>({ parentId: '0', name: '', sortOrder: 0, changeReason: '' })
 let revision = 0
@@ -45,7 +49,7 @@ const parentOptions = computed(() => rows.value.filter(row => {
   }
   return false
 }))
-const close = () => { revision++; visible.value = false; ready.value = false; loading.value = false; saving.value = false }
+const close = () => { pin.value = ''; revision++; visible.value = false; ready.value = false; loading.value = false; saving.value = false }
 const open = async (id: number | string, folderId?: number | string, parentId: number | string = '0') => {
   const current = ++revision
   visible.value = true; loading.value = true; saving.value = false; ready.value = false; error.value = ''
@@ -90,13 +94,15 @@ const remove = async () => {
 }
 const save = async () => {
   if (!canMaintain.value || !ready.value || saving.value || projectId.value === undefined) return
+  if (props.libraryScope === 'QMS' && !pin.value.trim()) { error.value = '请输入本人电子签名 PIN 码'; return }
   const current = revision, id = projectId.value
   saving.value = true; error.value = ''
   try {
     if (!form.name.trim() || form.name.length > 128 || !Number.isInteger(form.sortOrder) || form.sortOrder < 0
       || !form.changeReason.trim() || !/^(0|[1-9][0-9]*)$/.test(String(form.parentId))) throw new Error('请填写有效名称、上级、排序及修改原因')
     const payload: ProjectFolderSave = { id: form.id, parentId: form.parentId, name: form.name.trim(), sortOrder: form.sortOrder, changeReason: form.changeReason.trim() }
-    const saved = props.libraryScope ? await saveLibraryFolder(props.libraryScope, payload) : await saveProjectFolder(id, payload)
+    const saved = props.libraryScope ? await saveLibraryFolder(props.libraryScope,
+      props.libraryScope === 'QMS' ? { ...payload, signaturePassword: pin.value } : payload) : await saveProjectFolder(id, payload)
     if (!saved || !/^[1-9][0-9]*$/.test(String(saved.id)) || String(saved.projectCodeId) !== String(id)
       || (payload.id !== undefined && String(saved.id) !== String(payload.id)) || saved.active !== true
       || String(saved.parentId) !== String(payload.parentId) || saved.name !== payload.name || saved.sortOrder !== payload.sortOrder) {
@@ -106,7 +112,7 @@ const save = async () => {
     emit('saved', id, saved)
     if (current === revision) { visible.value = false; ready.value = false }
   } catch (cause) { if (current === revision) error.value = cause instanceof Error ? cause.message : String(cause) }
-  finally { if (current === revision) saving.value = false }
+  finally { if (current === revision) { pin.value = ''; saving.value = false } }
 }
 defineExpose({ open, openDelete })
 </script>

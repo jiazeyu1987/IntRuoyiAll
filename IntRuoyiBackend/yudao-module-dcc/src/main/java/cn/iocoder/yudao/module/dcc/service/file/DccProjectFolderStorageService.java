@@ -35,6 +35,21 @@ public class DccProjectFolderStorageService {
     || !"ENABLE".equals(project.getStatus()) || !Objects.equals(category,taxonomy.resolveActiveCategoryId(type))) throw fail(FOLDER_INVALID);
   if(controlledImport) importPermission.assertProjectCategory(actor,project.getId(),category);
   else editPermission.assertUploadProjectCategory(actor,project.getId(),category,type);
+  return resolveMapping(tenant,actor,project,folder,category,type);
+ }
+
+ // Moving an existing controlled file is independent of permission to upload a new file.
+ @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
+ DccDerivedUploadStorage resolveQmsMove(Long actor,DccProjectCodeDO project,DccProjectFolderDO folder,Long category,Long type) {
+  Long tenant=TenantContextHolder.getRequiredTenantId();
+  if(!"QMS".equals(project.getLibraryScope()) || !tenant.equals(project.getTenantId())
+      || !tenant.equals(folder.getTenantId()) || !project.getId().equals(folder.getProjectCodeId())
+      || !Boolean.TRUE.equals(folder.getActive()) || Boolean.TRUE.equals(folder.getInArchive())
+      || !Objects.equals(category,taxonomy.resolveActiveCategoryId(type))) throw fail(FOLDER_INVALID);
+  return resolveMapping(tenant,actor,project,folder,category,type);
+ }
+
+ private DccDerivedUploadStorage resolveMapping(Long tenant,Long actor,DccProjectCodeDO project,DccProjectFolderDO folder,Long category,Long type) {
   var currentCategory=mappings.lockCurrentCategory(tenant,category);
   if(currentCategory==null || !Boolean.TRUE.equals(currentCategory.getActive())
      || !Objects.equals(type,currentCategory.getFileTypeTaxonomyId())) throw fail(FOLDER_INVALID);

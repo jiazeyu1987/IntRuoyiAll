@@ -4,10 +4,10 @@
     top="3vh" :close-on-click-modal="false" :before-close="close" :show-close="!saving"
     :close-on-press-escape="!saving" class="qms-download-dialog">
     <template #header>
-      <div class="heading"><b>文件夹下载授权</b><span :title="path">{{ path }}</span></div>
+      <div class="heading"><b>文件夹{{ grantLabel }}授权</b><span :title="path">{{ path }}</span></div>
     </template>
     <div class="workspace">
-      <div class="hint">仅授予原件下载权限，适用于当前文件夹及所有下级文件夹，包含后续新增文件。其他权限来源不受影响。</div>
+      <div class="hint">{{ grantType === 'BROWSE' ? '允许查看文件列表和在线预览，不授予原件下载权限。已有下载授权的人员仍可浏览。' : '允许浏览并下载原件。' }}适用于当前文件夹及所有下级文件夹，包含后续新增文件。</div>
       <el-tabs :model-value="tab" @tab-change="switchTab">
         <el-tab-pane :disabled="!allowTabChange()" label="授权管理" name="manage" />
         <el-tab-pane :disabled="!allowTabChange()" label="权限查询" name="lookup" />
@@ -40,13 +40,13 @@
             <div class="bar"><strong>{{ scopeLabel }} · {{ manage?.users.total }} 人</strong>
               <el-button v-if="filter.department" link type="primary" @click="pick()">全部用户</el-button>
             </div>
-            <el-input v-model="filter.keyword" clearable placeholder="搜索用户昵称或用户名称" @input="search" />
+            <el-input v-model="filter.keyword" :disabled="!manage" clearable placeholder="搜索用户昵称或用户名称" @input="search" />
             <div class="bar actions">
               <el-button link type="primary" :disabled="!pageEligible.length" @click="batch(false)">添加本页</el-button>
               <el-button link type="primary" :disabled="!manage?.eligible" @click="batch(true)">添加全部结果（{{ manage?.eligible }}）</el-button>
               <el-button link :disabled="!lastBatch.length" @click="undo">撤销批量添加</el-button>
             </div>
-            <GrantPeople
+            <GrantPeople :source-label="grantLabel + '授权来源'"
               :page="manage?.users" :selected="userIds" :original="base?.userIds"
               :page-no="filter.page" @toggle="toggle('USER', $event)" @page="turn" />
           </section>
@@ -80,7 +80,7 @@
               <el-option label="已授权" :value="true" /><el-option label="未授权" :value="false" />
             </el-select>
           </div>
-          <GrantPeople :page="saved?.users" :page-no="lookup.page" @page="turn" />
+          <GrantPeople :source-label="grantLabel + '授权来源'" :page="saved?.users" :page-no="lookup.page" @page="turn" />
         </section>
         <section v-show="tab === 'history'">
           <div class="bar">
@@ -110,7 +110,7 @@
       </div>
     </template>
     <el-dialog
-      v-model="confirming" title="确认下载授权变更" width="min(680px,92vw)" append-to-body
+      v-model="confirming" :title="'确认' + grantLabel + '授权变更'" @closed="pin = ''" width="min(680px,92vw)" append-to-body
       :close-on-click-modal="false" :show-close="!saving" :close-on-press-escape="!saving">
       <div v-if="manage" class="review">
         <strong>{{ path }}</strong>
@@ -119,11 +119,12 @@
         <p>当前文件夹覆盖 {{ manage.change.before }} → {{ manage.change.after }} 人（增加 {{ manage.gained }}，减少 {{ manage.lost }}）</p>
         <details v-if="manage.retained.length"><summary>仍有其他文件夹授权来源 · {{ manage.retained.length }} 人</summary>
           {{ manage.retained.join('、') }}</details>
-        <p>其他权限来源不受影响。</p>
+        <p>以上人数只统计{{ grantLabel }}授权，其他权限来源不受影响。</p>
+        <el-input v-model="pin" :disabled="saving" type="password" autocomplete="off" placeholder="请输入本人电子签名 PIN 码" @keyup.enter="save" />
       </div>
       <template #footer>
         <el-button :disabled="saving" @click="confirming = false">返回修改</el-button>
-        <el-button type="primary" :loading="saving" @click="save">确认保存</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!pin.trim()" @click="save">确认保存</el-button>
       </template>
     </el-dialog>
   </el-dialog>
@@ -166,7 +167,10 @@ const history = reactive({ page: 1, size: 10, actor: '', target: '' })
 const records = ref<{ list: { time: number; change: Change }[]; total: number }>({ list: [], total: 0 })
 const nodes = ref<{ id: string; name: string; parentId: string; count: number; supervisor: { status: 'DIRECT'; userName?: string } }[]>([])
 const scopeLabel = computed(() => nodes.value.find(d => d.id === filter.department)?.name || '全部用户')
-const url = () => '/dcc/qms-folder-download-grants/' + folderId.value
+const grantType = ref<'BROWSE' | 'DOWNLOAD'>('DOWNLOAD')
+const grantLabel = computed(() => grantType.value === 'BROWSE' ? '浏览' : '下载')
+const pin = ref('')
+const url = () => '/dcc/qms-folder-' + grantType.value.toLowerCase() + '-grants/' + folderId.value
 const draft = () => ({ deptIds: [...deptIds.value], userIds: [...userIds.value], revision: base.value?.revision })
 const key = (t: Target) => (t.type === 'USER' ? 'U' : 'D') + t.id
 const selected = computed(() => selectedTargets(base.value?.direct || [], manage.value?.selected || [], kind.value, find.value))
@@ -239,8 +243,10 @@ const reconcile = async () => {
     .then(() => true, e => { if (e === 'cancel' || e === 'close') return false; throw e })
   if (confirmed) await load(true)
 }
-const open = async (id: string, name: string) => {
+const open = async (id: string, name: string, type: 'BROWSE' | 'DOWNLOAD' = 'DOWNLOAD') => {
   if (saving.value) return
+  grantType.value = type
+  pin.value = ''
   folderId.value = id
   folderName.value = name
   base.value = manage.value = saved.value = undefined
@@ -341,18 +347,19 @@ const review = () => run(async valid => {
   }
 })
 const save = async () => {
-  if (!confirming.value || !manage.value || loading.value || saving.value || !dirty.value) return
+  if (!pin.value.trim() || !confirming.value || !manage.value || loading.value || saving.value || !dirty.value) return
   saving.value = true
   try {
-    const ok = await request.put({ url: url(), data: { ...draft(), preview: manage.value.preview }, ignoreErrorMessage: true })
+    const ok = await request.put({ url: url(), data: { ...draft(), preview: manage.value.preview, signaturePassword: pin.value }, ignoreErrorMessage: true })
     if (ok !== true) throw new Error('服务器未确认保存成功')
     visible.value = false
-    ElMessage.success('下载授权已保存')
+    ElMessage.success(grantLabel.value + '授权已保存')
     emit('saved')
   } catch (cause: any) {
     error.value = cause?.message || String(cause)
     tab.value = 'manage'
   } finally {
+    pin.value = ''
     confirming.value = saving.value = false
   }
 }

@@ -80,6 +80,7 @@ class DccProjectReferenceReadAccessTest {
     @Test void realDetailAndPreviewGuardsAllowReferenceButDoNotGrantDownloadOrAuthoring() {
         var guard=new DccControlledFileDetailAuthorizationGuard();
         ReflectionTestUtils.setField(guard,"projectReferenceReadAccess",access);
+        ReflectionTestUtils.setField(guard,"archiveAccess",mock(DccArchiveAccessService.class));
         var users=mock(AdminUserApi.class);
         when(users.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0));
         ReflectionTestUtils.setField(guard,"adminUserApi",users);
@@ -96,6 +97,7 @@ class DccProjectReferenceReadAccessTest {
                 new DccControlledFileBodyReadContext(DccControlledFileBodyReadContext.Intent.AUTHORING,"910","A/1",null,null,null)));
         var query=new DccControlledFileQueryServiceImpl();
         ReflectionTestUtils.setField(query,"detailAuthorizationGuard",guard);
+        ReflectionTestUtils.setField(query,"archiveAccess",mock(DccArchiveAccessService.class));
         ReflectionTestUtils.setField(query,"assignmentScopeService",mock(DccControlledFileAssignmentScopeService.class));
         ReflectionTestUtils.setField(query,"permissionSupport",mock(DccControlledFileCategoryPermissionSupport.class));
         ReflectionTestUtils.setField(query,"directoryAccessPermissionService",mock(DccDirectoryAccessPermissionService.class));

@@ -24,6 +24,7 @@ public class DccBrowserSqlAuthorization {
     @Resource private DccControlledFileDetailAuthorizationGuard guard;
     @Resource private DccProjectBrowserMapper mapper;
     @Resource private DccArchiveAccessService archiveAccess;
+    @org.springframework.context.annotation.Lazy @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService qmsAccess;
 
     public static final String STAGE = "CASE f.status WHEN 'PENDING_SUPERVISOR_REVIEW' THEN 'SUPERVISOR_REVIEW' "
             + "WHEN 'PENDING_DOC_CONTROL_REVIEW' THEN 'DOC_CONTROL_REVIEW' WHEN 'PENDING_MATRIX_REVIEW' THEN 'MATRIX_REVIEW' "
@@ -79,6 +80,25 @@ public class DccBrowserSqlAuthorization {
             else if (!assigned.isEmpty()) in(scope, "f.id", assigned);
         }
         excludeBlacklisted(scope, blacklist);
+        // Apply before count, pagination, history selection and directory-manager shortcuts.
+        var allProjects = projectMapper.selectList();
+        for (var project : allProjects) {
+            if (!"QMS".equals(project.getLibraryScope()) || projects.hasProjectEditorOrOwner(actor, project.getId())) continue;
+            var ids = qmsAccess.browseIds(actor, project.getId());
+            scope.and(w -> {
+                w.isNull("f.dcc_project_code_id").or().ne("f.dcc_project_code_id", project.getId());
+                if (!ids.isEmpty()) w.or(qms -> qms.eq("f.status","ACTIVE")
+                        .isNotNull("f.activated_time").isNotNull("f.controlled_time")
+                        .in("""
+                            (SELECT qp.project_folder_id FROM dcc_project_file_placement qp
+                             JOIN dcc_controlled_file_master qm ON qm.tenant_id=qp.tenant_id
+                               AND qm.current_active_controlled_file_id=qp.controlled_file_id AND qm.deleted=0
+                             WHERE qp.tenant_id=f.tenant_id AND qp.deleted=0 AND qp.controlled_file_id=f.id
+                               AND qp.project_code_id=f.dcc_project_code_id AND qp.storage_directory_id=f.directory_id
+                               AND qm.id=f.master_id AND qm.dcc_project_code_id=f.dcc_project_code_id)
+                            """, ids));
+            });
+        }
         if (manager && (projectBrowser || assigned == null || !assigned.isEmpty())) return scope;
         var editable = categories.editableCategoryIds(actor);
         var readableByEdit = categories.readableByEditCategoryIds(actor);
@@ -89,7 +109,7 @@ public class DccBrowserSqlAuthorization {
         var matrixCategories = matrix.accessibleCategoryIds(actor);
         var editors = new LinkedHashSet<Long>(); var libraries = new LinkedHashSet<Long>();
         var ledProjects = new LinkedHashSet<Long>();
-        for (var project : projectMapper.selectList()) {
+        for (var project : allProjects) {
             if (project.isLibrary()) libraries.add(project.getId());
             if (projects.hasProjectEditorOrOwner(actor, project.getId())) editors.add(project.getId());
             if (categories.isProjectLeader(actor, project.getId())) ledProjects.add(project.getId());

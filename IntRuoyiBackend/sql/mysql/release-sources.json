@@ -1382,7 +1382,8 @@
     "20261229_dcc_offline_revision.sql",
     "20261230_mes_incomplete_completion_withdrawal.sql",
     "20261230_mes_pqc_approval_revocation.sql",
-    "20261230_mes_pqc_project_notification.sql"
+    "20261230_mes_pqc_project_notification.sql",
+    "20261231_dcc_qms_folder_browse_grant.sql"
   ],
   "migrationScopes": [
     {

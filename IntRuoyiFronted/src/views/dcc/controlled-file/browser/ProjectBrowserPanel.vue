@@ -82,15 +82,12 @@
         <el-button :disabled="!editableFolder" @click="libraryDialog?.open('DELETE', editableFolder)">删除文件夹</el-button>
         <LibraryFolderDialog ref="libraryDialog" @saved="handleFolderMaintenanceSaved(state.project!.id)" />
       </div>
-      <el-button
-        v-if="canGrantQmsFolder && state.project"
-        class="project-browser__grant"
-        type="primary"
-        plain
-        :disabled="!state.folder?.folderId || state.scope !== 'directory' || state.folderLoading || Boolean(state.folderError)"
-        data-testid="qms-folder-download-grants"
-        @click="openDownloadGrants"
-      >下载授权</el-button>
+      <div v-if="canGrantQmsFolder && state.project" class="project-browser__folder-actions library-actions">
+        <el-button v-for="type in grantTypes" :key="type" type="primary" plain
+          :disabled="!state.folder?.folderId || state.scope !== 'directory' || state.folderLoading || Boolean(state.folderError)"
+          :data-testid="type === 'BROWSE' ? 'qms-folder-browse-grants' : 'qms-folder-download-grants'"
+          @click="openGrants(type)">{{ type === 'BROWSE' ? '浏览授权' : '下载授权' }}</el-button>
+      </div>
       <el-alert v-if="state.folderError" :title="state.folderError" type="error" :closable="false" />
       <el-tree
         :key="state.project?.id" v-loading="state.folderLoading" :data="directoryTree"
@@ -98,7 +95,7 @@
         :props="{ label: 'name', children: 'children' }" highlight-current
         :default-expand-all="libraryScope !== 'QMS'" :default-expanded-keys="expandedRoots"
         @node-click="selectFolder" />
-      <el-empty v-if="libraryScope && state.project && !state.folderLoading && !state.folderError && !state.directories.length" :description="libraryScope ? '文件库尚无文件夹' : '项目尚无文件夹'" />
+      <el-empty v-if="libraryScope && state.project && !state.folderLoading && !state.folderError && !state.directories.length" :description="libraryScope === 'QMS' && !libraryCanEdit ? '暂无获准浏览的文件夹' : '文件库尚无文件夹'" />
     </aside>
     <main>
       <el-tabs :model-value="edhrFolder ? 'directory' : state.scope"  @tab-change="changeScope"><el-tab-pane v-if="!libraryScope" label="全局文件" name="global" /><el-tab-pane :label="libraryScope ? '当前目录' : '当前项目'" name="project" :disabled="!state.project" /><el-tab-pane :label="libraryScope ? '文件夹' : '项目文件夹'" name="directory" :disabled="!state.folder && !edhrFolder" /></el-tabs>
@@ -159,7 +156,8 @@
           </div>
         </template>
         <template #actions>
-
+          <el-button v-if="moveSource" type="primary" :disabled="!moveSelection.length || state.loading"
+            @click="moveDialog?.open(moveSelection)">批量移动{{ moveSelection.length ? '（' + moveSelection.length + '）' : '' }}</el-button>
           <el-button
             v-if="!libraryScope && state.scope === 'directory' && state.folder"
             @click="operationVisible = true"
@@ -273,6 +271,8 @@
             :resolve-rows="resolveRows"
             :files="state.rows"
             :library-paths="libraryPaths"
+            :move-source="moveSource"
+            @move-selection="moveSelection = $event"
             :references="[]"
             :usage="state.usage"
             :keyword="state.appliedKeyword"
@@ -297,6 +297,8 @@
     />
     <ProjectFileRelationsDialog v-if="relationsVisible && relationsSource" v-model="relationsVisible" :source="relationsSource" :context-key="listContextKey" />
     <DccReferenceUsageDialog v-if="usageVisible && usageSource" v-model="usageVisible" :source="usageSource" :context-key="listContextKey" :return-to="route.fullPath" />
+    <QmsFileMoveDialog v-if="moveSource" :key="moveSource" ref="moveDialog" :source="moveSource"
+      :tree="state.directories" :paths="libraryPaths" @saved="state.loadFiles()" />
     <QmsFolderDownloadGrants v-if="canGrantQmsFolder" ref="downloadGrants" @saved="state.loadFiles()" />
     <ProjectFolderEditor v-if="state.project" :key="state.project.id" ref="folderEditor" :project-is-leader="state.canMaintainFolders" :library-scope="libraryScope" :library-can-edit="libraryCanEdit" @saved="handleFolderMaintenanceSaved" @deleted="handleFolderMaintenanceSaved" />
   </section>
@@ -310,6 +312,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
 import { useUserStore } from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
+import QmsFileMoveDialog from './QmsFileMoveDialog.vue'
 import LibraryFolderDialog from './LibraryFolderDialog.vue'
 import ProjectFolderEditor from '../basic-data/components/ProjectFolderEditor.vue'
 import QmsFolderDownloadGrants from './QmsFolderDownloadGrants.vue'
@@ -358,10 +361,11 @@ const message = useMessage()
 const grantAllowed = ref(false)
 const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin', 'doc_control'].includes(role)))
 const canGrantQmsFolder = computed(() => props.libraryScope === 'QMS' && grantAllowed.value)
-const openDownloadGrants = async () => {
+const grantTypes = ['BROWSE', 'DOWNLOAD'] as const
+const openGrants = async (type: typeof grantTypes[number]) => {
   const folder = state.folder
   if (canGrantQmsFolder.value && state.scope === 'directory' && folder?.folderId) {
-    await downloadGrants.value?.open(String(folder.folderId), folder.name)
+    await downloadGrants.value?.open(String(folder.folderId), folder.name, type)
   }
 }
 const state = reactive(new ProjectBrowserState(referenceIdentity(getVisitTenantId() || getTenantId()), referenceIdentity(user.getUser.id)))
@@ -452,6 +456,10 @@ const canModifyIdentity = (file: FileCandidate) =>
   user.getRoles.includes('doc_control') &&
   file.status === 'ACTIVE' &&
   file.currentActiveControlledFileId === file.controlledFileId
+const moveDialog = ref<InstanceType<typeof QmsFileMoveDialog>>()
+const moveSelection = ref<FileCandidate[]>([])
+const moveSource = computed(() => canGrantQmsFolder.value && state.scope === 'directory' ? state.folder?.folderId : undefined)
+watch([moveSource, () => state.rows], () => { moveSelection.value = [] })
 const libraryDialog = ref<InstanceType<typeof LibraryFolderDialog>>()
 const editableFolder = computed(() => {
   const folder = state.folder
@@ -725,7 +733,6 @@ h4 { margin:4px 0 12px; font-size:16px; }
 .project-browser__project.is-owner.is-selected { background:#dcefeb; }
 .project-browser__owner-badge { position:absolute; top:10px; right:10px; max-width:none !important; padding:1px 6px; border:1px solid #c5e2dc; border-radius:9px; background:#e0f1ed; color:#176b62 !important; font-size:11px !important; line-height:16px; white-space:nowrap; }
 .project-browser__folder-actions { display:flex; gap:4px; margin-bottom:12px; }
-.project-browser__grant { width: 100%; margin-bottom: 12px; }
 .project-browser__folder-actions.library-actions { display:grid; grid-template-columns:1fr 1fr; }
 .project-browser__folder-actions .el-button { flex:1; min-width:0; margin:0; padding:8px 4px; font-size:12px; }
 aside > .el-tree { flex:none; min-height:100px; }

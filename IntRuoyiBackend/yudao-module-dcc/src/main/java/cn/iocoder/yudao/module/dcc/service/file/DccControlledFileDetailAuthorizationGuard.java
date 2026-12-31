@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
 class DccControlledFileDetailAuthorizationGuard {
     @Resource private DccProjectReferenceReadAccess projectReferenceReadAccess;
     boolean canReadProjectReference(Long actor, DccControlledFileDO file) {
-        return projectReferenceReadAccess.canRead(actor, file)
+        return projectReferenceReadAccess.canRead(actor, file) && !permissionSupport.blocksQmsRead(actor, file)
                 && hasAuthenticatedActor(actor, file) && matchesMasterIdentity(file);
     }
     @Resource private DccArchiveAccessService archiveAccess;
@@ -75,6 +75,9 @@ class DccControlledFileDetailAuthorizationGuard {
             if (!archiveAccess.canRead(userId, file)) bodyDenied();
             return;
         }
+        if ((context.intent() == DccControlledFileBodyReadContext.Intent.DAILY
+                || context.intent() == DccControlledFileBodyReadContext.Intent.VERSION_HISTORY)
+                && !DccArchiveAccessService.isArchived(file) && permissionSupport.blocksQmsRead(userId, file)) bodyDenied();
         if ((context.intent() == DccControlledFileBodyReadContext.Intent.VERSION_HISTORY
                 || context.intent() == DccControlledFileBodyReadContext.Intent.DAILY && "ACTIVE".equals(file.getStatus()))
                 && canReadProjectReference(userId, file)) return;
@@ -161,6 +164,7 @@ class DccControlledFileDetailAuthorizationGuard {
 
     boolean canReadRetainedVersion(Long userId, DccControlledFileDO file, Map<Long, Boolean> viewMatrixCache) {
         if ((DccArchiveAccessService.isArchived(file) || archiveAccess.includes(file)) && archiveAccess.canRead(userId, file)) return true;
+        if (permissionSupport.blocksQmsRead(userId, file)) return false;
         if (file == null || file.getId() == null || file.getStatus() == null
                 || !DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode().equals(file.getProcessType())
                 || Boolean.TRUE.equals(file.getDeleted())
@@ -261,6 +265,7 @@ class DccControlledFileDetailAuthorizationGuard {
     boolean isAllowed(Long userId, DccControlledFileDO file, boolean directoryManager,
                       Map<Long, Boolean> viewMatrixCache) {
         if ((DccArchiveAccessService.isArchived(file) || archiveAccess.includes(file))) return canReadRetainedVersion(userId, file, viewMatrixCache);
+        if (file != null && "ACTIVE".equals(file.getStatus()) && permissionSupport.blocksQmsRead(userId, file)) return false;
         if (canReadProjectReference(userId, file)) return true;
         if (file != null && DccControlledFileStatusEnum.PENDING_SUPERVISOR_REVIEW.getStatus().equals(file.getStatus()))
             return hasCurrentSupervisorTask(userId, file) || hasCurrentCompilerAccess(userId, file);

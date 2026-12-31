@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccQmsFolderDownloadGra
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileSelectorRecord;
 import cn.iocoder.yudao.module.dcc.service.file.DccReadRequestSnapshot;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccQmsFolderDownloadGrantMapper.Kind;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
@@ -54,10 +55,44 @@ public class DccQmsFolderAccessService {
         if (userId == null || projectId == null || TenantContextHolder.isIgnore()) return Scope.EMPTY;
         Long tenant = TenantContextHolder.getRequiredTenantId();
         return DccReadRequestSnapshot.read("qmsFolderScope." + userId + "." + projectId, () -> {
-            Set<Long> roots = grants.getGrantedRootIds(userId, projectId);
+            Set<Long> roots = grants.getGrantedRootIds(Kind.DOWNLOAD, userId, projectId);
             if (roots.isEmpty()) return Scope.EMPTY;
             return expand(tenant, projectId, roots, mapper.folders(tenant, projectId));
         });
+    }
+
+    /** Only content folders are returned. Ancestors are added separately for navigation. */
+    public Set<Long> browseIds(Long actor, Long project) {
+        if (actor == null || project == null || TenantContextHolder.isIgnore()) return Set.of();
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        return DccReadRequestSnapshot.read("qmsBrowse." + tenant + "." + actor + "." + project, () -> {
+            if (!projectAccess.listReadableProjectIds(actor).contains(project)) return Set.of();
+            var roots = new HashSet<>(grants.getGrantedRootIds(Kind.BROWSE, actor, project));
+            roots.addAll(grants.getGrantedRootIds(Kind.DOWNLOAD, actor, project));
+            if (roots.isEmpty()) return Set.of();
+            return expand(tenant, project, roots, mapper.folders(tenant, project)).downloadIds();
+        });
+    }
+
+    public Set<Long> navigationIds(Long actor, Long project, Map<Long, Long> parents) {
+        var visible = new HashSet<Long>();
+        for (Long id : browseIds(actor, project)) {
+            while (id != null && id > 0 && visible.add(id)) id = parents.get(id);
+        }
+        return visible;
+    }
+
+    public boolean canBrowse(Long actor, DccControlledFileDO file) {
+        if (actor == null || file == null || file.getId() == null || file.getDccProjectCodeId() == null
+                || TenantContextHolder.isIgnore() || !Objects.equals(TenantContextHolder.getRequiredTenantId(), file.getTenantId()))
+            return false;
+        Long project = file.getDccProjectCodeId();
+        if (projectAccess.hasProjectEditorOrOwner(actor, project)) return true;
+        Set<Long> ids = browseIds(actor, project);
+        if (ids.isEmpty() || !current(file)) return false;
+        Long folder = DccReadRequestSnapshot.read("qmsFileFolder." + project + "." + file.getId(),
+                () -> mapper.currentFolder(file.getTenantId(), project, file.getId()));
+        return folder != null && ids.contains(folder);
     }
 
     // Start at the real tree root. Cycles, orphans and descendants of disabled parents are unreachable.
@@ -93,7 +128,7 @@ public class DccQmsFolderAccessService {
                 || !TenantContextHolder.getRequiredTenantId().equals(file.getTenantId())) return false;
         Long projectId = file.getDccProjectCodeId();
         Scope scope = scope(userId, projectId);
-        if (scope.downloadIds().isEmpty()) return false;
+        if (scope.downloadIds().isEmpty() || !projectAccess.listReadableProjectIds(userId).contains(projectId)) return false;
         Long folderId = DccReadRequestSnapshot.read("qmsFileFolder." + projectId + "." + file.getId(),
                 () -> mapper.currentFolder(file.getTenantId(), projectId, file.getId()));
         return folderId != null && scope.downloadIds().contains(folderId);

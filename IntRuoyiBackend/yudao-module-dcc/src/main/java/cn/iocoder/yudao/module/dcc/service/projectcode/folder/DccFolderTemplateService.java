@@ -19,6 +19,7 @@ public class DccFolderTemplateService {
     @Resource private DccFolderTemplateMapper templateMapper;
     @Resource private DccProjectFolderMapper folderMapper;
     @Resource private DccProjectCodeMapper projectMapper;
+    @org.springframework.context.annotation.Lazy @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService qmsAccess;
     @Resource private PermissionApi permissionApi;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService projectAccess;
     @Resource private DccFolderTemplateHistoryMapper historyMapper;
@@ -162,7 +163,14 @@ public class DccFolderTemplateService {
     @Transactional(readOnly = true)
     public List<DccProjectFolderDO> readProjectFolders(Long userId, Long projectId) {
         projectAccess.assertProjectViewerOrAbove(userId, projectId);
-        return listProjectFolders(projectId);
+        var rows = listProjectFolders(projectId);
+        var project = projectMapper.selectById(projectId);
+        if (!cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService.isEnabledQms(project)
+                || projectAccess.hasProjectEditorOrOwner(userId, projectId)) return rows;
+        var parents = new HashMap<Long,Long>();
+        rows.forEach(row -> parents.put(row.getId(), row.getParentId()));
+        var visible = qmsAccess.navigationIds(userId, projectId, parents);
+        return rows.stream().filter(row -> visible.contains(row.getId())).toList();
     }
     public DccProjectFolderDO requireProjectFolder(Long projectId, Long folderId) {
         var folder = folderId == null ? null : folderMapper.selectById(folderId);

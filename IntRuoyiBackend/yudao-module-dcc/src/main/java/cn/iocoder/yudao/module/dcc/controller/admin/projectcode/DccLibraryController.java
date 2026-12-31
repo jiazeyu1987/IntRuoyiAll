@@ -19,6 +19,15 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @Validated
 public class DccLibraryController {
     @Resource private DccLibraryTreeService tree;
+    @Resource private cn.iocoder.yudao.module.dcc.service.file.DccQmsFileMoveService fileMoves;
+
+    @PostMapping("/qms/move-files")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<Boolean> moveFiles(@RequestBody cn.iocoder.yudao.module.dcc.service.file.DccQmsFileMoveService.Move input) {
+        fileMoves.move(getLoginUserId(), require("QMS").getId(), input);
+        return success(true);
+    }
+
 
     @GetMapping("/tree")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")

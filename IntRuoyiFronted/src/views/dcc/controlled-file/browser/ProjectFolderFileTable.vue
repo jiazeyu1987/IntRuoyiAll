@@ -8,7 +8,9 @@
     v-loading="loading"
     highlight-current-row
     @current-change="selectRow"
+    @selection-change="selectionChanged"
   >
+    <el-table-column v-if="moveSource" type="selection" width="46" :selectable="canMove" />
     <el-table-column v-if="canReference" label="选择" width="60"
       ><template #default="{ row }"
         ><el-radio
@@ -172,6 +174,7 @@ const props = defineProps<{
   canModifyIdentity?: (file: FileCandidate) => boolean
   readOnly?: boolean
   canManage?: (file: FileCandidate) => boolean
+  moveSource?: string
   canDelete?: boolean
   files: FileCandidate[]
   libraryPaths?: Map<string, string>
@@ -193,12 +196,21 @@ const emit = defineEmits<{
   download: [row: FileCandidate]
   operation: [row: FileCandidate]
   delete: [row: FileCandidate]
+  moveSelection: [files: FileCandidate[]]
   modify: [row: FileCandidate]
   usage: [file: FileCandidate | ReferenceRow['selectedVersion']]
 }>()
 const rows = computed(() =>
   buildFolderFileRows(props.files, props.references, props.usage, props.keyword, props.versionView)
 )
+const canMove = ({ file, reference }: FolderFileRow) =>
+  !reference && file.projectFolderId === props.moveSource && file.status === 'ACTIVE' &&
+  'currentActiveControlledFileId' in file && file.currentActiveControlledFileId === file.controlledFileId
+const selectionChanged = (selected: FolderFileRow[]) => {
+  if (!props.moveSource) return
+  const ids = new Set(selected.filter(canMove).map(row => row.file.controlledFileId))
+  emit('moveSelection', props.files.filter(file => ids.has(file.controlledFileId)))
+}
 const sourceLocation = (row: FolderFileRow) => {
   const file = row.file
   if (props.readOnly && file.projectFolderId && props.libraryPaths) {
