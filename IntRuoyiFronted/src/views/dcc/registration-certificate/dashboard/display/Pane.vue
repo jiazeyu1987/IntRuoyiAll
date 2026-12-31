@@ -7,228 +7,223 @@
     <template v-if="part === 'header'">
       <img :src="logo" alt="INT MEDICAL" />
       <h1>{{ title }}</h1>
-      <div v-if="settings.page === 'companies'" class="basis">
-        <button
-          v-for="key in ['holder', 'company'] as const"
-          :key="key"
-          :aria-pressed="settings.dim === key"
-          @click="emit('dimension', key)"
-          >{{ dimensions[key] }}</button
-        >
-      </div>
-      <span v-else class="context">{{ context }}</span>
+      <span class="context">{{ context }}</span>
       <span class="stamp">更新于 {{ updated }}</span>
       <b class="folio">0{{ sheets.indexOf(settings.page) + 1 }} <small>/ 03</small></b>
     </template>
     <template v-else-if="part === 'metrics'">
       <button
-        v-for="m in stats.metrics"
-        :key="m.label"
+        v-for="(m, index) in stats.metrics"
+        :key="index"
         :disabled="!m.items.length"
         @click="detail(m.label, m.items)"
       >
         <span>{{ m.label }}</span>
-        <strong :key="m.value">{{ m.value }}</strong>
+        <strong :aria-label="m.value"
+          ><span
+            v-for="(char, i) in m.value"
+            :key="m.value.length - i + '/' + char"
+            aria-hidden="true"
+            >{{ char }}</span
+          ></strong
+        >
       </button>
     </template>
     <template v-else-if="part === 'main' && settings.page === 'overview'">
-      <h2>{{ title }}<small>累计证照 · 按注册分类</small></h2>
+      <h2>{{ title }}<small>累计证照 · 项</small></h2>
       <div class="categories">
         <div v-for="area in stats.areas" :key="area.key" :style="{ '--market': area.color }">
           <button class="area-name" @click="detail(area.name, area.items)">
-            {{ area.name }}<b>{{ area.items.length }}</b>
+            <span><i class="dot"></i>{{ area.name }}</span
+            ><b>{{ area.items.length }}</b>
           </button>
-          <button
-            v-for="group in area.categories"
-            :key="group.name"
-            class="class-row"
-            :disabled="!group.items.length"
-            @click="detail(area.name + ' · ' + group.name, group.items)"
-          >
-            <span>{{ group.name }}</span
-            ><b>{{ group.items.length }}</b>
-            <div class="track"
-              ><i :style="{ width: percent(group.items.length, maxClass) }"></i
-            ></div>
+          <button class="valid" @click="detail(area.name + ' · 有效', area.valid)">
+            <span>现行有效　{{ area.valid.length }}</span
+            ><span>占比 {{ percent(area.valid.length, area.items.length) }}</span>
           </button>
+          <div class="classes">
+            <button
+              v-for="group in area.categories"
+              :key="group.name"
+              class="class-row"
+              :disabled="!group.items.length"
+              @click="detail(area.name + ' · ' + group.name, group.items)"
+            >
+              <span>{{ group.name }}</span
+              ><span class="track"
+                ><i :style="{ width: percent(group.items.length, maxClass) }"></i></span
+              ><b>{{ group.items.length }}</b>
+            </button>
+          </div>
         </div>
       </div>
     </template>
     <template v-else-if="part === 'side' && settings.page === 'overview'">
-      <h2>{{ title === '注册分类' ? '各市场有效情况' : title }}<small>有效 / 累计</small></h2>
-      <div class="atlas">
-        <img :src="land" alt="注册市场分布示意图" />
-        <div v-for="area in stats.areas" :key="area.key" class="marker" :class="area.key">
-          <i></i>
-          <button @click="detail(area.name, area.items)">
-            <span>{{ area.name }}</span
-            ><strong>{{ area.items.length }}</strong>
-          </button>
-        </div>
-      </div>
-      <div class="map-key">
+      <h2>{{ settings.market ? '占集团证照' : '市场占比' }}</h2>
+      <div class="share">
         <button
           v-for="area in stats.areas"
           :key="area.key"
-          @click="detail(area.name + ' · 有效', area.valid)"
-        >
-          <span>{{ area.name }}</span
-          ><strong>{{ percent(area.valid.length, area.items.length) }}</strong>
-          <small>有效 {{ area.valid.length }} / {{ area.items.length }}</small>
-          <div class="track"
-            ><i :style="{ width: percent(area.valid.length, area.items.length) }"></i
-          ></div>
-        </button>
+          :aria-label="area.name + ' ' + area.items.length"
+          :style="{
+            background: area.color,
+            width: percent(area.items.length, stats.groupTotal || 1)
+          }"
+          @click="detail(area.name, area.items)"
+        ></button>
       </div>
+      <button
+        :data-tip="area.name + '　' + area.items.length + ' / ' + stats.groupTotal + ' 项'"
+        class="share-label"
+        v-for="area in stats.areas"
+        :key="area.key"
+        @click="detail(area.name, area.items)"
+      >
+        <i class="dot" :style="{ background: area.color }"></i>{{ area.name }}
+        <b>{{ percent(area.items.length, stats.groupTotal) }}</b>
+      </button>
     </template>
-    <template v-else-if="part === 'main' && settings.page === 'companies'">
-      <h2
-        >{{ title === '累计证照排名' ? '集团公司明细' : title }}
-        <small
-          >{{ stats.ranked.length }} 家　按{{ dimensions[settings.dim] }}　<template
-            v-if="pageCount > 1"
-            >{{ rankPage + 1 }} / {{ pageCount }}</template
-          ></small
-        ></h2
-      >
-      <div class="rankrow headings"
-        ><span>集团公司</span
-        ><span v-for="(label, i) in columns" :key="label"
-          ><i v-if="i >= 1 && i <= 3" :style="{ background: palette[i - 1] }"></i>{{ label }}</span
-        ></div
-      >
-      <div class="ranklist" :key="rankPage">
-        <div v-for="(company, i) in companyRows" :key="i" class="rankrow">
-          <div>
-            <button
-              class="name"
-              :title="company.name"
-              @click="detail(company.name, company.cells[0])"
-              >{{ company.name }}</button
-            >
-            <div class="bars"
-              ><i
-                v-for="j in [1, 2, 3]"
-                :key="j"
-                :style="{
-                  width: percent(company.cells[j].length, rankMax),
-                  background: palette[j - 1]
-                }"
-              ></i
-            ></div>
-          </div>
-          <button
-            v-for="(items, j) in company.cells"
-            :key="j"
-            :disabled="!items.length"
-            :aria-label="company.name + ' ' + columns[j] + ' ' + items.length"
-            @click="detail(company.name + ' · ' + columns[j], items)"
-            >{{ items.length }}</button
+    <template v-else-if="(part === 'main' || part === 'side') && stats.breakdown">
+      <h2 v-if="part === 'main'"
+        >持证与归属对照
+        <span class="market-legend">
+          <span v-for="a in stats.areas" :key="a.key"
+            ><i :style="{ background: a.color }"></i>{{ a.name }}</span
           >
-        </div>
-        <p v-if="!companyRows.length">集团名册暂无启用公司</p>
-      </div>
+        </span>
+        <small class="position"
+          >{{ stats.subjects.length }} 个主体
+          <template v-if="pager.pages > 1"
+            >　{{ pager.index + 1 }} / {{ pager.pages }}
+            <span v-if="pageProgress !== undefined" class="time-track" aria-hidden="true"
+              ><i
+                :style="{
+                  transform: 'scaleX(' + pageProgress + ')',
+                  transitionDuration: pageProgress ? '1s' : '0s'
+                }"
+              ></i></span></template
+        ></small>
+      </h2>
+
+      <CompanyDetail
+        :group-index="pager.index"
+        :data="stats.breakdown"
+        :side="part === 'side'"
+        :subjects="stats.subjects.slice(pager.start, pager.end)"
+        @detail="detail"
+      />
     </template>
     <template v-else-if="part === 'main'">
-      <h2>{{ title }}<small>首次获证 · 项</small></h2>
-      <div class="legend"
-        ><span v-for="area in stats.areas" :key="area.key"
-          ><i :style="{ background: area.color }"></i>{{ area.name }}</span
-        ></div
-      >
+      <h2>首次获证与整证撤销<small>单位 · 项</small></h2>
+      <div class="legend">
+        <span v-for="area of stats.areas" :key="area.key"
+          ><i class="dot" :style="{ background: area.color }"></i>{{ area.name }}</span
+        >
+        <span><i class="dot" style="background: #df7939"></i>整证撤销</span>
+        <small>差额为 {{ anchor.name }} 年获证数减去各年获证数</small>
+      </div>
       <div
         class="timeline"
-        :class="{ compact: stats.years.length > 14 }"
-        :key="stats.years[0].name"
+        :class="{ compact: stats.years.length > 10, dense: stats.years.length > 15 }"
+        :style="{
+          '--count': Math.max(1, stats.years.length - 1),
+          '--positive': unit * stats.peak + 46 + 'px'
+        }"
       >
-        <div class="years">
-          <div v-for="year in stats.years" :key="year.name" class="year">
+        <TransitionGroup tag="div" class="years" :name="motion">
+          <div
+            v-for="(year, i) of stats.years"
+            :key="year.name"
+            class="year"
+            :class="{ pinned: year === anchor }"
+            :style="{ '--slot': i }"
+          >
             <div class="column">
-              <button class="total" @click="detail(year.name + ' 年首次获证', year.cells[0])">{{
-                year.cells[0].length
-              }}</button>
               <button
-                v-for="j in [2, 1, 0]"
-                :key="j"
-                :style="{
-                  height: percent(year.cells[j + 2].length, stats.peak || 1),
-                  background: palette[j]
-                }"
-                :aria-label="year.name + markets[kinds[j]] + ' ' + year.cells[j + 2].length"
-                @click="detail(year.name + ' · ' + markets[kinds[j]], year.cells[j + 2])"
-              ></button>
+                class="total"
+                :disabled="!year.cells[0].length"
+                @click="detail(year.name + ' 年首次获证', year.cells[0])"
+                >{{ year.cells[0].length }}</button
+              >
+              <template v-for="j in [2, 1, 0]" :key="j">
+                <button
+                  v-if="year.cells[j + 2].length"
+                  :style="{
+                    height: unit * year.cells[j + 2].length + 'px',
+                    background: palette[j]
+                  }"
+                  :data-tip="
+                    year.name + ' · ' + markets[kinds[j]] + '　' + year.cells[j + 2].length + ' 项'
+                  "
+                  :aria-label="year.name + markets[kinds[j]] + ' ' + year.cells[j + 2].length"
+                  @click="detail(year.name + ' · ' + markets[kinds[j]], year.cells[j + 2])"
+                ></button>
+              </template>
             </div>
-            <span>{{ year.name }}</span>
-          </div>
-        </div>
-        <h3>整证撤销 <small>项</small></h3>
-        <div class="years revoked">
-          <div v-for="year in stats.years" :key="year.name" class="year">
-            <button class="column" @click="detail(year.name + ' 年整证撤销', year.cells[1])">
-              <b>{{ year.cells[1].length }}</b>
-              <i :style="{ height: percent(year.cells[1].length, maxVoid) }"></i>
+            <button
+              class="revoked"
+              :disabled="!year.cells[1].length"
+              :aria-label="year.name + ' 年整证撤销 ' + year.cells[1].length"
+              @click="detail(year.name + ' 年整证撤销', year.cells[1])"
+            >
+              <i :style="{ height: unit * year.cells[1].length + 'px' }"></i
+              ><b>{{ year.cells[1].length }}</b>
             </button>
-            <span>{{ year.name }}</span>
+            <button
+              class="year-label"
+              :aria-label="year.name"
+              :aria-pressed="year === anchor"
+              :title="'以 ' + year.name + ' 年为对比基准'"
+              @click="emit('anchor', Number(year.name))"
+              >{{ year.name }}</button
+            >
+            <span class="delta" v-if="stats.years.length <= 15 || year === anchor || i === 0">{{
+              year === anchor ? '基准' : signed(anchor.cells[0].length - year.cells[0].length)
+            }}</span>
           </div>
-        </div>
+        </TransitionGroup>
       </div>
     </template>
     <template v-else-if="part === 'side'">
       <h2>{{ title }}<small>项</small></h2>
       <div class="distribution">
-        <div class="ring" :style="{ background: gradient }"
-          ><div
-            ><strong>{{ marketTotal }}</strong
-            >{{ settings.page === 'annual' ? '首次获证' : '公司小计' }}</div
-          ></div
-        >
-        <div>
-          <button v-for="a of stats.areas" :key="a.key" @click="detail(a.name, a.items)">
-            <i :style="{ background: a.color }"></i>{{ a.name }} <b>{{ a.items.length }}</b>
-          </button>
-        </div>
-      </div>
-      <template v-if="settings.page === 'annual'">
-        <h3>整证撤销 <small>按撤销日期</small></h3>
         <button
-          v-for="a of stats.areas"
+          v-for="a in stats.areas"
           :key="a.key"
-          class="top"
-          :disabled="!a.revoked.length"
-          @click="detail(a.name + ' · 整证撤销', a.revoked)"
+          @click="detail(a.name + ' · 首次获证', a.items)"
         >
           <span>{{ a.name }}</span
-          ><div class="track"
+          ><small>{{ percent(a.items.length, stats.issued.length) }}</small
+          ><b>{{ a.items.length }}</b>
+          <span class="track"
             ><i
               :style="{
-                width: percent(a.revoked.length, stats.voids.length || 1),
+                width: percent(a.items.length, stats.issued.length || 1),
                 background: a.color
               }"
-            ></i></div
-          ><b>{{ a.revoked.length }}</b>
+            ></i
+          ></span>
         </button>
-      </template>
-      <template v-else>
-        <h3
-          >未归入集团公司
-          <button @click="detail('单列证照', stats.separate)"
-            >单列 {{ stats.separate.length }} 项</button
-          ></h3
-        >
-        <button
-          v-for="row in stats.exceptions"
-          :key="row.name"
-          class="top"
-          @click="detail(row.name, row.cells[0])"
-        >
-          <span>{{ row.name }}</span
-          ><b>{{ row.cells[0].length }}</b>
-        </button>
-        <p v-if="!stats.exceptions.length">没有单列记录</p>
-      </template>
+      </div>
+      <h3>区间整证撤销<small>按撤销日期</small></h3>
+      <button
+        v-for="a in stats.areas"
+        :key="a.key"
+        class="top"
+        :disabled="!a.revoked.length"
+        @click="detail(a.name + ' · 整证撤销', a.revoked)"
+      >
+        <span>{{ a.name }}</span
+        ><b>{{ a.revoked.length }}</b>
+      </button>
+      <button class="prior" @click="detail('上年同期获证', stats.prior)"
+        >{{ Number(anchor.name) - 1 }} 年同期获证<b>{{ stats.prior.length }}</b></button
+      >
     </template>
     <template v-else-if="settings.page === 'annual'">
-      <span>新增按首次获证年，撤销按整证撤销年。缺日期的记录不计入对应年度。</span>
+      <span
+        ><span class="hint">点击年份固定右端，左滑展开往年，右滑收起。 </span>区间含起止年份。</span
+      >
       <button @click="detail('缺获证日期', stats.series.missingIssue)"
         >缺获证日期 {{ stats.series.missingIssue.length }}</button
       >
@@ -236,35 +231,39 @@
         >缺撤销日期 {{ stats.series.missingVoid.length }}</button
       >
     </template>
-    <template v-else>
-      <span>{{
-        settings.page === 'overview'
-          ? '含国内一类备案与 FDA 豁免。各分类独立去重。'
-          : '含零证照公司。公司小计不含单列项，跨公司证照只计一次。'
-      }}</span>
-      <span
-        >{{ settings.page === 'overview' ? '地图仅表示注册市场' : '按累计证照数量排序' }}　 /　
-        单位：项</span
+    <template v-else-if="settings.page === 'overview'">
+      <button
+        v-for="s in stats.status"
+        :key="s.label"
+        :disabled="!s.items.length"
+        @click="detail(s.label, s.items)"
+        ><i class="state-dot"></i>{{ s.label }}　<b>{{ s.value }}</b></button
       >
+      <span>含一类备案与 FDA 豁免。撤销状态含批件撤销。</span>
+    </template>
+    <template v-else>
+      <span>两列均含已失效、已撤销证照。同一张证可同时计入两列，请勿相加。</span>
+      <span>组内按涉及证照数排序　 /　单位：项</span>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
+  companyPage,
+  signed,
   companyPageSize,
-  dimensions,
   palette,
   percent,
   sheets,
   type Settings,
   type summarize
 } from './model'
+import CompanyDetail from '../CompanyDetail.vue'
 import type { Entry } from '../report'
 import { kinds, markets } from '../report'
 import logo from '../../../../../assets/imgs/sidebar-brand-logo.png'
-import land from './land.svg?url'
 
 const props = defineProps<{
   settings: Settings
@@ -273,62 +272,42 @@ const props = defineProps<{
   part: string
   updated: string
   offset?: number
+  pageProgress?: number
   accent?: string
 }>()
 const emit = defineEmits<{
-  (e: 'dimension', key: 'holder' | 'company'): void
   (e: 'detail', name: string, items: Entry[]): void
+  (e: 'anchor', year: number): void
 }>()
 function detail(name: string, items: Entry[]) {
   if (items.length) emit('detail', name, items)
 }
 const context = computed(() => {
-  const { page, market, dim } = props.settings
+  const { page, market } = props.settings
   const years = props.stats.years
   if (page === 'annual')
     return years.length === 1
       ? years[0].name + ' 年'
       : years[0].name + ' — ' + years[years.length - 1].name
-  return (
-    (page === 'companies' ? dimensions[dim] : market ? markets[market] : '全部市场') + '　/　累计'
-  )
+  return page === 'companies'
+    ? '集团及相关主体'
+    : (market ? markets[market] : '全部市场') + '　/　累计'
 })
 const maxClass = computed(() =>
   Math.max(1, ...props.stats.areas.flatMap((a) => a.categories.map((c) => c.items.length)))
 )
-const maxVoid = computed(() => Math.max(1, ...props.stats.years.map((y) => y.cells[1].length)))
-const pageCount = computed(() =>
-  Math.max(1, Math.ceil(props.stats.ranked.length / companyPageSize))
+const motion = ref('earlier')
+watch(
+  () => Number(props.stats.years[0].name),
+  (now, previous) => {
+    motion.value = now < previous ? 'earlier' : 'later'
+  }
 )
-const rankPage = computed(() => (props.offset || 0) % pageCount.value)
-const companyRows = computed(() =>
-  props.stats.ranked.slice(rankPage.value * companyPageSize, (rankPage.value + 1) * companyPageSize)
+const pager = computed(() =>
+  companyPage(props.stats.subjects.length, props.offset || 0, companyPageSize)
 )
-const columns = ['累计', 'NMPA', 'CE', 'FDA', '有效']
-const rankMax = computed(() => Math.max(1, ...props.stats.ranked.map((r) => r.cells[0].length)))
-const marketTotal = computed(() => props.stats.areas.reduce((s, a) => s + a.items.length, 0))
-const gradient = computed(() => {
-  if (!marketTotal.value) return '#e1edf9'
-  let count = 0
-  return (
-    'conic-gradient(' +
-    props.stats.areas
-      .map((a) => {
-        const from = count
-        count += a.items.length
-        return (
-          a.color +
-          ' ' +
-          (100 * from) / marketTotal.value +
-          '% ' +
-          (100 * count) / marketTotal.value +
-          '%'
-        )
-      })
-      .join(',') +
-    ')'
-  )
-})
+const anchor = computed(() => props.stats.years[props.stats.years.length - 1])
+const unit = computed(() => 350 / (props.stats.peak + props.stats.peakVoid))
 </script>
 <style scoped>
 .reg-pane {
@@ -345,6 +324,8 @@ const gradient = computed(() => {
   font-variant-numeric: tabular-nums;
   text-align: left;
   box-sizing: border-box;
+  /* 卡片外框占 1px，标题、指标和页脚共用卡片内容边线。 */
+  --inset: 37px;
   --quiet: #526f8e;
   --rule: #d7e5f2;
 }
@@ -388,32 +369,19 @@ b {
   background: white;
   display: flex;
   align-items: center;
-  padding: 0 56px;
+  padding-inline: calc(100% * 56 / 1920 + var(--inset));
   border-bottom: 2px solid var(--rule);
   gap: 24px;
 }
 .header img {
-  width: 72px;
-  height: 72px;
+  position: absolute;
+  inset-inline-start: calc((100% * 56 / 1920 + var(--inset) - 60px) / 2);
+  width: 60px;
+  height: 60px;
 }
 h1 {
   font-size: 44px;
   letter-spacing: 2px;
-}
-.basis {
-  display: flex;
-  border: 2px solid #d4e1f3;
-  border-radius: 9px;
-  overflow: hidden;
-  margin-left: 20px;
-}
-.basis button {
-  padding: 12px 32px;
-  font-weight: 600;
-}
-.basis button[aria-pressed='true'] {
-  background: var(--accent);
-  color: white;
 }
 .context {
   border-left: 2px solid var(--rule);
@@ -432,13 +400,19 @@ h1 {
   font-size: 32px;
   color: var(--accent);
 }
+.metrics,
+.note {
+  padding-inline: var(--inset);
+}
 .metrics {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   align-items: center;
 }
 .metrics button {
-  flex: 1;
   display: grid;
+  grid-template-rows: auto 82px;
   gap: 6px;
   padding-left: 52px;
   border-left: 2px solid #cedeee;
@@ -446,8 +420,104 @@ h1 {
   font-size: 27px;
 }
 .metrics button:first-child {
-  padding-left: 4px;
+  padding-left: 0;
   border: 0;
+}
+.position {
+  position: relative;
+}
+.time-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  border-radius: 3px;
+  height: 5px;
+  background: #e6edf6;
+  overflow: hidden;
+}
+.time-track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform linear;
+}
+.metrics strong span {
+  display: inline-block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .metrics strong span {
+    animation: digit-in 0.32s cubic-bezier(0.18, 0.75, 0.26, 1);
+  }
+  @keyframes digit-in {
+    from {
+      transform: translateY(0.18em);
+      opacity: 0.25;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .time-track i {
+    transition: none;
+  }
+}
+[data-tip],
+:deep(.segments button) {
+  position: relative;
+}
+.reg-pane [data-tip]::after,
+:deep(.segments [data-tip]::after) {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  background: #213953;
+  color: white;
+  font:
+    500 21px/1.4 'Microsoft YaHei',
+    sans-serif;
+  padding: 8px 15px;
+  border-radius: 7px;
+  box-shadow: 0 3px 10px #102d511c;
+}
+.reg-pane [data-tip]:is(:hover, :focus-visible),
+:deep(.segments [data-tip]:is(:hover, :focus-visible)) {
+  z-index: 3;
+}
+.reg-pane [data-tip]:is(:hover, :focus-visible)::after,
+:deep(.segments [data-tip]:is(:hover, :focus-visible)::after) {
+  visibility: visible;
+}
+.reg-pane.side.overview {
+  overflow: visible;
+  z-index: 1;
+}
+.reg-pane .share-label::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.reg-pane .year:first-child [data-tip]::after {
+  left: 0;
+  transform: none;
+}
+.reg-pane .pinned [data-tip]::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.reg-pane .year:is(:hover, :focus-within) {
+  z-index: 2;
+}
+.reg-pane .year [data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 8px);
 }
 .metrics strong {
   color: #102e56;
@@ -464,400 +534,360 @@ h1 {
 }
 .main,
 .side {
-  background: #fff;
+  background: white;
+  border: 1px solid #dee5ed;
   border-radius: 16px;
-  padding: 32px 38px;
+  padding: 28px calc(var(--inset) - 1px);
 }
 h2,
 h3,
 .area-name,
 .class-row,
-.top {
+.valid,
+.top,
+.prior,
+.legend,
+.market-legend,
+.note,
+.side.overview,
+.share-label {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
 }
 h2 {
   font-size: 32px;
 }
 h3 {
-  font-size: 27px;
-  border-top: 2px solid var(--rule);
-  padding-top: 22px;
-  margin-bottom: 12px;
+  font-size: 28px;
 }
-.atlas {
-  height: 262px;
-  position: relative;
-  margin: 8px 0 12px;
-}
-.atlas img {
-  width: 100%;
-  height: 100%;
-}
-.marker {
-  position: absolute;
-  display: flex;
-  justify-content: center;
-}
-.marker.FDA {
-  left: 25%;
-  top: 31%;
-}
-.marker.DOMESTIC {
-  left: 78%;
-  top: 35%;
-}
-.marker.CE {
-  left: 53%;
-  top: 26%;
-}
-.marker i {
-  position: absolute;
+.dot,
+.market-legend i {
+  display: inline-block;
   width: 15px;
   height: 15px;
-  border: 3px solid white;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 6px #1569e32b;
+  border-radius: 4px;
+  margin-right: 12px;
+  background: var(--market);
+  vertical-align: 0.05em;
 }
-.marker button {
-  position: absolute;
-  top: 23px;
-  display: flex;
-  gap: 8px;
-  padding: 6px 11px;
-  color: white;
-  background: var(--accent);
-  font-size: 19px;
-  border-radius: 5px;
-  white-space: nowrap;
-}
-.marker button:hover {
-  color: white;
-  background: #003e97;
-}
-.map-key button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 8px 18px;
-  align-items: center;
-  padding: 11px 0;
-}
-.map-key strong {
-  font-size: 30px;
-  color: var(--accent);
-  order: 1;
-}
-.map-key .track {
-  grid-column: 1/-1;
-  order: 2;
-}
-.track {
-  height: 10px;
-  background: #e6eff9;
+.track,
+.share {
+  background: #eef2f7;
+  height: 15px;
+  border-radius: 4px;
   overflow: hidden;
-  border-radius: 3px;
 }
 .track i {
   display: block;
+  background: var(--market);
   height: 100%;
-  background: var(--market, var(--accent));
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .categories {
   display: flex;
-  gap: 52px;
-  margin-top: 38px;
-  max-height: 535px;
-  overflow: auto;
+  margin-top: 30px;
+  height: 408px;
 }
 .categories > div {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  border-top: 5px solid var(--market);
+}
+.categories > div + div {
+  border-left: 2px solid var(--rule);
+  padding-left: 44px;
+  margin-left: 44px;
+}
+.area-name,
+.valid,
+.class-row,
+.top,
+.prior {
+  width: 100%;
 }
 .area-name {
-  font-size: 30px;
+  font-size: 32px;
   font-weight: 600;
-  padding: 25px 0;
-  margin-bottom: 12px;
-  border-bottom: 2px solid var(--rule);
 }
 .area-name b {
-  font-size: 56px;
+  font-size: 52px;
+}
+.valid {
+  margin: 12px 0 20px;
+  padding-bottom: 24px;
+  color: var(--quiet);
+  font-size: 25px;
+  border-bottom: 1px solid var(--rule);
+}
+.classes {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: 1fr;
 }
 .class-row {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 12px;
-  padding: 15px 0;
-  font-size: 26px;
-}
-.class-row .track {
-  grid-column: 1/-1;
-  height: 13px;
+  grid-template-columns: 145px minmax(0, 1fr) 76px;
 }
 .class-row b {
+  text-align: right;
   font-size: 30px;
 }
-.legend {
+.class-row:disabled,
+.year button:disabled {
+  color: #8193a6;
+}
+.side.overview {
+  gap: 44px;
+}
+.share {
+  height: 26px;
   display: flex;
-  gap: 34px;
-  color: var(--quiet);
-  margin: 22px 0;
-  font-size: 23px;
-}
-.headings i,
-.legend i,
-.distribution i {
-  width: 15px;
-  height: 15px;
-  display: inline-block;
-  margin-right: 10px;
-  border-radius: 3px;
-}
-.rankrow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(5, 110px);
-  align-items: center;
-  height: 51px;
-  border-bottom: 1px solid var(--rule);
-}
-.rankrow > button,
-.headings span:not(:first-child) {
-  text-align: right;
-}
-.rankrow > button {
-  font-size: 32px;
-  font-weight: 600;
-  height: 100%;
-}
-.rankrow > button:first-of-type {
-  color: var(--accent);
-}
-.rankrow > button:disabled {
-  color: #8198ae;
-}
-.headings {
-  height: 60px;
-  font-size: 23px;
-  color: var(--quiet);
-}
-.rankrow > div {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.name {
-  font-size: 22px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   flex: 1;
 }
-.bars {
-  display: flex;
-  width: 100px;
-  height: 7px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: #ecf2f8;
+.share button:hover,
+.column button:not(.total):hover {
+  filter: brightness(0.85);
 }
-.rankrow > button {
-  font-size: 25px;
+.share-label b {
+  margin-left: 16px;
 }
-.distribution {
-  height: 265px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.reg-pane.companies {
+  --inset: 33px;
 }
-.distribution button {
-  display: flex;
-  align-items: center;
-  width: 250px;
-  gap: 6px;
-  height: 60px;
-  font-size: 25px;
+.side.companies {
+  padding: 0;
+  background: none;
+  border: none;
 }
-.distribution b {
-  margin-left: auto;
-  font-size: 32px;
-}
-.ring {
-  width: 214px;
-  height: 214px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-}
-.ring div {
-  width: 154px;
-  height: 154px;
-  border-radius: 50%;
-  background: white;
-  display: grid;
-  place-content: center;
-  text-align: center;
-  font-size: 21px;
-  color: var(--quiet);
-}
-.ring strong {
-  font-size: 48px;
-  color: #102d51;
-}
-.annual .top .track {
-  flex: 1;
-  margin: 0 24px;
-}
-.annual .top span {
-  width: 148px;
-}
-.annual .top b {
-  width: 70px;
-  text-align: right;
-}
-.top {
-  font-size: 23px;
-  height: 56px;
-  gap: 15px;
-}
-.top span {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.timeline {
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.timeline h3 {
-  position: sticky;
-  left: 0;
-}
-.compact .year {
-  min-width: 54px;
-}
-.compact .year span {
-  font-size: 21px;
-}
-.compact .column .total,
-.compact .column b {
-  font-size: 24px;
-  align-self: center;
-}
-.years {
-  min-width: 100%;
-  width: min-content;
-  display: flex;
-  height: 298px;
-  align-items: end;
-  background: repeating-linear-gradient(to top, transparent 0 79px, #e1ebf4 79px 80px);
-  background-position: 0 -45px;
-}
-.year {
-  flex: 1;
-  min-width: 60px;
-  text-align: center;
-}
-.year span {
-  display: block;
-  height: 45px;
-  padding-top: 12px;
-  border-top: 2px solid #cadbea;
-  font-size: 24px;
-}
-.column {
-  margin: auto;
-  width: 54%;
-  max-width: 116px;
-  height: 210px;
+.main.companies {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-end;
+  padding: 24px 26px;
+  gap: 15px;
 }
-.column > * {
-  flex-shrink: 0;
-  display: block;
-}
-.column .total,
-.column b {
-  text-align: center;
-  font:
-    bold 34px/1.4 Arial,
-    sans-serif;
-  color: var(--accent);
-}
-.main h3 {
-  margin-top: 15px;
-  margin-bottom: 0;
-  padding-top: 12px;
-}
-.revoked {
-  height: 140px;
-  background: none;
-}
-.revoked .column {
-  height: 57px;
-}
-.revoked i {
-  background: #d87438;
-}
-.revoked b {
-  color: #b44d14;
-  font-size: 29px;
-}
-.note {
-  display: flex;
-  align-items: center;
-  gap: 36px;
-  font-size: 22px;
+.market-legend,
+.legend {
+  font-size: 23px;
+  gap: 28px;
   color: var(--quiet);
+  font-weight: 400;
 }
-.note span:first-child {
+.market-legend {
+  margin-left: 36px;
   margin-right: auto;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .marker,
-  .ranklist,
-  .metrics strong {
-    animation: appear 0.44s ease-out both;
-  }
-  .marker.CE {
-    animation-delay: 0.12s;
-  }
-  .marker.DOMESTIC {
-    animation-delay: 0.24s;
-  }
-  .bars,
-  .track i {
-    transform-origin: left;
-    animation: grow 0.58s cubic-bezier(0.2, 0.65, 0.25, 1) both;
-  }
-  .years .column {
-    transform-origin: bottom;
-    animation: rise 0.5s ease-out both;
-  }
-  @keyframes appear {
-    from {
-      opacity: 0;
-      translate: 0 5px;
-    }
-  }
-  @keyframes grow {
-    from {
-      transform: scaleX(0);
-    }
-  }
-  @keyframes rise {
-    from {
-      opacity: 0.1;
-      translate: 0 10px;
-    }
+.companies :deep(.paged) {
+  flex: 1;
+}
+.legend {
+  justify-content: flex-start;
+  margin: 18px 0 20px;
+}
+.legend small {
+  margin-left: auto;
+  font-size: 21px;
+}
+.timeline {
+  touch-action: pan-y;
+  user-select: none;
+  cursor: ew-resize;
+}
+.years {
+  height: 520px;
+  position: relative;
+  overflow: hidden;
+}
+.year {
+  position: absolute;
+  display: grid;
+  grid-template-rows: var(--positive) 1fr 48px 36px;
+  justify-items: center;
+  left: calc(var(--slot) * 84% / var(--count));
+  width: calc(84% / var(--count));
+  height: 100%;
+  text-align: center;
+}
+.year.pinned {
+  left: 84%;
+  width: 16%;
+  background: #f2f6ff;
+  border-radius: 10px;
+}
+.years::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--positive);
+  border-top: 2px solid #b8c7da;
+  pointer-events: none;
+}
+.column,
+.revoked {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  width: min(52%, 106px);
+}
+.column {
+  justify-content: flex-end;
+}
+.column button,
+.revoked i {
+  width: 100%;
+  flex: none;
+}
+.column button:nth-child(2) {
+  border-radius: 5px 5px 0 0;
+}
+.total,
+.revoked b {
+  text-align: center;
+  font-weight: 600;
+  font-size: 31px;
+  line-height: 44px;
+}
+.total {
+  display: flex;
+  justify-content: center;
+}
+.revoked i {
+  background: #df7939;
+  border-radius: 0 0 4px 4px;
+}
+.revoked:enabled b {
+  color: #ba591e;
+}
+.year-label {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.year-label:hover {
+  background: #eaf1fd;
+}
+.delta {
+  font-size: 23px;
+  color: #59718d;
+}
+.pinned .year-label,
+.pinned .delta {
+  color: var(--accent);
+  font-weight: 600;
+}
+.compact .year-label,
+.compact .total,
+.compact .revoked b,
+.compact .delta {
+  font-size: 21px;
+  padding: 0;
+}
+.dense .year-label:not([aria-pressed='true']) {
+  font-size: 20px;
+  transform: rotate(-43deg);
+  width: 45px;
+  text-align: center;
+}
+.dense .year:not(.pinned) .delta {
+  font-size: 17px;
+}
+.dense .year-label:hover,
+.dense .year-label:focus-visible {
+  z-index: 1;
+  background: #eaf1fd;
+}
+.dense .delta,
+.dense .revoked b,
+.dense .total {
+  font-size: 16px;
+}
+.earlier-enter-active,
+.later-enter-active,
+.earlier-leave-active,
+.later-leave-active,
+.earlier-move,
+.later-move {
+  transition:
+    transform 0.32s ease,
+    opacity 0.24s ease;
+}
+.earlier-enter-from,
+.later-leave-to {
+  opacity: 0;
+  transform: translateX(-40px);
+}
+.later-enter-from,
+.earlier-leave-to {
+  opacity: 0;
+  transform: translateX(40px);
+}
+.side.annual {
+  display: flex;
+  flex-direction: column;
+}
+.distribution {
+  height: 288px;
+  display: grid;
+  align-content: space-evenly;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--rule);
+}
+.distribution button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 82px;
+  row-gap: 12px;
+}
+.distribution b {
+  text-align: right;
+  font-size: 31px;
+}
+.distribution .track {
+  grid-column: 1/-1;
+  height: 12px;
+}
+.top {
+  margin-top: 22px;
+}
+.prior {
+  margin-top: auto;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+.note {
+  color: var(--quiet);
+  font-size: 23px;
+  gap: 45px;
+}
+.note button:first-of-type:not(:first-child),
+.note.overview span {
+  margin-left: auto;
+}
+.state-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 12px;
+  border-radius: 50%;
+  background: #0d9488;
+}
+.note button:nth-child(2) .state-dot {
+  background: #d99b39;
+}
+.note button:nth-child(3) .state-dot {
+  background: #94a3b8;
+}
+.note button:nth-child(4) .state-dot {
+  background: #d26332;
+}
+.note b {
+  color: #213d5e;
+}
+@media (prefers-reduced-motion: reduce) {
+  .year {
+    transition: none !important;
   }
 }
 </style>

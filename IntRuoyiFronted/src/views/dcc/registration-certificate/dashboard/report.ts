@@ -61,63 +61,110 @@ export function byCompany(rows: Entry[], dimension: Dimension) {
   })).sort((a, b) => b.cells[0].length - a.cells[0].length)
 }
 
-export const companyColumns = ['累计', '国内 NMPA', '欧盟 CE', '美国 FDA', '有效']
+export const companyColumns = ['累计', 'NMPA', 'CE', 'FDA', '有效']
+export const bases = ['holder', 'company'] as const
+export const basisNames = { holder: '持证人', company: '产品归属' }
+type Basis = (typeof bases)[number]
 
-// Membership comes from the tenant's company roster, never from certificate presence.
-export function companyBreakdown(report: Report, dimension: Dimension) {
-  const buckets = new Map(report.companies.map((company) => [company.id, [] as Entry[]]))
-  const exceptional = new Map<string, Entry[]>()
-  const labels = { holder: '持证人', company: '产品归属', owner: '数据所属公司' }
-  for (const entry of report.entries) {
-    let id: string | undefined
-    let exception: string | undefined
-    if (dimension === 'holder') {
-      const name = entry.holder?.trim()
-      if (entry.kind === 'FDA' && entry.holderRequired === false) {
-        exception = 'FDA 持证人不适用'
-      } else if (!name) {
-        exception = '持证人未明确'
-      } else {
-        const matches = report.companies.filter((company) => company.name.trim() === name)
-        if (matches.length === 1) id = matches[0].id
-        else exception = entry.customerHeld === true ? '外部客户持证人' : '持证人名册未匹配'
-      }
-    } else if (dimension === 'company' && entry.ownProduct === false) {
-      exception = '其他'
+function companyCells(entries: Entry[]) {
+  const total = unique(entries)
+  return [
+    total,
+    ...kinds.map((kind) => total.filter((entry) => entry.kind === kind)),
+    total.filter((entry) => entry.state === '有效')
+  ]
+}
+
+export const affiliations = ['集团公司', '外部客户持证', '关系待确认'] as const
+
+// 只匹配启用的集团公司。重名、ID 与名称矛盾的记录不推断归属。
+export function companyBreakdown(report: Report) {
+  const names = new Map(report.companies.map((c) => [c.id, c.name.trim()]))
+  const byName = groupBy(report.companies, (c) => c.name.trim())
+  function match(name: string, id?: string) {
+    const matches = byName.get(name)
+    if (matches?.length !== 1 || (id && matches[0].id !== id)) return
+    return matches[0].id
+  }
+  const groups = new Map<string, Record<Basis, Entry[]>>()
+  const cross: { entry: Entry; holder: string; product: string }[] = []
+  const conflicts = new Set<string>()
+  const customers = new Set<string>()
+  const exceptions: Record<Basis, Map<string, Entry[]>> = { holder: new Map(), company: new Map() }
+  function collect(basis: Basis, entry: Entry, name: string | undefined, reason: string) {
+    if (name) {
+      if (!groups.has(name)) groups.set(name, { holder: [], company: [] })
+      groups.get(name)![basis].push(entry)
     } else {
-      const value = dimension === 'company' ? entry.companyId : entry.ownerId
-      const name = entry[dimension]?.trim()
-      if (value && buckets.has(value)) id = value
-      else if (value || name) exception = `${labels[dimension]}名册未匹配`
-      else exception = `${labels[dimension]}未明确`
-    }
-    if (id !== undefined) buckets.get(id)!.push(entry)
-    else {
-      if (!exceptional.has(exception!)) exceptional.set(exception!, [])
-      exceptional.get(exception!)!.push(entry)
+      const list = exceptions[basis]
+      if (!list.has(reason)) list.set(reason, [])
+      list.get(reason)!.push(entry)
     }
   }
-  const cells = (entries: Entry[]) => {
-    const total = unique(entries)
-    return [
-      total,
-      ...kinds.map((kind) => total.filter((entry) => entry.kind === kind)),
-      total.filter((entry) => entry.state === '有效')
-    ]
+  for (const entry of report.entries) {
+    const skip = entry.kind === 'FDA' && entry.holderRequired === false
+    const holder = skip ? undefined : entry.holder?.trim()
+    collect('holder', entry, holder, skip ? 'FDA 持证人不适用' : '持证人未填写')
+    if (holder && entry.customerHeld) customers.add(holder)
+    const company = entry.company?.trim()
+    const other = entry.ownProduct === false || company === '其他'
+    const name = company || (entry.companyId ? names.get(entry.companyId) : undefined)
+    collect('company', entry, other ? undefined : name, other ? '其他' : '产品归属未明确')
+    if (!other && name) {
+      const productId = match(name, entry.companyId)
+      if (entry.companyId && !productId) conflicts.add(name)
+      const holderId = holder && match(holder)
+      if (holder && holderId && productId && holderId !== productId && !entry.customerHeld)
+        cross.push({ entry, holder, product: name })
+    }
   }
-  const matched = cells(Array.from(buckets.values()).flat())
-  const separate = unique(Array.from(exceptional.values()).flat())
-  return {
-    matched,
-    separate,
-    companies: report.companies
-      .map((company) => ({
-        name: company.name,
-        cells: cells(buckets.get(company.id)!)
-      }))
-      .sort((a, b) => b.cells[0].length - a.cells[0].length),
-    exceptions: Array.from(exceptional, ([name, entries]) => ({ name, cells: cells(entries) }))
-  }
+  const companies = Array.from(groups, ([name, entries]) => {
+    // 同一证照可同时属于两个口径，市场条形只按主体去重计一次。
+    const involved = companyCells([...entries.holder, ...entries.company])
+    const internal = match(name)
+    const external = customers.has(name)
+    const affiliation =
+      conflicts.has(name) || (external && byName.has(name))
+        ? affiliations[2]
+        : internal
+          ? affiliations[0]
+          : external
+            ? affiliations[1]
+            : affiliations[2]
+    return {
+      name,
+      affiliation,
+      holder: companyCells(entries.holder),
+      company: companyCells(entries.company),
+      involved,
+      count: involved[0].length
+    }
+  }).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+  const summary = bases.map((basis) => ({
+    basis,
+    cells: companyCells(companies.flatMap((row) => row[basis][0])),
+    exceptions: Array.from(exceptions[basis], ([name, entries]) => ({
+      name,
+      items: unique(entries)
+    }))
+  }))
+  const byAffiliation = affiliations.map((label) => ({
+    label,
+    rows: companies.filter((row) => row.affiliation === label)
+  }))
+  const internalNames = new Set(byAffiliation[0].rows.map((r) => r.name))
+  const crossHeld = unique(
+    cross
+      .filter(({ holder, product }) => internalNames.has(holder) && internalNames.has(product))
+      .map((r) => r.entry)
+  )
+  return { companies, byAffiliation, crossHeld, summary, totals: companyCells(report.entries) }
+}
+export type CompanyBreakdown = ReturnType<typeof companyBreakdown>
+
+// 选中的年份为固定右端，起止两端和中间所有年份都参与统计。
+export function annualWindow(start: number, end: number) {
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i)
 }
 
 // Earliest known first issue per identity. Only whole-certificate void events enter the annual series.
