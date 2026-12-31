@@ -134,7 +134,8 @@ public class PermissionServiceImpl implements PermissionService {
 
         // 情况一：动态权益优先判断。无静态角色的责任型用户也可能拥有最小入口权限。
         for (String permission : permissions) {
-            if (entitlement.test(permission)) {
+            // 集团证照明细只允许通过指定角色访问，动态权益和租户通用菜单不能单独放行。
+            if (!REGISTRATION_DASHBOARD.equals(permission) && entitlement.test(permission)) {
                 return true;
             }
         }
@@ -150,11 +151,13 @@ public class PermissionServiceImpl implements PermissionService {
         // 情况三：如果永久角色是超管，也说明有权限
         if (CollUtil.isNotEmpty(permanentRoles)
                 && superAdmin.test(permanentRoles)
-                && Arrays.stream(permissions).anyMatch(permission -> !ErpDataPermission.requiresExplicitGrant(permission))) {
+                && Arrays.stream(permissions).anyMatch(permission -> !REGISTRATION_DASHBOARD.equals(permission)
+                        && !ErpDataPermission.requiresExplicitGrant(permission))) {
             return true;
         }
 
         Set<String> requested = new HashSet<>(Arrays.asList(permissions));
+        requested.remove(REGISTRATION_DASHBOARD);
         if (commonMenuSupplier.get().stream().anyMatch(menu -> requested.contains(menu.getPermission()))) return true;
 
         // 情况四：永久角色无法放行时，才判断临时角色并记录使用审计
@@ -280,6 +283,9 @@ public class PermissionServiceImpl implements PermissionService {
      * @return 是否拥有
      */
     private boolean hasAnyPermission(List<RoleDO> roles, String permission) {
+        if (REGISTRATION_DASHBOARD.equals(permission)) {
+            return canViewRegistrationDashboard(roles);
+        }
         List<Long> menuIds = menuService.getMenuIdListByPermissionFromCache(permission);
         // 采用严格模式，如果权限找不到对应的 Menu 的话，也认为没有权限
         if (CollUtil.isEmpty(menuIds)) {
@@ -297,6 +303,8 @@ public class PermissionServiceImpl implements PermissionService {
 
         // 原五类角色不再承载 ERP 数据权限，套餐刷新或旧配置导入也不能恢复它们。
         Set<Long> roleIds = roles.stream()
+                // 集团管理层仅提供看板，其他角色的业务授权仍独立生效。
+                .filter(role -> !EXECUTIVE_VIEWER.equals(role.getCode()))
                 .filter(role -> !ErpDataPermission.requiresExplicitGrant(permission)
                         || !ErpDataPermission.LEGACY_ROLES.contains(role.getCode()))
                 .map(RoleDO::getId).collect(java.util.stream.Collectors.toSet());
@@ -310,6 +318,26 @@ public class PermissionServiceImpl implements PermissionService {
             }
         }
         return false;
+    }
+
+    private boolean canViewRegistrationDashboard(List<RoleDO> roles) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId == null || roles.isEmpty()) return false;
+        List<RoleDO> localRoles = roles.stream()
+                .filter(role -> tenantId.equals(role.getTenantId()))
+                .toList();
+        boolean admin = TenantAdminBusinessPolicy.isTenantAdmin(localRoles)
+                || localRoles.stream().anyMatch(role -> RoleCodeEnum.isSuperAdmin(role.getCode()));
+        Set<Long> viewerRoleIds = localRoles.stream()
+                .filter(role -> REGISTRATION_MANAGER.equals(role.getCode()) || EXECUTIVE_VIEWER.equals(role.getCode()))
+                .map(RoleDO::getId).collect(Collectors.toSet());
+        if (!admin && viewerRoleIds.isEmpty()) return false;
+        // 管理员随套餐开通。其他人必须由注册部经理或集团管理层角色本身获得看板菜单。
+        return menuService.getMenuListByTenant(new MenuListReqVO()).stream()
+                .filter(menu -> REGISTRATION_DASHBOARD.equals(menu.getPermission())
+                        && CommonStatusEnum.isEnable(menu.getStatus()))
+                .anyMatch(menu -> admin || CollUtil.containsAny(viewerRoleIds,
+                        getSelf().getMenuRoleIdListByMenuIdFromCache(menu.getId())));
     }
 
     @Override
@@ -458,7 +486,7 @@ public class PermissionServiceImpl implements PermissionService {
                 ? menuService.getMenuListByTenant(new MenuListReqVO())
                 : menuService.getMenuList();
         Set<Long> scopedIds = getErpScopedMenuIds(allMenus);
-        Set<Long> menuIds = getExplicitRoleMenuIds(roles, scopedIds);
+        Set<Long> menuIds = getExplicitRoleMenuIds(roles, scopedIds, allMenus);
         boolean superAdmin = roleService.hasAnySuperAdmin(convertSet(roles, RoleDO::getId));
         allMenus.stream().filter(menu -> !scopedIds.contains(menu.getId()))
                 .filter(menu -> superAdmin || (tenantAdmin && TenantAdminBusinessPolicy.isBusinessMenu(menu)))
@@ -484,10 +512,14 @@ public class PermissionServiceImpl implements PermissionService {
         return scopedIds;
     }
 
-    private Set<Long> getExplicitRoleMenuIds(List<RoleDO> roles, Set<Long> scopedIds) {
+    private Set<Long> getExplicitRoleMenuIds(List<RoleDO> roles, Set<Long> scopedIds, List<MenuDO> allMenus) {
+        Set<Long> executiveIds = convertSet(roles, RoleDO::getId, role -> EXECUTIVE_VIEWER.equals(role.getCode()));
+        Set<Long> dashboardIds = executiveIds.isEmpty() ? Set.of() : convertSet(allMenus, MenuDO::getId,
+                menu -> REGISTRATION_DASHBOARD.equals(menu.getPermission()));
         Set<Long> legacyRoleIds = roles.stream().filter(role -> ErpDataPermission.LEGACY_ROLES.contains(role.getCode()))
                 .map(RoleDO::getId).collect(java.util.stream.Collectors.toSet());
         return roleMenuMapper.selectListByRoleId(convertSet(roles, RoleDO::getId)).stream()
+                .filter(grant -> !executiveIds.contains(grant.getRoleId()) || dashboardIds.contains(grant.getMenuId()))
                 .filter(grant -> !scopedIds.contains(grant.getMenuId()) || !legacyRoleIds.contains(grant.getRoleId()))
                 .map(RoleMenuDO::getMenuId).collect(java.util.stream.Collectors.toCollection(HashSet::new));
     }
@@ -518,6 +550,7 @@ public class PermissionServiceImpl implements PermissionService {
     }
 
     private static final String REGISTRATION_MANAGER = "dcc_registration_certificate_approver";
+    private static final String EXECUTIVE_VIEWER = "dcc_executive_viewer";
     static final Set<String> REGISTRATION_TYPES = Set.of("DOMESTIC", "CE", "FDA");
 
     @Override
@@ -835,7 +868,8 @@ public class PermissionServiceImpl implements PermissionService {
                         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId())).toList();
         if (roles.isEmpty()) return Set.of();
         // 临时管理员不自动补齐菜单，旧角色也不能恢复 ERP 目录或按钮。
-        return getExplicitRoleMenuIds(roles, getErpScopedMenuIds(menuService.getMenuList()));
+        List<MenuDO> allMenus = menuService.getMenuList();
+        return getExplicitRoleMenuIds(roles, getErpScopedMenuIds(allMenus), allMenus);
     }
 
     private List<RoleDO> getEnableTemporaryRoleListByUserId(Long userId) {

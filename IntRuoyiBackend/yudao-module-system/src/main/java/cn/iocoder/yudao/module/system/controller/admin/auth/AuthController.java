@@ -173,8 +173,9 @@ public class AuthController {
         grantedMenuIds.addAll(permissionService.getTemporaryMenuListByUserId(loginUserId));
         List<MenuDO> permissionMenuList = getEnabledMenuList(grantedMenuIds);
         permissionMenuList = permissionMenuList.stream()
-                .filter(menu -> !cn.iocoder.yudao.module.system.service.permission.PlatformConfigurationAccess
+                .filter(menu -> !(cn.iocoder.yudao.module.system.service.permission.PlatformConfigurationAccess
                         .isPlatformPermission(menu.getPermission())
+                        || PermissionService.REGISTRATION_DASHBOARD.equals(menu.getPermission()))
                         || permissionService.hasAnyPermissions(loginUserId, menu.getPermission()))
                 .collect(Collectors.toList());
         grantedMenuIds.retainAll(convertSet(permissionMenuList, MenuDO::getId));

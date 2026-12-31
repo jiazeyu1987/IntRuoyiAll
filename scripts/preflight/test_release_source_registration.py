@@ -5,6 +5,41 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_release_migrations_have_unique_names(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
+        self.assertCountEqual(entries, set(entries))
+
+    def test_registration_dashboard_menu_is_in_release_sources(self):
+        repo = Path(__file__).resolve().parents[2]
+        root = repo / 'IntRuoyiBackend/sql/mysql'
+        entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
+        changes = json.loads((repo / 'config/menu-migrations.json').read_text('utf8'))['changes']
+        dashboard = '20261230_registration_certificate_dashboard.sql'
+        restriction = '20261231_registration_dashboard_roles.sql'
+        self.assertEqual(entries.count(restriction), 1)
+        self.assertLess(entries.index(dashboard), entries.index(restriction))
+        sql = (root / restriction).read_text('utf8')
+        self.assertIn('dependsOn=' + dashboard[:-4], sql.splitlines()[0])
+        self.assertIn('prod', sql.splitlines()[0])
+        self.assertEqual(2, sql.count("r.code IN ('dcc_registration_certificate_approver','dcc_executive_viewer','tenant_admin','super_admin')"))
+        self.assertIn("REPLACE(c.name,' ','')='文控2.0'", sql)
+        self.assertIn("'集团管理层','dcc_executive_viewer',850,t.category_id,5,'',0,2", sql)
+        self.assertIn('rm.menu_id<>992630', sql)
+        self.assertNotIn('system_user_role', sql.lower())
+        self.assertNotIn('system_role_department', sql.lower())
+        self.assertNotIn('update system_tenant_package', sql.lower())
+        self.assertIn('rm.menu_id=992630 AND rm.deleted=0', sql)
+        self.assertIn("JSON_CONTAINS(CAST(p.menu_ids AS JSON),'992630','$')", sql)
+        for value in ('dcc/registration-certificate/dashboard/index', 'dcc:registration-certificate:dashboard'):
+            linked = [item for item in changes if item['value'] == value]
+            self.assertTrue(linked)
+            for item in linked:
+                self.assertIn('IntRuoyiBackend/sql/mysql/' + restriction, item['migrations'])
+        self.assertEqual(entries.count(dashboard), 1)
+        self.assertTrue((root / dashboard).is_file())
+        self.assertIn('prod', (root / dashboard).read_text('utf8').splitlines()[0])
+
     def test_release_rehearsal_scope_and_operation_preferences(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         mid = '20261221_mes_release_rehearsal_config'

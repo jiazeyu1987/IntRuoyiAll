@@ -16,6 +16,8 @@ import static java.util.Collections.singleton;
  */
 public interface PermissionService {
 
+    String REGISTRATION_DASHBOARD = "dcc:registration-certificate:dashboard";
+
     /** Returns enabled users in the current tenant who have every requested permission. */
     Set<Long> getUserIdsWithAllPermissions(Collection<Long> userIds, String... permissions);
 
