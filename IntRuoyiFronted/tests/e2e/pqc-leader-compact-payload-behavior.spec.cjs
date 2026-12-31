@@ -126,7 +126,7 @@ assert.deepEqual(processRows.filter(row => row.itemCode === 'P0').map(row =>
 context.detail.value.pqcProcessSubmissions.push({ id: 4, originalPayloadJson: '{}' })
 assert.deepEqual(Array.from(context.missingPqcSubmissions.value), [4])
 const detailTab = source.slice(source.indexOf('data-pqc-leader-detail-tab'), source.indexOf('</ContentWrap>', source.indexOf('data-pqc-leader-detail-tab')))
-assert.match(detailTab, /<PqcInspectionReviewTable :detail="detail"/)
+assert.match(detailTab, /<PqcInspectionReviewTable\s+:detail="detail"/)
 assert.match(detailTab, /label="生产数量"[\s\S]*pqcDetailProductionQuantity/)
 const reviewTable = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/processpool/components/PqcInspectionReviewTable.vue'), 'utf8')
 assert.match(reviewTable, /row.inspectionTotal/)

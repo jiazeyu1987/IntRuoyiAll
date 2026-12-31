@@ -56,8 +56,8 @@ public final class DccSignatureListFilterFields {
         String action="CASE action_type WHEN 'ASSIGN' THEN 'ASSIGNED' WHEN 'APPROVE' THEN 'APPROVED' WHEN 'REJECT' THEN 'REJECTED' WHEN 'RETURN' THEN 'RETURNED' WHEN 'TRANSFER' THEN 'TRANSFERRED' WHEN 'ADD_SIGN' THEN 'SIGN_ADDED' ELSE action_type END";
         String actionLabel=label(action,ACTIONS,"CONCAT('未识别签名动作（',"+action+",'）')");
         String summary="CONCAT("+label("meaning_code",MEANINGS,"meaning_code")+",' ',"+actionLabel+",' ',"
-            +snapshot("signature_purpose")+",' 签名时间（北京时间） ',COALESCE(DATE_FORMAT(signed_at,'%Y-%m-%d %H:%i:%s'),'未记录'),"
-            +"COALESCE(DATE_FORMAT(COALESCE(business_occurred_at,signed_at),' 实际完成时间（北京时间） %Y-%m-%d %H:%i:%s'),''))";
+            +snapshot("signature_purpose")+",' 实际完成时间 ',"
+            +"COALESCE(DATE_FORMAT(COALESCE(business_occurred_at,signed_at),'%Y-%m-%d %H:%i:%s'),'未记录'))";
         return Map.ofEntries(
             Map.entry("fileName",text(file("file_name"))), Map.entry("fileNumber",text("file_number_snapshot")),
             Map.entry("revisionId",text("revision_id")),Map.entry("versionNo",text("version_no")),

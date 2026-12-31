@@ -1,6 +1,6 @@
 # 电子签名标准与逐项验收
 
-生产人员在 23 日做完工序，24 日才签名，可以把实际完成时间选为 23 日。系统仍然把 24 日记作签署时间。未选实际完成时间时，业务统计、签名详情和导出按同一笔电子签名的服务器签署时间计算。历史记录也适用，保留原始空值供验签和重试核对。选择了时间则保留原选择。不得拿其他人复核、提交请求或打开页面的时间代替。
+生产人员在 23 日做完工序，24 日才签名，可以把实际完成时间选为 23 日。业务表格和签名列表显示 23 日，点击电子签名可在详情中查看 24 日的签署时间。未选实际完成时间时，页面、业务统计和导出按同一笔电子签名的服务器签署时间计算。历史记录也适用，保留原始空值供验签和重试核对。提交时间单独保留，不得拿其他人的复核时间、提交请求时间或打开页面的时间代替实际完成时间。
 
 [统一规则](../../config/electronic-signature/standard.json)规定所有签署入口共同遵守的行为。[业务清单](../../config/electronic-signature/actions)按角色、入口、业务决定和轮次拆分。每行写明用户能做什么、前置条件、页面、接口、业务服务、签名调用和预期结果。多个业务分支可以共用同一弹框和动作代码。一个分支通过不能推定其他分支也通过。
 
@@ -48,7 +48,7 @@
 ### 两种时间如何传到下游
 
 - [统一签署回执](../../IntRuoyiBackend/yudao-module-signature/src/main/java/cn/iocoder/yudao/module/signature/api/dto/ElectronicSignatureResult.java)中的 `signedAt` 和 `businessOccurredAt` 取自同一笔正式记录。首次成功和原样重试返回同一组时间。业务事件保存回执里的值，不在下游重新读取请求头或用当前时间补值。一次工序检验关联多条结果时，各结果引用同一笔签名。
-- [PQC 复核记录](../../IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcReviewHistoryReader.java)按每轮复核对应的签名读取人员和时间。[一线检验页](../../IntRuoyiFronted/src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue)共用签名时间显示逻辑。未填完成时间的复核只显示签署时间。[页面片段测试](../../IntRuoyiFronted/tests/frontline-pqc-review-history-view.test.mjs)在独立浏览器中渲染实际表格，检查跨日记录和未填记录。该测试不办理真实复核。
+- [PQC 复核记录](../../IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcReviewHistoryReader.java)按每轮复核对应的签名读取人员和时间。[一线检验页](../../IntRuoyiFronted/src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue)分别显示检验员和复核人的实际完成时间，点击各自的签名可查看该次签署时间。[页面片段测试](../../IntRuoyiFronted/tests/frontline-pqc-review-history-view.test.mjs)在独立浏览器中渲染实际表格，检查跨日记录和未填记录。该测试不办理真实复核。
 - 记录列表、详情和 PDF 对同一签名使用相同的业务名称和意见。批记录变更按租户及执行记录取编号，整批变更按批次关联。现场更正、巡检更正、工单异常和放行演练按各自对象展示。系统填写的处理原因不显示为本人签署意见。保存的签署原文不变。
 
 ### 签署方式与办理结果
@@ -74,7 +74,7 @@
 - [文控签署](../../IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccControlledFileSignatureSubjectAdapter.java)在绑定服务器时间时再次核对文件身份。正文、版本、编号、标题或文件名发生变化时停止签署。统一记录保留签名当时的文件信息，后续改名不改变证明。
 - [文控查询和核验](../../IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccElectronicSignatureManagementServiceImpl.java)按签署时的文件编号筛选，比较统一证据和文控视图中的动作、人员及两种时间。分发签收也从签署证据取原流程。当前文件入口用于打开详情，人员快照用于显示签名人。
 - 原件删除后，文控签名列表仍可按签名编号查看保留证据。原件状态和签名自身的核验结果分开展示，无法再用原件或受控副本做比对。原件仍存在时，沿用原有的文件访问权限和 PDF 查看流程。
-- 统一记录区分通用动作与具体文控含义。文件级证明按签署先后逐笔显示原编号、标题、文件名和版本。下载文件名使用最后一笔签名的编号和版本。实际完成时间仅在本人填写时出现，分发确认、签署时间、节点处理时间和选定的生效时间保持各自含义。
+- 统一记录区分通用动作与具体文控含义。文件级证明按签署先后逐笔显示原编号、标题、文件名和版本。下载文件名使用最后一笔签名的编号和版本。签名栏显示实际完成时间，签名证据保留原始签署时间。分发确认、节点处理时间和选定的生效时间保持各自含义。
 - [签署与查询测试](../../IntRuoyiBackend/yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/service/file/DccDelayedSignatureRoundtripTest.java)和[两种 PDF 断言](../../IntRuoyiBackend/yudao-module-dcc/src/test/java/cn/iocoder/yudao/module/dcc/service/file/DccSignedPdfAssertions.java)使用隔离 H2 数据库。测试对 MySQL 查询语法做适配，生成和解析实际 PDF。账号目录、组织、文件存储和部分流程使用测试替身。各分支的验证范围见清单。真实页面签署和下载另行取证。
 - 上述签署测试的 `workflowProducerPersistsTimesAndVerifiesOriginalRound` 从文控签署服务开始，对上传、修订、作废及外来文件的每个已列组合分别验证密码和 PIN。测试调用系统账号的签署方式选择、本人凭据核验和统一写入。先输入另一种方式的有效凭据，要求系统拒绝且不留下签名。随后使用设置中的凭据，核对认证方式、模块、对象、版本、节点和动作。多个角色使用同一节点及动作时，共用这一段服务证据。角色能否进入和流转仍需另验。
 

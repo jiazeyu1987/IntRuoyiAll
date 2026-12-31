@@ -332,7 +332,7 @@ public class MesActiveOrderSignatureEvidenceService {
                 || !"PQC_PRODUCTION_RELEASE".equals(task.getTaskType()) || !"DONE".equals(task.getStatus())
                 || !"APPROVE".equals(task.getReason()) || !"APPROVE".equals(application.getPqcDecision())
                 || application.getApplicationStatus() == null
-                || !Set.of("REPORT_UPLOAD_PENDING", "MANAGER_RELEASE_PENDING", "RELEASED", "NONCONFORMANCE_REWORK", "NONCONFORMANCE_VOID")
+                || !Set.of("REPORT_UPLOAD_PENDING", "MANAGER_RELEASE_PENDING", "RELEASED", "PQC_APPROVAL_REVOKED", "NONCONFORMANCE_REWORK", "NONCONFORMANCE_VOID")
                         .contains(application.getApplicationStatus())
                 || task.getCompletedAt() == null || !Objects.equals(task.getCompletedAt(), application.getPqcDecidedAt())
                 || !Objects.equals(task.getBatchExecutionId(), application.getBatchExecutionId())
@@ -366,7 +366,8 @@ public class MesActiveOrderSignatureEvidenceService {
         if ("V1".equals(fact.verification().evidenceFormatVersion())) return pqcReadProjection(evidence, fact.verification());
         return new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignatureId(fact.id())
                 .setSignerName(projection.identity().displayName()).setSignerNameStatus("VERIFIED_SNAPSHOT")
-                .setSignedAt(fact.signedAt()).setRole("PQC_RELEASE").setVerification(fact.verification());
+                .setSignedAt(fact.signedAt()).setBusinessOccurredAt(fact.businessOccurredAt())
+                .setRole("PQC_RELEASE").setVerification(fact.verification());
     }
     public static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.VerifiedMesSignatureContent requirePqcCanonical(
             ElectronicSignatureEvidenceDTO evidence, cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact) {
@@ -388,7 +389,7 @@ public class MesActiveOrderSignatureEvidenceService {
                 : projection.identity().displayName();
         return new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignatureId(evidence.id())
                 .setSignerName(name).setSignerNameStatus(nameStatus).setSignedAt(evidence.signedAt())
-                .setRole("PQC_RELEASE").setVerification(verification);
+                .setBusinessOccurredAt(evidence.businessOccurredAt()).setRole("PQC_RELEASE").setVerification(verification);
     }
 
     private static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.ReadMesSignatureContent

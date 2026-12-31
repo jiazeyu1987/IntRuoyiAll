@@ -290,6 +290,20 @@ class MesActiveOrderHandoffLifecycleTest {
   var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(captured.capture());
   assertEquals("PQC_REVIEW",captured.getValue().getTaskType());
  }
+ @Test void withdrawalRestoresOriginalPendingInspectionHandoffWithAudit() {
+  var original=MesActiveOrderHandoffContractTest.review().setTaskType("PQC_HANDOFF").setStatus("CANCELED")
+          .setRowVersion(1).setCompletionSourceId(991L).setCompletedBy(341L);
+  var restored=MesActiveOrderHandoffContractTest.review().setTaskType("PQC_HANDOFF").setStatus("TODO").setRowVersion(2);
+  var audit=mock(MesActiveOrderHandoffAudit.class);
+  ReflectionTestUtils.setField(service,"audit",audit);
+  when(tasks.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(original));
+  when(tasks.resumeAfterWithdrawal(1L,original.getId(),1,991L)).thenReturn(1);
+  when(tasks.selectById(original.getId())).thenReturn(restored);
+  service.resumeAfterWithdrawal(413L,341L,991L,LocalDateTime.now());
+  verify(audit).append(eq("task-restored"),anyString(),eq("MES_HANDOFF_TASK"),eq(original.getId()),
+          eq(2),eq(original),eq(restored),contains("991"));
+  verify(tasks,never()).insert(any(MesActiveOrderHandoffTaskDO.class));
+ }
  @Test void pqcCancelAndRestoreKeepOriginalTaskAndFrozenRecipients() {
   var source=pqcSource().setTaskStatus("PENDING");
   var mapper=(MesPqcInspectionTaskMapper)ReflectionTestUtils.getField(service,"pqcTasks");

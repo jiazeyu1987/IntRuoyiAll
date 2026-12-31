@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -56,7 +57,7 @@ public class ActiveOrderSummaryReader {
     }
 
     private MapSqlParameterSource leaderScope(Long leader) {
-        var args = scope(leader);
+        var args = scope(leader).addValue("actor", leader);
         var completed = signatureFlows.completedActiveOrderIds();
         if (!completed.isEmpty()) args.addValue("completedIds", completed);
         return args;
@@ -117,10 +118,57 @@ public class ActiveOrderSummaryReader {
                 JsonUtils.parseObject(rs.getString(1), MesFrontlineActiveOrderRespVO.class), "活跃订单选择数据缺失"));
     }
 
+    // Order rows have already been scoped to the current leader's handling range.
+    private void markWithdrawable(List<MesTeamLeaderActiveOrderRow> rows, MapSqlParameterSource args) {
+        Map<Long, MesTeamLeaderActiveOrderRow> candidates = rows.stream()
+                .filter(row -> "PQC_RELEASE_PENDING".equals(row.getReleaseApplicationStatus())
+                        && row.getReleaseApplicationId() != null && row.getReleaseApplicationVersion() != null
+                        && !Boolean.TRUE.equals(row.getTemporaryFrozen()) && !Boolean.TRUE.equals(row.getReadBlocked())
+                        && row.getInspectionProgressPercent() != null && row.getInspectionProgressPercent().signum() >= 0
+                        && row.getInspectionProgressPercent().compareTo(BigDecimal.valueOf(100)) < 0)
+                .collect(Collectors.toMap(MesTeamLeaderActiveOrderRow::getReleaseApplicationId, Function.identity()));
+        if (candidates.isEmpty()) return;
+        jdbc.query("""
+                SELECT a.id, a.active_order_id, a.version
+                FROM mes_pro_process_pool_active_order_release_application a
+                WHERE a.tenant_id = :tenant AND a.id IN (:applications) AND a.deleted = 0
+                  AND a.application_status = 'PQC_RELEASE_PENDING'
+                  AND a.pqc_decision IS NULL AND a.release_transaction_id IS NULL
+                  AND a.pqc_release_work_task_id IS NOT NULL AND a.batch_execution_id IS NOT NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM mes_pro_process_pool_active_order_release_application other
+                    WHERE other.tenant_id = a.tenant_id AND other.active_order_id = a.active_order_id
+                      AND other.deleted = 0 AND other.id != a.id
+                      AND other.application_status != 'PQC_RELEASE_WITHDRAWN'
+                      AND NOT COALESCE((other.application_status='PQC_APPROVAL_REVOKED' AND (
+                        (other.batch_execution_id=a.batch_execution_id AND other.work_order_id=a.work_order_id
+                          AND other.source_snapshot_hash=a.source_snapshot_hash)
+                        OR EXISTS (
+                          SELECT 1 FROM mes_pro_edhr_batch_execution b
+                          WHERE b.tenant_id=other.tenant_id AND b.id=other.batch_execution_id AND b.deleted=0
+                            AND b.status=60 AND b.active_context_key IS NULL
+                            AND EXISTS (
+                              SELECT 1 FROM mes_pro_process_pool_active_order_release_application w
+                              JOIN mes_pro_process_pool_active_order_completion_receipt r
+                                ON r.tenant_id=w.tenant_id AND r.active_order_id=w.active_order_id
+                                  AND r.withdrawn_application_id=w.id AND r.deleted=0
+                              WHERE w.tenant_id=other.tenant_id AND w.active_order_id=other.active_order_id
+                                AND w.work_order_id=other.work_order_id AND w.work_order_id=a.work_order_id
+                                AND w.batch_execution_id=other.batch_execution_id
+                                AND w.source_snapshot_hash=other.source_snapshot_hash AND w.id > other.id
+                                AND w.application_status='PQC_RELEASE_WITHDRAWN' AND w.deleted=0)))), FALSE))
+                """, args.addValue("applications", candidates.keySet()), rs -> {
+            var row = candidates.get(rs.getLong(1));
+            row.setCompletionWithdrawable(row.getId().equals(rs.getLong(2))
+                    && row.getReleaseApplicationVersion().equals(rs.getInt(3)));
+        });
+    }
+
     private List<MesTeamLeaderActiveOrderRow> leaderRows(String sql, MapSqlParameterSource args) {
         var rows = jdbc.query("SELECT leader_payload" + sql, args, (rs, i) -> Objects.requireNonNull(
                 JsonUtils.parseObject(rs.getString(1), MesTeamLeaderActiveOrderRow.class), "活跃订单汇总内容缺失"));
         if (rows.isEmpty()) return rows;
+        markWithdrawable(rows, args);
         // Stage-1 links can cross pages. Select the latest visible target, not just the latest on this page.
         Map<Long, MesTeamLeaderActiveOrderRow> sources = rows.stream()
                 .collect(Collectors.toMap(MesTeamLeaderActiveOrderRow::getId, Function.identity()));

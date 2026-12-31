@@ -17,8 +17,8 @@
       <el-table-column label="修改前" prop="beforeValue" />
       <el-table-column label="修改后" prop="afterValue" />
       <el-table-column label="修改人" prop="actorName" />
-      <el-table-column label="修改时间" min-width="150">
-        <template #default="{ row }">{{ dayjs(row.signedAt).format('YYYY-MM-DD HH:mm:ss') }}</template>
+      <el-table-column label="实际完成时间" min-width="180">
+        <template #default="{ row }"><SignatureTimeLink :signer="row.actorName" :signature-id="row.signatureId" :completed-at="row.completedAt" :signed-at="row.signedAt" /></template>
       </el-table-column>
       <el-table-column label="原因" prop="reason" />
     </el-table>
@@ -35,10 +35,10 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { computed, ref, watch } from 'vue'
-import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
 import { correctReleasedParameter } from '@/api/mes/pro/edhr/batchExecution'
 import type { TeamLeaderActiveOrderSubmissionDeviceParameterRespVO } from '@/api/mes/pro/processpool/teamLeader'

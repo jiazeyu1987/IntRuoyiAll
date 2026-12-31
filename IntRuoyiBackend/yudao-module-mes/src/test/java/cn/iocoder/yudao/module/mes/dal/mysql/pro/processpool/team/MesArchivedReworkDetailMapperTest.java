@@ -93,8 +93,8 @@ class MesArchivedReworkDetailMapperTest {
                         (12,7,2,10,'PQC','APPROVED',81,'2026-12-01 13:00:00',0,'{"simulated":true}',0),
                         (13,7,3,10,'PRODUCTION','APPROVED',81,'2026-12-01 14:00:00',1,'{}',0)
                     """);
-            s.execute("CREATE TABLE system_electronic_signature (id BIGINT, tenant_id BIGINT, signed_at TIMESTAMP, deleted INT)");
-            s.execute("INSERT INTO system_electronic_signature VALUES (81,7,'2026-12-01 11:00:00',0)");
+            s.execute("CREATE TABLE system_electronic_signature (id BIGINT, tenant_id BIGINT, signed_at TIMESTAMP, business_occurred_at TIMESTAMP, deleted INT)");
+            s.execute("INSERT INTO system_electronic_signature VALUES (81,7,'2026-12-01 11:00:00','2026-11-30 22:45:00',0)");
             s.execute("""
                     CREATE TABLE mes_batch_record_activity (
                         id BIGINT, tenant_id BIGINT, signed_at TIMESTAMP, actor_id BIGINT, actor_name VARCHAR,
@@ -110,13 +110,17 @@ class MesArchivedReworkDetailMapperTest {
                 assertFalse(rows.getBoolean("reviewerSimulated"));
                 assertEquals("正式组长", rows.getString("reviewerName"));
                 assertEquals("11:00", rows.getTime("reviewerSignedAt").toLocalTime().toString());
+                assertEquals(java.time.LocalDateTime.parse("2026-11-30T22:45:00"),
+                        rows.getTimestamp("reviewerBusinessOccurredAt").toLocalDateTime());
                 assertTrue(rows.next());
                 assertTrue(rows.getBoolean("reviewerSimulated"));
                 assertEquals("模拟时姓名", rows.getString("reviewerName"));
                 assertEquals("12:30", rows.getTime("reviewerSignedAt").toLocalTime().toString());
+                assertNull(rows.getObject("reviewerBusinessOccurredAt"));
                 assertTrue(rows.next());
                 assertTrue(rows.getBoolean("reviewerSimulated"));
                 assertNull(rows.getObject("reviewerSignedAt"), "Neither an unrelated activity nor a formal signature may supply this time");
+                assertNull(rows.getObject("reviewerBusinessOccurredAt"));
                 assertNull(rows.getString("reviewerName"));
                 assertFalse(rows.next());
             }

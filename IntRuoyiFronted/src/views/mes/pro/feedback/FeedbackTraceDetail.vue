@@ -34,7 +34,10 @@
             <el-table-column prop="signerId" label="签署身份编号" />
             <el-table-column prop="signerName" label="签署人" />
             <el-table-column label="身份类型"><template #default="{ row }">{{ row.identityDomain === 'SYSTEM_USER' ? '系统用户' : row.identityDomain === 'MES_EMPLOYEE_PROFILE' ? '员工档案' : row.identityDomain }}</template></el-table-column>
-            <el-table-column label="签署时间" min-width="180"><template #default="{ row }">{{ formatDateTimeValue(row.signedAt, '未记录') }}</template></el-table-column>
+            <el-table-column label="实际完成时间" min-width="180"><template #default="{ row }">
+              <SignatureTimeLink :signer="row.signerName" :signature-id="row.signatureId"
+                :completed-at="row.completedAt" :signed-at="row.signedAt" />
+            </template></el-table-column>
             <el-table-column prop="meaning" label="签署含义" />
             <el-table-column prop="evidenceHash" label="证据摘要" min-width="180" show-overflow-tooltip />
           </el-table>
@@ -46,13 +49,13 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { displayDecimal } from '@/utils/decimalDisplay'
 import { ProFeedbackApi, type ProFeedbackVO } from '@/api/mes/pro/feedback'
 import request from '@/config/axios'
 import { checkPermi } from '@/utils/permission'
-import { formatDateTimeValue } from '@/utils/formatTime'
 const canReadSignatures = computed(() => checkPermi(['mes:pro-batch-record-execution:signature-query']))
-const signatures = ref<Array<{ eventId: number; signatureId: number; signerId: number; identityDomain: string; signerName?: string; signedAt: string; meaning: string; evidenceHash: string }>>()
+const signatures = ref<Array<{ eventId: number; signatureId: number; signerId: number; identityDomain: string; signerName?: string; signedAt: string; completedAt: string; meaning: string; evidenceHash: string }>>()
 const signatureLoading = ref(false)
 const signatureError = ref('')
 const loadSignatures = async () => {

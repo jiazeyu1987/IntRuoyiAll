@@ -150,6 +150,9 @@ export interface EdhrNonconformanceReviewRespVO {
   voidedAt?: string
   disposition?: EdhrNonconformanceReviewDisposition
   traceSnapshotJson?: string
+  qaDispositionSignatureId?: number | string
+  qaSignedAt?: string | number
+  qaCompletedAt?: string | number
   deviationIdsJson?: string
   deviationCodes?: string[]
   remark?: string

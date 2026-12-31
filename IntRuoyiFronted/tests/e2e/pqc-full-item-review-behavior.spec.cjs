@@ -73,55 +73,46 @@ test('signature fingerprint tolerates ordering and invalidates any changed forma
     assert.notEqual(pqcReviewContextKey(values), pqcReviewContextKey(changed))
   }
 })
-test('both leader and inspector use shared full sample display and signature requires complete reviews', () => {
+test('单条复核保留生产全况和项目明细，批量审核的已复核列自动勾选且只读', () => {
   const read = relative => fs.readFileSync(path.join(root, relative), 'utf8')
   const leader = read('src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')
   const batch = read('src/views/mes/pro/processpool/components/BatchSubmissionApprovalDialog.vue')
   assert.match(read('src/views/mes/pro/processpool/components/PqcInspectionReviewTable.vue'), /<FrontlinePqcSampleResults/)
   assert.match(read('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), /<FrontlinePqcSampleResults/)
+  assert.match(leader, /<PqcReviewProductionOverview/)
+  assert.match(leader, /<PqcInspectionReviewTable/)
   assert.match(leader, /activeLeaderTab.value === 'PQC' && reviewBlocked.value/)
   assert.match(batch, /!allPqcReviewed.value/)
   assert.match(batch, /String\(row.activeOrderId\) !== String\(detail.activeOrderId\)/)
   assert.match(batch, /String\(row.workOrderId\) !== String\(detail.workOrderId\)/)
-  assert.match(batch, /<PqcReviewOrderContext/)
-  assert.match(batch, /<PqcReviewProductionOverview/)
+  assert.match(leader, /<PqcReviewOrderContext/)
+  assert.doesNotMatch(batch, /PqcReviewOrderContext|订单生产数量|产品批号|产品规格|pqcOrderDetails/)
+  assert.doesNotMatch(batch, /PqcReviewProductionOverview|PqcInspectionReviewTable|生产全况|PQC项目明细/)
+  const summaryTable = batch.match(/<el-table\s[^>]*:data="pendingRows"[\s\S]*?<\/el-table>/)[0]
+  assert.match(summaryTable, /label="生产订单号" prop="workOrderCode"/)
+  assert.match(summaryTable, /label="已复核"[\s\S]*?<el-checkbox\s+:model-value="allPqcReviewed"\s+disabled\s/)
 })
 
-
-test('selecting another order clears the old list, details and batch state before awaiting the request', async () => {
-  const source = fs.readFileSync(path.join(root, 'src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'), 'utf8').replace(/\r\n/g, '\n')
-  const method = source.match(/const selectPqcReviewOrder = async[\s\S]*?\n}\n/)[0]
-  let resolve
-  const pending = new Promise(done => { resolve = done })
-  const ref = value => ({ value })
+test('从待审列表打开详情时必须与点击行的活跃订单和生产订单一致', async () => {
+  const source = fs.readFileSync(path.join(root, 'src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'), 'utf8')
+  const method = source.slice(source.indexOf('const loadSubmissionDetail ='), source.indexOf('const backToPqcManagement ='))
+  const row = { id: 1, activeOrderId: '9007199254740993', workOrderId: 42 }
+  const errors = []
   const state = {
-    requirePositiveNumber: value => value,
-    submissionReadGeneration: 1, submissionDetailReadGeneration: 1,
-    submissionList: ref([{ id: 1 }]), submissionTotal: ref(1),
-    clearApprovalSelection() { state.selection = [] },
-    resetBatchApproval() { state.batchApprovalVisible.value = false; state.range = 'ALL' },
-    batchApprovalVisible: ref(true), selection: [1], range: 'OLD',
-    pqcDetailFullyReviewed: ref(true), reviewEvent: ref({ id: 1 }),
-    selectedPqcReviewOrder: ref({ activeOrderId: 1, workOrderId: 2 }),
-    pqcReviewOrderDialogVisible: ref(true), detail: ref({ id: 1 }), detailLoading: ref(true), reviewVisible: ref(true),
-    queryParams: { pageNo: 4, submitDate: '2026-12-29', listFilters: 'old' },
-    clearSubmissionFilterParams() {}, clearSubmissionVisibleFilterState() {}, refreshSubmissionList: () => pending
+    submissionDetailReadGeneration: 0, detailLoading: {}, detail: {}, pqcDetailQuery: {},
+    getTeamLeaderPqcProcessDetail: () => state.response,
+    resolveErrorMessage: error => error.message, ElMessage: { error: message => errors.push(message) }
   }
-  const code = ts.transpileModule(method + '\nreturn selectPqcReviewOrder', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-  const select = new Function(...Object.keys(state), code)(...Object.values(state))
-  const changing = select({ activeOrderId: 3, workOrderId: 4 })
-  assert.deepEqual(state.submissionList.value, [])
-  assert.equal(state.submissionTotal.value, 0)
-  assert.deepEqual(state.selection, [])
-  assert.equal(state.range, 'ALL')
-  assert.equal(state.batchApprovalVisible.value, false)
-  assert.equal(state.pqcDetailFullyReviewed.value, false)
-  assert.equal(state.reviewEvent.value, undefined)
-  assert.equal(state.detail.value, undefined)
-  assert.equal(state.reviewVisible.value, false)
-  assert.equal(state.queryParams.submitDate, undefined)
-  assert.equal(state.queryParams.listFilters, undefined)
-  assert.deepEqual(state.selectedPqcReviewOrder.value, { activeOrderId: 3, workOrderId: 4 })
-  resolve()
-  await changing
+  const code = ts.transpileModule(method + '\nreturn loadSubmissionDetail', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const loadDetail = new Function(...Object.keys(state), code)(...Object.values(state))
+  state.response = { ...row, workOrderId: '42' }
+  await loadDetail(row.id, { history: false, row })
+  assert.equal(state.detail.value, state.response)
+  assert.deepEqual(errors, [])
+  for (const change of [{ activeOrderId: '9007199254740992' }, { workOrderId: 43 }]) {
+    state.response = { ...row, ...change }
+    await loadDetail(row.id, { history: false, row })
+    assert.equal(state.detail.value, undefined)
+    assert.match(errors.pop(), /订单信息不一致/)
+  }
 })

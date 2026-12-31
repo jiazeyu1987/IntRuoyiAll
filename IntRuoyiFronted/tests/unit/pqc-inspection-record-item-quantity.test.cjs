@@ -15,13 +15,14 @@ const code = ts.transpileModule(declarations.map(s => s.getText(ast)).join('\n')
 
 function rows(submissions) {
   const ctx = {
-    exports: {}, pqcProcessGroups: {value:[{key:'process',qaProcessName:'组装',submissions}]},
+    exports: {}, props: {}, pqcProcessGroups: {value:[{key:'process',qaProcessName:'组装',submissions}]},
     buildActiveOrderPqcProcessInspectionItemRows: s => [...new Set(s.processInspectionItems.map(i => i.itemCode))].map(key => ({key,itemIdentityKey:key,itemNameText:key})),
     resolveActiveOrderPqcItemIdentityKey: i => i.itemCode,
     normalizeActiveOrderPqcText: x => String(x || ''),
     formatActiveOrderPqcItemUniqueSummary: xs => xs.join(''),
     formatActiveOrderPqcItemSampleSummary: () => '',
     formatPqcInspectionMeasuredValues: () => '',
+    releaseRawEvidenceText: () => '',
     summarizePqcInspectionJudgements: () => '通过',
     formatPqcInspectionRecordEquipmentText: () => '',
     resolvePqcInspectionTypeText: s => s.inspectionType,

@@ -403,7 +403,7 @@ const openPqcReleasePage = async (page) => {
     .waitFor({ state: 'visible', timeout: 60000 })
   const row = page
     .locator('[data-pqc-production-release-list] .el-table__body-wrapper tbody tr')
-    .filter({ hasText: `申请编号：${evidence.applicationId}` })
+    .filter({ has: page.locator(`[data-release-row-id="${evidence.applicationId}"]`) })
     .first()
   await row.waitFor({ state: 'visible', timeout: 60000 })
   return row
@@ -523,10 +523,11 @@ const signRelease = async (page) => {
     `PQC放行后的状态不在允许范围内：${String(data.status)}`
   )
   persist()
-  await page.getByRole('tab', { name: '已让步放行' }).click()
+  await page.getByRole('tab', { name: '已处理', exact: true }).click()
   await page
-    .locator('.el-table__body-wrapper tbody tr')
-    .filter({ hasText: evidence.applicationId })
+    .locator('[data-pqc-production-release-list] .el-table__body-wrapper tbody tr')
+    .filter({ has: page.locator(`[data-release-row-id="${evidence.applicationId}"]`) })
+    .filter({ hasText: '已让步放行' })
     .waitFor({ state: 'visible', timeout: 60000 })
 }
 

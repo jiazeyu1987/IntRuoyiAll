@@ -38,7 +38,7 @@ async function view(signature, changedAt) {
   ])
   values.detail.value = { auditBatch: { changedAt }, signature, items: [] }
   const app = Vue.createSSRApp({ render, setup: () => ({ ...values, formatEdhrDateTime }) })
-  for (const name of ['ContentWrap', 'el-button', 'Icon', 'el-alert', 'el-tag', 'el-table',
+  for (const name of ['ContentWrap', 'el-button', 'el-dialog', 'Icon', 'el-alert', 'el-tag', 'el-table',
     'el-table-column', 'ReadableData', 'el-collapse', 'el-collapse-item', 'el-descriptions', 'el-descriptions-item']) {
     app.component(name, {
       inheritAttrs: false,
@@ -47,6 +47,18 @@ async function view(signature, changedAt) {
       }
     })
   }
+  const link = parse(read('views/signature-governance/components/SignatureTimeLink.vue')).descriptor
+  const { signatureRecordSignedAt } = evaluate(
+    read('views/signature-governance/components/signatureRecordEvidence.ts'), {}, 'signatureRecordSignedAt')
+  app.component('SignatureTimeLink', {
+    props: ['signatureId', 'signer', 'signedAt', 'completedAt'],
+    setup(props) {
+      return evaluate(link.scriptSetup.content, {
+        defineProps: () => props, ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, signatureRecordSignedAt
+      }, 'completionText,visible,signatureRecordSignedAt')
+    },
+    render: Vue.compile(link.template.content)
+  })
   app.directive('hasPermi', {})
   app.directive('loading', {})
   app.config.warnHandler = message => { throw new Error(message) }
@@ -68,7 +80,7 @@ test('未选完成时间时按电子签名时间展示，变更时间保持原�
   assert.match(text, /密码已验证/)
   assert.match(text, /变更时间\s*--/)
   assert.match(text, /签署时间\s*2026-12-24 10:30:15/)
-  assert.match(text, /实际完成时间\s*2026-12-24 10:30:15\s*（按电子签名时间）/)
+  assert.match(text, /实际完成时间\s*2026-12-24 10:30:15/)
 })
 test('草稿显示会话保存，不能显示为正式签名或凭据失败', async () => {
   const text = await view({ ...formal, signatureMode: 'DRAFT_SESSION', passwordVerified: false }, formal.signedAt)

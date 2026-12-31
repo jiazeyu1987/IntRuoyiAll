@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.AllArgsConstructor;
@@ -57,4 +58,10 @@ public class MesProcessPoolActiveOrderReleaseApplicationDO extends TenantBaseDO 
     private LocalDateTime appliedAt;
     private LocalDateTime lastPrecheckAt;
     private String remark;
+
+    /** 生产放行列表按订单绑定查询，不写入申请表。 */
+    @TableField(exist = false)
+    private String projectCode;
+    @TableField(exist = false)
+    private String regulationFileName;
 }

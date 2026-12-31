@@ -215,13 +215,13 @@ assertIncludes(
 )
 assertIncludes(
   detailSource,
-  '<th>操作人</th>',
-  'production record table must place operator at the end'
+  '<th>操作人<small class="block">实际完成时间</small></th>',
+  'production record table must label the operator completion time'
 )
 assertIncludes(
   detailSource,
-  '<th>复核人</th>',
-  'production record table must place reviewer at the end'
+  '<th>复核人<small class="block">实际完成时间</small></th>',
+  'production record table must label the reviewer completion time'
 )
 assertIncludes(
   detailSource,

@@ -25,7 +25,7 @@ public class MesProFeedbackTraceController {
     private final ElectronicSignatureVerifiedFactService verifiedFacts;
 
     public record SignatureTrace(Long eventId, Long signatureId, Long signerId, String identityDomain, String signerName,
-                                 LocalDateTime signedAt, String meaning, String evidenceHash) {}
+                                 LocalDateTime signedAt, LocalDateTime completedAt, String meaning, String evidenceHash) {}
 
     @GetMapping("/signatures")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasPermission('mes:pro-batch-record-execution:signature-query')")
@@ -46,7 +46,7 @@ public class MesProFeedbackTraceController {
             var identity = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol
                     .parseVerifiedContent(fact, TenantContextHolder.getRequiredTenantId()).identity();
             return new SignatureTrace(event.getId(), event.getSignatureId(), identity.signerId(), identity.domain(), identity.displayName(),
-                    fact.signedAt(), fact.meaningLabel(), fact.evidenceHash());
+                    fact.signedAt(), fact.completedAt(), fact.meaningLabel(), fact.evidenceHash());
         }).toList();
         return CommonResult.success(result);
     }

@@ -253,14 +253,16 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
                 .last("FOR UPDATE"));
     }
 
-    record CompletionTime(Long eventId, java.time.LocalDateTime completedAt) {}
+    record CompletionTime(Long eventId, java.time.LocalDateTime completedAt, java.time.LocalDateTime signedAt) {}
 
     /** 只查当前订单已取到的正式提交事件，按签名归属读取实际完成时间。 */
     @org.apache.ibatis.annotations.Select("""
             <script>
             SELECT pool_event.id AS event_id,
             """ + "<![CDATA[" + MesPqcSubmissionTimeSql.COMPLETED_AT + "]]>" + """
-                AS completed_at
+                AS completed_at,
+            """ + "<![CDATA[" + MesPqcSubmissionTimeSql.SIGNED_AT + "]]>" + """
+                AS signed_at
             FROM mes_pro_process_pool_event pool_event
             JOIN mes_batch_signature_fact s ON s.id = pool_event.signature_id AND s.tenant_id = pool_event.tenant_id
                 AND s.actor_id = pool_event.actual_employee_id

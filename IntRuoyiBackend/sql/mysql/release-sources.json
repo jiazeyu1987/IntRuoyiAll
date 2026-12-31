@@ -1375,7 +1375,14 @@
     "20261229_dcc_offline_revision.sql",
     "20261229_erp_data_manual_create.sql",
     "20261229_erp_data_manual_edit_history.sql",
-    "20261229_erp_product_manual_created.sql"
+    "20261229_erp_product_manual_created.sql",
+    "20261229_dcc_registration_initial_expiry.sql",
+    "20261229_dcc_registration_certificate_holder_names.sql",
+    "20261229_dcc_folder_archive.sql",
+    "20261229_dcc_offline_revision.sql",
+    "20261230_mes_incomplete_completion_withdrawal.sql",
+    "20261230_mes_pqc_approval_revocation.sql",
+    "20261230_mes_pqc_project_notification.sql"
   ],
   "migrationScopes": [
     {

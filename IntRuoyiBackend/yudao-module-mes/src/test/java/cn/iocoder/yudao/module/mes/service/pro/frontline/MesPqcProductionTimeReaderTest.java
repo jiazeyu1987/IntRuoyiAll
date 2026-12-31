@@ -84,20 +84,20 @@ class MesPqcProductionTimeReaderTest {
         when(events.selectProductionSubmitsByIds(List.of(4L, 5L))).thenReturn(List.of(report(5, 15), report(4, 9)));
         first.setSubmittedEventId(6L);
         first.setSubmittedAt(DAY.atTime(18, 0));
-        var morning = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(9, 0));
-        var afternoon = new MesProProcessPoolEventMapper.CompletionTime(5L, DAY.atTime(15, 0));
+        var morning = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(9, 0), null);
+        var afternoon = new MesProProcessPoolEventMapper.CompletionTime(5L, DAY.atTime(15, 0), null);
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(morning, afternoon));
         reader.apply(1L, List.of(process));
         assertFalse(first.isProductionTimeWarning());
         assertTrue(second.isProductionTimeWarning());
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(morning, afternoon,
-                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(14, 59))));
+                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(14, 59), null)));
         second.setDailyProductionQuantity(null);
         reader.apply(1L, List.of(process));
         assertTrue(first.isProductionTimeWarning());
         assertFalse(second.isProductionTimeWarning());
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(morning, afternoon,
-                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(16, 0))));
+                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(16, 0), null)));
         reader.apply(1L, List.of(process));
         assertFalse(first.isProductionTimeWarning());
     }
@@ -108,9 +108,9 @@ class MesPqcProductionTimeReaderTest {
         when(events.selectProductionSubmitsByIds(List.of(4L))).thenReturn(List.of(report(4, 12)));
         first.setSubmittedAt(DAY.atTime(15, 0));
         first.setSubmittedEventId(6L);
-        var production = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(10, 0));
+        var production = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(10, 0), null);
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(production,
-                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.minusDays(1).atTime(20, 0))));
+                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.minusDays(1).atTime(20, 0), null)));
         reader.apply(1L, List.of(process));
         verify(events).selectCompletionTimes(java.util.Set.of(4L, 6L));
         assertTrue(first.isProductionTimeWarning());
@@ -119,13 +119,13 @@ class MesPqcProductionTimeReaderTest {
         assertEquals(DAY.atTime(15, 0), first.getSubmittedAt());
         assertNull(first.getRouteProcessId());
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(production,
-                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(10, 0))));
+                new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(10, 0), null)));
         reader.apply(1L, List.of(process));
         assertFalse(first.isProductionTimeWarning());
         assertEquals(DAY.atTime(10, 0), first.getBusinessOccurredAt());
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(
-                new MesProProcessPoolEventMapper.CompletionTime(6L, null),
-                new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.minusDays(1).atTime(10, 0))));
+                new MesProProcessPoolEventMapper.CompletionTime(6L, null, null),
+                new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.minusDays(1).atTime(10, 0), null)));
         reader.apply(1L, List.of(process));
         assertTrue(first.isProductionTimeWarning());
         assertNull(first.getBusinessOccurredAt());
@@ -225,8 +225,8 @@ class MesPqcProductionTimeReaderTest {
         second.setTaskStatus("CONFIRMED");
         second.setSubmittedEventId(7L);
         second.setSubmittedAt(DAY.atTime(18, 35, 51));
-        var early = new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(17, 55));
-        var onTime = new MesProProcessPoolEventMapper.CompletionTime(7L, DAY.atTime(18, 33));
+        var early = new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(17, 55), null);
+        var onTime = new MesProProcessPoolEventMapper.CompletionTime(7L, DAY.atTime(18, 33), null);
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(early, onTime));
         reader.apply(1L, List.of(process));
         assertTrue(first.isProductionTimeWarning());
@@ -236,7 +236,7 @@ class MesPqcProductionTimeReaderTest {
         when(reviews.selectBatchIds(List.of(14L))).thenReturn(List.of(approval(4)));
         when(events.selectProductionSubmitsByIds(List.of(4L))).thenReturn(List.of(report(4, 19)));
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(early, onTime,
-                new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(18, 32, 1))));
+                new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(18, 32, 1), null)));
         first.setProductionTimeWarning(false); // 重新加载的任务没有本地颜色状态。
         reader.apply(1L, List.of(process));
         assertTrue(first.isProductionTimeWarning());
@@ -262,12 +262,12 @@ class MesPqcProductionTimeReaderTest {
         when(allocations.selectListByActiveOrderIds(List.of(1L))).thenReturn(List.of(allocation(4), allocation(5), allocation(8)));
         when(reviews.selectBatchIds(List.of(14L, 15L, 18L))).thenReturn(List.of(approval(4), approval(5), approval(8)));
         when(events.selectProductionSubmitsByIds(List.of(4L, 5L, 8L))).thenReturn(List.of(report(4, 19), report(5, 19), report(8, 20)));
-        var later = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(18, 33, 9));
-        var earlier = new MesProProcessPoolEventMapper.CompletionTime(5L, DAY.atTime(17, 30));
-        var unrelated = new MesProProcessPoolEventMapper.CompletionTime(8L, DAY.atTime(19, 50));
+        var later = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(18, 33, 9), null);
+        var earlier = new MesProProcessPoolEventMapper.CompletionTime(5L, DAY.atTime(17, 30), null);
+        var unrelated = new MesProProcessPoolEventMapper.CompletionTime(8L, DAY.atTime(19, 50), null);
         for (var time : List.of(DAY.minusDays(1).atTime(20, 15), DAY.atTime(17, 55), later.completedAt())) {
             when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(earlier, later, unrelated,
-                    new MesProProcessPoolEventMapper.CompletionTime(6L, time)));
+                    new MesProProcessPoolEventMapper.CompletionTime(6L, time, null)));
             reader.apply(1L, List.of(process));
             assertEquals(time.isBefore(later.completedAt()), first.isProductionTimeWarning());
             assertEquals(DAY.atTime(18, 38, 27), first.getSubmittedAt());
@@ -283,8 +283,8 @@ class MesPqcProductionTimeReaderTest {
         when(allocations.selectListByActiveOrderIds(List.of(1L))).thenReturn(List.of(allocation(4), allocation(5)));
         when(reviews.selectBatchIds(List.of(14L, 15L))).thenReturn(List.of(approval(4), approval(5)));
         when(events.selectProductionSubmitsByIds(List.of(4L, 5L))).thenReturn(List.of(report(4, 18), report(5, 19)));
-        var previous = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(17, 0));
-        var inspected = new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(17, 54));
+        var previous = new MesProProcessPoolEventMapper.CompletionTime(4L, DAY.atTime(17, 0), null);
+        var inspected = new MesProProcessPoolEventMapper.CompletionTime(6L, DAY.atTime(17, 54), null);
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(previous, inspected));
         reader.apply(1L, List.of(process));
         assertFalse(first.isProductionTimeWarning());
@@ -292,7 +292,7 @@ class MesPqcProductionTimeReaderTest {
 
         first.setProductionNotice(null);
         when(events.selectCompletionTimes(anyCollection())).thenReturn(List.of(previous, inspected,
-                new MesProProcessPoolEventMapper.CompletionTime(5L, DAY.atTime(18, 0))));
+                new MesProProcessPoolEventMapper.CompletionTime(5L, DAY.atTime(18, 0), null)));
         reader.apply(1L, List.of(process));
         assertTrue(first.isProductionTimeWarning());
         assertEquals(DAY.atTime(17, 55), first.getSubmittedAt());

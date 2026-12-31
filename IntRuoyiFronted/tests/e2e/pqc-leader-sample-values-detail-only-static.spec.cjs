@@ -99,11 +99,15 @@ assert.doesNotMatch(
   /label="原始提交内容"|data-pqc-submission-original-payload|detail\.originalPayloadJson \|\| '--'/,
   'PQC detail tab must not show the raw original payload block.'
 )
-assert.match(
-  detailTabBlock,
-  /class="[^"]*team-leader-workbench__detail-descriptions[^"]*"[\s\S]*label-width="400px"|label-width="400px"[\s\S]*class="[^"]*team-leader-workbench__detail-descriptions[^"]*"/,
-  'PQC detail tab descriptions must use the widened-detail class and 400px label-width.'
-)
+const inspections = detailTabBlock.match(/<section[^>]*class="team-leader-workbench__pqc-inspections"[^>]*>([\s\S]*?)<\/section>/)[1]
+const summary = detailTabBlock.match(/<aside class="team-leader-workbench__pqc-summary"[^>]*>([\s\S]*?)<\/aside>/)[1]
+assert.match(inspections, /<PqcReviewProductionOverview[\s\S]*?<\/el-collapse>[\s\S]*?<PqcInspectionReviewTable/)
+assert.match(summary, /@click="backToPqcManagement"[\s\S]*?<PqcReviewOrderContext[\s\S]*?<el-descriptions\s+:column="1"[\s\S]*?data-team-leader-structured-detail/)
+assert.doesNotMatch(summary, /label-width="400px"|team-leader-workbench__detail-descriptions/)
+assert.match(page, /\.team-leader-workbench__pqc-detail\s*\{[^}]*grid-template-areas:\s*"inspections summary"/)
+assert.match(page, /\.team-leader-workbench__pqc-summary\s*:deep\(\.el-descriptions__table\)\s*\{[^}]*table-layout:\s*fixed[^}]*overflow-wrap:\s*anywhere/)
+const orderContext = fs.readFileSync(path.join(repoRoot, 'src/views/mes/pro/processpool/components/PqcReviewOrderContext.vue'), 'utf8')
+assert.match(orderContext, /<el-descriptions\s+:column="1"[^>]*data-pqc-review-order-context/)
 
 const drawerMarkerStart = page.indexOf('data-team-leader-submission-detail-drawer')
 assert.ok(drawerMarkerStart >= 0, 'Production/non-tab detail drawer can remain for non-PQC module contexts.')
@@ -129,7 +133,7 @@ assert.match(
 assert.match(
   page,
   /\.team-leader-workbench__detail-descriptions\s*:deep\(\.el-descriptions__label\)\s*\{[\s\S]*width:\s*400px[\s\S]*min-width:\s*400px[\s\S]*white-space:\s*nowrap/,
-  'PQC detail label column must be enforced by scoped deep CSS so the real bordered table cannot compress it.'
+  'The separate submission drawer keeps its original wide labels.'
 )
 
 console.log('PASS: PQC detail opens in a standard-list tab and keeps sample values detail-only')

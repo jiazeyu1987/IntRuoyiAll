@@ -582,6 +582,8 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
         if (latestReworkCycleId != null) {
             parts.add(REWORK_CYCLE_PREFIX + latestReworkCycleId);
         }
+        // 新完工使用新业务键，原申请的请求键始终只属于原轮次。
+        applicationMapper.selectLastWithdrawnId(activeOrder.getId()).ifPresent(id -> parts.add("WITHDRAWN:" + id));
         return DigestUtil.sha256Hex(String.join("|", parts));
     }
 
@@ -599,6 +601,10 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
         MesProcessPoolActiveOrderReleaseApplicationDO requestExisting =
                 applicationMapper.selectByRequestIdempotencyKey(activeOrderId, requestKey);
         if (requestExisting != null) {
+            if (MesReleaseFlowStatus.PQC_RELEASE_WITHDRAWN.equals(requestExisting.getApplicationStatus())) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                        "本次完工已撤销，请刷新订单后重新提交");
+            }
             return requestExisting;
         }
         // A correction creates a new immutable application. Ordinary apply must read that latest round,

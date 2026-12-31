@@ -47,7 +47,8 @@ class DccLibraryTreeServiceTest {
                     c.subjectId(),c.expectedSubjectVersion(),c.reason()));
             assertFalse(snapshot.canonicalContentJson().contains("test-pin"));
             if (!"test-pin".equals(c.credential())) throw new ServiceException(400,"签名失败");
-            return new ElectronicSignatureResult(42L,"VALID",java.time.LocalDateTime.now(),null,"time",c.expectedSubjectVersion(),"content","evidence","algorithm","key");
+            return new ElectronicSignatureResult(42L, "VALID", java.time.LocalDateTime.now(), null,
+                    "time", c.expectedSubjectVersion(), "content", "evidence", "algorithm", "key");
         });
     }
     @AfterEach void clear() { TenantContextHolder.clear(); }

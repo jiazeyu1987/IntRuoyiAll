@@ -18,6 +18,14 @@ new Function('module', 'exports', ts.transpileModule(fs.readFileSync('src/store/
 const row = id => ({ id, activeOrderId: 88, workOrderId: 99, actualEmployeeUserName: '检验员', workOrderCode: `WO-${id}`, processName: '包装',
   expectedReviews: [{ eventId: id, revisionId: `rev-${id}`, reviewId: `review-${id}`, reviewRound: 2,
     payloadHash: `hash-${id}`, reviewStatus: 'PENDING', allocationVersion: 3 }] })
+const pqcDetail = submission => ({
+  ...submission,
+  pqcOrderContext: { processes: [] },
+  pqcProcessSubmissions: submission.expectedReviews.map(({ eventId }) => ({
+    id: eventId, qaProcessId: 10, qaProcessName: submission.processName,
+    originalPayloadJson: JSON.stringify({ pqcItemDetails: [{ itemCode: 'A', itemName: '外观', sampleValues: ['合格'] }] })
+  }))
+})
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 function loadModule(file, deps = {}) {
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
@@ -28,7 +36,9 @@ function loadModule(file, deps = {}) {
   return exports
 }
 const { submissionReviewProblem } = loadModule(path.join(path.dirname(filename), 'submissionReviewProblem.ts'))
-const { pqcReviewContextKey } = loadModule(path.join(path.dirname(filename), 'pqcInspectionReview.ts'), { '@/utils/exactIntegerJson': {} })
+const { buildPqcReviewItems, pqcReviewContextKey } = loadModule(path.join(path.dirname(filename), 'pqcInspectionReview.ts'), {
+  '@/utils/exactIntegerJson': loadModule('src/utils/exactIntegerJson.ts')
+})
 const rejected = code => Object.assign(new Error('eventId=777777, signaturePassword=private'), { code })
 const teamApi = post => loadModule('src/api/mes/pro/processpool/teamLeader.ts', {
   '@/utils/exactJavaLong': loadModule('src/utils/exactJavaLong.ts'),
@@ -44,7 +54,7 @@ function harness(options = {}) {
   const session = vue.reactive({ key: 'tenant1:user1' })
   const emit = (name, value) => { events.push([name, value]); if (name === 'update:modelValue') props.modelValue = value }
   const dependencies = {
-    submissionReviewProblem, pqcReviewContextKey,
+    submissionReviewProblem, buildPqcReviewItems, pqcReviewContextKey,
     computed: vue.computed, ref: vue.ref, watch: (...args) => { const stop = vue.watch(...args); stops.push(stop) },
     defineProps: () => props, defineEmits: () => emit, useRoute: () => route,
     onBeforeUnmount: callback => lifecycle.push(callback), onDeactivated: callback => lifecycle.push(callback),
@@ -64,9 +74,9 @@ function harness(options = {}) {
       calls.push(['review', data, { ignoreErrorMessage }])
       return options.review ? options.review(data) : 357
     }),
-    getTeamLeaderPqcProcessDetail: async id => options.detail ? options.detail(id) : ({ ...props.rows.find(row => String(row.id) === String(id)), pqcOrderContext: { processes: [] } })
+    getTeamLeaderPqcProcessDetail: async id => options.detail ? options.detail(id) : pqcDetail(props.rows.find(row => String(row.id) === String(id)))
   }
-  const code = ts.transpileModule(setup + '\nreturn { submit, pendingRows, reviewRemark, signaturePassword, submitting, allClearanceConfirmed, problem, blocked, pqcDetails, pqcChecked, pqcDetailsLoading, pqcDetailsError, pqcOrderDetails }', {
+  const code = ts.transpileModule(setup + '\nreturn { submit, pendingRows, reviewRemark, signaturePassword, submitting, allClearanceConfirmed, problem, blocked, allPqcReviewed, pqcDetailsError }', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
   const state = new Function(...Object.keys(dependencies), code)(...Object.values(dependencies))
@@ -75,7 +85,6 @@ function harness(options = {}) {
   const ready = async () => { await Promise.resolve(); await Promise.resolve(); await vue.nextTick() }
   return { ...state, ready, submitDirect: state.submit, submit: async () => {
     await ready()
-    if (options.autoReview !== false) for (const detail of state.pqcDetails.value) state.pqcChecked.value[String(detail.id)] = true
     return state.submit()
   }, props, route, session, calls, successes, errors, events, published,
     dispose: () => { lifecycle.forEach(fn => fn()); stops.forEach(fn => fn()) } }
@@ -612,7 +621,6 @@ test('route, session, leader type or unmount invalidates the batch before its ne
     const pending = deferred()
     const h = harness({ review: () => pending.promise })
     await h.ready()
-    for (const detail of h.pqcDetails.value) h.pqcChecked.value[String(detail.id)] = true
     const first = h.submitDirect()
     change(h)
     assert.equal(h.signaturePassword.value, '')
@@ -752,20 +760,42 @@ test('review API requires exact positive long receipts and production accepts on
 })
 
 
-test('PQC batch requires every displayed group checked before any signed command', async () => {
-  const h = harness({ autoReview: false })
+test('PQC 批量批准和驳回在全部数据核验通过后自动勾选，无需手动确认', async () => {
+  for (const reviewStatus of ['APPROVED', 'REJECTED']) {
+    const last = deferred()
+    const h = harness({ rows: [row(1), row(2)], reviewStatus,
+      detail: id => id === 2 ? last.promise : pqcDetail(row(id)) })
+    if (reviewStatus === 'REJECTED') h.reviewRemark.value = '重新检验'
+    await h.ready()
+    assert.equal(h.allPqcReviewed.value, false)
+    assert.equal(h.blocked.value, true)
+    await h.submit()
+    assert.deepEqual(h.calls, [])
+    last.resolve(pqcDetail(row(2)))
+    await h.ready()
+    assert.equal(h.allPqcReviewed.value, true)
+    assert.equal(h.blocked.value, false)
+    await h.submit()
+    assert.equal(h.calls.length, 2)
+    assert.equal(h.allPqcReviewed.value, false)
+    h.dispose()
+  }
+})
+
+test('PQC 批量审核不展示明细时仍拦截缺失的检验样本', async () => {
+  const h = harness({ detail: id => {
+    const detail = pqcDetail(row(id))
+    detail.pqcProcessSubmissions[0].originalPayloadJson = JSON.stringify({
+      pqcItemDetails: [{ itemCode: 'A', itemName: '外观', sampleValues: [] }]
+    })
+    return detail
+  } })
   await h.ready()
-  assert.equal(h.pqcDetails.value.length, 2)
+  assert.match(h.pqcDetailsError.value, /缺少完整项目或样本数据/)
+  assert.equal(h.allPqcReviewed.value, false)
   assert.equal(h.blocked.value, true)
   await h.submit()
   assert.deepEqual(h.calls, [])
-  h.pqcChecked.value[String(h.props.rows[0].id)] = true
-  await h.submit()
-  assert.deepEqual(h.calls, [])
-  h.pqcChecked.value[String(h.props.rows[1].id)] = true
-  assert.equal(h.blocked.value, false)
-  await h.submit()
-  assert.equal(h.calls.length, 2)
   h.dispose()
 })
 
@@ -777,6 +807,7 @@ test('PQC batch detail load failure, changed scope or wrong order blocks signing
     const h = harness({ detail })
     await h.ready()
     assert.ok(h.pqcDetailsError.value)
+    assert.equal(h.allPqcReviewed.value, false)
     assert.equal(h.blocked.value, true)
     await h.submit()
     assert.deepEqual(h.calls, [])
@@ -784,18 +815,24 @@ test('PQC batch detail load failure, changed scope or wrong order blocks signing
   }
 })
 
-test('PQC batch order overview renders once per active/work order and partial success resets checks', async () => {
+test('跨订单批量审核部分成功后只重新核验剩余提交，通过后自动勾选并要求重新签名', async () => {
   let attempt = 0
-  const h = harness({ rows: [row(1), row(2), { ...row(3), activeOrderId: 89, workOrderId: 100 }], review: async () => {
+  const rows = [row(1), row(2), { ...row(3), activeOrderId: 89, workOrderId: 100 }]
+  const requests = []
+  const h = harness({ rows, detail: id => {
+    requests.push(id)
+    return pqcDetail(rows.find(row => row.id === id))
+  }, review: async () => {
     if (++attempt === 2) throw rejected(1002003033)
     return 123
   } })
   await h.ready()
-  assert.equal(h.pqcOrderDetails.value.length, 2)
+  assert.deepEqual(requests, [1, 2, 3])
   await h.submit()
   assert.deepEqual(h.pendingRows.value.map(row => row.id), [2, 3])
-  assert.deepEqual(h.pqcDetails.value.map(row => row.id), [2, 3])
-  assert.deepEqual(h.pqcChecked.value, {})
+  assert.deepEqual(requests, [1, 2, 3, 2, 3])
+  assert.equal(h.allPqcReviewed.value, true)
+  assert.equal(h.signaturePassword.value, '')
   assert.equal(h.blocked.value, true)
   h.dispose()
 })

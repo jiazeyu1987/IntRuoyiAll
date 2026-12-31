@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRele
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.Collection;
@@ -96,7 +97,31 @@ public class MesReportAllocationReleaseStateService {
         if (applications == null || applications.isEmpty()) {
             return Set.of();
         }
+        // 撤销生产放行会重开同一批次。只有重开链最后已撤销完工，历史签批才不再锁住补检。
+        Map<String, MesProcessPoolActiveOrderReleaseApplicationDO> revoked = new HashMap<>();
+        for (var app : applications) {
+            if (MesReleaseFlowStatus.PQC_APPROVAL_REVOKED.equals(app.getApplicationStatus()) && app.getId() != null) {
+                revoked.put("PQC_REOPEN:" + app.getId(), app);
+            }
+        }
+        Set<Long> retired = new HashSet<>();
+        for (var app : applications) {
+            if (!MesReleaseFlowStatus.PQC_RELEASE_WITHDRAWN.equals(app.getApplicationStatus())
+                    || app.getBatchExecutionId() == null || app.getSourceSnapshotHash() == null) {
+                continue;
+            }
+            var previous = revoked.get(app.getRequestIdempotencyKey());
+            while (previous != null && Objects.equals(app.getTenantId(), previous.getTenantId())
+                    && Objects.equals(app.getActiveOrderId(), previous.getActiveOrderId())
+                    && app.getBatchExecutionId().equals(previous.getBatchExecutionId())
+                    && app.getSourceSnapshotHash().equals(previous.getSourceSnapshotHash())
+                    && retired.add(previous.getId())) {
+                previous = revoked.get(previous.getRequestIdempotencyKey());
+            }
+        }
         return applications.stream()
+                .filter(app -> !MesReleaseFlowStatus.PQC_RELEASE_WITHDRAWN.equals(app.getApplicationStatus())
+                        && !retired.contains(app.getId()))
                 .map(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toUnmodifiableSet());

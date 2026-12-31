@@ -33,7 +33,10 @@ const handlerEnd = page.indexOf('\nconst ', handlerStart + 1)
 assert.ok(handlerEnd > handlerStart, 'Expected complete handler end.')
 const handler = page.slice(handlerStart, handlerEnd)
 assert.match(handler, /applyTeamLeaderActiveOrderRelease\(/, 'Complete must call the formal release apply endpoint.')
-assert.match(handler, /assertActiveOrderReleaseApplicationReceipt\(result,\s*row\.id,\s*true\)/)
+assert.match(handler, /request = freezeActiveOrderReleaseRequest\(row\)/)
+assert.match(handler, /assertActiveOrderReleaseApplicationReceipt\(result,\s*request\.activeOrderId,\s*!recovered\)/)
+assert.match(handler, /refreshedReceipt\.version === row\.version[\s\S]*!refreshedReceipt\.releaseApplicationId[\s\S]*!refreshedReceipt\.releaseApplicationStatus[\s\S]*applyActiveOrderReleaseReceiptToRow\(refreshedReceipt, result\)/,
+  'An older completion receipt must never replace a newer withdrawal or PQC decision.')
 assert.match(handler, /await loadActiveOrders\(\)/, 'Complete must refresh active orders after success.')
 assert.doesNotMatch(
   handler,
@@ -42,7 +45,7 @@ assert.doesNotMatch(
 )
 assert.match(
   handler,
-  /P2[\s\S]*P3|P3[\s\S]*P2/,
+  /活跃工单明细已保存并提交至PQC生产放行/,
   'The confirmation or user-facing copy must make the P2 plus P3 business action explicit.'
 )
 
@@ -53,7 +56,7 @@ assert.ok(receiptAssertionEnd > receiptAssertionStart, 'Expected release receipt
 const receiptAssertion = page.slice(receiptAssertionStart, receiptAssertionEnd)
 assert.match(
   receiptAssertion,
-  /requirePositiveNumber\(result\.batchExecutionId,\s*'放行申请回执缺少P2批次执行ID'\)/,
+  /requireActiveOrderReleaseIdentity\(result\.batchExecutionId,\s*'放行申请回执缺少P2批次执行ID'\)/,
   'Formal complete must verify the P2 batch execution returned by the P3 receipt.'
 )
 

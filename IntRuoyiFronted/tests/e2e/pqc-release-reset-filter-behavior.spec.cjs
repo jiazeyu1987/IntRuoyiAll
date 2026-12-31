@@ -51,18 +51,57 @@ const handler = (text, name, scope) => Function(...Object.keys(scope), compile(`
 const pageAst = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
 let requestParams
 const findRequest = node => {
-  if (ts.isCallExpression(node) && node.expression.getText(pageAst) === 'getPqcProductionReleasePage') requestParams = node.arguments[0].getText(pageAst)
+  if (ts.isCallExpression(node) && node.expression.getText(pageAst) === 'getPqcProductionReleasePage') {
+    // 重置的是当前页查询，独立的待放行数量查询不会携带表格筛选条件。
+    const params = node.arguments[0]
+    if (ts.isObjectLiteralExpression(params) && params.properties.some(p => p.name?.getText(pageAst) === 'listFilters')) {
+      assert.equal(requestParams, undefined, 'expected a unique filtered page query')
+      requestParams = params.getText(pageAst)
+    }
+  }
   ts.forEachChild(node, findRequest)
 }
 findRequest(pageAst)
 assert.ok(requestParams, 'page must supply actual API request parameters')
+
+test('生产放行列表和自定义筛选共用项目代码、检验规程文件名', () => {
+  const columns = handler(script, 'listFilterColumns0', {})
+  const definitions = handler(script, 'listColumnFilterDefinitions0', {
+    computed: vue.computed, activeView: vue.ref('PENDING'), PQC_RELEASE_VIEW_PENDING: 'PENDING'
+  })
+  const fields = filterModule.exports.buildListColumnFilters(columns, definitions.value)
+  assert.deepEqual(fields.map(({ key, label }) => [key, label]), [
+    ['workOrderCode', '生产对象'], ['projectCode', '项目代码'],
+    ['regulationFileName', '检验规程文件名'], ['releaseStatusDisplay', '状态']
+  ])
+  const table = template.slice(template.indexOf('data-pqc-production-release-list'), template.indexOf('</el-table>'))
+  assert.doesNotMatch(table, /label="申请"|申请编号：|处置信息/)
+  for (const { key, label } of fields.slice(1, 3)) {
+    const column = table.split(`label="${label}"`)[1].split('</el-table-column>')[0]
+    assert.ok(column.includes(`prop="${key}"`))
+    assert.ok(column.includes(`{{ row.${key} }}`))
+    assert.ok(column.includes('show-overflow-tooltip'))
+  }
+})
+
+test('检验规程列区分真实文件名、当前发布版无文件和接口缺字段', async () => {
+  const { renderToString } = require('vue/server-renderer')
+  const column = template.split('label="检验规程文件名"')[1].split('</el-table-column>')[0]
+  const content = column.split('<template #default="{ row }">')[1].split('</template>')[0]
+  const render = vue.compile(`<div>${content}</div>`)
+  const cell = row => renderToString(vue.createSSRApp({ render, setup: () => ({ row }) }))
+  assert.match(await cell({ regulationFileName: 'PQC-ID-001 (G 1).pdf' }), /PQC-ID-001 \(G 1\)\.pdf/)
+  assert.match(await cell({ regulationFileName: null }), /未查到已发布规程的文件名/)
+  assert.match(await cell({}), /接口未返回规程文件名/)
+})
 
 function setup(viewStatus) {
   const queryParams = vue.reactive({ pageNo: 3, pageSize: 10, workOrderCode: 'WO-1', batchCode: 'RESET-NOT-EXIST-20261210' })
   const requests = []
   let fail = false
   const getList = async () => {
-    requests.push(Function('queryParams', 'activeView', 'exactContext', compile(`return (${requestParams})`))(queryParams, { value: viewStatus }, undefined))
+    requests.push(Function('queryParams', 'activeView', 'exactContext', 'PQC_RELEASE_VIEW_PENDING',
+      compile(`return (${requestParams})`))(queryParams, { value: viewStatus }, undefined, 'PENDING'))
     if (fail) throw new Error('reset query failed')
     return true
   }
@@ -81,7 +120,7 @@ function setup(viewStatus) {
   return { queryParams, requests, columnFilter, query: handleStandardFilterQuery, reset, fail: () => { fail = true } }
 }
 
-for (const status of ['PENDING', 'COMPLETED']) {
+for (const status of ['PENDING', 'PRODUCTION_RELEASED', 'COMPLETED']) {
   test(`${status}: query nonexistent batch then reset removes request filters and returns to page one`, async () => {
     const ctx = setup(status)
     await ctx.query()
@@ -100,6 +139,7 @@ for (const status of ['PENDING', 'COMPLETED']) {
     assert.equal(request.pageNo, 1)
     assert.equal(request.pageSize, 10)
     assert.equal(request.viewStatus, status)
+    assert.equal(request.includeReleaseRehearsals, status === 'PENDING')
     assert.equal(ctx.columnFilter.state.value.conditions.length, 0)
     assert.equal(ctx.columnFilter.active.value, false)
   })

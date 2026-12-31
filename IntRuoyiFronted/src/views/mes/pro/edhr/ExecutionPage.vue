@@ -644,7 +644,7 @@
                             v-else-if="field.componentKind === 'signature'"
                             class="edhr-fill-workspace__assist-signature"
                           >
-                            <span>{{ resolveSignatureCellDisplay(field) }}</span>
+                            <span><ExecutionSignatureCell :record="findSignatureCellRecord(field)" /></span>
                             <el-button
                               size="small"
                               type="primary"
@@ -831,7 +831,7 @@
                         v-else-if="resolveTemplateSnapshotField(context)?.componentKind === 'signature'"
                         class="edhr-fill-workspace__signature"
                       >
-                        <span>{{ resolveSignatureCellDisplay(requireTemplateSnapshotField(context)) }}</span>
+                        <span><ExecutionSignatureCell :record="findSignatureCellRecord(requireTemplateSnapshotField(context))" /></span>
                         <el-button
                           size="small"
                           type="primary"
@@ -1126,7 +1126,7 @@
                   >
                     <div class="edhr-page-shell__signature-cell-status">
                       <span class="edhr-page-shell__signature-cell-text">
-                        {{ resolveSignatureCellDisplay(field) }}
+                        <ExecutionSignatureCell :record="findSignatureCellRecord(field)" />
                       </span>
                       <span class="edhr-page-shell__signature-cell-hint">
                         签名格必须通过电子签名完成，不支持手动输入。
@@ -1577,6 +1577,7 @@
 </template>
 
 <script setup lang="ts">
+import ExecutionSignatureCell from './components/ExecutionSignatureCell.vue'
 import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
@@ -4310,10 +4311,6 @@ const toSignatureTime = (value?: string) => {
   return toEdhrDateTime(value)?.getTime() ?? Number.NaN
 }
 
-const formatSignatureCellTime = (value?: string | number) => {
-  return formatEdhrDateTime(value)
-}
-
 const findSignatureCellRecord = (field: NormalizedSnapshotField) => {
   const actionType = normalizeSignatureActionType(field.signatureActionType)
   if (!actionType) return undefined
@@ -4322,17 +4319,6 @@ const findSignatureCellRecord = (field: NormalizedSnapshotField) => {
     matchesSignatureCell(marker, record, execution.value)
   )
   return selectLatestSignature(candidates, (record) => toSignatureTime(record.signedAt))
-}
-
-const resolveSignatureCellDisplay = (field: NormalizedSnapshotField) => {
-  const signature = findSignatureCellRecord(field)
-  if (!signature) return '未签名'
-  const actor = signature.actorName || signature.actorNickname || String(signature.actorId || '未知签名人')
-  const signedAt = formatSignatureCellTime(signature.signedAt)
-  if (signature.businessOccurredAt != null) {
-    return actor + ' 完成于 ' + formatSignatureCellTime(signature.businessOccurredAt) + '，签署于 ' + signedAt
-  }
-  return `${actor} 完成并签署于 ${signedAt}`
 }
 
 const resolveSignatureCellActionDisabledReason = (field: NormalizedSnapshotField) => {

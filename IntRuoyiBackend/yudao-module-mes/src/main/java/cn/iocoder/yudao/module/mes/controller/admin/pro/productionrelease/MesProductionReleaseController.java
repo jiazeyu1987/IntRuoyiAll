@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowFailureR
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseApproveCommand;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseDecisionResult;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleasePageItem;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseRevocationService;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleasePageQuery;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseRejectCommand;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseService;
@@ -69,6 +70,15 @@ public class MesProductionReleaseController {
                         .setIdempotencyKey(reqVO.getIdempotencyKey())
                         .setApprovalOpinion(reqVO.getApprovalOpinion())
                         .setSignaturePassword(reqVO.getSignaturePassword()))));
+    }
+
+    @jakarta.annotation.Resource private MesPqcProductionReleaseRevocationService revocations;
+
+    @PostMapping("/pqc/revoke")
+    @Operation(summary = "上市放行前撤销当前生产放行")
+    @PreAuthorize("@ss.hasPermission('mes:pro-production-release:pqc-approve')")
+    public CommonResult<Long> revoke(@Valid @RequestBody MesPqcProductionReleaseRevocationService.Request request) {
+        return success(revocations.revoke(SecurityFrameworkUtils.getLoginUserId(), request));
     }
 
     @PostMapping("/pqc/reject")
@@ -158,6 +168,8 @@ public class MesProductionReleaseController {
                 .setWorkOrderId(item.getWorkOrderId())
                 .setWorkOrderCode(item.getWorkOrderCode())
                 .setBatchCode(item.getBatchCode())
+                .setProjectCode(item.getProjectCode())
+                .setRegulationFileName(item.getRegulationFileName())
                 .setProductId(item.getProductId())
                 .setBatchExecutionId(item.getBatchExecutionId())
                 .setAppliedAt(item.getAppliedAt())

@@ -40,17 +40,16 @@
     <span v-if="samples.checking" role="status">正在核验签名证据</span>
     <span v-if="samples.error" role="alert">{{ samples.error }}</span>
     <div v-if="samples.selected" class="signature-samples__time">
-      <span
-        v-for="line in signatureTimeLines(samples.selected.signedAt, samples.selected.businessOccurredAt)"
-        :key="line"
-      >{{ line }}</span>
+      实际完成时间
+      <SignatureTimeLink :signature-id="samples.selected.id" :signer="samples.selected.actorNicknameSnapshot"
+        :signed-at="samples.selected.signedAt" :completed-at="samples.selected.businessOccurredAt ?? samples.selected.signedAt" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { DccElectronicSignatureVO } from '@/api/dcc/controlledFile/signatures'
-import { signatureTimeLines } from './signatureRecordEvidence'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { sampleError, type useDccSignatureSamples } from './useDccSignatureSamples'
 
 defineProps<{ samples: ReturnType<typeof useDccSignatureSamples> }>()

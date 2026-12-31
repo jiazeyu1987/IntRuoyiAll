@@ -505,7 +505,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setQaUserId(review.getQaUserId()).setDisposedAt(review.getClosedAt())
                 .setQaSignature(new MesTeamLeaderActiveOrderDetail.SignatureDetail()
                         .setSignatureId(signatureId).setSignerName(signature.actorDisplayName())
-                        .setSignedAt(signature.signedAt()).setRole(action))
+                        .setSignedAt(signature.signedAt()).setBusinessOccurredAt(signature.businessOccurredAt()).setRole(action))
                 .setQaSignatureEvidence(signature).setQaSignatureVerification(verification);
     }
 
@@ -719,6 +719,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setActorName(requireTextValue(event.getActorUsername(), activeOrderId))
                 .setSignatureId(signatureId)
                 .setSignedAt(signedAt)
+                .setBusinessOccurredAt(signature == null ? null : signature.businessOccurredAt())
                 .setNonconformanceReason(metadata.getString("nonconformanceReason"))
                 .setReviewMaterialUrl(metadata.getString("reviewMaterialUrl"))
                 .setReviewMaterialFileId(reviewMaterialFileIdOf(metadata))
@@ -1998,7 +1999,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                         row.operation().setOperationName("重新提交过程检验记录：" + qaProcessDisplayName + "（" + inspection + "）");
                     });
                     var review = toReviewSignature(eventParty.getReviewerSignatureId(), eventParty.getReviewerName(),
-                            eventParty.getReviewerSignedAt(), eventParty.getReviewerSimulated());
+                            eventParty.getReviewerSignedAt(), eventParty.getReviewerBusinessOccurredAt(),
+                            eventParty.getReviewerSimulated());
                     if (review != null) {
                         reviewerSignatures.add(review);
                     }
@@ -2037,6 +2039,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .toList();
             return new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
                     .setPqcTaskId(taskIds.isEmpty() ? null : taskIds.get(0))
+                    .setRegulationVersionId(firstTask.getRegulationVersionId())
                     .setPqcTaskIds(taskIds)
                     .setSubmittedEventId(eventIds.isEmpty() ? null : eventIds.get(0))
                     .setSubmittedEventIds(eventIds)
@@ -2097,7 +2100,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     }
 
     private static MesTeamLeaderActiveOrderDetail.SignatureDetail toReviewSignature(
-            Long signatureId, String signerName, LocalDateTime signedAt, Boolean simulated) {
+            Long signatureId, String signerName, LocalDateTime signedAt, LocalDateTime businessOccurredAt,
+            Boolean simulated) {
         if (signatureId == null) {
             return null;
         }
@@ -2108,6 +2112,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setSignatureId(signatureId)
                 .setSignerName(trimToNull(signerName))
                 .setSignedAt(signedAt)
+                .setBusinessOccurredAt(businessOccurredAt)
                 .setRole("FORM_REVIEW");
     }
 
@@ -2147,7 +2152,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setSubmitterSignature(submissionSignatureIdentityReader.read(row.getSubmitterSignatureId(),
                             row.getEventId(), activeOrderId, "PRODUCTION_SUBMIT"))
                     .setReviewerSignature(toReviewSignature(row.getReviewerSignatureId(),
-                            row.getReviewerName(), row.getReviewerSignedAt(), row.getReviewerSimulated()));
+                            row.getReviewerName(), row.getReviewerSignedAt(), row.getReviewerBusinessOccurredAt(),
+                            row.getReviewerSimulated()));
         }
 
         // PQC needs the production facts, without signature evidence or business identity snapshots.

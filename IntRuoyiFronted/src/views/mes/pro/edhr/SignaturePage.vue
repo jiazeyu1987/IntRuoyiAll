@@ -91,7 +91,7 @@
                     <strong>{{ row.processInstanceId || '--' }}</strong>
                   </div>
                   <div class="edhr-signature-evidence__item">
-                    <span>正式签名时间</span>
+                    <span>签署时间</span>
                     <strong>{{ formatSignatureSignedAt(row.signedAt) || '--' }}</strong>
                   </div>
                   <div class="edhr-signature-evidence__item">
@@ -202,15 +202,10 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column v-if="isSignatureColumnVisible('signedAt')" label="签名时间" prop="signedAt" :width="getSignatureColumnWidthString('signedAt', 190)" v-bind="sortColumnAttrs('signedAt')">
+          <el-table-column v-if="isSignatureColumnVisible('signedAt')" label="实际完成时间" prop="signedAt" :width="getSignatureColumnWidthString('signedAt', 190)" v-bind="sortColumnAttrs('signedAt')">
             <template #default="{ row }">
-              <div>
-                {{
-                  formatSignatureSignedAt(
-                    row.signedAt
-                  ) || '--'
-                }}
-              </div>
+              <SignatureTimeLink :signer="row.actorName" :signature-id="row.id"
+                    :completed-at="row.businessOccurredAt ?? row.signedAt" :signed-at="row.signedAt" />
             </template>
           </el-table-column>
           <el-table-column v-if="isSignatureColumnVisible('comment')" label="意见/原因" prop="comment" :min-width="getSignatureColumnMinWidthString('comment', 150)" v-bind="sortColumnAttrs('comment')">
@@ -224,6 +219,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { checkPermi } from '@/utils/permission'
@@ -298,7 +294,7 @@ const signatureDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'actorRoleNamesSnapshot', label: '角色', minWidth: 150 },
   { key: 'signaturePurpose', label: '签名目的', minWidth: 140 },
   { key: 'signatureConfirm', label: '签名确认', width: 105 },
-  { key: 'signedAt', label: '签名时间', width: 190 },
+  { key: 'signedAt', label: '实际完成时间', width: 190 },
   { key: 'comment', label: '意见/原因', minWidth: 150 }
 ]
 const {

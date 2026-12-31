@@ -45,6 +45,7 @@ class MesProcessPoolActiveOrderDetailReadMapperXmlTest {
             BoundSql bound = statement.getBoundSql(Map.of("activeOrderId", 42L, "archivedTenantId", 7L));
             String sql = bound.getSql().replaceAll("\\s+", " ");
             assertTrue(sql.contains("AS reviewStatus"));
+            assertTrue(sql.contains("review_signature.business_occurred_at AS reviewerBusinessOccurredAt"));
             assertFalse(sql.contains("<include"));
             assertFalse(sql.contains("ranked_review."));
             assertFalse(sql.contains("review_event."));
@@ -74,7 +75,9 @@ class MesProcessPoolActiveOrderDetailReadMapperXmlTest {
                         id BIGINT, tenant_id BIGINT, work_order_id BIGINT, route_id BIGINT, route_process_id BIGINT,
                         process_id BIGINT, event_type VARCHAR DEFAULT 'PRODUCTION_SUBMIT', template_type VARCHAR,
                         simulated INT DEFAULT 0, deleted INT DEFAULT 0, actual_employee_id BIGINT, server_submit_time TIMESTAMP,
-                        signature_id BIGINT, signature_snapshot VARCHAR, raw_payload VARCHAR)
+                        signature_id BIGINT, signature_snapshot VARCHAR, raw_payload VARCHAR,
+                        pool_id BIGINT, feedback_source_id BIGINT, signature_user_id BIGINT,
+                        simulation_stage VARCHAR, simulation_run_id VARCHAR)
                     """);
             s.execute("""
                     CREATE TABLE mes_pro_process_pool_submission_review (

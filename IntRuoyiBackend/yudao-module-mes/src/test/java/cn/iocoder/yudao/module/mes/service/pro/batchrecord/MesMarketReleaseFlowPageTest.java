@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTr
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.PqcReleasePageFixture;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.framework.security.core.LoginUser;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -51,19 +52,15 @@ class MesMarketReleaseFlowPageTest extends BaseDbUnitTest {
     }
 
     @Test
-    @org.springframework.transaction.annotation.Transactional
     void marketSignatureMovesTheBatchFromPendingToDatedHistoryWithoutFormalRelease() {
-        jdbc.execute("CREATE LOCAL TEMPORARY TABLE mes_pro_process_pool_active_order "
-                + "(id BIGINT,tenant_id BIGINT,work_order_id BIGINT,joined_at TIMESTAMP)");
-        try {
-            jdbc.update("INSERT INTO mes_pro_process_pool_active_order VALUES (33,1,90,'2026-12-20 08:00:00')");
+        try (var fixture = new PqcReleasePageFixture(jdbc)) {
+            jdbc.update("INSERT INTO mes_pro_process_pool_active_order (id,tenant_id,work_order_id,joined_at) "
+                    + "VALUES (33,1,90,'2026-12-20 08:00:00')");
             jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_origin "
                     + "(tenant_id,batch_execution_id,entry_type,origin_key,active_order_id,work_order_id,source_snapshot_hash,"
                     + "batch_provision_receipt_id,batch_provision_status,source_bundle_hash,idempotency_key,relation_status,captured_at)"
                     + " VALUES (1,90,'ACTIVE_ORDER','FLOW90',33,90,'hash',1,'SUCCESS','bundle','key90','ACTIVE',CURRENT_TIMESTAMP)");
             checkMarketHistory();
-        } finally {
-            jdbc.execute("DROP TABLE mes_pro_process_pool_active_order");
         }
     }
 
@@ -156,7 +153,8 @@ class MesMarketReleaseFlowPageTest extends BaseDbUnitTest {
         assertEquals(0L, search.selectSearchCount(1L, formal));
     }
 
-    @Test void pendingCountExcludesSignedApplicationsBeforePaging() {
+    @Test
+    void pendingCountExcludesSignedApplicationsBeforePaging() {
         for (long id : List.of(84L, 86L, 87L, 88L, 89L, 90L)) {
             jdbc.update("INSERT INTO mes_pro_process_pool_active_order_release_application "
                     + "(id,tenant_id,active_order_id,work_order_id,route_id,route_version_id,pqc_release_work_task_id,"
@@ -169,10 +167,12 @@ class MesMarketReleaseFlowPageTest extends BaseDbUnitTest {
         }
         var page = new PageParam();
         page.setPageSize(2);
-        var pending = applications.selectPqcReleasePageWithSignatures(page,1L,8L,"PENDING",null,null,
-                null,null,null,List.of(89L,90L));
-        assertEquals(4L,pending.getTotal());
-        assertEquals(88L,pending.getList().get(0).getId());
-        assertEquals(6L,applications.selectPqcReleasePage(page,1L,8L,"PENDING",null,null,null,null,null).getTotal());
+        try (var fixture = new PqcReleasePageFixture(jdbc)) {
+            var pending = applications.selectPqcReleasePageWithSignatures(page,1L,8L,"PENDING",null,null,
+                    null,null,null,List.of(89L,90L));
+            assertEquals(4L,pending.getTotal());
+            assertEquals(88L,pending.getList().get(0).getId());
+            assertEquals(6L,applications.selectPqcReleasePage(page,1L,8L,"PENDING",null,null,null,null,null).getTotal());
+        }
     }
 }

@@ -202,7 +202,8 @@
         CASE WHEN latest_review.simulated_review = 1 THEN review_activity.actor_name
              ELSE COALESCE(NULLIF(reviewer.nickname, ''), NULLIF(reviewer.username, '')) END AS reviewerName,
         CASE WHEN latest_review.simulated_review = 1 THEN review_activity.signed_at
-             ELSE review_signature.signed_at END AS reviewerSignedAt
+             ELSE review_signature.signed_at END AS reviewerSignedAt,
+        review_signature.business_occurred_at AS reviewerBusinessOccurredAt
     </sql>
 
     <select id="selectByActiveOrderId"

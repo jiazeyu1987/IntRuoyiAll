@@ -72,7 +72,7 @@ assert(!signatureTraceSection.includes('show-column-reset'), '签核追溯黄框
 assert(!detailPage.includes('const exportSignatureTrace ='), '签核追溯导出脚本必须随入口删除')
 assert(!detailPage.includes('const printSignatureTrace ='), '签核追溯打印脚本必须随入口删除')
 
-for (const label of ['角色', '上传人 / 四级审批人', '审批意见', '签名时间', '签名方式', '证据状态', '文件哈希', '盖章文件 / 发布文件证据']) {
+for (const label of ['角色', '上传人 / 四级审批人', '审批意见', '实际完成时间', '签名方式', '证据状态', '文件哈希', '盖章文件 / 发布文件证据']) {
   assert(
     signatureTraceSection.includes(`label="${label}"`),
     `签核追溯表格必须保留正式列：${label}`
@@ -83,7 +83,7 @@ assert(
   '签核追溯表格必须继续使用正式分页数据'
 )
 
-const commonColumns = ['版本', '签名人', '部门/岗位', '角色', '动作', '签名含义', '签名目的', '受控副本', '证据状态', '签名意见', '签名时间']
+const commonColumns = ['版本', '签名人', '部门/岗位', '角色', '动作', '签名含义', '签名目的', '受控副本', '证据状态', '签名意见', '实际完成时间']
 for (const label of commonColumns) {
   assert(signatureSection.includes(`label="${label}"`), `常用视图必须保留业务列：${label}`)
 }

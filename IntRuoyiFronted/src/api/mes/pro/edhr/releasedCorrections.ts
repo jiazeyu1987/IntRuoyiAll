@@ -29,6 +29,8 @@ export interface ReleasedCorrectionHistory {
   reason: string
   actorName: string
   signedAt: string | number
+  completedAt: string | number
+  signatureId: number | string
 }
 export interface ReleasedCorrectionField {
   identity: string

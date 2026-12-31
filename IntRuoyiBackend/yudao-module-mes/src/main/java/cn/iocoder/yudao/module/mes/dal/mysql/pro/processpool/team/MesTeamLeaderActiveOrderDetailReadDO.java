@@ -40,6 +40,7 @@ public class MesTeamLeaderActiveOrderDetailReadDO {
     private Boolean reviewerSimulated;
     private String reviewStatus;
     private LocalDateTime reviewerSignedAt;
+    private LocalDateTime reviewerBusinessOccurredAt;
     private String originalPayloadJson;
     private Long eventDeviceId;
     private String eventDeviceCode;

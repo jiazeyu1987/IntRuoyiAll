@@ -53,6 +53,7 @@ public class MesTeamLeaderActiveOrderRow {
     private Long releaseApplicationId;
     private Long pqcReleaseWorkTaskId;
     private String releaseApplicationStatus;
+    private Boolean completionWithdrawable;
     private Boolean releaseCorrectionReceivable;
     private String releaseSourceSnapshotHash;
     private Integer releaseApplicationVersion;

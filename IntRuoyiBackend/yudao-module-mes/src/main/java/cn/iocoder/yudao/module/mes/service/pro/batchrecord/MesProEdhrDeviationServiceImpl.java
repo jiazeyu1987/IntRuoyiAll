@@ -185,6 +185,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
                     if (batch == null) throw exception(PRO_EDHR_BATCH_FORMAL_ACTIVE_SOURCE_REQUIRED);
                     return batch;
                 })
+                .filter(batch -> !Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionMapper.BATCH_STATUS_VOIDED))
                 .collect(java.util.stream.Collectors.toMap(MesProEdhrBatchExecutionDO::getId, batch -> batch,
                         (left, right) -> left, java.util.LinkedHashMap::new))
                 .values().stream()
@@ -473,7 +474,13 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
         if (deviation == null) {
             throw readableBusinessFailure(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, new Object[]{}, id);
         }
-        return toRespWithTransferEligibility(deviation);
+        var response = toRespWithTransferEligibility(deviation);
+        if (deviation.getInitiatorSignatureId() != null) {
+            var signature = executionSignatureService.readDeviationInitiation(deviation.getInitiatorUserId(),
+                    deviation.getId(), deviation.getInitiatorSignatureId(), deviation.getInitiatorContentHash());
+            response.setInitiatorSignedAt(signature.signedAt()).setInitiatorCompletedAt(signature.completedAt());
+        }
+        return response;
     }
 
     private MesProEdhrDeviationRespVO toRespWithTransferEligibility(MesProEdhrDeviationDO deviation) {

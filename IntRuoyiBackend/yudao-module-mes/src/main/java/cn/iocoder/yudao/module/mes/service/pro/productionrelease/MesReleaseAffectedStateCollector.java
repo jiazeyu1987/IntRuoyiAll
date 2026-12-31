@@ -159,6 +159,21 @@ public class MesReleaseAffectedStateCollector {
                 .canonicalJson(JsonUtils.toJsonString(state)).build();
     }
 
+    public Map<String, Object> captureWithdrawal(Long orderId, Long workOrderId, Long batchId, Long applicationId,
+                                                  Long receiptId) {
+        var state = capture(batchId, applicationId, null, null, false);
+        state.put("order", rows("mes_pro_process_pool_active_order", "id,business_status,active_status,version",
+                "id = ?", orderId));
+        state.put("receipt", rows("mes_pro_process_pool_active_order_completion_receipt",
+                "id,receipt_hash,withdrawn_application_id", "id = ?", receiptId));
+        state.put("backfills", rows("mes_pro_process_pool_active_order_completion_backfill",
+                "id,backfill_type,source_snapshot_hash,withdrawn_application_id",
+                "active_order_id = ? AND withdrawn_application_id IN (0,?)", orderId, applicationId));
+        state.put("production", rows("mes_pro_process_pool_order_process_completion",
+                "id,backfill_status,backfill_execution_id", "work_order_id = ?", workOrderId));
+        return state;
+    }
+
     public Map<String, Object> captureCompletion(Long activeOrderId, Long workOrderId) {
         var tasks = queryRows("mes_pqc_inspection_task", "*", "active_order_id = ?", false, activeOrderId);
         var eventIds = tasks.stream().map(task -> task.get("submitted_event_id")).distinct().toList();

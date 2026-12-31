@@ -113,14 +113,19 @@ public class ApprovalCenterReceiptService {
         var domainEnvelope=ApprovalContentJson.parse(domain.canonicalEventJson());
         if(!Objects.equals(domain.eventHash(),links.path("businessAuditEventHash").textValue()) || !"mes.market-release.approve".equals(domainEnvelope.path("operationId").asText()) || !row.getCenterSignatureId().toString().equals(domainEnvelope.path("signatureRecordId").asText())) throw new IllegalStateException("APPROVAL_RECEIPT_DOMAIN_CREATION_MISMATCH");
         }
-        var response=response(row);
+        var response=JsonUtils.parseObject(row.getResponseJson(), ApprovalDecisionReceipt.class);
         if(response==null || !row.getId().toString().equals(response.receiptId()) || !row.getCenterSignatureId().toString().equals(response.signatureId()) || !Objects.equals(row.getIdempotencyKey(),response.idempotencyKey()) || !Objects.equals(row.getPrepareId(),response.prepareId()) || !Objects.equals(row.getCenterEvidenceHash(),response.evidenceHash()) || !Objects.equals(row.getResultCode(),response.resultCode()) || !Objects.equals(row.getResultingStatus(),response.resultingStatus()) || !Objects.equals(row.getCommittedAt().toString()+"+08:00",response.committedAt())) throw new IllegalStateException("APPROVAL_RECEIPT_RESPONSE_MISMATCH");
-        if (cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) return row;
-        var event = audits.requireVerifiedEvent(row.getTenantId(),row.getReceiptAuditId()); var source = ApprovalContentJson.parse(event.canonicalEventJson());
-        if (!"APPROVAL_CENTER_REVIEW_COMMIT".equals(source.path("operationId").asText()) || !sourceLocator(row.getId()).equals(source.path("sourceLocator").asText()) || !Objects.equals(source.path("subjectId").asText(),row.getId().toString()) || !Objects.equals(ApprovalContentJson.parse(source.path("afterStateJson").asText()),ApprovalContentJson.parse(JsonUtils.toJsonString(protectedState(row))))) throw new IllegalStateException("APPROVAL_RECEIPT_CREATION_MISMATCH");
+        if (!cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) {
+            var event = audits.requireVerifiedEvent(row.getTenantId(),row.getReceiptAuditId()); var source = ApprovalContentJson.parse(event.canonicalEventJson());
+            if (!"APPROVAL_CENTER_REVIEW_COMMIT".equals(source.path("operationId").asText()) || !sourceLocator(row.getId()).equals(source.path("sourceLocator").asText()) || !Objects.equals(source.path("subjectId").asText(),row.getId().toString()) || !Objects.equals(ApprovalContentJson.parse(source.path("afterStateJson").asText()),ApprovalContentJson.parse(JsonUtils.toJsonString(protectedState(row))))) throw new IllegalStateException("APPROVAL_RECEIPT_CREATION_MISMATCH");
+        }
+        row.setVerifiedCompletedAt(signature.completedAt());
         return row;
     }
-    public ApprovalDecisionReceipt response(BpmApprovalReviewReceiptDO row) { return JsonUtils.parseObject(row.getResponseJson(),ApprovalDecisionReceipt.class); }
+    public ApprovalDecisionReceipt response(BpmApprovalReviewReceiptDO row) {
+        return JsonUtils.parseObject(row.getResponseJson(), ApprovalDecisionReceipt.class)
+                .withCompletion(row.getVerifiedCompletedAt());
+    }
     static void requireCenterSignatureBinding(BpmApprovalReviewReceiptDO row,
             ElectronicSignatureVerifiedFactService.VerifiedSignatureFact fact,com.fasterxml.jackson.databind.JsonNode content) {
         var identity=ApprovalContentJson.parse(row.getIdentityJson());

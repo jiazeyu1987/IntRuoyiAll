@@ -61,6 +61,8 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
     @Resource
     private MesProEdhrNonconformanceReviewMapper nonconformanceReviewMapper;
     @Resource
+    private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService signatureFacts;
+    @Resource
     private MesProEdhrBatchExecutionOriginMapper batchExecutionOriginMapper;
 
     @Override
@@ -554,7 +556,11 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
 
     private MesProBatchRecordDomainTraceDetailRespVO.NonconformanceReviewTrace toNonconformanceReviewTrace(
             MesProEdhrNonconformanceReviewDO review) {
+        var signature = MesProEdhrNonconformanceReviewServiceImpl.dispositionSignature(review, signatureFacts);
         return new MesProBatchRecordDomainTraceDetailRespVO.NonconformanceReviewTrace()
+                .setQaDispositionSignatureId(signature == null ? null : signature.id())
+                .setQaSignedAt(signature == null ? null : signature.signedAt())
+                .setQaCompletedAt(signature == null ? null : signature.completedAt())
                 .setId(review.getId())
                 .setReviewCode(review.getReviewCode())
                 .setSourceType(review.getSourceType())

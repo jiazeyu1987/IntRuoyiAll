@@ -464,8 +464,11 @@ class MesProEdhrDeviationServiceImplTest {
     void batchOptionsByActiveOrderResolvesFormalBatchSource() {
         when(batchExecutionOriginMapper.selectListByTraceFilter(991L, null, null, null))
                 .thenReturn(List.of(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionOriginDO()
-                        .setBatchExecutionId(41L).setActiveOrderId(991L).setEntryType("ACTIVE_ORDER_COMPLETION")));
+                        .setBatchExecutionId(41L).setActiveOrderId(991L).setEntryType("ACTIVE_ORDER_COMPLETION"),
+                        new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionOriginDO()
+                                .setBatchExecutionId(40L).setActiveOrderId(991L).setEntryType("ACTIVE_ORDER_COMPLETION")));
         when(batchExecutionMapper.selectByTenantIdAndId(71L, 41L)).thenReturn(batch(71L));
+        when(batchExecutionMapper.selectByTenantIdAndId(71L, 40L)).thenReturn(batch(71L).setId(40L).setStatus(60));
 
         var result = service.getBatchOptionsByActiveOrder(991L);
 

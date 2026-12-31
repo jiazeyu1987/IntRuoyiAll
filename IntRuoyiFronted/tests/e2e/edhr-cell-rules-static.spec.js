@@ -45,10 +45,10 @@ assert(readonlyForm.includes('unit'), 'Readonly form must append configured unit
 assert(readonlyForm.includes("valueType === 'BOOLEAN'"), 'Readonly form must render boolean cells explicitly.')
 assert(
   readonlyForm.includes('const actor = signature.actorName') &&
-    readonlyForm.includes('formatSignatureTime(signature.signedAt)') &&
-    readonlyForm.includes('完成于 ${formatEdhrDateTime(signature.businessOccurredAt)}') &&
-    readonlyForm.includes('return `${actor}\\n完成并签署于 ${signed}`'),
-  'Readonly form must render signature cells as signer plus signed time.'
+    readonlyForm.includes('signatureRecordSignedAt(signature.businessOccurredAt ?? signature.signedAt, false)') &&
+    readonlyForm.includes('<SignatureTimeLink') &&
+    readonlyForm.includes(':signed-at="cell.signature.signedAt"'),
+  'Readonly form must show completion time and link to the original signing time.'
 )
 
 console.log('PASS: eDHR cell rules static contract')

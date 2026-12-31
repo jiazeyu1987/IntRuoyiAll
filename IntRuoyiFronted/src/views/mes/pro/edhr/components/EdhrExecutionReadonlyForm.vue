@@ -66,6 +66,9 @@
                       {{ cell.checkboxLabelText }}
                     </span>
                   </span>
+                  <SignatureTimeLink v-else-if="cell.signature" :signer="cell.signature.actorName"
+                    :signature-id="cell.signature.id" :signed-at="cell.signature.signedAt"
+                    :completed-at="cell.signature.businessOccurredAt ?? cell.signature.signedAt">{{ cell.text }}</SignatureTimeLink>
                   <span v-else-if="cell.text.trim()" class="edhr-template-sheet__cell-text">
                     {{ cell.text }}
                   </span>
@@ -135,7 +138,10 @@
                     {{ cell.checkboxLabelText }}
                   </span>
                 </span>
-                <span v-else-if="cell.text.trim()" class="edhr-template-sheet__cell-text">
+                <SignatureTimeLink v-else-if="cell.signature" :signer="cell.signature.actorName"
+                    :signature-id="cell.signature.id" :signed-at="cell.signature.signedAt"
+                    :completed-at="cell.signature.businessOccurredAt ?? cell.signature.signedAt">{{ cell.text }}</SignatureTimeLink>
+                  <span v-else-if="cell.text.trim()" class="edhr-template-sheet__cell-text">
                   {{ cell.text }}
                 </span>
                 <span
@@ -164,6 +170,8 @@
 </template>
 
 <script setup lang="ts">
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import type {
   EdhrBatchExecutionReviewFormViewModel,
@@ -185,7 +193,7 @@ import {
   type TemplateRuleTypeBadge,
   type TemplateSimulationComponentKind
 } from '@/views/mes/pro/batchrecord-shared/batchRecordTemplateRules'
-import { formatEdhrDateTime, toEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
+import { toEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
 import { matchesSignatureCell, selectLatestSignature } from '@/views/mes/pro/edhr/signatureSelection'
 import EdhrTemplateFitViewport from './EdhrTemplateFitViewport.vue'
 
@@ -262,6 +270,7 @@ type RenderedColumn = {
 }
 
 type RenderedCell = {
+  signature?: EdhrBatchExecutionReviewSignatureRecord
   identity: string
   text: string
   checkboxState: boolean | null
@@ -498,6 +507,7 @@ const renderedRows = computed<RenderedRow[]>(() => {
       const rawCell = rawRow.cells?.[String(columnIndex)]
       const merge = normalizeCellMerge(rawCell)
       const signatureMarker = resolveSignatureMarker(rowIndex, columnIndex, rawCell)
+      const signature = signatureMarker?.enabled ? findSignatureRecord(signatureMarker) : undefined
       const checkboxState = resolveReadonlyCheckboxState(rowIndex, columnIndex, rawCell)
       const checkboxLabelText = resolveReadonlyCheckboxLabelText(rowIndex, columnIndex, rawCell)
       const displayedCheckboxLabelText = checkboxState !== null ? checkboxLabelText : ''
@@ -511,6 +521,7 @@ const renderedRows = computed<RenderedRow[]>(() => {
       renderedCells.push({
         identity: `${rowIndex}:${columnIndex}`,
         text,
+        signature,
         checkboxState,
         checkboxLabelText: displayedCheckboxLabelText,
         rowSpan: merge.rowSpan,
@@ -533,8 +544,8 @@ const renderedRows = computed<RenderedRow[]>(() => {
           'is-empty': !text && !displayedCheckboxLabelText,
           'is-section-title': isSectionTitle(rawCell, merge),
           'is-signature-cell': Boolean(signatureMarker),
-          'is-signature-signed': Boolean(signatureMarker && findSignatureRecord(signatureMarker)),
-          'is-signature-pending': Boolean(signatureMarker && !findSignatureRecord(signatureMarker)),
+          'is-signature-signed': Boolean(signature),
+          'is-signature-pending': Boolean(signatureMarker && !signature),
           'is-checkbox-cell': checkboxState !== null,
           'is-attachment-rule-cell': Boolean(attachmentRuleText),
           'is-diagonal-slash': Boolean(rawCell?.edhrDiagonalSlash),
@@ -849,11 +860,7 @@ const resolveSignatureText = (marker: EdhrSignatureCellMarker | RawSignatureCell
   const signature = findSignatureRecord(marker)
   if (!signature) return '未签名'
   const actor = signature.actorName || (signature.actorId != null ? String(signature.actorId) : '未知签名人')
-  const signed = formatSignatureTime(signature.signedAt)
-  if (signature.businessOccurredAt != null) {
-    return `${actor}\n完成于 ${formatEdhrDateTime(signature.businessOccurredAt)}\n签署于 ${signed}`
-  }
-  return `${actor}\n完成并签署于 ${signed}`
+  return actor + '\n完成于 ' + signatureRecordSignedAt(signature.businessOccurredAt ?? signature.signedAt, false)
 }
 
 const findSignatureRecord = (marker: EdhrSignatureCellMarker | RawSignatureCellMarker | undefined) => {
@@ -862,10 +869,6 @@ const findSignatureRecord = (marker: EdhrSignatureCellMarker | RawSignatureCellM
     (record) => matchesSignatureCell(marker, record, props.formViewModel)
   )
   return selectLatestSignature(matched, (record) => toTime(record.signedAt))
-}
-
-const formatSignatureTime = (value: string | undefined) => {
-  return formatEdhrDateTime(value)
 }
 
 const toTime = (value: string | undefined) => {

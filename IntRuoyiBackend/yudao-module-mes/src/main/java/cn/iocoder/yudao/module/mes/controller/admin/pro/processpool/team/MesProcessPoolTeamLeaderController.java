@@ -50,6 +50,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesT
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderDataCleanupResultRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderActiveOrderReleaseApplyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderActiveOrderReleaseApplyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderActiveOrderReleaseWithdrawReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderActiveOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderActiveOrderTransferTraceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderVoidedActiveOrderPageReqVO;
@@ -114,6 +115,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRemoveReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetailService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderCompletionWithdrawalService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplicationResult;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplicationService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplyCommand;
@@ -144,6 +146,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderWor
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamTempSignaturePasswordResetReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamTemporaryEmployeeCreateReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesWorkOrderAbnormalReportService;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -177,6 +180,8 @@ public class MesProcessPoolTeamLeaderController {
     private final MesDefectReasonCatalogService defectReasonCatalogService;
     @jakarta.annotation.Resource
     private ActiveOrderSummaryReader orderSummaries;
+    @jakarta.annotation.Resource
+    private MesActiveOrderCompletionWithdrawalService completionWithdrawalService;
     private final MesTeamLeaderActiveOrderService activeOrderService;
     private final MesTeamLeaderActiveOrderVersionUpgradeService activeOrderVersionUpgradeService;
     private final MesTeamLeaderActiveOrderDetailService activeOrderDetailService;
@@ -756,6 +761,16 @@ public class MesProcessPoolTeamLeaderController {
         return success(toActiveOrderReleaseApplyRespVO(result));
     }
 
+    @PostMapping("/active-order/release/withdraw")
+    @Operation(summary = "撤销检验未完成的完工申请")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:release-apply')")
+    public CommonResult<Boolean> withdrawActiveOrderRelease(
+            @Valid @RequestBody MesTeamLeaderActiveOrderReleaseWithdrawReqVO request) {
+        completionWithdrawalService.withdraw(SecurityFrameworkUtils.getLoginUserId(), request.activeOrderId(),
+                request.applicationId(), request.expectedVersion(), request.reason());
+        return success(true);
+    }
+
     @PostMapping("/active-order/release/push-generated")
     @Operation(summary = "完成活跃订单并申请生产放行")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:release-apply')")
@@ -1199,6 +1214,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setReleaseApplicationId(activeOrder.getReleaseApplicationId())
                 .setPqcReleaseWorkTaskId(activeOrder.getPqcReleaseWorkTaskId())
                 .setReleaseApplicationStatus(activeOrder.getReleaseApplicationStatus())
+                .setCompletionWithdrawable(activeOrder.getCompletionWithdrawable())
                 .setReleaseCorrectionReceivable(activeOrder.getReleaseCorrectionReceivable())
                 .setReleaseSourceSnapshotHash(activeOrder.getReleaseSourceSnapshotHash())
                 .setReleaseApplicationVersion(activeOrder.getReleaseApplicationVersion())
@@ -1485,6 +1501,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setInspectionRuleKey(submission.getInspectionRuleKey())
                 .setInspectionType(submission.getInspectionType())
                 .setBusinessDate(submission.getBusinessDate())
+                .setInspectionDate(submission.getInspectionDate())
                 .setShiftCode(submission.getShiftCode())
                 .setRoundNo(submission.getRoundNo())
                 .setInspectionGroupNo(submission.getInspectionGroupNo())
@@ -1520,6 +1537,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setSignatureId(signature.getSignatureId())
                 .setSignerName(signature.getSignerName())
                 .setSignedAt(signature.getSignedAt())
+                .setCompletedAt(SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt()))
                 .setRole(signature.getRole())
                 .setSignerNameStatus(signature.getSignerNameStatus())
                 .setVerification(signature.getVerification());
@@ -1561,6 +1579,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setActorName(fact.getActorName())
                 .setSignatureId(fact.getSignatureId())
                 .setSignedAt(fact.getSignedAt())
+                .setCompletedAt(SignatureBusinessTime.completedAt(fact.getBusinessOccurredAt(), fact.getSignedAt()))
                 .setNonconformanceReason(fact.getNonconformanceReason())
                 .setReviewMaterialUrl(fact.getReviewMaterialUrl())
                 .setReviewMaterialFileId(fact.getReviewMaterialFileId())

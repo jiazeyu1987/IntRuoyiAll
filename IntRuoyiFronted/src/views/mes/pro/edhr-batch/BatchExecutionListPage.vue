@@ -394,7 +394,10 @@
               <template v-if="confirmedMarketReceipt">
                 <div><dt>正式回执编号</dt><dd>{{ confirmedMarketReceipt.receiptId }}</dd></div>
                 <div><dt>电子签名编号</dt><dd>{{ confirmedMarketReceipt.signatureId }}</dd></div>
-                <div><dt>签署时间</dt><dd>{{ confirmedMarketReceipt.committedAt }}</dd></div>
+                <div><dt>实际完成时间</dt><dd>
+                  <SignatureTimeLink :signature-id="confirmedMarketReceipt.signatureId"
+                    :signed-at="confirmedMarketReceipt.committedAt" :completed-at="confirmedMarketReceipt.completedAt" />
+                </dd></div>
               </template>
             </dl>
           </section>
@@ -803,6 +806,9 @@
           >
             <div class="edhr-batch-page__trace-item">
               <strong>{{ item.label }}</strong>
+              <SignatureTimeLink v-if="item.signature" :signature-id="item.signature.signatureId"
+                :signer="item.signature.actorName" :signed-at="item.signature.signedAt"
+                :completed-at="item.signature.businessOccurredAt ?? item.signature.signedAt" />
               <span>{{ item.description }}</span>
             </div>
           </el-timeline-item>
@@ -828,7 +834,12 @@
         <el-table-column label="类型" prop="type" width="120" />
         <el-table-column label="对象" prop="subject" min-width="180" />
         <el-table-column label="状态/动作" prop="action" min-width="180" />
-        <el-table-column label="时间" prop="time" width="180" />
+        <el-table-column label="实际完成时间 / 发生时间" width="205">
+          <template #default="{ row }">
+            <SignatureTimeLink v-if="row.signature" v-bind="row.signature" />
+            <span v-else>{{ row.time }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="说明" min-width="260">
           <template #default="{ row }">
             <span>{{ row.description }}</span>
@@ -861,6 +872,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
@@ -1147,7 +1159,7 @@ const batchFlowTraceItems = computed(() => {
       description: approvalCount
         ? `责任人：审批记录中的审批人；状态：已记录 ${approvalCount} 条审批动作。`
         : '责任人：审批记录中的审批人；状态：暂无审批记录。',
-      time: formatTraceTime(timeline?.approvalRecords?.[0]?.signedAt),
+      signature: timeline?.approvalRecords?.[0],
       type: approvalCount ? 'success' : 'warning'
     },
     {
@@ -1193,18 +1205,16 @@ const operationHistoryRows = computed(() => {
       type: '签名',
       subject: record.actorName || (record.actorId ? `用户 ${record.actorId}` : '--'),
       action: record.actionType || '--',
-      time: formatTraceTime(record.signedAt),
-      description: record.businessOccurredAt != null
-        ? `实际完成时间 ${formatTraceTime(record.businessOccurredAt)}，${record.comment || '签名记录'}`
-        : record.signedAt != null
-          ? `实际完成时间按电子签名时间计算，${record.comment || '签名记录'}`
-          : record.comment || '签名记录'
+      signature: { signatureId: record.id, signer: record.actorName, signedAt: record.signedAt,
+        completedAt: record.businessOccurredAt ?? record.signedAt },
+      description: record.comment || '签名记录'
     })),
     ...(timeline?.approvalRecords || []).map((record) => ({
       type: '审批',
       subject: record.actorName || '--',
       action: record.approvalResult || record.bpmTaskName || '--',
-      time: formatTraceTime(record.signedAt),
+      signature: { signatureId: record.signatureId, signer: record.actorName, signedAt: record.signedAt,
+        completedAt: record.businessOccurredAt ?? record.signedAt },
       description: record.comment || '审批记录'
     })),
     ...(timeline?.archiveVersions || []).map((archive) => ({

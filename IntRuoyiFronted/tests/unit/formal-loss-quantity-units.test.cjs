@@ -35,6 +35,16 @@ test('release and history use the exact formal event and each material frozen un
   assert.deepEqual(rows.map(row => row.materialName), ['物料A / A', '物料B / B'])
   assert.ok(rows.every(row => row.submitterName === '填写人' && row.reviewerName === '复核人'))
 })
+test('损耗汇总按工序和报工事件分别绑定填写人与审核人的签名', () => {
+  const f = fixture()
+  const [other, matched] = f.processes[0].submissions
+  other.submitterSignature = { signatureId: '11' }
+  matched.submitterSignature = { signatureId: '21', completedAt: '2026-12-29 17:54:04', signedAt: '2026-12-30 17:54:11' }
+  matched.reviewerSignature = { signatureId: '22', completedAt: '2026-12-30 17:54:43', signedAt: '2026-12-30 17:54:43' }
+  const [row] = build(f.summary, f.processes)
+  assert.equal(row.submitterSignature, matched.submitterSignature)
+  assert.equal(row.reviewerSignature, matched.reviewerSignature)
+})
 test('同一报工两种物料分别上报同一原因，逐项保留各自领料单位且不重复展示', () => {
   const f = fixture([material('A', 1), material('B', 1)], [reason(1), reason(1)])
   const rows = build(f.summary, f.processes, [{ materialCode: 'A', unitName: '支' }])

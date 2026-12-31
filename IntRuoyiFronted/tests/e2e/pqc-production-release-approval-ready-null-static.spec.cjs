@@ -46,10 +46,10 @@ assert.doesNotMatch(
   'approvalReady=null/undefined must not be treated as a disabled approval button'
 )
 
-const dispositionBlock = blockBetween(page, 'label="处置信息"', 'label="操作"')
+const statusBlock = blockBetween(page, 'resolveStatusLabel(row)', 'label="检验规程文件名"')
 assert.match(
-  dispositionBlock,
-  /v-else-if="row\.approvalReady === false"/,
+  statusBlock,
+  /v-if="row\.approvalReady === false"[\s\S]*row\.approvalBlockerReason[\s\S]*row\.approvalBlockerSuggestion/,
   'blocker copy should display only for explicit approvalReady=false'
 )
 

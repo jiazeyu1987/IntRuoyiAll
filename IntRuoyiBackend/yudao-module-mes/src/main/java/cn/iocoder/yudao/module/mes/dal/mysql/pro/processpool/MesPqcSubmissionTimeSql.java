@@ -43,6 +43,9 @@ public final class MesPqcSubmissionTimeSql {
             + " THEN (SELECT COALESCE(resub_sign.business_occurred_at, resub_sign.signed_at) " + RESUBMISSION_SOURCE + ")"
             + " ELSE " + ORIGINAL_COMPLETED_AT + " END";
 
+    static final String SIGNED_AT = "CASE WHEN " + HAS_RESUBMISSION
+            + " THEN (SELECT resub_sign.signed_at " + RESUBMISSION_SOURCE + ") ELSE s.signed_at END";
+
     public static final String SUBMITTED_AT = "CASE WHEN " + HAS_RESUBMISSION + " THEN " + RESUBMITTED_AT
             + " ELSE pool_event.server_submit_time END";
 

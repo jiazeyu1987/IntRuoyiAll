@@ -1,5 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesVersionFileService;
+import org.springframework.security.access.AccessDeniedException;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +48,50 @@ import java.util.List;
 import java.util.Map;
 
 class MesPqcReleaseOrderDetailServiceTest {
+    @Test
+    void regulationLinksGroupTheSameOriginalAcrossProcessesAndKeepMissingFilesExplicit() {
+        var files = mock(MesVersionFileService.class);
+        var service = new MesPqcReleaseRegulationService(mock(MesPqcReleaseOrderDetailService.class),
+                mock(MesPqcInspectionTaskMapper.class), files);
+        when(files.inspectionFileIds(List.of(41L, 42L, 43L, 44L)))
+                .thenReturn(Map.of(41L, "12", 42L, "12", 43L, "13"));
+        var links = service.links(List.of(
+                new PqcSubmissionDetail().setPqcTaskId(71L).setRegulationVersionId(41L).setQaProcessName("清洗"),
+                new PqcSubmissionDetail().setPqcTaskId(72L).setRegulationVersionId(41L).setQaProcessName("清洗"),
+                new PqcSubmissionDetail().setPqcTaskId(73L).setRegulationVersionId(42L).setQaProcessName("装配"),
+                new PqcSubmissionDetail().setPqcTaskId(74L).setRegulationVersionId(43L).setQaProcessName("包装"),
+                new PqcSubmissionDetail().setPqcTaskId(75L).setRegulationVersionId(44L).setQaProcessName("外观")));
+        assertEquals(List.of(
+                new MesPqcReleaseRegulationService.Link("71", List.of("清洗", "装配"), true),
+                new MesPqcReleaseRegulationService.Link("74", List.of("包装"), true),
+                new MesPqcReleaseRegulationService.Link("75", List.of("外观"), false)), links);
+    }
+
+    @Test
+    void regulationPreviewRequiresAuthorizedApplicationAndSubmittedTaskAndUsesOriginalVersion() {
+        var fixture = new FormalSourceFixture("CLOSED", true);
+        var tasks = mock(MesPqcInspectionTaskMapper.class);
+        var files = mock(MesVersionFileService.class);
+        var service = new MesPqcReleaseRegulationService(fixture.service, tasks, files);
+        when(fixture.auth.get(9L, 8L)).thenThrow(new AccessDeniedException("无权查看"));
+        assertThrows(AccessDeniedException.class, () -> service.preview(9L, 8L, 100L));
+        verifyNoInteractions(tasks, files);
+        var task = MesPqcInspectionTaskDO.builder().id(100L).activeOrderId(10L).workOrderId(11L)
+                .qaRegulationId(23L).regulationVersionId(21L).planRegulationVersionId(24L).build();
+        when(tasks.selectById(100L)).thenReturn(task);
+        assertThrows(AccessDeniedException.class, () -> service.preview(7L, 8L, 100L));
+        task.setSubmittedEventId(81L).setActiveOrderId(12L);
+        assertThrows(AccessDeniedException.class, () -> service.preview(7L, 8L, 100L));
+        task.setActiveOrderId(10L).setWorkOrderId(12L);
+        assertThrows(AccessDeniedException.class, () -> service.preview(7L, 8L, 100L));
+        verifyNoInteractions(files);
+        task.setWorkOrderId(11L);
+        var original = FileDO.builder().id(5L).build();
+        when(files.readSubmittedInspection(23L, 21L)).thenReturn(original);
+        assertSame(original, service.preview(7L, 8L, 100L));
+        verify(files, never()).readSubmittedInspection(23L, 24L);
+    }
+
     @org.junit.jupiter.api.BeforeEach void setTenant() {
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
     }

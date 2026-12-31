@@ -257,6 +257,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String inspectionType;
         @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
         private LocalDate businessDate;
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
+        private LocalDate inspectionDate;
         private String shiftCode;
         private Integer roundNo;
         private Integer inspectionGroupNo;
@@ -281,6 +283,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private Long signatureId;
         private String signerName;
         private LocalDateTime signedAt;
+        @Schema(description = "生产表单中本次操作或复核的实际完成时间（北京时间）")
+        private LocalDateTime completedAt;
         private String role;
         private String signerNameStatus;
         private cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO verification;
@@ -315,6 +319,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private Long actorUserId;
         private String actorName;
         private Long signatureId;
+        private LocalDateTime completedAt;
         private LocalDateTime signedAt;
         private String nonconformanceReason;
         private String reviewMaterialUrl;

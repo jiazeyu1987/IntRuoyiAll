@@ -14,20 +14,23 @@
       <el-descriptions-item label="QA意见">{{ source.reviewOpinion }}</el-descriptions-item>
       <el-descriptions-item label="QA签署人">{{ source.qaSignature.signerName }}（账号 {{ source.qaUserId }}）</el-descriptions-item>
       <el-descriptions-item label="QA签名编号"><span data-active-order-rework-qa-signature>{{ source.qaSignature.signatureId }}</span></el-descriptions-item>
-      <el-descriptions-item label="QA签署时间">{{ formatDateTimeValue(source.qaSignature.signedAt) }}</el-descriptions-item>
+      <el-descriptions-item label="QA实际完成时间">
+        <SignatureTimeLink :signer="source.qaSignature.signerName" :signature-id="source.qaSignature.signatureId"
+          :signed-at="source.qaSignature.signedAt" :completed-at="source.qaSignature.completedAt" />
+      </el-descriptions-item>
       <el-descriptions-item label="证据核验">{{ verificationStatusLabel(source.qaSignatureVerification.verificationStatus) }}</el-descriptions-item>
     </el-descriptions>
   </section>
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { useRouter } from 'vue-router'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 const router = useRouter()
 import { computed } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 import type { TeamLeaderActiveOrderReworkSourceRespVO } from '@/api/mes/pro/processpool/teamLeader'
-import { formatDateTimeValue } from '@/utils/formatTime'
 import { buildReworkSourceDetailLocation } from './activeOrderReworkSourceLocation'
 import { verificationStatusLabel } from './activeOrderDisplayLabels'
 

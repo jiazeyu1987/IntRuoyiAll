@@ -25,7 +25,8 @@ test('approval column shows review status and signatures without a history butto
     <script setup lang="ts">
     import { ElTable, ElTableColumn, ElTag } from 'element-plus'
     import { getPqcRowApproval } from './frontlinePqcReviewDisplay'
-    import { signatureTimeLines } from '../../../signature-governance/components/signatureRecordEvidence'
+    import SignatureTimeLink from '../../../signature-governance/components/SignatureTimeLink.vue'
+    import { signatureRecordSignedAt } from '../../../signature-governance/components/signatureRecordEvidence'
     const rows = ['PENDING', 'APPROVED', 'REJECTED', 'REJECTED'].map((status, index) => {
       const eventId = 701 + index
       const taskOption = {
@@ -43,9 +44,15 @@ test('approval column shows review status and signatures without a history butto
   const compiled = compileScript(parse(component).descriptor, { id: 'review-history-test', inlineTemplate: true })
   const bundle = await createRequire(require.resolve('vite'))('esbuild').build({
     stdin: { contents: `import {createApp} from 'vue';import View from './review-history-test.vue';createApp(View).mount('#app')`, resolveDir: sourceDir, loader: 'js' },
+    alias: { '@': fileURLToPath(new URL('../src/', import.meta.url)) },
     bundle: true, write: false, format: 'iife', platform: 'browser',
     define: { 'process.env.NODE_ENV': '"test"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' },
     plugins: [{ name: 'review-test-view', setup(build) {
+      build.onLoad({ filter: /SignatureTimeLink\.vue$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8').replace('<script setup lang="ts">',
+          '<script setup lang="ts">\nimport { ElDialog, ElDescriptions, ElDescriptionsItem, ElButton } from "element-plus"')
+        return { contents: compileScript(parse(source).descriptor, { id: 'signature-link-test', inlineTemplate: true }).content, loader: 'ts' }
+      })
       build.onLoad({ filter: /review-history-test\.vue$/ }, () => ({ contents: compiled.content, loader: 'ts', resolveDir: sourceDir }))
       build.onResolve({ filter: /review-history-test\.vue$/ }, () => ({ path: sourceDir + 'review-history-test.vue' }))
     } }]
@@ -65,9 +72,15 @@ test('approval column shows review status and signatures without a history butto
     assert.deepEqual(reasons, [undefined, undefined, '驳回原因：请更正设备', '驳回原因：请核对检验数量'])
     const signatures = await page.locator('[data-pqc-row-review-signature]').allTextContents()
     assert.equal(signatures.length, 3)
-    for (const signature of signatures) assert.match(signature, /复核人员.*签名时间（北京时间） 2026-11-13 08:30:00/s)
-    assert.match(signatures[0], /实际完成时间（北京时间） 2026-11-12 23:59:58/)
-    for (const signature of signatures.slice(1)) assert.doesNotMatch(signature, /实际完成时间/)
+    assert.match(signatures[0], /复核人员.*2026-11-12 23:59:58/s)
+    assert.doesNotMatch(signatures[0], /2026-11-13 08:30:00/)
+    for (const signature of signatures.slice(1)) assert.match(signature, /2026-11-13 08:30:00/)
+    await page.locator('[data-pqc-row-review-signature] button').first().click()
+    const dialog = page.getByRole('dialog', { name: '电子签名详情' })
+    await dialog.waitFor({ state: 'visible', timeout: 5000 })
+    assert.match(await dialog.innerText(), /实际完成时间\s*2026-11-12 23:59:58/)
+    assert.match(await dialog.innerText(), /签署时间\s*2026-11-13 08:30:00/)
+    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
     assert.equal(await page.locator('[data-pqc-review-history-open]').count(), 0)
     assert.equal(await page.getByText('复核历史', { exact: true }).count(), 0)
     assert.deepEqual(requests, [])

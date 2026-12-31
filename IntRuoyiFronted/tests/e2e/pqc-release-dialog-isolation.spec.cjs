@@ -9,6 +9,7 @@ const page = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/pr
 const file = ts.createSourceFile('page.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 
 const names = new Set([
+  'revokeVisible', 'revokeRow', 'revoking',
   'releaseDialogVisible', 'releaseSubmitting', 'releaseError', 'selectedRow', 'releaseResult',
   'releaseOutcomeUncertain', 'releaseRequestOwner', 'releaseIdempotencyKeys', 'releaseRequestStates',
   'releaseDialogGeneration', 'pqcReleaseRouteGeneration', 'captureReleaseContext', 'openReleaseDialog',
@@ -17,7 +18,7 @@ const names = new Set([
   'isExactPositiveId', 'isFormalSignedTime', 'requirePqcReleaseAuthority', 'confirmReleasedReceipt',
   'confirmedReleaseRejection', 'isReleaseTransportTimeout', 'pqcReleasePayloadHash', 'signedDecisionHash',
   'invalidatePqcReleasePage', 'selectionNavigationGeneration', 'selectionNavigationPending',
-  'listRequestSequence', 'loading', 'loadError', 'list', 'total', 'pendingCount', 'clearOrderDetail',
+  'listRequestSequence', 'loading', 'loadError', 'list', 'total', 'clearOrderDetail',
   'detailRequestSequence', 'detailVisible', 'detailLoading', 'detailError', 'detailRow', 'detailApplicationId',
   'detailReadOnly', 'rejectedDecision', 'orderDetail', 'getList', 'queryParams'
 ])

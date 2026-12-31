@@ -1,5 +1,6 @@
 {
   "changes": [
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesPqcProjectNotificationController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:maintain","reason":"检验组长在现有人员管理中配置本组项目通知，读写均沿用组长维护权限并校验检验组长或包装检验组长角色。仅增加接收人表和站内信模板，无新菜单、路由、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/feedback/vo/frontline/MesFrontlinePqcProcessRespVO.java","kind":"permission","value":"HH:mm:ss","reason":"检验员实际完成时间 businessOccurredAt 的 JSON 序列化格式，未新增菜单或权限。"},
     {"source":"IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/datasync/DataSyncEditHistoryService.java","kind":"permission","value":"erp:product:update","reason":"修改记录查询按页签校验物料列表现有操作权限，与该页签修改接口一致，不新增菜单或角色、套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/datasync/DataSyncEditHistoryService.java","kind":"permission","value":"erp:data-stock:operate","reason":"修改记录查询按页签校验即时库存汇总现有操作权限，与该页签修改接口一致，不新增菜单或角色、套餐授权。"},
@@ -701,7 +702,7 @@
       "source": "IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue",
       "kind": "permission",
       "value": "mes:pro-process-pool-team-leader:maintain",
-      "reason": "人员管理名单导入内部弹窗及活跃订单的数据、数据2按钮复用生产组长维护权限；名单仅导入当前组长班组，测试单据生成受测试模式限制，不新增独立页面、菜单、权限或套餐授权。"
+      "reason": "人员管理名单导入和检验组长的项目通知设置弹窗，以及活跃订单的数据、数据2按钮复用组长维护权限。名单及通知接收人限定当前组长班组，测试单据生成受测试模式限制，不新增独立页面、菜单、权限或套餐授权。"
     },
     {
       "source": "IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue",

@@ -96,7 +96,7 @@ class ApprovalCenterControllerTest {
         request.setModuleCode(ApprovalModuleCode.EDHR); request.setIdempotencyKey("original-key");
         request.setSourceTaskType("EDHR_WORK_TASK"); request.setSourceTaskId("3006"); request.setPrepareId("preview");
         var receipt = new cn.iocoder.yudao.module.bpm.approval.content.ApprovalDecisionReceipt(
-                "receipt", "original-key", "preview", "signature", "hash", "APPROVE", "RELEASED", "time");
+                "receipt", "original-key", "preview", "signature", "hash", "APPROVE", "RELEASED", "time", null);
         when(receiptService.findDecisionReceipt(100L, "original-key", "EDHR", "EDHR_WORK_TASK", "3006", "preview")).thenReturn(receipt);
         try (MockedStatic<WebFrameworkUtils> web = mockStatic(WebFrameworkUtils.class)) {
             web.when(WebFrameworkUtils::getLoginUserId).thenReturn(100L);
@@ -217,7 +217,7 @@ class ApprovalCenterControllerTest {
     void reviewEndpointPassesOriginalOpinionToCenterCommand(ApprovalTaskReviewResult result) throws Exception {
         String originalReason = "\u2003  production evidence checked\n  user explanation kept  \r\n\u2003";
         ApprovalTaskReviewReqVO request = reviewRequest(result, originalReason);
-        var receipt = new cn.iocoder.yudao.module.bpm.approval.content.ApprovalDecisionReceipt("receipt", "request", "prepare", "signature", "a".repeat(64), result.name(), "COMMITTED", "2026-10-10T00:00:00Z");
+        var receipt = new cn.iocoder.yudao.module.bpm.approval.content.ApprovalDecisionReceipt("receipt", "request", "prepare", "signature", "a".repeat(64), result.name(), "COMMITTED", "2026-10-10T00:00:00Z", null);
         when(reviewFacade.review(eq(100L), org.mockito.ArgumentMatchers.any())).thenReturn(receipt);
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             assertTrue(factory.getValidator().validate(request).isEmpty());

@@ -5493,6 +5493,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         String outputMaterialIdsJson = requireMaterialIds(activeOrder, routeMaterials.getJSONArray("outputMaterialIds"));
         JSONObject snapshot = new JSONObject(true);
         snapshot.put("routeProcessId", process.getRouteProcessId());
+        snapshot.put("routeVersionId", routeVersion.getId());
         snapshot.put("processId", process.getProcessId());
         snapshot.put("lossCoefficient", cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.read(
                 JSON.parseObject(routeVersion.getRouteSnapshotJson()).getJSONObject("configSnapshots")));

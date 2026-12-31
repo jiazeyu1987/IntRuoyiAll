@@ -62,7 +62,8 @@ public class MesActiveOrderCorrectionEvidenceService {
                         revision.getServerRevisionTime(), revision.getChangeReason(), verified.signerName(),
                         supersededReview.isIntegralNumber() ? supersededReview.longValue() : null,
                         verified.evidence().actorId(),
-                        verified.evidence().id(), verified.evidence().signedAt(), verified.verification().verificationStatus(),
+                        verified.evidence().id(), verified.evidence().signedAt(),
+                        verified.evidence().businessOccurredAt(), verified.verification().verificationStatus(),
                         verified.changes().stream().map(d -> new Change(d.getFieldCode(), d.getFieldName(), d.getBeforeValue(), d.getAfterValue())).toList()));
             }
         }
@@ -105,7 +106,7 @@ public class MesActiveOrderCorrectionEvidenceService {
     private static void check(boolean valid, String reason) { if (!valid) throw new IllegalStateException("CORRECTION_HISTORY_INVALID: " + reason); }
     public record Timeline(Long activeOrderId, List<Correction> corrections) {}
     public record Correction(Long revisionId, Long eventId, String eventType, String processName, LocalDateTime revisedAt,
-                             String reason, String signerName, Long supersededReviewId, Long signerUserId, Long signatureId, LocalDateTime signedAt,
+                             String reason, String signerName, Long supersededReviewId, Long signerUserId, Long signatureId, LocalDateTime signedAt, LocalDateTime businessOccurredAt,
                              String verificationStatus, List<Change> changes) {}
     public record Change(String fieldCode, String fieldName, String beforeValue, String afterValue) {}
 }

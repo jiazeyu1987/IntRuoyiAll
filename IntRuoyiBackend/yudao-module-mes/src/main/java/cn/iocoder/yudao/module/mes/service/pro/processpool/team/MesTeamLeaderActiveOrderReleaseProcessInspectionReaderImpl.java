@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegula
 import cn.iocoder.yudao.module.mes.service.pro.frontline.ActiveOrderSnapshotResolver;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,6 +45,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl
     private final ActiveOrderSnapshotResolver activeOrderSnapshotResolver;
     private final DccProjectCodeMapper dccProjectCodeMapper;
     private final MesTeamLeaderActiveOrderReleaseProcessInspectionQaProvenancePort qaProvenancePort;
+    private final MesSubmissionSignatureIdentityReader signatureReader;
 
     public MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl(
             MesPqcInspectionTaskMapper taskMapper,
@@ -56,7 +58,8 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl
             MesQaInspectionRegulationItemMapper regulationItemMapper,
             ActiveOrderSnapshotResolver activeOrderSnapshotResolver,
             DccProjectCodeMapper dccProjectCodeMapper,
-            MesTeamLeaderActiveOrderReleaseProcessInspectionQaProvenancePort qaProvenancePort) {
+            MesTeamLeaderActiveOrderReleaseProcessInspectionQaProvenancePort qaProvenancePort,
+            MesSubmissionSignatureIdentityReader signatureReader) {
         this.taskMapper = taskMapper;
         this.aggregateDetailMapper = aggregateDetailMapper;
         this.eventMapper = eventMapper;
@@ -68,6 +71,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl
         this.activeOrderSnapshotResolver = activeOrderSnapshotResolver;
         this.dccProjectCodeMapper = dccProjectCodeMapper;
         this.qaProvenancePort = qaProvenancePort;
+        this.signatureReader = signatureReader;
     }
 
     @Override
@@ -85,7 +89,29 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl
                 .map(task -> readSource(command, task, detailsByTask.getOrDefault(task.getId(), List.of()),
                         lockedDccQa))
                 .toList();
+        attachInspectionTimes(command.getActiveOrderId(), sources);
         return new SourceBundle().setSources(sources);
+    }
+
+    private void attachInspectionTimes(Long activeOrderId, List<InspectionSource> sources) {
+        var ids = sources.stream().map(InspectionSource::getEvent).filter(Objects::nonNull)
+                .filter(event -> !"SIMULATED_PQC_INSPECTION".equals(event.getTemplateType()))
+                .map(MesProProcessPoolEventDO::getId).filter(Objects::nonNull).distinct().toList();
+        // 与一线 PQC 共用同一批签名完成时间，包含退回后本人重新签署的记录。
+        Map<Long, LocalDateTime> completed = ids.isEmpty() ? Map.of() : eventMapper.selectCompletionTimes(ids)
+                .stream().filter(time -> time.completedAt() != null)
+                .collect(Collectors.toMap(MesProProcessPoolEventMapper.CompletionTime::eventId,
+                        MesProProcessPoolEventMapper.CompletionTime::completedAt));
+        for (var source : sources) {
+            var event = source.getEvent();
+            if (event == null || event.getId() == null || event.getSignatureId() == null) continue;
+            if ("SIMULATED_PQC_INSPECTION".equals(event.getTemplateType())) {
+                source.setInspectedAt(signatureReader.read(event.getSignatureId(), event.getId(), activeOrderId,
+                        "PQC_SUBMIT").getSignedAt());
+            } else {
+                source.setInspectedAt(completed.get(event.getId()));
+            }
+        }
     }
 
     private InspectionSource readSource(MesTeamLeaderActiveOrderReleaseProcessInspectionPlanCommand command,

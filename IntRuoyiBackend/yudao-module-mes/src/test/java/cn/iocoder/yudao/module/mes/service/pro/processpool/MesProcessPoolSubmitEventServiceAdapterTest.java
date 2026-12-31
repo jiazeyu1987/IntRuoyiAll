@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.dto.MesProcessPoolCreateEventReqDTO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationCommandService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPqcProjectNotificationAfterCommit;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSignatureEvidenceService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSubmitSignatureContext;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -37,12 +38,14 @@ class MesProcessPoolSubmitEventServiceAdapterTest {
     private MesReportAllocationCommandService reportAllocationCommandService;
     @Mock
     private MesProductionSignatureEvidenceService signatureEvidenceService;
+    @Mock
+    private MesPqcProjectNotificationAfterCommit pqcNotifications;
 
     private MesProcessPoolSubmitEventService submitEventService;
 
     @BeforeEach
     void setUp() {
-        submitEventService = new MesProcessPoolSubmitEventServiceImpl(eventService, reportAllocationCommandService);
+        submitEventService = new MesProcessPoolSubmitEventServiceImpl(eventService, reportAllocationCommandService, pqcNotifications);
         ReflectionTestUtils.setField(submitEventService, "productionSignatureEvidenceService", signatureEvidenceService);
     }
 
@@ -82,6 +85,7 @@ class MesProcessPoolSubmitEventServiceAdapterTest {
                 .setSubmittedAt(LocalDateTime.of(2026, 7, 30, 9, 0)));
 
         assertEquals(801L, eventId);
+        verify(pqcNotifications).schedule(81L, 801L);
         ArgumentCaptor<MesProcessPoolCreateEventReqDTO> captor =
                 ArgumentCaptor.forClass(MesProcessPoolCreateEventReqDTO.class);
         verify(eventService).createEvent(captor.capture());
@@ -141,5 +145,6 @@ class MesProcessPoolSubmitEventServiceAdapterTest {
                         .setProcessPoolSubmissionIdempotencyKey("submit-bad-evidence")
                         .setSignatureEmployeeId(3001L).setSignatureId(4001L)));
         verify(eventService, never()).createEvent(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verifyNoInteractions(pqcNotifications);
     }
 }

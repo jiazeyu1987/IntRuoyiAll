@@ -62,7 +62,7 @@
             <el-table-column prop="origin" label="来源"><template #default="{ row }">{{ originLabel(row.origin) }}</template></el-table-column><el-table-column prop="supplemental" label="补充关联" />
           </el-table>
           <template v-for="stage in reworkEvidence.reworkSourceRelations!.stages" :key="stage.snapshot.header.id">
-            <p>签名时间：{{ stage.snapshot.header.signedAt }} · {{ getDccSignatureEvidenceStatusLabel(stage.signatureEvidenceStatus) }} · 签名身份匹配：{{ stage.signatureIdentityMatches ? '是' : '否' }}</p>
+            <p>实际完成时间 <ControlledFileSignatureTime :file="file" :signature-id="stage.snapshot.header.signatureId" /> · {{ getDccSignatureEvidenceStatusLabel(stage.signatureEvidenceStatus) }} · 签名身份匹配：{{ stage.signatureIdentityMatches ? '是' : '否' }}</p>
             <details><summary>签名技术详情</summary>签名凭证：{{ stage.snapshot.header.signatureId }}</details>
             <el-table :data="stage.snapshot.members" size="small">
               <el-table-column prop="fileNumberSnapshot" label="文件编号" /><el-table-column prop="fileNameSnapshot" label="文件名称" />
@@ -117,6 +117,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import ControlledFileSignatureTime from '../shared/ControlledFileSignatureTime.vue'
 import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
 import { getDccSignatureEvidenceStatusLabel } from '../shared/signature-evidence'
 import { ElMessageBox } from 'element-plus'

@@ -5,7 +5,8 @@
     :show-column-settings="false"
   >
     <template #table>
-      <el-alert v-if="unitSource" :title="unitSource.message"
+      <el-alert
+        v-if="unitSource" :title="unitSource.message"
         :description="unitSource.status === 'AVAILABLE' ? undefined : '未找到领料单位的物料损耗默认按“支”显示。单位冲突会单独标明。'"
         :type="unitSource.status === 'AVAILABLE' ? 'info' : 'warning'" :closable="false" show-icon />
       <el-table :data="lossRows" :empty-text="emptyText" data-user-table-column-explicit border stripe>
@@ -16,8 +17,18 @@
             <span :title="row.materialName">{{ row.quantityText }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="填写人" prop="submitterName" min-width="110" />
-        <el-table-column label="审核人" prop="reviewerName" min-width="110" />
+        <el-table-column label="填写人" prop="submitterName" min-width="200">
+          <template #default="{ row }">
+            <slot v-if="row.submitterSignature" name="signature" :signature="row.submitterSignature"></slot>
+            <span v-else>{{ row.submitterName }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="审核人" prop="reviewerName" min-width="200">
+          <template #default="{ row }">
+            <slot v-if="row.reviewerSignature" name="signature" :signature="row.reviewerSignature"></slot>
+            <span v-else>{{ row.reviewerName }}</span>
+          </template>
+        </el-table-column>
       </el-table>
     </template>
   </UnifiedListTemplate>

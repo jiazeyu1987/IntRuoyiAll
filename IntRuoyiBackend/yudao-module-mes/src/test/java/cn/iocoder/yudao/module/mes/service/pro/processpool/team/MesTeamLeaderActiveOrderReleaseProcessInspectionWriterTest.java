@@ -113,7 +113,8 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterTest {
     @Test
     void confirmedAggregateWritesTraditionalCurrentBatchExecutionWithExactEvidence() {
         MesTeamLeaderActiveOrderReleaseProcessInspectionPlanCommand command = command();
-        stubFormalPlan(command, source());
+        var completedAt = INSPECTED_AT.minusDays(1);
+        stubFormalPlan(command, source().setInspectedAt(completedAt));
         stubWriteTarget();
 
         MesTeamLeaderActiveOrderReleaseProcessInspectionPlan plan = writer.plan(command);
@@ -122,6 +123,9 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterTest {
 
         assertTrue(plan.getBlockers().isEmpty());
         assertEquals(2, plan.getSignatureEvidence().size());
+        assertEquals(completedAt, plan.getPreparedInspections().get(0).getMappedValues().stream()
+                .filter(value -> value.getRule().getSourceFieldCode().endsWith("|inspectedAt"))
+                .findFirst().orElseThrow().getValue());
         assertEquals(List.of(1101L, 1102L), plan.getSignatureEvidence().stream()
                 .map(MesTeamLeaderActiveOrderReleaseProcessInspectionWriteResult.SignatureEvidence::getSignatureId)
                 .toList());
@@ -155,6 +159,13 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterTest {
         assertTrue(audit.getChanges().stream().anyMatch(change -> "11001".equals(change.getNewValueDisplay())));
         assertTrue(audit.getChanges().stream().anyMatch(change -> "2026-08-09 10:11:12"
                 .equals(change.getNewValueDisplay())));
+    }
+
+    @Test
+    void missingInspectionTimeCannotUseTaskDateOrEventTime() {
+        when(reader.read(any())).thenReturn(bundle(source().setInspectedAt(null)));
+        assertEquals(List.of("PQC_SIGNATURE_REQUIRED"), blockerTypes(writer.plan(command())));
+        verify(executionService, never()).openOrCreateByContext(any());
     }
 
     @Test
@@ -291,7 +302,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterTest {
     @Test
     void routeBoundProcessInspectionFormTemplateCoexistsWithWorkOrderBatchCodeRule() {
         MesTeamLeaderActiveOrderReleaseProcessInspectionPlanCommand command = command();
-        when(reader.read(command)).thenReturn(bundle(source()));
+        when(reader.read(command)).thenReturn(bundle(source().setInspectedAt(INSPECTED_AT.minusDays(1))));
         MesProRouteFlowProcessBatchRecordDO binding = dynamicFormBinding(28L, "PI_" + ROUTE_PROCESS_ID);
         when(bindingMapper.selectListByRouteIdAndUseType(any(), any()))
                 .thenReturn(List.of(binding));
@@ -332,6 +343,10 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterTest {
         assertTrue(captor.getValue().getFields().stream()
                 .anyMatch(field -> "itemSummary".equals(field.getSourceFieldCode())
                         && field.getDisplayValue().contains("PRESSURE")));
+        for (var summary : List.of("itemSummary", "resultSummary")) {
+            assertTrue(captor.getValue().getFields().stream().anyMatch(field -> summary.equals(field.getSourceFieldCode())
+                    && field.getDisplayValue().contains("date=2026-08-08")));
+        }
         assertTrue(captor.getValue().getFields().stream()
                 .anyMatch(field -> "overallJudgement".equals(field.getSourceFieldCode())
                         && MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_SUCCESS.equals(field.getDisplayValue())));
@@ -808,6 +823,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterTest {
         dccProject.setTenantId(TENANT_ID);
         return new MesTeamLeaderActiveOrderReleaseProcessInspectionReader.InspectionSource()
                 .setTask(task).setAggregateDetails(List.of(detail)).setEvent(event).setPqcRecord(record)
+                .setInspectedAt(INSPECTED_AT)
                 .setReview(review).setRegulation(regulation).setRegulationVersion(version)
                 .setRegulationItems(List.of(item))
                 .setDccProject(dccProject).setRouteProjectCode("ID")

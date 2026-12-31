@@ -46,7 +46,7 @@ function panel(params = {}) {
     ...reviewModule,
     isProductionLeader: { value: true }, handleRefreshActiveOrders: async () => { ui.progressRefreshed = true },
     loading: { value: false }, submissionList: { value: [] }, submissionTotal: {}, loadError: {},
-    pqcApprovalRange: {}, clearApprovalSelection() {}, activeLeaderTab: { value: 'PRODUCTION' },
+    ALL_PQC_RANGES: 0, pqcApprovalRange: { value: 0 }, clearApprovalSelection() {}, activeLeaderTab: { value: 'PRODUCTION' },
     approvalInvalidation: { syncSession: () => ({ key: 'test' }) }, route: { fullPath: '/leader' },
     queryParams: { pageNo: 1, pageSize: 10, ...params }, nextTick, window: { setTimeout, clearTimeout },
     resolveErrorMessage: (error, message) => error.message || message,
@@ -84,6 +84,25 @@ test('刷新不消费无关异常，列表显示过其他错误也不能掩盖�
   await nextTick()
   requests[0].resolve({ list: ['new'], total: 1 })
   await assert.rejects(pending, error => error === failure)
+})
+
+test('PQC 管理直接平铺不同订单的待审记录，审核后刷新仍显示其他订单', async () => {
+  const { ui, load, requests, batch } = panel({ leaderType: 'PQC', pqcFormView: 'CURRENT', submissionReviewStatus: 'PENDING' })
+  ui.activeLeaderTab.value = 'PQC'
+  ui.isProductionLeader.value = false
+  const rows = [{ id: 1, workOrderId: 10, activeOrderId: 11 }, { id: 2, workOrderId: 20, activeOrderId: 21 }]
+  const first = load()
+  await nextTick()
+  requests[0].resolve({ list: rows, total: 2 })
+  assert.equal(await first, true)
+  assert.deepEqual(ui.submissionList.value, rows)
+  assert.equal(ui.submissionTotal.value, 2)
+  const refreshed = batch()
+  await nextTick()
+  requests[1].resolve({ list: [rows[1]], total: 1 })
+  await refreshed
+  assert.deepEqual(ui.submissionList.value, [rows[1]])
+  assert.equal(ui.submissionTotal.value, 1)
 })
 
 test('first report query uses page size restored on mount instead of rejecting its own response', async () => {

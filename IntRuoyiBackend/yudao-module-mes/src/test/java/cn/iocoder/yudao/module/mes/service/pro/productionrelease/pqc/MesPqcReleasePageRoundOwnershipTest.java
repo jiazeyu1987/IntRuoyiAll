@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehea
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -45,13 +47,14 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
     private DataSource dataSource;
 
     private JdbcTemplate jdbcTemplate;
+    private PqcReleasePageFixture pageFixture;
 
     private MesPqcProductionReleaseServiceImpl service;
 
     @BeforeEach
     void setUpRoundFixture() {
         jdbcTemplate = new JdbcTemplate(dataSource);
-        cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSignatureDetailFixture.installJsonFunctions(jdbcTemplate);
+        pageFixture = new PqcReleasePageFixture(jdbcTemplate);
         jdbcTemplate.execute("CREATE DOMAIN IF NOT EXISTS UNSIGNED AS BIGINT");
         jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS mes_pro_edhr_nonconformance_review (
@@ -104,11 +107,69 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
 
     @AfterEach
     void cleanRoundApplications() {
+        pageFixture.close();
         for (long id = 1L; id <= 7L; id++) {
             jdbcTemplate.update("DELETE FROM mes_pro_process_pool_active_order_release_application "
                     + "WHERE id = ? AND tenant_id = ? AND request_idempotency_key = ?",
                     id, TENANT_ID, "request-" + id);
         }
+    }
+
+    @Test
+    void pageUsesTheProjectsPublishedFileEvenWhenTheOrderVersionHasNoFile() {
+        seedApplicationAndTask(3L);
+        seedApplicationAndTask(4L);
+        seedApplicationAndTask(5L);
+        jdbcTemplate.update("""
+                INSERT INTO dcc_project_code (id, tenant_id, project_code, project_name, status)
+                VALUES (81, 1, 'ID', '压力泵', 'ENABLE'), (86, 1, 'ABC', '未上传文件的项目', 'ENABLE')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO mes_qa_inspection_regulation
+                    (id, tenant_id, dcc_project_code_id, owner_module, regulation_code, regulation_name,
+                     lifecycle_status, current_version_id)
+                VALUES (82, 1, 81, 'MES_QA', 'PQC-ID-001', '规程标题', 'PUBLISHED', 84),
+                       (87, 1, 86, 'MES_QA', 'PQC-ABC-001', '另一份规程', 'PUBLISHED', 88)
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO mes_qa_inspection_regulation_version (id, tenant_id, regulation_id, lifecycle_status, snapshot_json)
+                VALUES (83, 1, 82, 'RETIRED', '{"regulationFile":{"fileId":"601","name":"PQC-ID-001 旧版.pdf"}}'),
+                       (84, 1, 82, 'PUBLISHED', '{"regulationFile":{"fileId":"602","name":"PQC-ID-001 (G 1).docx"}}'),
+                       (85, 1, 82, 'RETIRED', '{}'),
+                       (88, 1, 87, 'PUBLISHED', '{"regulationFile":{"fileId":"","name":"已移除.pdf"}}'),
+                       (89, 1, 82, 'DRAFT', '{"regulationFile":{"fileId":"603","name":"草稿.pdf"}}')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO mes_pro_process_pool_active_order
+                    (id, tenant_id, work_order_id, dcc_project_code_id, qa_regulation_id, qa_regulation_version_id)
+                VALUES (1003, 1, 5003, 81, 82, 85), (1004, 1, 5004, 81, 82, 83), (1005, 1, 5005, 86, 87, 88)
+                """);
+        var pending = page("PENDING", 1).getList().get(0);
+        assertEquals("ID", pending.getProjectCode());
+        assertEquals("PQC-ID-001 (G 1).docx", pending.getRegulationFileName());
+        var controller = new MesProductionReleaseController(service);
+        var json = new ObjectMapper().findAndRegisterModules().setSerializationInclusion(JsonInclude.Include.NON_NULL);
+        var row = json.valueToTree(ReflectionTestUtils.invokeMethod(controller, "toPageItemResp", pending));
+        assertEquals("ID", row.path("projectCode").asText());
+        assertEquals("PQC-ID-001 (G 1).docx", row.path("regulationFileName").asText());
+        var released = page("PRODUCTION_RELEASED", 1);
+        assertEquals(2L, released.getTotal());
+        assertEquals(5L, released.getList().get(0).getApplicationId());
+        assertEquals(null, released.getList().get(0).getRegulationFileName());
+        var noFile = json.valueToTree(ReflectionTestUtils.invokeMethod(controller, "toPageItemResp", released.getList().get(0)));
+        assertTrue(noFile.path("regulationFileName").isNull());
+        var query = new MesPqcProductionReleasePageQuery().setViewStatus("COMPLETED").setPageNo(1).setPageSize(1)
+                .setListFilters("""
+                        [{"key":"projectCode","operator":"eq","value":"id"},
+                         {"key":"regulationFileName","operator":"contains","value":"(G 1).docx"}]
+                        """);
+        var filtered = service.getPqcReleasePage(ACTOR_USER_ID, query);
+        assertEquals(1L, filtered.getTotal());
+        assertEquals(List.of(4L), ids(filtered));
+        assertEquals("PQC-ID-001 (G 1).docx", filtered.getList().get(0).getRegulationFileName());
+        jdbcTemplate.update("UPDATE mes_qa_inspection_regulation_version SET tenant_id = 2 WHERE id = 84");
+        assertEquals(null, page("PENDING", 1).getList().get(0).getRegulationFileName());
+        assertEquals(0L, service.getPqcReleasePage(ACTOR_USER_ID, query).getTotal());
     }
 
     @Test
@@ -134,6 +195,21 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
         assertPage("PENDING", 1L, 3L);
         assertPage("RELEASED", 1L, 4L);
         assertPage("CONCESSION_RELEASED", 1L, 5L);
+
+        var concessionReleased = page("PRODUCTION_RELEASED", 1);
+        assertEquals(2L, concessionReleased.getTotal());
+        assertEquals(List.of(5L), ids(concessionReleased));
+        assertEquals("CONCESSION_RELEASED", concessionReleased.getList().get(0).getViewStatus());
+        var normallyReleased = page("PRODUCTION_RELEASED", 2);
+        assertEquals(2L, normallyReleased.getTotal());
+        assertEquals(List.of(4L), ids(normallyReleased));
+        assertEquals("RELEASED", normallyReleased.getList().get(0).getViewStatus());
+        assertTrue(page("PRODUCTION_RELEASED", 3).getList().isEmpty());
+        assertEquals(0L, service.getPqcReleasePage(901L, exactQuery("PRODUCTION_RELEASED", 4L, 104L)).getTotal());
+        assertEquals(0L, service.getPqcReleasePage(ACTOR_USER_ID, exactQuery("PRODUCTION_RELEASED", 4L, 105L)).getTotal());
+        var releasedFilter = exactQuery("PRODUCTION_RELEASED", 5L, 105L).setListFilters(
+                "[{\"key\":\"releaseStatusDisplay\",\"operator\":\"contains\",\"value\":\"已让步放行\"}]");
+        assertEquals(List.of(5L), ids(service.getPqcReleasePage(ACTOR_USER_ID, releasedFilter)));
 
         PageResult<MesPqcProductionReleasePageItem> firstReworkPage = page("REWORKED", 1);
         assertEquals(2L, firstReworkPage.getTotal());
@@ -406,6 +482,21 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
         jdbcTemplate.update("UPDATE mes_pro_edhr_nonconformance_review SET source_type = 'PQC_RELEASE' WHERE id = 200");
         var result = service.getPqcReleasePage(ACTOR_USER_ID, exactQuery("RELEASED", 4L, 104L));
         assertEquals(200L, result.getList().get(0).getNonconformanceReviewId());
+    }
+
+    @Test
+    void revokedApprovalIsHistoryOnlyAndNewApplicationIsPending() {
+        seedApplicationAndTask(4L);
+        seedApplicationAndTask(5L);
+        jdbcTemplate.update("UPDATE mes_pro_process_pool_active_order_release_application "
+                + "SET application_status = 'PQC_APPROVAL_REVOKED', pqc_decision = 'APPROVE' WHERE id = 4");
+        jdbcTemplate.update("UPDATE mes_pro_process_pool_active_order_release_application "
+                + "SET application_status = 'PQC_RELEASE_PENDING', active_order_id = 1004 WHERE id = 5");
+        assertEquals(0L, page("PRODUCTION_RELEASED", 1).getTotal());
+        assertPage("PENDING", 1L, 5L);
+        var history = page("COMPLETED", 1).getList().get(0);
+        assertEquals(4L, history.getApplicationId());
+        assertEquals("PQC_APPROVAL_REVOKED", history.getViewStatus());
     }
 
     private void assertPage(String viewStatus, long total, long expectedApplicationId) {

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -240,6 +241,7 @@ public class MesTeamLeaderActiveOrderDetail {
     @Accessors(chain = true)
     public static class PqcSubmissionDetail {
         private Long pqcTaskId;
+        private Long regulationVersionId;
         private List<Long> pqcTaskIds = List.of();
         private Long submittedEventId;
         private List<Long> submittedEventIds = List.of();
@@ -271,6 +273,14 @@ public class MesTeamLeaderActiveOrderDetail {
         private List<SignatureDetail> reviewerSignatures = List.of();
         private List<PqcSubmissionItemDetail> submittedItems = List.of();
         private List<PqcSubmissionItemDetail> processInspectionItems = List.of();
+
+        public LocalDate getInspectionDate() {
+            if (submitterSignatures.isEmpty()) return null;
+            // 首次提交后按修订顺序追加有效重提。只取同一次签名的两个时间，生产归属日保持独立。
+            var signature = submitterSignatures.get(submitterSignatures.size() - 1);
+            var completedAt = SignatureBusinessTime.completedAt(signature.getBusinessOccurredAt(), signature.getSignedAt());
+            return completedAt == null ? null : completedAt.toLocalDate();
+        }
     }
 
     @Data
@@ -279,6 +289,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private Long signatureId;
         private String signerName;
         private LocalDateTime signedAt;
+        private LocalDateTime businessOccurredAt;
         private String role;
         private String signerNameStatus;
         private cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO verification;
@@ -313,6 +324,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private Long actorUserId;
         private String actorName;
         private Long signatureId;
+        private LocalDateTime businessOccurredAt;
         private LocalDateTime signedAt;
         private String nonconformanceReason;
         private String reviewMaterialUrl;

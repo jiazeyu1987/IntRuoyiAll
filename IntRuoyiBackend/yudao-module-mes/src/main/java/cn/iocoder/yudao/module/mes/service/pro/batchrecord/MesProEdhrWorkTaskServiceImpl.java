@@ -1610,10 +1610,23 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     @Transactional(rollbackFor = Exception.class)
     public void cancelPqcReleaseTaskForBatchVoid(MesProcessPoolActiveOrderReleaseApplicationDO application,
                                                 Long changeEventId, String reason) {
+        if (changeEventId == null || changeEventId <= 0 || StrUtil.isBlank(reason)) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        cancelLinkedPqcReleaseTask(application, "批次作废变更#" + changeEventId + "：" + reason);
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void cancelPqcReleaseTaskForWithdrawal(MesProcessPoolActiveOrderReleaseApplicationDO application,
+                                                  String reason) {
+        cancelLinkedPqcReleaseTask(application, reason);
+    }
+
+    private void cancelLinkedPqcReleaseTask(MesProcessPoolActiveOrderReleaseApplicationDO application, String reason) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         if (application == null || !Objects.equals(tenantId, application.getTenantId())
-                || application.getPqcReleaseWorkTaskId() == null || changeEventId == null || changeEventId <= 0
-                || StrUtil.isBlank(reason)) throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+                || application.getPqcReleaseWorkTaskId() == null) throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         var task = workTaskMapper.selectByIdAndTenantForUpdate(application.getPqcReleaseWorkTaskId(), tenantId);
         if (task == null
                 || !Objects.equals(task.getId(), application.getPqcReleaseWorkTaskId())
@@ -1626,7 +1639,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         }
         if (!Set.of(MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING, MesProEdhrWorkTaskStatus.OVERDUE)
                 .contains(task.getStatus())) throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
-        cancelTaskAndRevokeRuntimeEntitlement(task, "批次作废变更#" + changeEventId + "：" + reason, LocalDateTime.now());
+        cancelTaskAndRevokeRuntimeEntitlement(task, reason, LocalDateTime.now());
     }
 
     @Override

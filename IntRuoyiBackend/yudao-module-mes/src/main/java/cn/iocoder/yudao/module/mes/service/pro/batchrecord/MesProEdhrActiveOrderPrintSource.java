@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
@@ -25,6 +26,7 @@ public class MesProEdhrActiveOrderPrintSource {
     @Resource private MesProcessPoolActiveOrderCompletionReceiptMapper receiptMapper;
     @Resource private MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort receiptPort;
     @Resource private MesProEdhrBatchTraceabilityService traceabilityService;
+    @Resource private ElectronicSignatureVerifiedFactService signatureFacts;
 
     public JSONObject requireSource(MesProEdhrBatchExecutionDO batch, MesProEdhrReleaseTransactionDO release) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
@@ -79,9 +81,55 @@ public class MesProEdhrActiveOrderPrintSource {
         source.put("lossConditionFactsJson", receipt.getLossConditionFactsJson());
         source.put("completionCreation", verified.creation());
         source.put("formalSourceSnapshot", formal);
+        source.put("completionTimes", completionTimes(production, tenantId, receipt.getActiveOrderId()));
         source.put("signatureSnapshot", JSON.parseObject(receipt.getSignatureSnapshotJson()));
         source.put("lossConditionFacts", JSON.parse(receipt.getLossConditionFactsJson()));
         source.put("traceability", traceability);
         return source;
+    }
+
+    // Keep the frozen receipt intact. Only enrich the printable view.
+    private JSONObject completionTimes(JSONObject production, Long tenantId, Long orderId) {
+        JSONObject times = new JSONObject(true);
+        for (JSONObject event : production.getJSONArray("events").toJavaList(JSONObject.class)) {
+            addCompletion(times, event, tenantId, orderId, false);
+        }
+        for (JSONObject review : production.getJSONArray("reviews").toJavaList(JSONObject.class)) {
+            addCompletion(times, review, tenantId, review.getLong("eventId"), true);
+        }
+        return times;
+    }
+
+    private void addCompletion(JSONObject times, JSONObject row, Long tenantId, Long sourceId, boolean review) {
+        Long id = row.getLong(review ? "reviewSignatureId" : "signatureId");
+        Long actorId = row.getLong(review ? "reviewSignatureUserId" : "signatureUserId");
+        JSONObject snapshot = row.getJSONObject(review ? "reviewSignatureSnapshotJson" : "signatureSnapshot");
+        if (id == null || actorId == null || sourceId == null || !Objects.equals(tenantId, row.getLong("tenantId"))
+                || !Objects.equals(actorId, row.getLong(review ? "leaderUserId" : "actualEmployeeId"))) {
+            throw exception(PRO_EDHR_BATCH_PRINT_SOURCE_INVALID, "生产签名与冻结记录不一致");
+        }
+        if (snapshot != null && Boolean.TRUE.equals(snapshot.getBoolean("simulated"))) {
+            if (!id.equals(snapshot.getLong("signatureId")) || !actorId.equals(snapshot.getLong("actorId"))
+                    || snapshot.get("occurredAt") == null) {
+                throw exception(PRO_EDHR_BATCH_PRINT_SOURCE_INVALID, "模拟活动与冻结记录不一致");
+            }
+            times.put(id.toString(), snapshot.get("occurredAt"));
+            return;
+        }
+        var fact = signatureFacts.requireVerifiedFact(id);
+        String action = review ? "TEAM_LEADER_REVIEW" : "PRODUCTION_SUBMIT";
+        String type = review ? MesTeamLeaderReviewSignatureContext.SOURCE_TYPE : MesProductionSubmitSignatureContext.SOURCE_TYPE;
+        if (!id.equals(fact.id()) || !tenantId.equals(fact.tenantId()) || !actorId.equals(fact.actorId())
+                || !MesBatchRecordSignatureSubjectAdapter.MODULE_CODE.equals(fact.moduleCode())
+                || !MesBatchRecordSignatureSubjectAdapter.SUBJECT_TYPE.equals(fact.subjectType())
+                || !action.equals(fact.actionCode()) || fact.signedAt() == null) {
+            throw exception(PRO_EDHR_BATCH_PRINT_SOURCE_INVALID, "生产签名身份或签署时间不一致");
+        }
+        var subject = MesBatchRecordSignatureSubjectAdapter.decodeFrozenSubject(fact.subjectId());
+        if (!action.equals(subject.actionType()) || !type.equals(subject.reviewSourceType())
+                || !sourceId.toString().equals(subject.reviewSourceId())) {
+            throw exception(PRO_EDHR_BATCH_PRINT_SOURCE_INVALID, "生产签名与工单或复核记录不匹配");
+        }
+        times.put(id.toString(), fact.completedAt());
     }
 }

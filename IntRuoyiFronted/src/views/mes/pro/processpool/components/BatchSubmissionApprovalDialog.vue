@@ -31,12 +31,12 @@
     <p v-if="leaderType === 'PQC' && hasPqcRanges">
       检验范围：{{ allPqcRanges ? '全部' : pendingRows[0].batchRangeName }}（{{ pendingRows.length }} 条提交）
     </p>
-    <el-table :data="pendingRows" border max-height="360" row-key="id">
+    <el-table v-loading="pqcDetailsStatus === 'loading'" :data="pendingRows" border max-height="360" row-key="id">
       <el-table-column v-if="isWithdrawal" label="提交时间" width="170">
         <template #default="{ row }">{{ formatDateTimeValue(row.submittedAt) }}</template>
       </el-table-column>
       <el-table-column label="提交人" prop="actualEmployeeUserName" min-width="140" />
-      <el-table-column label="提交的工序" min-width="220">
+      <el-table-column label="提交的工序" :min-width="leaderType === 'PQC' ? 160 : 220">
         <template #default="{ row }">{{ row.processName || row.processCode }}</template>
       </el-table-column>
       <el-table-column label="生产订单号" prop="workOrderCode" min-width="200" show-overflow-tooltip />
@@ -49,6 +49,16 @@
       <el-table-column label="损耗数量" min-width="100">
         <template #default="{ row }">{{ formatLossQuantity(row) }}</template>
       </el-table-column>
+      <el-table-column v-if="leaderType === 'PQC'" label="已复核" width="80" align="center" fixed="right">
+        <template #default="{ row }">
+          <el-checkbox
+            :model-value="allPqcReviewed"
+            disabled
+            :aria-label="`${row.workOrderCode} ${row.processName || row.processCode} 提交 ${row.id} 已复核`"
+            data-pqc-batch-reviewed
+          />
+        </template>
+      </el-table-column>
       <el-table-column v-if="leaderType === 'PRODUCTION' && !isWithdrawal" label="确认清场" width="110" align="center">
         <template #default="{ row }">
           <el-checkbox
@@ -60,27 +70,9 @@
         </template>
       </el-table-column>
     </el-table>
-    <section v-if="leaderType === 'PQC'" v-loading="pqcDetailsLoading" class="mt-20px" data-pqc-batch-full-review>
-      <el-alert v-if="pqcDetailsError" :title="pqcDetailsError" type="error" :closable="false" />
-      <div v-for="detail in pqcOrderDetails" :key="String(detail.activeOrderId) + ':' + String(detail.workOrderId)" class="mb-20px">
-        <h3>{{ detail.workOrderCode }}</h3>
-        <template v-if="detail.pqcOrderContext">
-          <PqcReviewOrderContext :order="detail.pqcOrderContext" />
-          <el-collapse class="mt-12px">
-            <el-collapse-item name="production" :title="`生产全况 · ${detail.pqcOrderContext.processes.length} 道工序及生产参数`">
-              <PqcReviewProductionOverview :detail="detail.pqcOrderContext" />
-            </el-collapse-item>
-          </el-collapse>
-        </template>
-      </div>
-      <div v-for="detail in pqcDetails.filter(item => pendingRows.some(row => String(row.id) === String(item.id)))" :key="detail.id" class="mb-20px">
-        <strong>{{ detail.workOrderCode }} · {{ detail.processName }} · 提交 {{ detail.id }}</strong>
-        <PqcInspectionReviewTable :detail="detail" :disabled="submitting || problem?.blocked"
-          @reviewed="pqcChecked[String(detail.id)] = $event" />
-      </div>
-    </section>
-    <el-form label-width="92px" class="mt-20px" @submit.prevent>
-      <el-form-item v-if="isRejection || isWithdrawal" :label="isWithdrawal ? '撤回原因' : '驳回原因'" required>
+    <el-alert v-if="pqcDetailsError" :title="pqcDetailsError" type="error" :closable="false" class="mt-12px" />
+    <el-form v-if="isRejection || isWithdrawal" label-width="92px" class="mt-20px" @submit.prevent>
+      <el-form-item :label="isWithdrawal ? '撤回原因' : '驳回原因'" required>
         <el-input
           v-model="reviewRemark"
           type="textarea"
@@ -112,7 +104,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
-import type { ProcessPoolTimelineDetailVO, ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
+import type { ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
 import {
   approveTeamLeaderProductionReport,
   getTeamLeaderPqcProcessDetail,
@@ -125,10 +117,7 @@ import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCent
 import { createFormalActionGuard } from '@/store/modules/approvalCenterInvalidationState'
 import { createSecureUuid } from '@/utils/uuid'
 import { formatDateTimeValue } from '@/utils/formatTime'
-import PqcInspectionReviewTable from './PqcInspectionReviewTable.vue'
-import PqcReviewOrderContext from './PqcReviewOrderContext.vue'
-import PqcReviewProductionOverview from './PqcReviewProductionOverview.vue'
-import { pqcReviewContextKey } from './pqcInspectionReview'
+import { buildPqcReviewItems, pqcReviewContextKey } from './pqcInspectionReview'
 import { submissionReviewProblem, type ReviewProblem } from './submissionReviewProblem'
 const signatureFields = createSignature()
 
@@ -163,24 +152,13 @@ const signaturePassword = ref('')
 const submitting = ref(false)
 const productionApprovalKeys = new Map<number, string>()
 const problem = ref<ReviewProblem>()
-const pqcDetails = ref<ProcessPoolTimelineDetailVO[]>([])
-const pqcOrderDetails = computed(() => {
-  const orders = new Map<string, ProcessPoolTimelineDetailVO>()
-  for (const detail of pqcDetails.value) {
-    if (!pendingRows.value.some(row => String(row.id) === String(detail.id))) continue
-    const key = JSON.stringify([String(detail.activeOrderId), String(detail.workOrderId)])
-    if (!orders.has(key)) orders.set(key, detail)
-  }
-  return [...orders.values()]
-})
-const pqcDetailsLoading = ref(false)
+const pqcDetailsStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const pqcDetailsError = ref('')
-const pqcChecked = ref<Record<string, boolean>>({})
-const allPqcReviewed = computed(() => props.leaderType !== 'PQC' ||
-  (!pqcDetailsLoading.value && !pqcDetailsError.value && pendingRows.value.every(row => pqcChecked.value[String(row.id)])))
+const allPqcReviewed = computed(() => props.leaderType !== 'PQC' || pqcDetailsStatus.value === 'ready')
 const loadPqcDetails = async () => {
   const isCurrent = guard.capture()
-  pqcDetailsLoading.value = true
+  pqcDetailsStatus.value = 'loading'
+  pqcDetailsError.value = ''
   try {
     const details = await Promise.all(pendingRows.value.map(row => getTeamLeaderPqcProcessDetail(row.id, false)))
     if (!isCurrent()) return
@@ -191,15 +169,17 @@ const loadPqcDetails = async () => {
           String(row.workOrderId) !== String(detail.workOrderId) || !detail.pqcOrderContext) {
         throw new Error('检验记录的订单或生产上下文不完整，请刷新后重新选择')
       }
-      if (pqcReviewContextKey(row.expectedReviews) !== pqcReviewContextKey(detail.expectedReviews)) {
+      if (!row.expectedReviews?.length || pqcReviewContextKey(row.expectedReviews) !== pqcReviewContextKey(detail.expectedReviews)) {
         throw new Error('检验记录或签名范围已变化，请关闭后刷新列表重新选择')
       }
+      const { error } = buildPqcReviewItems(detail)
+      if (error) throw new Error(error)
     }
-    pqcDetails.value = details
+    pqcDetailsStatus.value = 'ready'
   } catch (error) {
-    if (isCurrent()) pqcDetailsError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    if (isCurrent()) pqcDetailsLoading.value = false
+    if (!isCurrent()) return
+    pqcDetailsStatus.value = 'error'
+    pqcDetailsError.value = error instanceof Error ? error.message : String(error)
   }
 }
 const blocked = computed(() => !!problem.value?.blocked || !pendingRows.value.length ||
@@ -213,10 +193,8 @@ const reset = () => {
   signaturePassword.value = ''
   productionApprovalKeys.clear()
   problem.value = undefined
-  pqcDetails.value = []
-  pqcDetailsLoading.value = false
+  pqcDetailsStatus.value = 'idle'
   pqcDetailsError.value = ''
-  pqcChecked.value = {}
 }
 watch(visible, value => {
   reset()
@@ -337,12 +315,7 @@ const submit = async () => {
       else if (reviewStatus === 'REJECTED') emit('rejected')
       else emit('approved')
       if (completedCount === rows.length) visible.value = false
-      else if (leaderType === 'PQC') {
-        pqcDetails.value = []
-        pqcChecked.value = {}
-        pqcDetailsError.value = ''
-        await loadPqcDetails()
-      }
+      else if (leaderType === 'PQC') await loadPqcDetails()
     }
   }
 }

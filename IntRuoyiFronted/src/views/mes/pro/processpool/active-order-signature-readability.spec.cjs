@@ -95,7 +95,7 @@ test('actual initial validator rejects foreign IDs, status, result aggregation a
 test('actual initial handler propagates detail failure into visible error', async () => {
   const h = harness(undefined)
   await h.openCompletedPqcReleaseDetail({ applicationId: '95' }, decision, () => true)
-  assert.match(h.detailError.value, /签名关联/)
+  assert.match(h.detailError.value, /签名与放行结果记录不一致/)
   assert.equal(h.orderDetail.value, undefined)
 })
 
@@ -108,7 +108,7 @@ test('actual Panel cell and click retain missing-time record ID with unverified 
   }, ['formatActiveOrderSignatureCellText', 'openActiveOrderSignatureRecord'])
   const signature = detail(fact({ verificationStatus: 'INCOMPLETE', timeConsistencyStatus: 'MISSING' }),
     { signerNameStatus: 'UNVERIFIED_SNAPSHOT', signerName: '签时姓名未核验', signedAt: null }).detail.pqcProductionRelease.signature
-  assert.match(panel.formatActiveOrderSignatureCellText(signature), /签名时间未记录/)
+  assert.match(panel.formatActiveOrderSignatureCellText(signature), /实际完成时间未记录/)
   assert.match(panel.formatActiveOrderSignatureCellText(signature), /证据未完整/)
   assert.match(panel.formatActiveOrderSignatureCellText(signature), /签时姓名未核验/)
   panel.openActiveOrderSignatureRecord(signature)

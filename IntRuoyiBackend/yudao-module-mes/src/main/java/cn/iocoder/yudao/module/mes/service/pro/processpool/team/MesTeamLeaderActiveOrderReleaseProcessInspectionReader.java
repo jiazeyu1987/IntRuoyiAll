@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface MesTeamLeaderActiveOrderReleaseProcessInspectionReader {
@@ -34,6 +35,8 @@ public interface MesTeamLeaderActiveOrderReleaseProcessInspectionReader {
         private List<MesPqcProcessInspectionAggregateDetailDO> aggregateDetails;
 
         private MesProProcessPoolEventDO event;
+
+        private LocalDateTime inspectedAt;
 
         private MesProProcessPoolPqcRecordDO pqcRecord;
 

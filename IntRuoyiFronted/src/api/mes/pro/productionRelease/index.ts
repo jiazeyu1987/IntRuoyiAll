@@ -10,6 +10,8 @@ export interface ReleaseOrderException {
 export const getPqcProductionReleaseOrderDetail = async (applicationId: string, options?: { ignoreErrorMessage?: boolean; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
   return await request.get<{
     orderExceptions?: ReleaseOrderException[]
+    inspectionRegulations: { taskId: string; processNames: string[]; available: boolean }[]
+    processSops: { eventId: string | null; processNames: string[]; available: boolean; missingReason: string | null }[]
     detail: TeamLeaderActiveOrderDetailRespVO
     productionMaterialLists: ErpProductionMaterialListVO[]
   }>({ ignoreErrorMessage: options?.ignoreErrorMessage, isRequestContextCurrent: options?.isRequestContextCurrent,
@@ -18,6 +20,7 @@ export const getPqcProductionReleaseOrderDetail = async (applicationId: string, 
 
 export const PQC_RELEASE_VIEW_PENDING = 'PENDING' as const
 export const PQC_RELEASE_VIEW_COMPLETED = 'COMPLETED' as const
+export const PQC_RELEASE_VIEW_PRODUCTION_RELEASED = 'PRODUCTION_RELEASED' as const
 export const PQC_RELEASE_VIEW_RELEASED = 'RELEASED' as const
 export const PQC_RELEASE_VIEW_VOIDED = 'VOIDED' as const
 export const PQC_RELEASE_VIEW_REWORKED = 'REWORKED' as const
@@ -32,6 +35,8 @@ export type MesPqcProductionReleaseViewStatus =
 
 export type MesProductionReleaseApplicationStatus =
   | 'PQC_RELEASE_PENDING'
+  | 'PQC_RELEASE_WITHDRAWN'
+  | 'PQC_APPROVAL_REVOKED'
   | 'PQC_RELEASE_REJECTED'
   | 'REPORT_UPLOAD_PENDING'
   | 'MANAGER_RELEASE_PENDING'
@@ -100,7 +105,7 @@ export interface MesPqcProductionReleaseDecisionRespVO {
 export interface MesPqcProductionReleasePageReqVO extends PageParam {
   includeReleaseRehearsals?: boolean
   listFilters?: string
-  viewStatus: MesPqcProductionReleaseViewStatus | typeof PQC_RELEASE_VIEW_COMPLETED
+  viewStatus: MesPqcProductionReleaseViewStatus | typeof PQC_RELEASE_VIEW_COMPLETED | typeof PQC_RELEASE_VIEW_PRODUCTION_RELEASED
   applicationId?: string
   pqcReleaseWorkTaskId?: string
   workOrderCode?: string
@@ -112,12 +117,14 @@ export interface MesPqcProductionReleasePageItemRespVO {
   applicationId: string
   pqcReleaseWorkTaskId: string
   version: number
-  viewStatus: MesPqcProductionReleaseViewStatus | 'SIGNATURE_FLOW_COMPLETED'
+  viewStatus: MesPqcProductionReleaseViewStatus | 'SIGNATURE_FLOW_COMPLETED' | 'PQC_APPROVAL_REVOKED'
   applicationStatus: MesProductionReleaseApplicationStatus
   activeOrderId?: string
   workOrderId?: string
   workOrderCode?: string
   batchCode?: string
+  projectCode?: string | null
+  regulationFileName?: string | null
   productId?: string
   batchExecutionId?: string
   appliedAt?: string | number
@@ -143,6 +150,16 @@ export const approvePqcProductionRelease = async (data: MesPqcProductionReleaseA
     data
   })
 }
+
+export const revokePqcProductionRelease = (
+  data: { applicationId: string; pqcReleaseWorkTaskId: string; expectedVersion: number },
+  isRequestContextCurrent: () => boolean
+) => request.post<string | number>({
+  url: '/mes/pro/production-release/pqc/revoke',
+  data,
+  isRequestContextCurrent,
+  ignoreErrorMessage: true
+})
 
 export const rejectPqcProductionRelease = async (data: MesPqcProductionReleaseRejectReqVO, options?: { ignoreErrorMessage?: boolean; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
   return await request.post<MesPqcProductionReleaseDecisionRespVO>({

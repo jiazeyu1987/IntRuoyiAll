@@ -68,6 +68,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     private static final String BUSINESS_SCOPE_RELEASE_APPLICATION = "RELEASE_APPLICATION";
     private static final String VIEW_STATUS_PENDING = "PENDING";
     private static final String VIEW_STATUS_COMPLETED = "COMPLETED";
+    private static final String VIEW_STATUS_PRODUCTION_RELEASED = "PRODUCTION_RELEASED";
     private static final String VIEW_STATUS_SIGNATURE_FLOW_COMPLETED = "SIGNATURE_FLOW_COMPLETED";
     private static final String VIEW_STATUS_RELEASED = "RELEASED";
     private static final String VIEW_STATUS_VOIDED = "VOIDED";
@@ -516,6 +517,9 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     private MesPqcProductionReleaseDecisionResult readDecision(MesProcessPoolActiveOrderReleaseApplicationDO application,
                                                                 MesProEdhrWorkTaskDO workTask) {
         MesPqcProductionReleaseDecisionResult stored = parseStoredDecision(application);
+        if (MesReleaseFlowStatus.PQC_APPROVAL_REVOKED.equals(application.getApplicationStatus()) && stored != null) {
+            stored.setStatus(application.getApplicationStatus()).setVersion(application.getVersion());
+        }
         var result = stored == null ? baseResult(application, workTask)
                 .setDecision(application.getPqcDecision())
                 .setStatus(application.getApplicationStatus())
@@ -588,7 +592,8 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         List<MesPqcProductionReleasePageItem> pageRows = new java.util.ArrayList<>();
         for (MesProcessPoolActiveOrderReleaseApplicationDO application : applications) {
             MesProEdhrNonconformanceReviewDO review = reviewsByApplicationId.get(application.getId());
-            String viewStatus = VIEW_STATUS_COMPLETED.equals(query.getViewStatus())
+            String viewStatus = (VIEW_STATUS_COMPLETED.equals(query.getViewStatus())
+                    || VIEW_STATUS_PRODUCTION_RELEASED.equals(query.getViewStatus()))
                     ? resolveCompletedViewStatus(application, review, query.getSignedApplicationIds()) : query.getViewStatus();
             MesPqcProductionReleasePageItem item = toPageItem(application, review, viewStatus);
             if (VIEW_STATUS_PENDING.equals(viewStatus)) {
@@ -629,7 +634,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         if (actorUserId == null || TenantContextHolder.getTenantId() == null || query == null
                 || query.getPageNo() == null || query.getPageSize() == null
                 || query.getPageNo() <= 0 || query.getPageSize() <= 0
-                || !Set.of(VIEW_STATUS_PENDING, VIEW_STATUS_COMPLETED, VIEW_STATUS_RELEASED, VIEW_STATUS_VOIDED,
+                || !Set.of(VIEW_STATUS_PENDING, VIEW_STATUS_PRODUCTION_RELEASED, VIEW_STATUS_COMPLETED, VIEW_STATUS_RELEASED, VIEW_STATUS_VOIDED,
                         VIEW_STATUS_REWORKED, VIEW_STATUS_CONCESSION_RELEASED).contains(query.getViewStatus())) {
             throw blocker(MesReleaseFlowBlockerType.UNSUPPORTED_RELEASE_ACTION, null,
                     "PQC_RELEASE_PAGE", null, "PQC release page query is invalid",
@@ -665,6 +670,9 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
             MesProEdhrNonconformanceReviewDO review, List<Long> completedIds) {
         if ("BATCH_VOIDED".equals(application.getApplicationStatus())) {
             return VIEW_STATUS_VOIDED;
+        }
+        if (MesReleaseFlowStatus.PQC_APPROVAL_REVOKED.equals(application.getApplicationStatus())) {
+            return MesReleaseFlowStatus.PQC_APPROVAL_REVOKED;
         }
         boolean flowCompleted = "PQC_RELEASE_PENDING".equals(application.getApplicationStatus())
                 && completedIds.contains(application.getId());
@@ -707,6 +715,8 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 .setWorkOrderId(application.getWorkOrderId())
                 .setWorkOrderCode(application.getWorkOrderCode())
                 .setBatchCode(application.getBatchCode())
+                .setProjectCode(application.getProjectCode())
+                .setRegulationFileName(application.getRegulationFileName())
                 .setProductId(application.getProductId())
                 .setBatchExecutionId(application.getBatchExecutionId())
                 .setAppliedAt(application.getAppliedAt())
@@ -1010,6 +1020,10 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(application.getPqcReleaseWorkTaskId());
         requireFrozenPqcTask(application, workTask, actorUserId);
         MesPqcProductionReleaseDecisionResult stored = parseStoredDecision(application);
+        if (MesReleaseFlowStatus.PQC_APPROVAL_REVOKED.equals(application.getApplicationStatus())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "本轮生产放行已撤销，请刷新后办理新申请");
+        }
         if (stored != null && Objects.equals(idempotencyKey, stored.getDecisionIdempotencyKey())) {
             if (Objects.equals(decision, stored.getDecision())
                     && Objects.equals(payloadHash, stored.getDecisionPayloadHash())) {

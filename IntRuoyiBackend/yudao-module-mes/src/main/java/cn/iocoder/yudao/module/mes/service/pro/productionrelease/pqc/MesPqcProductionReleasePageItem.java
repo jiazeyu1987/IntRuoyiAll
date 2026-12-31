@@ -20,6 +20,8 @@ public class MesPqcProductionReleasePageItem {
     private Long workOrderId;
     private String workOrderCode;
     private String batchCode;
+    private String projectCode;
+    private String regulationFileName;
     private Long productId;
     private Long batchExecutionId;
     private LocalDateTime appliedAt;

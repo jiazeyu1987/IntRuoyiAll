@@ -33,7 +33,7 @@ public class MesReleasedParameterService {
                          @NotNull @Min(0) Integer revision, @Size(max=512) @NotBlank String value,
                          @Size(max=512) @NotBlank String reason, @NotBlank String password) {}
     public record Entry(int revision, String beforeValue, String afterValue, String reason,
-                        String actorName, LocalDateTime signedAt) {}
+                        String actorName, LocalDateTime signedAt, Long signatureId, LocalDateTime completedAt) {}
     record Field(String identity, String group, SubmissionDeviceParameterDetail param) {}
 
     // Attach revisions only to the returned view, never to the signed source or a shared production event.
@@ -54,13 +54,31 @@ public class MesReleasedParameterService {
         if (!history.isEmpty()) throw new ServiceException(409, "更正历史无法关联到原始参数，请核对批记录");
     }
 
+    // 保留无对应签名的修订行并明确报错，不能把它误认为未填写完成时间。
+    static final String SIGNATURE_JOIN = """
+            LEFT JOIN system_electronic_signature s ON s.id=r.signature_id AND s.tenant_id=r.tenant_id
+            AND s.deleted=0 AND s.actor_id=r.actor_id AND s.module_code='MES' AND s.action_code='FIELD_CHANGE'
+            """;
+
+    static LocalDateTime signedAt(java.sql.ResultSet rs) throws java.sql.SQLException {
+        var time = rs.getTimestamp("signed_at");
+        if (time == null) throw new ServiceException(409, "更正历史缺少对应的电子签名，请核对原始记录");
+        return time.toLocalDateTime();
+    }
+
+    static LocalDateTime completedAt(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.completedAt(
+                rs.getObject("business_occurred_at", LocalDateTime.class), signedAt(rs));
+    }
+
     private Map<String,List<Entry>> history(Long batchId) {
         Map<String,List<Entry>> history = new HashMap<>();
-        jdbc.query("SELECT field_key,revision,before_value,after_value,reason,actor_name,signed_at "
-                + "FROM mes_released_parameter_revision WHERE tenant_id=? AND batch_id=? ORDER BY field_key,revision",
+        jdbc.query("SELECT r.field_key,r.revision,r.before_value,r.after_value,r.reason,r.actor_name,s.signed_at,"
+                + "r.signature_id,s.business_occurred_at FROM mes_released_parameter_revision r " + SIGNATURE_JOIN
+                + " WHERE r.tenant_id=? AND r.batch_id=? ORDER BY r.field_key,r.revision",
                 rs -> { history.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(
                     new Entry(rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5),
-                            rs.getString(6), rs.getTimestamp(7).toLocalDateTime())); },
+                            rs.getString(6), signedAt(rs), rs.getLong("signature_id"), completedAt(rs))); },
                 TenantContextHolder.getRequiredTenantId(), batchId);
         return history;
     }

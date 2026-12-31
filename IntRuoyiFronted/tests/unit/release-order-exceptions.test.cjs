@@ -180,7 +180,7 @@ function pqcDialog(read, readPage = async () => ({ list: [row], total: 1 }), sig
   return setup(pqc, [...common, 'releaseDialogGeneration', 'releaseRequestScopeKey', 'isExactPositiveId',
     'captureReleaseContext', 'submitRelease', 'selectedRow', 'releaseSubmitting', 'releaseResult', 'releaseOutcomeUncertain', 'resetReleaseDialog',
     'readPqcReleaseRouteContext', 'openPqcReleaseFromRoute', 'requirePqcReleaseAuthority', 'getList',
-    'queryParams', 'list', 'total', 'activeView', 'pendingCount', 'loading', 'loadError', 'pqcReleaseRouteGeneration',
+    'queryParams', 'list', 'total', 'activeView', 'loading', 'loadError', 'pqcReleaseRouteGeneration',
     'detailRequestSequence', 'listRequestSequence', 'listReturnState', 'selectReleaseForApproval'], {
     route, userStore: { permissions: new Set(['*:*:*']) }, clearOrderDetail() {}, releaseRequestStates: new Map(),
     navigatePqcReleaseSelection: () => false, PQC_RELEASE_VIEW_PENDING: 'PENDING', getPqcProductionRelease: read,
@@ -210,18 +210,20 @@ test('PQC 已处理页在原状态列区分双签结束和正式放行', () => {
   assert.equal(resolveStatusLabel(row), '待放行')
 })
 
-test('PQC 已处理页显示待放行总数，不把待放行订单混入列表', async () => {
+test('PQC 切换放行页签只查询当前列表，保留当前列表的分页总数', async () => {
   const calls = []
   const h = pqcDialog(assert.fail, async query => {
     calls.push(query.viewStatus)
     return query.viewStatus === 'PENDING' ? { list: [row], total: 17 } : { list: [], total: 0 }
   })
-  h.activeView.value = 'COMPLETED'
-  await h.getList()
-  assert.deepEqual(calls, ['COMPLETED', 'PENDING'])
-  assert.equal(h.pendingCount.value, 17)
-  assert.equal(h.total.value, 0)
-  assert.deepEqual(h.list.value, [])
+  const views = ['PENDING', 'PRODUCTION_RELEASED', 'COMPLETED']
+  for (const view of views) {
+    h.activeView.value = view
+    await h.getList()
+    assert.equal(h.total.value, view === 'PENDING' ? 17 : 0)
+    assert.deepEqual(h.list.value, view === 'PENDING' ? [row] : [])
+  }
+  assert.deepEqual(calls, views)
 })
 
 test('生产放行确认弹窗不显示异常清单，保留错误提示、签名和放行按钮', async () => {

@@ -10,7 +10,9 @@
         <el-descriptions-item label="审批结果">批准上市放行</el-descriptions-item>
         <el-descriptions-item label="正式回执编号">{{ receipt.receiptId }}</el-descriptions-item>
         <el-descriptions-item label="电子签名编号">{{ receipt.signatureId }}</el-descriptions-item>
-        <el-descriptions-item label="签署时间">{{ receipt.committedAt }}</el-descriptions-item>
+        <el-descriptions-item label="实际完成时间">
+          <SignatureTimeLink :signature-id="receipt.signatureId" :signed-at="receipt.committedAt" :completed-at="receipt.completedAt" />
+        </el-descriptions-item>
       </el-descriptions>
     </div>
     <template #footer><el-button :loading="loading" @click="openReceipt">重新核验</el-button><el-button @click="visible = false">关闭</el-button></template>
@@ -18,6 +20,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { ref, watch, onUnmounted } from 'vue'
 import { Dialog } from '@/components/Dialog'
 import { useUserStore } from '@/store/modules/user'

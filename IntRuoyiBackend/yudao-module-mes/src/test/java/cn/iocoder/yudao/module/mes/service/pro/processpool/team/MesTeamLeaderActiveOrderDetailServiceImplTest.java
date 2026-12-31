@@ -1624,6 +1624,31 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
+    void productionFormKeepsEachSignersCompletionSeparateFromSigningAndSubmission() {
+        var submitted = LocalDateTime.parse("2026-12-30T17:54:12");
+        var productionTime = LocalDateTime.parse("2026-12-29T23:59:00");
+        var reviewTime = LocalDateTime.parse("2026-12-30T16:25:00");
+        var productionSigned = submitted.minusSeconds(1);
+        var reviewSigned = submitted.plusSeconds(31);
+        var production = row(9101L, 5001L, 6001L, "硅化", "100", 7001L, "1", "甲", "乙", submitted.toString())
+                .setReviewerSignatureId(27001L).setReviewerSignedAt(reviewSigned)
+                .setReviewerBusinessOccurredAt(reviewTime);
+        var signer = new MesTeamLeaderActiveOrderDetail.SignatureDetail()
+                .setSignatureId(17001L).setSignerName("甲").setRole("PRODUCTION_SUBMIT")
+                .setBusinessOccurredAt(productionTime).setSignedAt(productionSigned);
+        when(submissionSignatureIdentityReader.read(17001L, 7001L, 8101L, "PRODUCTION_SUBMIT")).thenReturn(signer);
+        var process = readProductionQuantityFixture(production);
+        var detail = new MesTeamLeaderActiveOrderDetail().setProcesses(List.of(process));
+        var response = cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team
+                .MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(detail).getProcesses().get(0).getSubmissions().get(0);
+        assertEquals(productionTime, response.getSubmitterSignature().getCompletedAt());
+        assertEquals(reviewTime, response.getReviewerSignature().getCompletedAt());
+        assertEquals(productionSigned, response.getSubmitterSignature().getSignedAt());
+        assertEquals(reviewSigned, response.getReviewerSignature().getSignedAt());
+        assertEquals(submitted, response.getSubmittedAt());
+    }
+
+    @Test
     void currentAndArchivedDetailsPreserveExplicitNonFormalSimulationDisplay() {
         var active = MesProcessPoolActiveOrderDO.builder().id(8101L).leaderUserId(3001L)
                 .workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build();

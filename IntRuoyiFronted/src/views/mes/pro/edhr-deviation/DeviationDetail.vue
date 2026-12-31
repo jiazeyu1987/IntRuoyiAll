@@ -155,9 +155,11 @@
                 </dd>
               </div>
               <div>
-                <dt>发起电子签名</dt>
+                <dt>发起签名实际完成时间</dt>
                 <dd>
-                  {{ detail.initiatorSignatureId ? "已签署" : "待签署" }}
+                  <SignatureTimeLink v-if="detail.initiatorSignatureId" :signature-id="detail.initiatorSignatureId"
+                    :completed-at="detail.initiatorCompletedAt" :signed-at="detail.initiatorSignedAt" />
+                  <span v-else>待签署</span>
                 </dd>
               </div>
               <div>
@@ -217,8 +219,10 @@
                     <dd>{{ resolveUserName(ncrReviewDetail.qaUserId) }}</dd>
                   </div>
                   <div>
-                    <dt>处置签署时间</dt>
-                    <dd>{{ formatTime(ncrSignatureEvidence.signedAt) }}</dd>
+                    <dt>处置实际完成时间</dt>
+                    <dd><SignatureTimeLink :signature-id="ncrSignatureEvidence.signatureId"
+                      :signer="resolveUserName(ncrReviewDetail.qaUserId)"
+                      :completed-at="ncrReviewDetail.qaCompletedAt" :signed-at="ncrReviewDetail.qaSignedAt" /></dd>
                   </div>
                 </dl>
               </section>
@@ -375,10 +379,10 @@
                 </el-table-column>
                 <el-table-column prop="meaningLabel" label="签名含义" min-width="140" />
                 <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span v-if="row.reason?.trim()" class="signature-opinion">{{ row.reason }}</span><span v-else>签名证据中未提供意见</span></template></el-table-column>
-                <el-table-column label="签名时间（北京时间）" min-width="220">
+                <el-table-column label="实际完成时间（北京时间）" min-width="220">
                   <template #default="{ row }">
-                    <div v-if="row.businessOccurredAt != null">完成 {{ signatureRecordSignedAt(row.businessOccurredAt, false) }}</div>
-                    <div>签署 {{ signatureRecordSignedAt(row.signedAt, false) }}</div>
+                    <SignatureTimeLink :signer="row.actorDisplayName" :signature-id="row.id"
+                      :completed-at="row.businessOccurredAt ?? row.signedAt" :signed-at="row.signedAt" />
                   </template>
                 </el-table-column>
               </el-table>
@@ -392,10 +396,10 @@
                 <el-table-column prop="validityStatus" label="有效性" width="150"><template #default="{ row }">{{ row.validityStatus === 'CURRENT_VALID' ? '当前有效' : row.validityStatus === 'SUPERSEDED_INVALID' ? '已被替代，失效' : row.validityStatus }}</template></el-table-column>
                 <el-table-column prop="meaningLabel" label="签名含义" min-width="140" />
                 <el-table-column label="签名意见" min-width="240"><template #default="{ row }"><span v-if="row.reason?.trim()" class="signature-opinion">{{ row.reason }}</span><span v-else>签名证据中未提供意见</span></template></el-table-column>
-                <el-table-column label="签名时间（北京时间）" min-width="220">
+                <el-table-column label="实际完成时间（北京时间）" min-width="220">
                   <template #default="{ row }">
-                    <div v-if="row.businessOccurredAt != null">完成 {{ signatureRecordSignedAt(row.businessOccurredAt, false) }}</div>
-                    <div>签署 {{ signatureRecordSignedAt(row.signedAt, false) }}</div>
+                    <SignatureTimeLink :signer="row.actorDisplayName" :signature-id="row.id"
+                      :completed-at="row.businessOccurredAt ?? row.signedAt" :signed-at="row.signedAt" />
                   </template>
                 </el-table-column>
               </el-table>
@@ -471,6 +475,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import DeviationCorrectivePanel from './components/DeviationCorrectivePanel.vue'
@@ -479,7 +484,6 @@ import DeviationReviewerSelect from './components/DeviationReviewerSelect.vue'
 import DeviationReviewReturn from './components/DeviationReviewReturn.vue'
 import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
-import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import QaReviewerSelect from '@/views/mes/pro/edhr-nonconformance/QaReviewerSelect.vue'
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'

@@ -8325,6 +8325,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .setBpmTaskId(signature.getBpmTaskId())
                         .setBpmTaskName(signature.getBpmTaskName())
                         .setApprovalResult(signature.getApprovalResult())
+                        .setSignatureId(signature.getId())
+                        .setBusinessOccurredAt(signature.getBusinessOccurredAt())
                         .setSignedAt(signature.getSignedAt()))
                 .orElse(null);
         return new EdhrBatchExecutionReviewTimelineRespVO.ApprovalSummary()
@@ -8590,6 +8592,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                 signatureManifest.put("actionType", signature.getActionType());
                                 signatureManifest.put("actorName", signature.getActorName());
                                 signatureManifest.put("signedAt", signature.getSignedAt());
+                                signatureManifest.put("businessOccurredAt", signature.getBusinessOccurredAt());
                                 signatureManifest.put("approvalResult", signature.getApprovalResult());
                                 return signatureManifest;
                             })
@@ -8944,7 +8947,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             for (JSONObject signature : signatures) {
                 lines.add("  actionType=" + value(signature.get("actionType"))
                         + ", actorName=" + value(signature.get("actorName"))
-                        + ", signedAt=" + value(signature.get("signedAt"))
+                        + ", 实际完成时间=" + value(signature.get("businessOccurredAt") == null
+                            ? signature.get("signedAt") : signature.get("businessOccurredAt"))
                         + ", approvalResult=" + value(signature.get("approvalResult")));
             }
         }

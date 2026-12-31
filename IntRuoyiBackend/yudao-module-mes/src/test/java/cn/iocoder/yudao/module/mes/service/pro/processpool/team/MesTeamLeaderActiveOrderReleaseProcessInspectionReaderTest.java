@@ -60,6 +60,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
     private MesPqcInspectionTaskMapper taskMapper;
     private MesPqcProcessInspectionAggregateDetailMapper aggregateMapper;
     private MesProProcessPoolEventMapper eventMapper;
+    private MesSubmissionSignatureIdentityReader signatureReader;
     private MesProProcessPoolPqcRecordMapper recordMapper;
     private MesProcessPoolSubmissionReviewMapper reviewMapper;
     private MesQaInspectionRegulationMapper regulationMapper;
@@ -75,6 +76,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
         taskMapper = mock(MesPqcInspectionTaskMapper.class);
         aggregateMapper = mock(MesPqcProcessInspectionAggregateDetailMapper.class);
         eventMapper = mock(MesProProcessPoolEventMapper.class);
+        signatureReader = mock(MesSubmissionSignatureIdentityReader.class);
         recordMapper = mock(MesProProcessPoolPqcRecordMapper.class);
         reviewMapper = mock(MesProcessPoolSubmissionReviewMapper.class);
         regulationMapper = mock(MesQaInspectionRegulationMapper.class);
@@ -102,14 +104,18 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
                 invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)));
         reader = new MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl(taskMapper, aggregateMapper,
                 eventMapper, recordMapper, reviewMapper, regulationMapper, versionMapper, itemMapper,
-                activeOrderSnapshotResolver, dccProjectCodeMapper, qaProvenancePort);
+                activeOrderSnapshotResolver, dccProjectCodeMapper, qaProvenancePort, signatureReader);
     }
 
     @Test
     void readsExactAggregateEventRecordReviewAndPublishedQaByDccOwnership() {
         MesPqcInspectionTaskDO task = task();
         MesPqcProcessInspectionAggregateDetailDO aggregate = aggregate(EVENT_ID);
-        MesProProcessPoolEventDO event = new MesProProcessPoolEventDO().setId(EVENT_ID);
+        var completedAt = LocalDateTime.of(2026, 8, 8, 23, 45);
+        MesProProcessPoolEventDO event = new MesProProcessPoolEventDO().setId(EVENT_ID)
+                .setSignatureId(1101L).setServerSubmitTime(completedAt.plusHours(1));
+        when(eventMapper.selectCompletionTimes(List.of(EVENT_ID))).thenReturn(List.of(
+                new MesProProcessPoolEventMapper.CompletionTime(EVENT_ID, completedAt, null)));
         MesProProcessPoolPqcRecordDO record = new MesProProcessPoolPqcRecordDO().setId(201L);
         MesProcessPoolSubmissionReviewDO review = new MesProcessPoolSubmissionReviewDO().setId(REVIEW_ID);
         MesQaInspectionRegulationDO regulation = new MesQaInspectionRegulationDO()
@@ -141,6 +147,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
         assertSame(task, source.getTask());
         assertEquals(List.of(aggregate), source.getAggregateDetails());
         assertSame(event, source.getEvent());
+        assertEquals(completedAt, source.getInspectedAt());
         assertSame(record, source.getPqcRecord());
         assertSame(review, source.getReview());
         assertSame(regulation, source.getRegulation());
@@ -308,6 +315,19 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
 
         verify(taskMapper, never()).selectEffectiveListByActiveOrderId(any());
         verify(dccProjectCodeMapper, never()).selectById(any());
+    }
+
+    @Test
+    void simulationKeepsItsOwnSignatureTimeSeparateFromFormalEvents() {
+        var signedAt = LocalDateTime.of(2026, 8, 9, 0, 1);
+        when(taskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task()));
+        when(aggregateMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(aggregate(EVENT_ID)));
+        when(eventMapper.selectById(EVENT_ID)).thenReturn(new MesProProcessPoolEventDO().setId(EVENT_ID)
+                .setSignatureId(1101L).setTemplateType("SIMULATED_PQC_INSPECTION").setSimulated(true));
+        when(signatureReader.read(1101L, EVENT_ID, ACTIVE_ORDER_ID, "PQC_SUBMIT"))
+                .thenReturn(MesSubmissionSignatureIdentityReader.simulationDetail("检验员", signedAt));
+        assertEquals(signedAt, reader.read(command()).getSources().get(0).getInspectedAt());
+        verify(eventMapper, never()).selectCompletionTimes(any());
     }
 
     @Test

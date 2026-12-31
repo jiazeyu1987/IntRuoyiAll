@@ -92,7 +92,8 @@
                 <div class="signature-record-summary__meta">
                   目的：{{ formatDccSignatureSnapshotValue(row.signaturePurpose) }}
                 </div>
-                <div v-for="line in signatureTimeLines(row.signedAt, row.businessOccurredAt)" :key="line" class="signature-record-summary__meta">{{ line }}</div>
+                <div class="signature-record-summary__meta">实际完成时间 <SignatureTimeLink :signature-id="row.id" :signer="row.actorNicknameSnapshot" :signed-at="row.signedAt"
+                :completed-at="row.businessOccurredAt ?? row.signedAt" /></div>
               </div>
             </template>
           </el-table-column>
@@ -375,7 +376,8 @@
 </template>
 
 <script lang="ts" setup>
-import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import DeletedFileSignatureEvidenceDialog from './DeletedFileSignatureEvidenceDialog.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
@@ -1023,7 +1025,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
         getDccSignatureMeaningLabel(row.meaningCode),
         getDccSignatureTaskActionLabel(row.taskActionResult),
         formatDccSignatureSnapshotValue(row.signaturePurpose),
-        ...signatureTimeLines(row.signedAt, row.businessOccurredAt)
+        signatureRecordSignedAt(row.businessOccurredAt ?? row.signedAt, false)
       ].join(' ')
   },
   {

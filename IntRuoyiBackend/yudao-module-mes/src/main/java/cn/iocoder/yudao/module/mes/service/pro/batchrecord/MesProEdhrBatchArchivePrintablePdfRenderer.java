@@ -257,6 +257,7 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
             canvas.writeKeyValue("提交时间", formatDateTime(event.getString("serverSubmitTime")));
             canvas.writeKeyValue("填报人", event.getString("actualEmployeeId"));
             canvas.writeKeyValue("电子签名", event.getString("signatureId"));
+            canvas.writeKeyValue("实际完成时间", activeOrderCompletion(source, event.getString("signatureId")));
             JSONObject payload = JSON.parseObject(event.getString("rawPayload"));
             canvas.writeKeyValue("完成数量", payload.getString("outputQuantity"));
             canvas.writeKeyValue("损耗数量", payload.getString("lossQuantity"));
@@ -288,7 +289,7 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
                     + " | 审核人=" + value(review.get("leaderUserId"))
                     + " | 结果=" + value(review.get("reviewStatus"))
                     + " | 签名=" + value(review.get("reviewSignatureId"))
-                    + " | 时间=" + formatDateTime(review.getString("reviewedAt")));
+                    + " | 实际完成时间=" + activeOrderCompletion(source, review.getString("reviewSignatureId")));
         }
         canvas.newPage();
         canvas.writeSectionTitle("PQC检验记录");
@@ -314,6 +315,14 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
         canvas.writeBlankLine();
     }
 
+    private static String activeOrderCompletion(JSONObject source, String signatureId) {
+        JSONObject times = source.getJSONObject("completionTimes");
+        if (times == null || times.get(signatureId) == null) {
+            throw new IllegalStateException("批次打印缺少签名实际完成时间，签名编号 " + signatureId);
+        }
+        return formatDateTime(times.getString(signatureId));
+    }
+
     private static void writeSignatureSummary(PdfCanvas canvas, JSONObject form) throws IOException {
         List<JSONObject> signatures = jsonArrayObjects(form, "signatureRecords");
         if (signatures.isEmpty()) {
@@ -324,7 +333,7 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
             List<String> parts = new ArrayList<>();
             parts.add("签署含义=" + value(resolveSignaturePurpose(signature)));
             parts.add("签名人=" + value(resolveSignatureActorName(signature)));
-            parts.add("签名时间=" + formatSignatureDateTime(signature));
+            parts.add("实际完成时间=" + formatSignatureDateTime(signature));
             String recordHash = resolveSignatureRecordHash(signature);
             if (StrUtil.isNotBlank(recordHash)) {
                 parts.add("记录哈希=" + recordHash);
@@ -816,7 +825,7 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
         List<String> lines = new ArrayList<>();
         lines.add("签名人:" + value(resolveSignatureActorName(signatureRecord)));
         lines.add("含义:" + value(resolveSignaturePurpose(signatureRecord)));
-        lines.add("时间:" + formatSignatureDateTime(signatureRecord));
+        lines.add("实际完成时间:" + formatSignatureDateTime(signatureRecord));
         String recordHash = resolveSignatureRecordHash(signatureRecord);
         if (StrUtil.isNotBlank(recordHash)) {
             lines.add("记录哈希:" + recordHash);
@@ -863,8 +872,9 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
     }
 
     private static String formatSignatureDateTime(JSONObject signatureRecord) {
-        String formatted = formatDateTime(signatureRecord.getString("signedAt"));
-        if ("--".equals(formatted)) {
+        String field = signatureRecord.get("businessOccurredAt") == null ? "signedAt" : "businessOccurredAt";
+        String formatted = formatDateTime(signatureRecord.getString(field));
+        if ("--".equals(formatDateTime(signatureRecord.getString("signedAt"))) || "--".equals(formatted)) {
             throw new IllegalStateException("EDHR batch archive signature time is required, actionType="
                     + value(signatureRecord.getString("actionType")));
         }

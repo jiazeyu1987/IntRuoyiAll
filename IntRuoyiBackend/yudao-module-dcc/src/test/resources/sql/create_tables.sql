@@ -378,6 +378,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `change_type` VARCHAR(32) NOT NULL DEFAULT 'NEW',
   `version_no` VARCHAR(64) NOT NULL,
   `revision_change_type` VARCHAR(32) NULL,
+  `change_form_included` BIT NULL,
   `revision_source_controlled_file_id` BIGINT NULL,
   `revision_source_version_no` VARCHAR(64) NULL,
   `selected_iteration_controlled_file_id` BIGINT NULL,

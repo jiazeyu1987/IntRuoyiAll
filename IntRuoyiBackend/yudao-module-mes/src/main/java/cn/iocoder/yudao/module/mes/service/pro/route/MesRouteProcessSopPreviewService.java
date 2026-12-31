@@ -67,6 +67,14 @@ public class MesRouteProcessSopPreviewService {
         return metadata(authorize(resolveSystemFile(url), request), request);
     }
 
+    /** 调用方必须先校验订单申请及正式报工归属，只传入已冻结工艺节点的地址。 */
+    public FileDO submittedSopFile(String url) {
+        if (url == null || url.isBlank()) throw invalidParamException("本次生产工序未关联 SOP 原件");
+        FileDO file = resolveSystemFile(url);
+        if (!file.getPath().startsWith("mes/route-sop/")) throw invalidParamException("工序 SOP 原件不属于工艺文件");
+        return file;
+    }
+
     public void requireOwnUpload(String fileUrl) {
         if (!SYSTEM_FILE.matcher(fileUrl).matches()) throw invalidParamException("请使用系统上传返回的 SOP 文件地址");
         FileDO file = resolveSystemFile(fileUrl);

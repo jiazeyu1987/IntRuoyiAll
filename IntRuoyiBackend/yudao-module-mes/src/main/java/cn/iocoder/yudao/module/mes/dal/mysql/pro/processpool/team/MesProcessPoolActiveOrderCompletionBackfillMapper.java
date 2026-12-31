@@ -15,6 +15,7 @@ public interface MesProcessPoolActiveOrderCompletionBackfillMapper
             Long activeOrderId, String backfillType) {
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderCompletionBackfillDO>()
                 .eq(MesProcessPoolActiveOrderCompletionBackfillDO::getActiveOrderId, activeOrderId)
+                .apply("withdrawn_application_id = 0")
                 .eq(MesProcessPoolActiveOrderCompletionBackfillDO::getBackfillType, backfillType));
     }
 
@@ -22,6 +23,7 @@ public interface MesProcessPoolActiveOrderCompletionBackfillMapper
             Long activeOrderId, String backfillType) {
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderCompletionBackfillDO>()
                 .eq(MesProcessPoolActiveOrderCompletionBackfillDO::getActiveOrderId, activeOrderId)
+                .apply("withdrawn_application_id = 0")
                 .eq(MesProcessPoolActiveOrderCompletionBackfillDO::getBackfillType, backfillType)
                 .last("FOR UPDATE"));
     }
@@ -30,6 +32,7 @@ public interface MesProcessPoolActiveOrderCompletionBackfillMapper
             Long activeOrderId) {
         return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderCompletionBackfillDO>()
                 .eq(MesProcessPoolActiveOrderCompletionBackfillDO::getActiveOrderId, activeOrderId)
+                .apply("withdrawn_application_id = 0")
                 .orderByAsc(MesProcessPoolActiveOrderCompletionBackfillDO::getBackfillType)
                 .last("FOR UPDATE"));
     }

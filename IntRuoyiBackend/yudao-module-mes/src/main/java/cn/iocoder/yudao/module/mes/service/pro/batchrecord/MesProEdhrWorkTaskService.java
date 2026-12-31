@@ -155,6 +155,10 @@ public interface MesProEdhrWorkTaskService {
 
     void cancelActiveFillTasksByBatch(Long batchExecutionId, String reason);
 
+    void cancelPqcReleaseTaskForWithdrawal(
+            cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO application,
+            String reason);
+
     void cancelPqcReleaseTaskForBatchVoid(
             cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO application,
             Long changeEventId, String reason);

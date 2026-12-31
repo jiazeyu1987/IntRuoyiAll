@@ -44,9 +44,9 @@ class ExecutionArchiveRendererTest {
 
         try (PDDocument document = PDDocument.load(result.getContent())) {
             String text = new PDFTextStripper().getText(document);
-            assertTrue(text.contains("BusinessOccurredAt=2026-05-24 09:10:00"));
-            assertTrue(text.contains("SignedAt=2026-05-24 09:20:00"));
-            assertFalse(text.contains("BusinessOccurredAt=2026-05-23 08:00:00"));
+            assertTrue(text.contains("实际完成时间=2026-05-24 09:10:00"));
+            assertFalse(text.contains("SignedAt="));
+            assertFalse(text.contains("实际完成时间=2026-05-23 08:00:00"));
         }
     }
 
@@ -61,10 +61,10 @@ class ExecutionArchiveRendererTest {
 
         try (PDDocument document = PDDocument.load(result.getContent())) {
             String text = new PDFTextStripper().getText(document);
-            assertTrue(text.contains("BusinessOccurredAt=2026-05-24 09:20:00 (SignedAt)"));
-            assertFalse(text.contains("BusinessOccurredAt=2026-05-23 08:00:00"));
+            assertTrue(text.contains("实际完成时间=2026-05-24 09:20:00 (Asia/Shanghai)"));
+            assertFalse(text.contains("实际完成时间=2026-05-23 08:00:00"));
             org.junit.jupiter.api.Assertions.assertNull(signature.getBusinessOccurredAt());
-            assertTrue(text.contains("SignedAt=2026-05-24 09:20:00"));
+            assertFalse(text.contains("SignedAt="));
         }
     }
 
@@ -77,6 +77,10 @@ class ExecutionArchiveRendererTest {
         var completed = new ExcelExecutionArchiveRenderer().render(context);
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(completed.getContent()))) {
             var row = workbook.getSheet("Signatures").getRow(1);
+            assertTrue(row.getSheet().isColumnHidden(6));
+            assertTrue(row.getSheet().isColumnHidden(8));
+            assertFalse(row.getSheet().isColumnHidden(7));
+            assertEquals("签署时间（北京时间） 2026-05-24 09:20:00", row.getCell(7).getCellComment().getString().getString());
             assertEquals("2026-05-24T09:10", row.getCell(7).getStringCellValue());
             assertEquals("2026-05-24T09:20", row.getCell(6).getStringCellValue());
             assertEquals("2026-05-24T09:20", row.getCell(8).getStringCellValue());
@@ -174,13 +178,14 @@ class ExecutionArchiveRendererTest {
             assertTrue(text.contains("Meaning=表单复核"));
             assertTrue(text.contains("Signer=王复核"));
             assertTrue(text.contains("Purpose=审核"));
-            assertTrue(text.contains("DisplaySignedAt=2026-05-24 09:25:00 (Asia/Shanghai)"));
+            assertTrue(text.contains("实际完成时间=2026-05-24 09:20:00 (Asia/Shanghai)"));
+            assertFalse(text.contains("2026-05-24 09:25:00"));
             assertTrue(text.contains("USER_SELECTED"));
             assertTrue(text.contains("BusinessTimeZone=America/New_York"));
             assertTrue(text.contains("BusinessTimeReason=复核签名按线下完成时间显示"));
             assertTrue(text.contains("BusinessTimeAuditHash=cccccccc"));
             assertTrue(text.contains("RecordHash=record-hash-review"));
-            assertTrue(text.contains("BusinessOccurredAt=2026-05-24 09:10:00"));
+            assertTrue(text.contains("实际完成时间=2026-05-24 09:10:00"));
             assertTrue(text.contains("Signer=李提交"));
             assertFalse(text.contains("Signer=7"));
             assertFalse(text.contains("Actor=8"));
@@ -274,7 +279,7 @@ class ExecutionArchiveRendererTest {
             assertEquals("77", workbook.getSheet("Manifest").getRow(4).getCell(1).getStringCellValue());
             assertEquals("Approval Snapshot Hash", workbook.getSheet("Manifest").getRow(5).getCell(0).getStringCellValue());
             assertEquals("approval-snapshot-hash", workbook.getSheet("Manifest").getRow(5).getCell(1).getStringCellValue());
-            assertEquals("Business Occurred At",
+            assertEquals("实际完成时间（北京时间）",
                     workbook.getSheet("Signatures").getRow(0).getCell(7).getStringCellValue());
             assertEquals("Official Signed At (Asia/Shanghai)",
                     workbook.getSheet("Signatures").getRow(0).getCell(8).getStringCellValue());
@@ -417,7 +422,7 @@ class ExecutionArchiveRendererTest {
             String text = new PDFTextStripper().getText(document);
             assertTrue(text.contains("签名人=王复核"));
             assertTrue(text.contains("签署含义=审核"));
-            assertTrue(text.contains("签名时间=2026-07-22 10:08:12 (Asia/Shanghai)"));
+            assertTrue(text.contains("实际完成时间=2026-07-22 10:08:12 (Asia/Shanghai)"));
             assertTrue(text.contains("记录哈希="));
             assertTrue(text.contains("record-hash-review"));
             assertTrue(text.contains("时间哈希=time-audit-hash-review"));
@@ -433,7 +438,7 @@ class ExecutionArchiveRendererTest {
     void printableBatchArchiveRenderer_usesOfficialTimeAndStableIdForLatestSignature() throws Exception {
         JSONArray signatures = JSONArray.parseArray("""
                 [{"id":102,"actionType":"SUBMIT","actorName":"同秒高ID",
-                "signedAt":"2026-07-22 10:20:00","selectedSignedAt":"2026-07-22 08:00:00",
+                "signedAt":"2026-07-22 10:20:00","businessOccurredAt":"2026-07-21 16:35:00","selectedSignedAt":"2026-07-22 08:00:00",
                 "signatureDisplayAt":"2026-07-22 08:00:00","selectedTimeZone":"America/New_York",
                 "recordHashSnapshot":"record-hash-high"},
                 {"id":101,"actionType":"SUBMIT","actorName":"同秒低ID",
@@ -454,9 +459,11 @@ class ExecutionArchiveRendererTest {
             String text = new PDFTextStripper().getText(document);
             assertTrue(text.contains("签名人:同秒高ID"));
             assertFalse(text.contains("签名人:同秒低ID"));
-            assertTrue(text.contains("时间:2026-07-22 10:20:00 (Asia/Shanghai)"));
-            assertFalse(text.contains("签名时间=2026-07-22 08:00:00"));
-            assertFalse(text.contains("签名时间=2026-07-22 14:00:00"));
+            assertTrue(text.contains("实际完成时间:2026-07-21 16:35:00 (Asia/Shanghai)"));
+            assertTrue(text.contains("实际完成时间=2026-07-21 16:35:00 (Asia/Shanghai)"));
+            assertFalse(text.contains("实际完成时间:2026-07-22 10:20:00"));
+            assertFalse(text.contains("实际完成时间=2026-07-22 08:00:00"));
+            assertFalse(text.contains("实际完成时间=2026-07-22 14:00:00"));
         }
     }
 
@@ -464,7 +471,7 @@ class ExecutionArchiveRendererTest {
     void printableBatchArchiveRenderer_rejectsMissingOfficialSignedAtEvenWhenHistoricalTimesExist() {
         JSONArray signatures = JSONArray.parseArray("""
                 [{"id":101,"actionType":"SUBMIT","actorName":"李提交",
-                "selectedSignedAt":"2026-07-22 09:00:00",
+                "businessOccurredAt":"2026-07-21 16:35:00","selectedSignedAt":"2026-07-22 09:00:00",
                 "signatureDisplayAt":"2026-07-22 09:00:00","selectedTimeZone":"Asia/Shanghai",
                 "recordHashSnapshot":"record-hash-submit"}]
                 """);

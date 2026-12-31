@@ -10,7 +10,8 @@ const page = fs.readFileSync(pagePath, 'utf8')
 
 assert.match(page, /let\s+listRequestSequence\s*=\s*0/)
 assert.match(page, /const\s+requestId\s*=\s*\+\+listRequestSequence/)
-assert.match(page, /if\s*\(requestId\s*!==\s*listRequestSequence\)/)
+assert.match(page, /const current = \(\) => requestId === listRequestSequence && isCurrent\(\) && contextKey ===/)
+assert.match(page, /await getPqcProductionReleasePage\([\s\S]*?if \(!current\(\)\) return false[\s\S]*?list\.value = data\.list/)
 assert.match(page, /row\.underReview\s*\|\|\s*row\.approvalReady\s*===\s*false/)
 assert.doesNotMatch(page, /row\.underReview\s*\|\|\s*!row\.approvalReady/)
 

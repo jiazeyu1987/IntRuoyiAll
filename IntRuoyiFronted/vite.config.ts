@@ -216,8 +216,12 @@ export default ({command, mode}: ConfigEnv): UserConfig => {
                 try {
                   const origin = req.headers.origin ? new URL(req.headers.origin) : null
                   const host = req.headers.host ? new URL(`http://${req.headers.host}`) : null
+                  // The local UI and Office viewer may use different loopback names.
+                  const localHosts = ['localhost', '127.0.0.1']
                   if (origin && host && ['http:', 'https:'].includes(origin.protocol)
-                      && origin.hostname === host.hostname && origin.port === '8080') {
+                      && (origin.hostname === host.hostname
+                        || (localHosts.includes(origin.hostname) && localHosts.includes(host.hostname)))
+                      && origin.port === '8080') {
                     res.setHeader('Access-Control-Allow-Origin', origin.origin)
                     res.setHeader('Vary', 'Origin')
                   }

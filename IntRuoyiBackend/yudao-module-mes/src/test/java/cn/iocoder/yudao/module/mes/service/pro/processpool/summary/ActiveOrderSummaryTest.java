@@ -86,6 +86,59 @@ class ActiveOrderSummaryTest {
     }
 
     @Test
+    void handlingLeaderGetsWithdrawalOnExistingSummaryWhilePendingAndIncomplete() {
+        sql.execute("""
+                CREATE TABLE mes_pro_process_pool_active_order_release_application(
+                  id BIGINT, active_order_id BIGINT, tenant_id BIGINT, applied_by BIGINT, version INT,
+                  application_status VARCHAR, pqc_decision VARCHAR, release_transaction_id BIGINT,
+                  pqc_release_work_task_id BIGINT,batch_execution_id BIGINT,deleted INT,
+                  work_order_id BIGINT DEFAULT 21,source_snapshot_hash VARCHAR DEFAULT 'source')
+                """);
+        sql.execute("CREATE TABLE mes_pro_edhr_batch_execution(tenant_id BIGINT,id BIGINT,deleted INT,status INT,active_context_key VARCHAR)");
+        sql.execute("CREATE TABLE mes_pro_process_pool_active_order_completion_receipt(tenant_id BIGINT,active_order_id BIGINT,withdrawn_application_id BIGINT,deleted INT)");
+        sql.update("""
+                INSERT INTO mes_pro_process_pool_active_order_release_application
+                (id,active_order_id,tenant_id,applied_by,version,application_status,pqc_decision,release_transaction_id,
+                  pqc_release_work_task_id,batch_execution_id,deleted) VALUES
+                (701,102,1,11,2,'PQC_RELEASE_PENDING',NULL,NULL,801,501,0),
+                (702,102,2,12,2,'PQC_RELEASE_PENDING',NULL,NULL,802,502,0),
+                (700,102,1,11,3,'PQC_RELEASE_WITHDRAWN',NULL,NULL,800,500,0)
+                """);
+        var row = new MesTeamLeaderActiveOrderRow().setId(102L).setReleaseApplicationId(701L)
+                .setReleaseApplicationVersion(2).setReleaseApplicationStatus("PQC_RELEASE_PENDING")
+                .setInspectionProgressPercent(new BigDecimal("17.8"));
+        String update = "UPDATE mes_pro_active_order_summary SET leader_payload=? WHERE active_order_id=102";
+        sql.update(update, JsonUtils.toJsonString(row));
+        assertTrue(reader.leaderList(11L).get(0).getCompletionWithdrawable());
+        when(access.isPackagingLeader(12L)).thenReturn(true);
+        assertTrue(reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update("UPDATE mes_pro_process_pool_active_order_release_application SET application_status='PQC_APPROVAL_REVOKED' WHERE id=700");
+        assertNotEquals(Boolean.TRUE, reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update("INSERT INTO mes_pro_edhr_batch_execution VALUES(1,500,0,60,NULL)");
+        sql.update("INSERT INTO mes_pro_process_pool_active_order_release_application(id,active_order_id,tenant_id,application_status,batch_execution_id,deleted) VALUES(703,102,1,'PQC_RELEASE_WITHDRAWN',500,0)");
+        sql.update("INSERT INTO mes_pro_process_pool_active_order_completion_receipt VALUES(1,102,703,0)");
+        assertTrue(reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update("UPDATE mes_pro_edhr_batch_execution SET status=20 WHERE id=500");
+        assertNotEquals(Boolean.TRUE, reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update("UPDATE mes_pro_edhr_batch_execution SET status=60 WHERE id=500");
+        sql.update("UPDATE mes_pro_process_pool_active_order_release_application SET source_snapshot_hash='different' WHERE id=703");
+        assertNotEquals(Boolean.TRUE, reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update("UPDATE mes_pro_process_pool_active_order_release_application SET source_snapshot_hash='source' WHERE id=703");
+        sql.update("DELETE FROM mes_pro_process_pool_active_order_completion_receipt");
+        assertNotEquals(Boolean.TRUE, reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update("INSERT INTO mes_pro_process_pool_active_order_completion_receipt VALUES(1,102,703,0)");
+        sql.update("UPDATE mes_pro_process_pool_active_order_release_application SET batch_execution_id=501 WHERE id=700");
+        assertTrue(reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update("UPDATE mes_pro_process_pool_active_order_release_application SET source_snapshot_hash='different' WHERE id=700");
+        assertNotEquals(Boolean.TRUE, reader.leaderList(12L).get(0).getCompletionWithdrawable());
+        sql.update(update, JsonUtils.toJsonString(row.setInspectionProgressPercent(BigDecimal.valueOf(100))));
+        assertNotEquals(Boolean.TRUE, reader.leaderList(11L).get(0).getCompletionWithdrawable());
+        sql.update(update, JsonUtils.toJsonString(row.setInspectionProgressPercent(BigDecimal.ZERO)));
+        sql.update("UPDATE mes_pro_process_pool_active_order_release_application SET pqc_decision='APPROVE' WHERE id=701");
+        assertNotEquals(Boolean.TRUE, reader.leaderList(11L).get(0).getCompletionWithdrawable());
+    }
+
+    @Test
     void readsOnlySummaryTablesWithRoleSpecificVisibilityQuantitiesAndOrder() {
         assertEquals(List.of(102L, 101L), reader.leaderList(11L).stream().map(MesTeamLeaderActiveOrderRow::getId).toList());
         var production = reader.production(11L);

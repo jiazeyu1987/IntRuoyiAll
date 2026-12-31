@@ -48,7 +48,9 @@ class MesProEdhrBatchArchivePdfAComplianceTest {
                 .fluentPut("rawPayload", "{\"outputQuantity\":10,\"lossQuantity\":0,\"inputMaterialDetails\":[{\"materialCode\":\"INPUT-001\",\"materialName\":\"投入材料\",\"batchCodes\":[\"LOT-001\"],\"batchEvidenceStatus\":\"CONFIRMED\"}],\"materialDetails\":[{\"materialName\":\"球囊\",\"outputQuantity\":10,\"lossQuantity\":0}],"
                         + "\"deviceParameterReadings\":[{\"parameterName\":\"压力\",\"value\":2,\"unit\":\"MPa\"}]}");
         JSONObject frozen = new JSONObject().fluentPut("productionFacts", new JSONObject()
-                .fluentPut("events", new JSONArray().fluentAdd(event)).fluentPut("reviews", new JSONArray()))
+                .fluentPut("events", new JSONArray().fluentAdd(event)).fluentPut("reviews", new JSONArray().fluentAdd(new JSONObject()
+                        .fluentPut("eventId", 901).fluentPut("reviewSignatureId", 906)
+                        .fluentPut("reviewedAt", "2026-11-08 13:00:00"))))
                 .fluentPut("snapshots", new JSONArray().fluentAdd(new JSONObject()
                         .fluentPut("routeProcessId", 101).fluentPut("processNameSnapshot", "装配")))
                 .fluentPut("pqcTasks", new JSONArray().fluentAdd(new JSONObject().fluentPut("id", 904)
@@ -56,6 +58,8 @@ class MesProEdhrBatchArchivePdfAComplianceTest {
                 .fluentPut("pqcDetails", new JSONArray().fluentAdd(new JSONObject().fluentPut("routeProcessId", 101)
                         .fluentPut("itemName", "气密性").fluentPut("measuredValue", "合格")));
         manifest.put("activeOrderSource", new JSONObject().fluentPut("completionReceiptId", 905)
+                .fluentPut("completionTimes", new JSONObject().fluentPut("902", "2026-11-07 09:15:00")
+                        .fluentPut("906", "2026-11-08 12:45:00"))
                 .fluentPut("formalSourceSnapshot", frozen));
 
         byte[] bytes = MesProEdhrBatchArchivePrintablePdfRenderer.render(manifest.toJSONString(), FONT_PATH, SYMBOL_FONT_PATH);
@@ -63,6 +67,9 @@ class MesProEdhrBatchArchivePdfAComplianceTest {
         try (PDDocument document = PDDocument.load(bytes)) {
             String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
             assertTrue(text.contains("活跃订单生产记录"));
+            assertTrue(text.contains("实际完成时间：2026-11-07 09:15:00"));
+            assertTrue(text.contains("实际完成时间=2026-11-08 12:45:00"));
+            org.junit.jupiter.api.Assertions.assertFalse(text.contains("2026-11-08 13:00:00"));
             assertTrue(text.contains("装配") && text.contains("球囊") && text.contains("压力 | 2 MPa"));
             assertTrue(text.contains("PQC检验记录") && text.contains("气密性") && text.contains("合格"));
             assertTrue(text.contains("2026-11-08 12:16:48") && !text.contains("1794111408000"));

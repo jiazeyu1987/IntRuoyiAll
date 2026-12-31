@@ -334,12 +334,19 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         verify(signatureService).authenticateNonconformance(eq(21L), eq("  create-password  "), any());
     }
 
-    @Test
-    void activeOrderCanStartReviewBeforeCompletionWithoutDownstreamBatch() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void activeOrderCanStartReviewBeforeCompletionWithoutDownstreamBatch(boolean previouslyWithdrawn) {
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(new MesProcessPoolActiveOrderDO()
                 .setId(8101L).setActiveStatus("ACTIVE").setBusinessStatus("ACTIVE").setWorkOrderId(3001L));
+        if (previouslyWithdrawn) {
+            when(releaseApplicationMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of(
+                    new MesProcessPoolActiveOrderReleaseApplicationDO().setActiveOrderId(8101L)
+                            .setBatchExecutionId(71L).setApplicationStatus("PQC_RELEASE_WITHDRAWN")));
+        }
         when(batchExecutionOriginMapper.selectListByTraceFilter(8101L, 3001L, null, null))
-                .thenReturn(List.of());
+                .thenReturn(previouslyWithdrawn ? List.of(new MesProEdhrBatchExecutionOriginDO()
+                        .setBatchExecutionId(71L).setEntryType("ACTIVE_ORDER_COMPLETION")) : List.of());
         lenient().when(workOrderMapper.selectByIdForUpdate(3001L)).thenReturn(
                 new MesProWorkOrderDO().setId(3001L).setCode("WO-001")
                         .setBatchCode("BATCH-001").setTemporaryFrozen(false));
@@ -1664,7 +1671,10 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             "void,mes.nonconformance.void"})
     void successfulDispositionAppendsOneReadableUnifiedFact(String disposition, String operation) {
         prepareUnifiedDisposition(disposition);
-        service.dispose(disposeRequest(disposition));
+        var response = service.dispose(disposeRequest(disposition));
+        assertEquals(lastSignature.getId(), response.getQaDispositionSignatureId());
+        assertEquals(lastSignature.getSignedAt(), response.getQaSignedAt());
+        assertEquals(lastSignature.getSignedAt(), response.getQaCompletedAt());
 
         var captured = ArgumentCaptor.forClass(
                 cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand.class);
@@ -2466,6 +2476,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             persisted.setReviewStatus(update.getReviewStatus()).setDisposition(update.getDisposition())
                     .setReviewOpinion(update.getReviewOpinion()).setReviewMaterialsJson(update.getReviewMaterialsJson())
                     .setReviewMaterialFileId(update.getReviewMaterialFileId()).setQaSignature(update.getQaSignature())
+                    .setQaUserId(update.getQaUserId())
                     .setTraceSnapshotJson(update.getTraceSnapshotJson()).setClosedAt(update.getClosedAt());
             when(reviewMapper.selectById(1001L)).thenReturn(persisted);
             lenient().when(reviewMapper.selectByIdForUpdate(1001L)).thenReturn(persisted);

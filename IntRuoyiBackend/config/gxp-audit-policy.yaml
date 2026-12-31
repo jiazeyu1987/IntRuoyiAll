@@ -322,6 +322,38 @@ operations:
   - MesPqcReleaseCorrectionServiceTest
   ownerRole: mes-owner
   applicability: GXP
+- operationId: mes.pqc.production-release.revoke
+  sourceType: SERVICE_METHOD
+  sourceLocators:
+  - cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseRevocationService#revoke
+  domain: MES
+  subjectType: MES_PQC_RELEASE_APPLICATION
+  actionType: WITHDRAW
+  reasonPolicy: SYSTEM_WITH_OPTIONAL_TEXT
+  signaturePolicy: NONE
+  statePolicy: PRESENT_TO_PRESENT
+  snapshotProfile: PQC_RELEASE
+  retentionClass: GXP_MES_RELEASE
+  testIds:
+  - MesPqcProductionReleaseRevocationServiceTest
+  ownerRole: mes-owner
+  applicability: GXP
+- operationId: mes.pqc-release.withdraw
+  sourceType: SERVICE_METHOD
+  sourceLocators:
+  - cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderCompletionWithdrawalService#withdraw
+  domain: MES
+  subjectType: MES_PQC_RELEASE_APPLICATION
+  actionType: WITHDRAW
+  reasonPolicy: SYSTEM_WITH_OPTIONAL_TEXT
+  signaturePolicy: NONE
+  statePolicy: PRESENT_TO_PRESENT
+  snapshotProfile: PQC_RELEASE
+  retentionClass: GXP_MES_RELEASE
+  testIds:
+  - MesActiveOrderCompletionWithdrawalServiceTest
+  ownerRole: mes-owner
+  applicability: GXP
 - operationId: mes.pqc.production-release.reject
   sourceType: SERVICE_METHOD
   sourceLocators:
@@ -1150,6 +1182,23 @@ operations:
   - MesActiveOrderHandoffLifecycleTest#correctionCompletesOriginalReturnAndCreatesExactRevisionReview
   - MesActiveOrderHandoffLifecycleTest#repeatedOldReviewCannotCloseCorrectionNewRound
   - MesActiveOrderHandoffAuditTest#actualHelperPreservesTaskCloseBeforeAndAfterVersions
+  ownerRole: mes-owner
+  applicability: GXP
+- operationId: mes.active-order-handoff.task-restored
+  sourceType: SERVICE_METHOD
+  sourceLocators:
+  - cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService#restorePqcHandoff
+  - cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService#resumeAfterWithdrawal
+  domain: MES
+  subjectType: MES_HANDOFF_TASK
+  actionType: UPDATE
+  reasonPolicy: SYSTEM_WITH_OPTIONAL_TEXT
+  signaturePolicy: NONE
+  statePolicy: PRESENT_TO_PRESENT
+  snapshotProfile: APPLICATION
+  retentionClass: GXP_MES_WORK_TASK
+  testIds:
+  - MesActiveOrderCompletionWithdrawalServiceTest
   ownerRole: mes-owner
   applicability: GXP
 - operationId: mes.active-order-handoff.delivery-created
@@ -2002,6 +2051,8 @@ coverageScope:
   - mes.pqc.production-release.approve
   - mes.pqc-release.correction-resubmit
   - mes.pqc-release.correction-receive
+  - mes.pqc-release.withdraw
+  - mes.pqc.production-release.revoke
   - mes.pqc.production-release.reject
   - mes.market-release.approve
   - mes.active-order.close-by-release
@@ -2049,6 +2100,7 @@ coverageScope:
   - mes.active-order-handoff.task-created
   - mes.active-order-handoff.qa-reviewer-assigned
   - mes.active-order-handoff.task-closed
+  - mes.active-order-handoff.task-restored
   - mes.active-order-handoff.delivery-created
   - mes.active-order-handoff.delivery-attempt
   - mes.active-order-handoff.delivery-sent

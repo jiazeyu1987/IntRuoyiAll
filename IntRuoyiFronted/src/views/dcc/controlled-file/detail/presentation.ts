@@ -1,4 +1,3 @@
-import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import dayjs from 'dayjs'
 import { getDccVersionDisplayText } from '../shared/version-display'
@@ -55,6 +54,7 @@ export interface DetailLifecycleTimelineItem {
   categoryLabel: string
   title: string
   timeText: string
+  signature?: ControlledFileSignatureSummaryVO
   description: string
   actorText?: string
   tagType: DccControlledFileTagType
@@ -478,6 +478,7 @@ const appendLifecycleTimelineItem = (
     categoryLabel: item.categoryLabel,
     title: item.title,
     timeText,
+    signature: item.signature,
     description: item.description,
     actorText: item.actorText,
     tagType: item.tagType,
@@ -647,10 +648,10 @@ export const buildDetailLifecycleTimelineItems = (
       key: `signature-${signature.id}`,
       categoryLabel: '签名',
       title: '电子签名',
-      occurredAt: signature.signedAt,
-      description: [meaningLabel, actionLabel, getDccSignatureOpinionLabel(signature.comment),
-        ...signatureTimeLines(signature.signedAt, signature.businessOccurredAt).slice(1)
-      ].filter((item) => toText(item)).join(' · '),
+      signature,
+      occurredAt: signature.businessOccurredAt ?? signature.signedAt,
+      description: [meaningLabel, actionLabel, getDccSignatureOpinionLabel(signature.comment)]
+        .filter((item) => toText(item)).join(' · '),
       actorText: getSignatureActorSummary(signature),
       tagType: signature.taskActionResult === 'REJECTED' ? 'danger' : 'success'
     })

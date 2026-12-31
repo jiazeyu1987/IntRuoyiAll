@@ -95,7 +95,12 @@
               <el-table-column label="签名人" width="120" prop="actorId" />
               <el-table-column label="签名方式" width="120" prop="signatureMode" />
               <el-table-column label="签名意见" min-width="220" prop="comment" show-overflow-tooltip />
-              <el-table-column label="签名时间" min-width="180" prop="signedAt" :formatter="dateTimeValueFormatter" />
+              <el-table-column label="实际完成时间" min-width="180" prop="businessOccurredAt">
+                <template #default="{ row }">
+                  <SignatureTimeLink :signature-id="row.id" :signed-at="row.signedAt"
+                    :completed-at="row.businessOccurredAt ?? row.signedAt" />
+                </template>
+              </el-table-column>
             </el-table>
           </template>
         </div>
@@ -251,10 +256,10 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { ShowroomAdminApi } from '@/api/showroom-admin'
 import { useUserStore } from '@/store/modules/user'
-import { dateTimeValueFormatter } from '@/utils/formatTime'
 import ShowroomApprovalSignatureDialog from '@/views/showroom-admin/approval/ShowroomApprovalSignatureDialog.vue'
 import { submitShowroomApproval, type ShowroomApprovalSignaturePayload } from '@/views/showroom-admin/approval/submitApproval'
 import {

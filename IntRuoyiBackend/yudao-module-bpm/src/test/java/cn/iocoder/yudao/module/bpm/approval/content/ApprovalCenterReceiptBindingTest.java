@@ -19,6 +19,21 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class ApprovalCenterReceiptBindingTest {
+    @Test void completedTimeIsProjectedWithoutRewritingTheSealedReceipt() {
+        var original = new ApprovalDecisionReceipt("1","key","2","3","hash","APPROVE",
+                "RELEASED","2026-12-30T17:54:11+08:00", null);
+        String json = JsonUtils.toJsonString(original);
+        assertFalse(ApprovalContentJson.parse(json).has("completedAt"));
+        var row = new BpmApprovalReviewReceiptDO();
+        row.setResponseJson(json);
+        row.setVerifiedCompletedAt(LocalDateTime.of(2026,12,29,17,54,4));
+        var response = new ApprovalCenterReceiptService(null,null,null,null,null).response(row);
+        assertEquals("2026-12-29T17:54:04+08:00", response.completedAt());
+        assertEquals(original.committedAt(), response.committedAt());
+        assertEquals(json, row.getResponseJson());
+        assertNull(original.completedAt());
+    }
+
     @Test void sameKeyCannotReplayThroughAnotherModuleAndNoAuthenticationRuns() {
         var identity=new ApprovalIdentity(1L,"EDHR","EDHR_WORK_TASK","2",null,"EDHR_RELEASE","3");
         var old=new BpmApprovalReviewReceiptDO();old.setIdentityJson(ApprovalCenterReviewFacade.identityJson(identity));
@@ -45,7 +60,7 @@ class ApprovalCenterReceiptBindingTest {
         old.setRequestHash(ApprovalCenterReviewFacade.requestHash(4L,identity,command));
         var receipts=mock(ApprovalCenterReceiptService.class);
         when(receipts.findVerified(4L,command.getIdempotencyKey())).thenReturn(old);
-        var response=new ApprovalDecisionReceipt("receipt",command.getIdempotencyKey(),command.getPrepareId(),"signature","b".repeat(64),"APPROVE","RELEASED","2026-10-10T00:00:00Z");
+        var response=new ApprovalDecisionReceipt("receipt",command.getIdempotencyKey(),command.getPrepareId(),"signature","b".repeat(64),"APPROVE","RELEASED","2026-10-10T00:00:00Z", null);
         when(receipts.response(old)).thenReturn(response);
         var prepares=mock(ApprovalReviewPrepareService.class);var auth=mock(ElectronicSignatureAuthenticationFacade.class);
         var executor=mock(ApprovalCenterReviewExecutor.class);
@@ -132,7 +147,7 @@ class ApprovalCenterReceiptBindingTest {
             var receipts = mock(ApprovalCenterReceiptService.class);
             when(receipts.findVerified(4L, command.getIdempotencyKey())).thenReturn(old);
             var response = new ApprovalDecisionReceipt("receipt", command.getIdempotencyKey(), command.getPrepareId(),
-                    "signature", "b".repeat(64), "APPROVE", "RELEASED", "2026-12-25T09:00:00+08:00");
+                    "signature", "b".repeat(64), "APPROVE", "RELEASED", "2026-12-25T09:00:00+08:00", null);
             when(receipts.response(old)).thenReturn(response);
             var prepares = mock(ApprovalReviewPrepareService.class);
             var authentication = mock(ElectronicSignatureAuthenticationFacade.class);

@@ -278,11 +278,7 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
             fields.add(field("签名图片版本", signatureImage.getVersionNo()));
             fields.add(field("签名图片校验", displayKnownValue(signatureImage.getVerifiedStatus())));
         }
-        var completedAt = SignatureBusinessTime.completedAt(record.getBusinessOccurredAt(), record.getSignedAt());
-        if (completedAt != null) {
-            fields.add(field("实际完成时间（北京时间）", formatTime(completedAt)
-                    + (record.getBusinessOccurredAt() == null ? "（按电子签名时间）" : "")));
-        }
+        fields.add(field("签署时间（北京时间）", formatTime(record.getSignedAt())));
         if (StrUtil.isNotBlank(record.getVerificationSummary())) {
             fields.add(field("本次证据核验范围", record.getVerificationSummary()));
             fields.add(field("完整签署意见", record.getComment()));
@@ -313,6 +309,8 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
         drawReferenceBracket(contentStream, blockX + 26F, y - 58F, blockBottom + 26F);
         drawReferenceShield(contentStream, blockX + 22F, y - 104F);
 
+        String completion = "实际完成时间（北京时间）：" + formatTime(
+                SignatureBusinessTime.completedAt(record.getBusinessOccurredAt(), record.getSignedAt()));
         float contentX = blockX + 112F;
         writeColoredLine(contentStream, font, 13F, contentX, y - 58F, "签署人：",
                 new Color(39, 42, 45));
@@ -326,7 +324,7 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
             writeColoredLine(contentStream, font, 12.8F, detailX, y - 138F,
                     "签名原因：" + displaySignatureReason(record), Color.BLACK);
             writeColoredLine(contentStream, font, 12.8F, detailX, y - 158F,
-                    "签名时间：" + formatTime(record.getSignedAt()), Color.BLACK);
+                    completion, Color.BLACK);
             float hashY = writeColoredLine(contentStream, font, 10.5F, contentX, y - 178F,
                     "签名图片哈希：", Color.BLACK);
             writeWrappedColoredLines(contentStream, font, 10.5F, contentX, hashY,
@@ -339,7 +337,7 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
             writeColoredLine(contentStream, font, 12.8F, detailX, y - 174F,
                     "签名原因：" + displaySignatureReason(record), Color.BLACK);
             writeColoredLine(contentStream, font, 12.8F, detailX, y - 194F,
-                    "签名时间：" + formatTime(record.getSignedAt()), Color.BLACK);
+                    completion, Color.BLACK);
         }
 
         float metaY = blockBottom - 18F;

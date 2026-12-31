@@ -183,8 +183,8 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
             var snapshot = signer.loadAndAuthorize(subject);
             assertTrue(snapshot.canonicalContentJson().contains("新版名称"));
             assertFalse(snapshot.canonicalContentJson().contains(command.credential()));
-            return new ElectronicSignatureResult(123L,"VALID",java.time.LocalDateTime.now(),null,null,
-                    command.expectedSubjectVersion(),"content-hash","evidence-hash","test","test");
+            return new ElectronicSignatureResult(123L, "VALID", java.time.LocalDateTime.now(), null,
+                    "test-clock", command.expectedSubjectVersion(), "content-hash", "evidence-hash", "test", "test");
         });
         wire(revisions,"signer",signer,"signatures",signatures,"audit",relationAudit,"files",files,"masters",masters,"permissions",permissions,"categories",categories,
                 "scope",scope,"placements",placements,"claims",claims,"retention",retention,"folders",folders,

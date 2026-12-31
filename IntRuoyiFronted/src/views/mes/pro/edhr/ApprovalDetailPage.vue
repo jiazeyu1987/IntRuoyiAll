@@ -155,7 +155,7 @@
                     <div class="edhr-detail__evidence-title">签名时间证据</div>
                     <div class="edhr-detail__evidence-grid">
                       <div class="edhr-detail__evidence-item">
-                        <span>正式签名时间</span>
+                        <span>签署时间</span>
                         <strong>{{ formatApprovalDetailTime(row.signedAt) || '--' }}</strong>
                       </div>
                       <div class="edhr-detail__evidence-item">
@@ -206,13 +206,10 @@
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="签名时间" width="190">
+              <el-table-column label="实际完成时间" width="190">
                 <template #default="{ row }">
-                  {{
-                    formatApprovalDetailTime(
-                      row.signedAt
-                    ) || '--'
-                  }}
+                  <SignatureTimeLink :signer="row.actorName" :signature-id="row.id"
+                    :completed-at="row.businessOccurredAt ?? row.signedAt" :signed-at="row.signedAt" />
                 </template>
               </el-table-column>
               <el-table-column label="意见/原因" min-width="220">
@@ -292,6 +289,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import ExecutionCodeLink from '@/components/ExecutionCodeLink.vue'

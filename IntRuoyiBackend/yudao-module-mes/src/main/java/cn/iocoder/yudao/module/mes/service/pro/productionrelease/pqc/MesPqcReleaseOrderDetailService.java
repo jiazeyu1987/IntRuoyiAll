@@ -30,6 +30,7 @@ import java.util.Set;
 public class MesPqcReleaseOrderDetailService {
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
     private static final Set<String> PQC_RELEASED_STATUSES = Set.of(
+            MesReleaseFlowStatus.PQC_APPROVAL_REVOKED,
             MesReleaseFlowStatus.REPORT_UPLOAD_PENDING,
             MesReleaseFlowStatus.MANAGER_RELEASE_PENDING,
             MesReleaseFlowStatus.RELEASED);
@@ -51,8 +52,10 @@ public class MesPqcReleaseOrderDetailService {
         return getReview(viewerId, applicationId).order();
     }
 
-    @Transactional(readOnly = true)
-    public Review getReview(Long viewerId, Long applicationId) {
+    record ReleaseSource(MesPqcProductionReleaseDecisionResult decision,
+                         MesProcessPoolActiveOrderReleaseApplicationDO application) {}
+
+    ReleaseSource requireSource(Long viewerId, Long applicationId) {
         MesPqcProductionReleaseDecisionResult decision = authorization.get(viewerId, applicationId);
         var application = applicationMapper.selectById(applicationId);
         if (application == null || !Objects.equals(application.getId(), applicationId) || application.getActiveOrderId() == null) {
@@ -63,11 +66,18 @@ public class MesPqcReleaseOrderDetailService {
                 || !Objects.equals(order.getWorkOrderId(), application.getWorkOrderId())) {
             throw new IllegalStateException("PQC_RELEASE_ACTIVE_ORDER_SOURCE_INVALID");
         }
+        return new ReleaseSource(decision, application);
+    }
+
+    @Transactional(readOnly = true)
+    public Review getReview(Long viewerId, Long applicationId) {
+        var source = requireSource(viewerId, applicationId);
+        var application = source.application();
         var detail = detailService.getArchivedFormalDetail(application.getActiveOrderId());
         if (detail == null || detail.getWorkOrderCode() == null || detail.getWorkOrderCode().isBlank()) {
             throw new IllegalStateException("PQC_RELEASE_WORK_ORDER_CODE_MISSING");
         }
-        attachPqcProductionReleaseSummary(detail, decision, application);
+        attachPqcProductionReleaseSummary(detail, source.decision(), application);
         List<MesKingdeeProductionMaterialListRespVO> materials = new ArrayList<>();
         var query = new MesKingdeeProductionMaterialListPageReqVO();
         query.setProductionOrderNo(detail.getWorkOrderCode());
@@ -83,7 +93,7 @@ public class MesPqcReleaseOrderDetailService {
             if (page.getList().isEmpty()) throw new IllegalStateException("PQC_RELEASE_MATERIAL_PAGE_INCOMPLETE");
             query.setPageNo(query.getPageNo() + 1);
         }
-        return new Review(new Result(detail, List.copyOf(materials)), decision.getOrderExceptions());
+        return new Review(new Result(detail, List.copyOf(materials)), source.decision().getOrderExceptions());
     }
 
     private void attachPqcProductionReleaseSummary(
@@ -108,7 +118,8 @@ public class MesPqcReleaseOrderDetailService {
         MesActiveOrderSignatureEvidenceService.requirePqcReadBinding(detail, application, task, batch, signature, verification);
         detail.setPqcProductionRelease(new MesTeamLeaderActiveOrderDetail.PqcProductionReleaseSummary()
                 .setStatus(decision.getStatus())
-                .setStatusLabel("已生产放行")
+                .setStatusLabel(MesReleaseFlowStatus.PQC_APPROVAL_REVOKED.equals(decision.getStatus())
+                        ? "已撤销生产放行" : "已生产放行")
                 .setSignature(MesActiveOrderSignatureEvidenceService.pqcReadProjection(signature, verification)));
     }
 
