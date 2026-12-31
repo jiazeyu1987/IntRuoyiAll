@@ -10,6 +10,21 @@ class ReleaseSourceRegistrationTest(unittest.TestCase):
         entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
         self.assertCountEqual(entries, set(entries))
 
+    def test_executive_document_dashboard_follows_both_dashboard_migrations(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
+        grant = '20261231_zz_dcc_executive_document_dashboard.sql'
+        self.assertEqual(entries.count(grant), 1)
+        sql = (root / grant).read_text('utf8')
+        for dependency in ('20261231_dcc_document_dashboard', '20261231_registration_dashboard_roles'):
+            self.assertLess(entries.index(dependency + '.sql'), entries.index(grant))
+            self.assertIn(dependency, sql.splitlines()[0])
+        self.assertIn('prod', sql.splitlines()[0])
+        self.assertIn("r.code='dcc_executive_viewer'", sql)
+        self.assertIn('rm.menu_id=992640', sql)
+        self.assertNotIn('system_user_role', sql.lower())
+        self.assertNotIn('update system_tenant_package', sql.lower())
+
     def test_registration_dashboard_menu_is_in_release_sources(self):
         repo = Path(__file__).resolve().parents[2]
         root = repo / 'IntRuoyiBackend/sql/mysql'

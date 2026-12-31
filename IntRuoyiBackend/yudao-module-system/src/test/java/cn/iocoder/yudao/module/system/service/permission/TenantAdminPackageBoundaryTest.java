@@ -52,6 +52,14 @@ class TenantAdminPackageBoundaryTest {
         checkPackage("mdm", PermissionService.REGISTRATION_DASHBOARD, code, tenantId, status, granted, allowed);
     }
 
+    @ParameterizedTest
+    @CsvSource({"169,0,true,true", "169,0,false,false", "169,1,true,false", "170,0,true,false"})
+    void executiveDocumentDashboardRequiresRoleGrantAndTenantPackage(long tenantId, int status,
+                                                                     boolean granted, boolean allowed) {
+        checkPackage("dcc", PermissionService.DOCUMENT_DASHBOARD, "dcc_executive_viewer", tenantId,
+                status, granted, allowed);
+    }
+
     private void checkPackage(String module, String permission, String code, long tenantId, int status,
                               boolean granted, boolean allowed) {
         var permissionService = new PermissionServiceImpl();
@@ -113,7 +121,8 @@ class TenantAdminPackageBoundaryTest {
         boolean executive = "dcc_executive_viewer".equals(code);
         if (executive) {
             // 单独分配集团管理层即可看板下钻，不能借错误的菜单绑定获得普通查询。
-            String query = "dcc:registration-certificate:query-current";
+            String query = PermissionService.DOCUMENT_DASHBOARD.equals(permission)
+                    ? "dcc:controlled-file:query" : "dcc:registration-certificate:query-current";
             menus.get(1).setPermission(query);
             var stale = new RoleMenuDO().setRoleId(5L).setMenuId(11L);
             when(roleMenus.selectListByRoleId(Set.of(5L))).thenReturn(granted ? List.of(grant, stale) : List.of(stale));
@@ -140,6 +149,9 @@ class TenantAdminPackageBoundaryTest {
                 tenantPackage.setMenuIds(included ? Set.of(1L, 11L, 2L, 22L) : Set.of(1L, 11L));
                 boolean expected = included && allowed;
                 assertEquals(expected, permissionService.hasAnyPermissions(100L, permission));
+                if (PermissionService.DOCUMENT_DASHBOARD.equals(permission)) {
+                    assertEquals(expected, permissionService.hasExecutiveDocumentDashboard(100L));
+                }
                 assertEquals(expected, permissionService.hasAnyPermissionsInRoles(Set.of(5L), permission));
                 var info = authController.getPermissionInfo().getData();
                 assertEquals(expected, info.getPermissions().contains(permission));

@@ -16,6 +16,11 @@ import static java.util.Collections.singleton;
  */
 public interface PermissionService {
 
+    String DOCUMENT_DASHBOARD = "dcc:controlled-file:dashboard";
+
+    /** 当前租户集团管理层已获文控看板授权，限该看板读取统计和明细。 */
+    boolean hasExecutiveDocumentDashboard(Long userId);
+
     String REGISTRATION_DASHBOARD = "dcc:registration-certificate:dashboard";
 
     /** Returns enabled users in the current tenant who have every requested permission. */

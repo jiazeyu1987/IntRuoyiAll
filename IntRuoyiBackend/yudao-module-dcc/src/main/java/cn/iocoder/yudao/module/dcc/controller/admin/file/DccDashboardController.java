@@ -12,6 +12,8 @@ import cn.iocoder.yudao.module.dcc.service.file.DccBrowserSqlAuthorization;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBrowserSettingsService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
+import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import org.springframework.security.access.AccessDeniedException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -36,6 +38,7 @@ public class DccDashboardController {
     private final DccProjectAccessService access;
     private final DccQmsFolderAccessService grants;
     private final JdbcTemplate jdbc;
+    private final PermissionService permissions;
 
     public record Entry(String id, String master, String folder, String name, String number, String version,
                         String uploaded, String changeKind, String archiveKind, boolean qms) {}
@@ -43,22 +46,26 @@ public class DccDashboardController {
     public record Dashboard(String month, boolean canArchive, boolean canQms, List<Folder> folders, List<Entry> files) {}
 
     @GetMapping("/dcc/controlled-file/dashboard")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:dashboard') and @ss.hasPermission('dcc:controlled-file:query')")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:dashboard')")
     @Transactional(readOnly = true)
     public CommonResult<Dashboard> dashboard() {
         Long tenant = TenantContextHolder.getRequiredTenantId();
         Long actor = getLoginUserId();
-        boolean canArchive = archive.canQuery(actor);
+        boolean executive = permissions.hasExecutiveDocumentDashboard(actor);
+        if (!executive && !permissions.hasAnyPermissions(actor, "dcc:controlled-file:query")) {
+            throw new AccessDeniedException("缺少文控看板所需的受控文件浏览权限");
+        }
+        boolean canArchive = executive || archive.canQuery(actor);
         var projects = jdbc.queryForList("""
                 SELECT id FROM dcc_project_code WHERE tenant_id=? AND deleted=0
                   AND status='ENABLE' AND library_scope='QMS'
                 """, Long.class, tenant);
-        projects.retainAll(access.listReadableProjectIds(actor));
+        if (!executive) projects.retainAll(access.listReadableProjectIds(actor));
         var folders = new ArrayList<Folder>();
         var visibleProjects = new ArrayList<Long>();
         for (Long project : projects) {
             var tree = folders(tenant, project);
-            if (!access.hasProjectEditorOrOwner(actor, project)) {
+            if (!executive && !access.hasProjectEditorOrOwner(actor, project)) {
                 var parents = new HashMap<Long, Long>();
                 tree.forEach(f -> parents.put(Long.valueOf(f.id()), Long.valueOf(f.parent())));
                 var visible = grants.navigationIds(actor, project, parents);
@@ -71,8 +78,10 @@ public class DccDashboardController {
         var files = new ArrayList<Entry>();
         boolean canQms = !visibleProjects.isEmpty();
         if (canQms) {
-            var permission = browser.scope(actor, directories.hasDirectoryManagementPermission(actor),
-                    null, true, true, settings.getBlacklistedExtensionPatterns());
+            var blacklist = settings.getBlacklistedExtensionPatterns();
+            var permission = executive ? browser.executiveDashboardScope(blacklist)
+                    : browser.scope(actor, directories.hasDirectoryManagementPermission(actor),
+                            null, true, true, blacklist);
             for (Long project : visibleProjects) {
                 var query = new DccControlledFilePageReqVO();
                 query.setBrowserScope("GLOBAL");

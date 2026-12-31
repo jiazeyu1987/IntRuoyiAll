@@ -287,6 +287,9 @@ public class PermissionServiceImpl implements PermissionService {
         if (REGISTRATION_DASHBOARD.equals(permission)) {
             return canViewRegistrationDashboard(roles);
         }
+        if (DOCUMENT_DASHBOARD.equals(permission) && executiveDocumentGrant(roles)) {
+            return true;
+        }
         List<Long> menuIds = menuService.getMenuIdListByPermissionFromCache(permission);
         // 采用严格模式，如果权限找不到对应的 Menu 的话，也认为没有权限
         if (CollUtil.isEmpty(menuIds)) {
@@ -319,6 +322,27 @@ public class PermissionServiceImpl implements PermissionService {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean hasExecutiveDocumentDashboard(Long userId) {
+        return userId != null && executiveDocumentGrant(getEnableUserRoleListByUserIdFromCache(userId));
+    }
+
+    // 不能把其他角色的看板授权与集团管理层身份拼接成全租户数据权限。
+    private boolean executiveDocumentGrant(List<RoleDO> roles) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId == null || TenantContextHolder.isIgnore()) return false;
+        Set<Long> viewerIds = roles.stream()
+                .filter(role -> EXECUTIVE_VIEWER.equals(role.getCode()) && tenantId.equals(role.getTenantId())
+                        && CommonStatusEnum.isEnable(role.getStatus()))
+                .map(RoleDO::getId).collect(java.util.stream.Collectors.toSet());
+        if (viewerIds.isEmpty()) return false;
+        return menuService.getMenuListByTenant(new MenuListReqVO()).stream()
+                .filter(menu -> DOCUMENT_DASHBOARD.equals(menu.getPermission())
+                        && CommonStatusEnum.isEnable(menu.getStatus()))
+                .anyMatch(menu -> CollUtil.containsAny(viewerIds,
+                        getSelf().getMenuRoleIdListByMenuIdFromCache(menu.getId())));
     }
 
     private boolean canViewRegistrationDashboard(List<RoleDO> roles) {
@@ -518,7 +542,8 @@ public class PermissionServiceImpl implements PermissionService {
     private Set<Long> getExplicitRoleMenuIds(List<RoleDO> roles, Set<Long> scopedIds, List<MenuDO> allMenus) {
         Set<Long> executiveIds = convertSet(roles, RoleDO::getId, role -> EXECUTIVE_VIEWER.equals(role.getCode()));
         Set<Long> dashboardIds = executiveIds.isEmpty() ? Set.of() : convertSet(allMenus, MenuDO::getId,
-                menu -> REGISTRATION_DASHBOARD.equals(menu.getPermission()));
+                menu -> REGISTRATION_DASHBOARD.equals(menu.getPermission())
+                        || DOCUMENT_DASHBOARD.equals(menu.getPermission()));
         Set<Long> legacyRoleIds = roles.stream().filter(role -> ErpDataPermission.LEGACY_ROLES.contains(role.getCode()))
                 .map(RoleDO::getId).collect(java.util.stream.Collectors.toSet());
         return roleMenuMapper.selectListByRoleId(convertSet(roles, RoleDO::getId)).stream()

@@ -51,6 +51,16 @@ public class DccBrowserSqlAuthorization {
         return scope(actor,manager,assigned,projectBrowser,readableRequired,blacklist,"permission");
     }
 
+    /** 仅供文控看板使用，调用方已核验集团管理层授权；仍限定本租户启用的体系库。 */
+    public QueryWrapper<Object> executiveDashboardScope(List<String> blacklist) {
+        var scope = new QueryWrapper<Object>();
+        scope.setParamAlias("permission");
+        scope.eq("f.tenant_id", TenantContextHolder.getRequiredTenantId())
+                .eq("p.library_scope", "QMS").eq("p.status", "ENABLE").eq("f.status", "ACTIVE");
+        excludeBlacklisted(scope, blacklist);
+        return scope;
+    }
+
     private static void excludeBlacklisted(QueryWrapper<Object> scope, List<String> blacklist) {
         for (String raw : blacklist) {
             if (raw == null || raw.trim().isEmpty()) continue;

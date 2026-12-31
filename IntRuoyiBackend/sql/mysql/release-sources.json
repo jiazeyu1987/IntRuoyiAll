@@ -1383,6 +1383,7 @@
     "20261230_mes_pqc_project_notification.sql",
     "20261231_dcc_qms_folder_browse_grant.sql",
     "20261231_dcc_document_dashboard.sql",
+    "20261231_zz_dcc_executive_document_dashboard.sql",
     "20261231_system_role_department.sql"
   ],
   "migrationScopes": [
