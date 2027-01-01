@@ -27,6 +27,12 @@ import java.time.LocalDateTime;
 public class MesProProcessPoolEventDO extends TenantBaseDO {
 
     public static final String EVENT_TYPE_PRODUCTION_SUBMIT = "PRODUCTION_SUBMIT";
+    public static final String EVENT_TYPE_INTERNAL_SUBMIT = "INTERNAL_SUBMIT";
+
+    public static boolean isProductionSubmission(String type) {
+        return EVENT_TYPE_PRODUCTION_SUBMIT.equals(type) || EVENT_TYPE_INTERNAL_SUBMIT.equals(type);
+    }
+
     public static final String EVENT_TYPE_PQC_INSPECTION = "PQC_INSPECTION";
     public static final String REPORT_MANAGEMENT_STATUS_NOT_APPLICABLE = "NOT_APPLICABLE";
     public static final String REPORT_MANAGEMENT_STATUS_UNALLOCATED = "UNALLOCATED";

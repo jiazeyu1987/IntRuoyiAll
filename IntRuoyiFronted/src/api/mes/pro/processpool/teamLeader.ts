@@ -822,9 +822,31 @@ export interface TeamLeaderActiveOrderProcessDetailRespVO {
   inputMaterials: TeamLeaderActiveOrderInputMaterialDetailRespVO[]
   supplementMaterials?: TeamLeaderActiveOrderSupplementMaterialDetailRespVO[]
   submissions: TeamLeaderActiveOrderSubmissionDetailRespVO[]
+  internalSubmissions?: Array<{
+    eventId: number | string
+    feedbackId: number | string
+    sequence: number
+    name: string
+    lastStep: boolean
+    outputQuantity: number | string
+    lossQuantity: number | string
+    inputLosses: NonNullable<TeamLeaderActiveOrderSubmissionDetailRespVO['inputLosses']>
+    inputLossReasons: NonNullable<TeamLeaderActiveOrderSubmissionDetailRespVO['inputLossReasons']>
+    submittedAt: string
+    employeeId: number | string
+    signerName: string
+    signatureId: number | string
+  }>
   pqcSubmissions: TeamLeaderActiveOrderPqcSubmissionDetailRespVO[]
   quantityConflict?: boolean
   overageQuantity?: number | string
+}
+
+export interface TeamLeaderInternalSubmissionRespVO {
+  workOrderCode: string
+  batchCode: string
+  processName: string
+  submission: NonNullable<TeamLeaderActiveOrderProcessDetailRespVO['internalSubmissions']>[number]
 }
 
 export interface FormalProductionLossSummary {
@@ -1233,6 +1255,46 @@ export const deleteTeamLeaderOrphanSubmission = async (id: number) => {
 export const getTeamLeaderSubmissionPage = async (params: TeamLeaderSubmissionPageReqVO) => {
   return await request.get<PageResult<ProcessPoolTimelineEventVO[]>>({
     url: '/mes/pro/process-pool/team-leader/submission/page',
+    params,
+    ignoreErrorMessage: true
+  })
+}
+
+export type InternalSubmissionView = 'DETAIL' | 'EMPLOYEE' | 'STEP' | 'EMPLOYEE_STEP' | 'DAY' | 'MONTH'
+
+export interface InternalSubmissionSummary {
+  employeeKey?: string
+  stepName?: string
+  period?: string
+  reportCount: number
+  outputQuantity: number | string
+  lossQuantity: number | string
+}
+
+export interface InternalSubmissionOption {
+  employeeKey: string
+  signerName: string
+  stepName: string
+}
+
+export interface InternalSubmissionPage extends PageResult<TeamLeaderInternalSubmissionRespVO[]> {
+  summary: InternalSubmissionSummary
+  groups: InternalSubmissionSummary[]
+  options?: InternalSubmissionOption[]
+}
+
+export const getTeamLeaderInternalSubmissionPage = async (params: {
+  pageNo: number
+  pageSize: number
+  startDate?: string
+  endDate?: string
+  employees: string[]
+  steps: string[]
+  view: InternalSubmissionView
+  includeOptions: boolean
+}) => {
+  return await request.get<InternalSubmissionPage>({
+    url: '/mes/pro/process-pool/team-leader/submission/internal-page',
     params,
     ignoreErrorMessage: true
   })

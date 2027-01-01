@@ -39,6 +39,7 @@ const createProductionConfigHarness = () => {
       productionProcessConfigs: [existing]
     } } },
     routeNodes: { value: [{ routeProcessId: A, processId: B, processName: 'existing' }] },
+    internalReporting: { value: true },
     productionProcessConfigJsonDrafts: {}, productionProcessConfigJsonBaselines: {},
     isActiveRouteNode: () => true, resolveRouteVersionIdForSave: () => A,
     resolveErrorMessage: error => error.message
@@ -49,23 +50,84 @@ const createProductionConfigHarness = () => {
   return { context, harness, existing }
 }
 
-const createOverageEditor = (modelValue, disabled = false) => {
-  const filename = path.join(root, 'src/views/mes/pro/route/components/RouteOverageEditor.vue')
+const createConfigEditor = (component, initialProps) => {
+  const filename = path.join(root, 'src/views/mes/pro/route/components', component + '.vue')
   const descriptor = parse(fs.readFileSync(filename, 'utf8'), { filename }).descriptor
-  const script = compileScript(descriptor, { id: 'overage-test' })
-  const template = compileTemplate({ source: descriptor.template.content, filename, id: 'overage-test',
+  const script = compileScript(descriptor, { id: component })
+  const template = compileTemplate({ source: descriptor.template.content, filename, id: component,
     compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
   const module = { exports: {} }
   vm.runInNewContext(compile(script.content), { ...vue, module, exports: module.exports,
     require: () => vue, Error })
-  const props = vue.reactive({ modelValue, disabled })
+  const props = vue.reactive(initialProps)
   const emitted = []
   const state = vue.proxyRefs(module.exports.default.setup(props, {
     expose() {}, emit: (...args) => emitted.push(args)
   }))
   return { state, props, emitted }
 }
+
+const createOverageEditor = (modelValue, disabled = false) =>
+  createConfigEditor('RouteOverageEditor', { modelValue, disabled })
+
+test('internal process mappings stay with each route node and can be removed without changing production settings', () => {
+  const { context, harness, existing } = createProductionConfigHarness()
+  const assembly = context.routeNodes.value[0]
+  const wash = { routeProcessId: B, processId: A, processName: '粗洗' }
+  context.routeNodes.value.push(wash)
+  context.selectedProcessRouteConfigCache.value.productionProcessConfigSnapshot.productionProcessConfigs
+    .push({ ...existing, ...wash })
+  Object.assign(context, {
+    computed: vue.computed, selectedNode: vue.ref(assembly), recordBindingEditorDisabled: vue.ref(false),
+    isProcessDetailFieldEditable: () => true, productionConfigSavedMessage: vue.ref(''),
+    productionProcessConfigJsonDrafts: vue.reactive({})
+  })
+  const { selectedInternalProcessMapping: mapping } = evaluateDeclarations([
+    'updateProductionProcessConfigJsonDraft', 'selectedInternalProcessMapping'
+  ], context)
+  const editor = createConfigEditor('RouteInternalProcessMapping', {
+    modelValue: mapping.value, disabled: false, readOnly: false
+  })
+  const edit = (method, ...args) => {
+    editor.state[method](...args)
+    const [event, value] = editor.emitted.pop()
+    assert.equal(event, 'update:modelValue')
+    mapping.value = value
+    editor.props.modelValue = mapping.value
+  }
+  const saved = () => JSON.parse(JSON.stringify(harness.buildFlowProductionProcessConfig().productionProcessConfigs))
+  assert.equal(mapping.value, undefined)
+  edit('changeMode', 'PIECE')
+  edit('setName', 0, '压活塞')
+  assert.deepEqual(saved()[0].internalProcessMapping, { mode: 'PIECE', names: ['压活塞'] })
+  edit('setName', 1, '待修改')
+  edit('setName', 1, '套外套')
+  edit('setName', 2, '待删除')
+  edit('setName', 3, '目测二代异物')
+  edit('setName', 2)
+  edit('setName', 3, '点胶二代压力泵')
+  edit('setName', 4, '  ')
+  context.selectedNode.value = wash
+  assert.equal(mapping.value, undefined)
+  mapping.value = { mode: 'TIME' }
+  const names = ['压活塞', '套外套', '目测二代异物', '点胶二代压力泵']
+  assert.deepEqual(saved(), [
+    { ...existing, internalProcessMapping: { mode: 'PIECE', names } },
+    { ...existing, ...wash, internalProcessMapping: { mode: 'TIME' } }
+  ])
+  assert.equal(existing.internalProcessMapping, undefined)
+  context.selectedNode.value = assembly
+  assert.equal(mapping.value.names[0], '压活塞')
+  edit('changeMode', 'TIME')
+  assert.deepEqual(saved()[0].internalProcessMapping, { mode: 'TIME' })
+  edit('changeMode', 'UNSET')
+  assert.deepEqual(saved()[0], existing)
+  assert.equal(saved()[1].internalProcessMapping.mode, 'TIME')
+  editor.props.readOnly = true
+  editor.state.changeMode('PIECE')
+  assert.equal(editor.emitted.length, 0)
+})
 
 test('atomic flow production payload preserves exact identities, hash and untouched configuration', () => {
   const { harness, existing } = createProductionConfigHarness()

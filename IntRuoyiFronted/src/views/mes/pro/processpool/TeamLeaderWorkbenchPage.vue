@@ -47,6 +47,12 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
+        v-if="internalReporting"
+        label="内部计件报工"
+        name="internalReports"
+        data-production-leader-module-tab-internal-reports
+      />
+      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
@@ -542,7 +548,7 @@
   </ContentWrap>
 
   <ContentWrap
-    v-if="showPqcManagementModule"
+    v-if="showPqcManagementModule || showInternalReports"
     v-show="!showPqcDetailModule"
     :class="{
       'team-leader-workbench__pqc-module-card': showPqcModuleTabs,
@@ -563,6 +569,12 @@
         label="报工历史"
         name="reportHistory"
         data-production-leader-module-tab-report-history
+      />
+      <el-tab-pane
+        v-if="internalReporting"
+        label="内部计件报工"
+        name="internalReports"
+        data-production-leader-module-tab-internal-reports
       />
       <el-tab-pane
         label="活跃订单池"
@@ -590,7 +602,9 @@
         <div class="team-leader-workbench__section-title">报工确认工作台</div>
       </div>
     </div>
+    <InternalSubmissionList v-if="showInternalReports" :error-message="resolveErrorMessage" />
     <UnifiedListTemplate
+      v-else
       :key="isPqcFormHistoryTab ? 'pqc-history' : 'submissions'"
       table-key="mes.processPool.teamLeader.submissions"
       :query-model="queryParams"
@@ -1561,6 +1575,12 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
+        v-if="internalReporting"
+        label="内部计件报工"
+        name="internalReports"
+        data-production-leader-module-tab-internal-reports
+      />
+      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
@@ -2273,6 +2293,12 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
+        v-if="internalReporting"
+        label="内部计件报工"
+        name="internalReports"
+        data-production-leader-module-tab-internal-reports
+      />
+      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
@@ -2352,6 +2378,12 @@
         label="报工历史"
         name="reportHistory"
         data-production-leader-module-tab-report-history
+      />
+      <el-tab-pane
+        v-if="internalReporting"
+        label="内部计件报工"
+        name="internalReports"
+        data-production-leader-module-tab-internal-reports
       />
       <el-tab-pane
         label="活跃订单池"
@@ -4090,6 +4122,8 @@ import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ActiveOrderWorkOrderDialog from './components/ActiveOrderWorkOrderDialog.vue'
+import { useInternalReporting } from '@/hooks/web/useInternalReporting'
+import InternalSubmissionList from './components/InternalSubmissionList.vue'
 const activeOrderWorkOrderDialogRef = ref<InstanceType<typeof ActiveOrderWorkOrderDialog>>()
 const currentUser = useUserStore()
 const isOwnedActiveOrder = (row: TeamLeaderActiveOrderRespVO) =>
@@ -4526,7 +4560,7 @@ const activePqcModuleTab = ref<'personnel' | 'management' | 'equipment' | 'detai
     : 'management'
 )
 const activeProductionModuleTab = ref<
-  'personnel' | 'report' | 'reportHistory' | 'activeOrder'
+  'personnel' | 'report' | 'reportHistory' | 'internalReports' | 'activeOrder'
 >('report')
 
 const getDefaultSubmissionDate = () => formatDate(new Date(), 'YYYY-MM-DD')
@@ -4898,6 +4932,14 @@ const showProductionReportHistoryModule = computed(
     isProductionLeader.value &&
     showProductionModuleTabs.value &&
     activeProductionModuleTab.value === 'reportHistory'
+)
+const internalReporting = useInternalReporting(() => showProductionModuleTabs.value)
+const showInternalReports = computed(
+  () =>
+    internalReporting.value === true &&
+    showProductionModuleTabs.value &&
+    !handoffReadOnly.value &&
+    activeProductionModuleTab.value === 'internalReports'
 )
 const isProductionReportHistoryTab = computed(
   () => isProductionLeader.value && activeProductionModuleTab.value === 'reportHistory'
@@ -11294,8 +11336,15 @@ if (showProductionModuleTabs.value && route.query.handoffTaskId === undefined &&
   const tab = route.query.workbenchTab ?? readPreference('leader.productionTab')
   if (tab === 'personnel' || tab === 'report' || tab === 'reportHistory' || tab === 'activeOrder') {
     activeProductionModuleTab.value = tab
+  } else if (tab === 'internalReports') {
+    watch(internalReporting, (enabled) => {
+      if (enabled && activeProductionModuleTab.value === 'report') activeProductionModuleTab.value = tab
+    }, { once: true })
   }
 }
+watch(internalReporting, (enabled) => {
+  if (!enabled && activeProductionModuleTab.value === 'internalReports') activeProductionModuleTab.value = 'report'
+})
 
 onMounted(() => {
   if (isProductionLeader.value) {

@@ -1122,6 +1122,12 @@
   }
 }
 
+.internal-reporting .frontline-production-clearance-checkbox {
+  grid-template-columns: auto;
+  place-items: center;
+  padding: 0 2.5cqi;
+}
+
 .frontline-production-clearance-checkbox {
   display: grid;
   grid-template-columns: auto auto;
@@ -1504,6 +1510,22 @@
   text-align: center;
   font-size: 32px;
   font-weight: 900;
+}
+
+.frontline-production-submit-confirmation-employee.internal-reporting {
+  color: #15815f;
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+[data-production-submit-confirmation-message].internal-reporting {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.75;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .frontline-production-submit-confirmation-signature {
@@ -2660,6 +2682,22 @@
   .frontline-production-stage .frontline-production-layout > .frontline-production-submit-panel {
     grid-column: 1 / -1;
     grid-row: 3;
+  }
+}
+
+.frontline-production-stage .frontline-production-layout.has-no-devices {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+
+  .frontline-production-loss-panel {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  > .frontline-production-submit-panel {
+    grid-row: 2;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    column-gap: 14px;
   }
 }
 

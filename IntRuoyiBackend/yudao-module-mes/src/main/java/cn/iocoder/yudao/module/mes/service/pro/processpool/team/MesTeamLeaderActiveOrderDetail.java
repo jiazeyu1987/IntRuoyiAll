@@ -1,5 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.InputMaterialLoss;
+import com.alibaba.fastjson.JSON;
 import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -12,6 +16,33 @@ import java.util.List;
 @Data
 @Accessors(chain = true)
 public class MesTeamLeaderActiveOrderDetail {
+
+    public record InternalSubmission(Long eventId, Long feedbackId, int sequence, String name, boolean lastStep,
+                                     BigDecimal outputQuantity, BigDecimal lossQuantity,
+                                     List<InputMaterialLoss> inputLosses, List<InputMaterialLoss.Reason> inputLossReasons,
+                                     LocalDateTime submittedAt,
+                                     Long employeeId, String signerName, Long signatureId) {
+        static InternalSubmission from(MesProProcessPoolEventDO event, SignatureDetail signature) {
+            var payload = JSON.parseObject(event.getRawPayload());
+            var step = payload.getJSONObject("internalProcess");
+            boolean last = MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType());
+            if (step == null || step.getInteger("sequence") == null
+                    || step.getInteger("count") == null || step.getIntValue("sequence") < 1
+                    || step.getIntValue("sequence") > step.getIntValue("count")
+                    || last != step.getInteger("sequence").equals(step.getInteger("count"))
+                    || step.getString("name") == null || step.getString("name").trim().isEmpty()
+                    || payload.getBigDecimal("outputQuantity") == null || payload.getBigDecimal("lossQuantity") == null) {
+                throw new IllegalStateException("内部工序报工记录不完整，事件 " + event.getId());
+            }
+            return new InternalSubmission(event.getId(), event.getFeedbackSourceId(),
+                    step.getInteger("sequence"), step.getString("name"), last,
+                    payload.getBigDecimal("outputQuantity"), payload.getBigDecimal("lossQuantity"),
+                    JsonUtils.parseArray(payload.getString("inputLosses"), InputMaterialLoss.class),
+                    JsonUtils.parseArray(payload.getString("inputLossReasons"), InputMaterialLoss.Reason.class),
+                    event.getServerSubmitTime(), event.getActualEmployeeId(), signature.getSignerName(),
+                    signature.getSignatureId());
+        }
+    }
 
     public record PqcOrderContext(BigDecimal workOrderQuantity, String batchCode, String productSpecification,
                                   List<ProcessDetail> processes) {}
@@ -88,6 +119,8 @@ public class MesTeamLeaderActiveOrderDetail {
         private List<InputMaterialDetail> inputMaterials = List.of();
         private List<SupplementMaterialDetail> supplementMaterials = List.of();
         private List<SubmissionDetail> submissions = List.of();
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private List<InternalSubmission> internalSubmissions = List.of();
         private List<PqcSubmissionDetail> pqcSubmissions = List.of();
     }
 

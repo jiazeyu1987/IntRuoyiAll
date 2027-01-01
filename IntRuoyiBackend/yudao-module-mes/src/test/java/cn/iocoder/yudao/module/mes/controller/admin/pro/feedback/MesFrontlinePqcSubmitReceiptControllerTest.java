@@ -101,9 +101,10 @@ class MesFrontlinePqcSubmitReceiptControllerTest {
                     }
                 }
             }
-            // 旧的每日首检、追加巡检和末检入口已撤销；按方法核对，不能用新增入口抵消漏掉的权限。
-            assertEquals(java.util.Set.of("getPqcActiveOrders", "getPqcActiveOrderProcesses", "getPqcPersonnel",
-                    "previewSampling", "savePatrolItemQuantityDraft", "cancelPatrolRound", "restorePatrolRound",
+            // 逐个核对受保护的检验入口，避免新增接口掩盖其他接口的权限遗漏。
+            assertEquals(java.util.Set.of("getPqcActiveOrders", "getPqcProductionProgress", "getPqcActiveOrderProcesses",
+                    "getPqcPersonnel", "previewSampling", "savePatrolItemQuantityDraft", "saveDailyInspection",
+                    "cancelPatrolRound", "restorePatrolRound",
                     "correctPatrolRound", "switchPqcActualEmployee", "getPqcSubmitReceipt", "submitPqcInspection",
                     "submitPqcProcess", "list", "detail", "pqcResubmit", "correctPqcInspection"), protectedMethods);
             var submit = MesFrontlineDeviceAccountController.class.getMethod("submitPqcProcess", java.util.List.class);

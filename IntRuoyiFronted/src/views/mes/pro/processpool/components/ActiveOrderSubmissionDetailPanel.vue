@@ -616,6 +616,39 @@
                   <span>合计数量：{{ formatProductQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}</span>
                 </div>
               </section>
+              <section
+                v-if="internalReporting && process.internalSubmissions?.length"
+                class="team-leader-workbench__production-record-form team-leader-workbench__internal-submissions"
+              >
+                <h3 class="team-leader-workbench__production-record-process-title">内部报工明细</h3>
+                <el-table :data="process.internalSubmissions" row-key="eventId" border>
+                  <el-table-column label="内部工序" min-width="180">
+                    <template #default="{ row }">
+                      {{ row.sequence }}. {{ row.name }}{{ row.lastStep ? '（末道）' : '' }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="报工人" prop="signerName" min-width="100" />
+                  <el-table-column label="报工时间" min-width="170">
+                    <template #default="{ row }">{{ formatDateTime(row.submittedAt) }}</template>
+                  </el-table-column>
+                  <el-table-column label="完成数量" width="110">
+                    <template #default="{ row }">{{ displayDecimal(row.outputQuantity) }}</template>
+                  </el-table-column>
+                  <el-table-column label="成品损耗" width="100">
+                    <template #default="{ row }">{{ displayDecimal(row.lossQuantity) }}</template>
+                  </el-table-column>
+                  <el-table-column label="配件损耗" min-width="180">
+                    <template #default="{ row }">
+                      <div v-for="loss in row.inputLosses" :key="loss.materialId">
+                        {{ loss.materialName }} {{ displayDecimal(loss.quantity) }} {{ loss.unitName }}
+                      </div>
+                      <div v-for="reason in row.inputLossReasons" :key="reason.reasonId">{{ reason.reasonName }}</div>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="报工单号（ID）" prop="feedbackId" min-width="185" />
+                  <el-table-column label="电子签名编号" prop="signatureId" min-width="185" />
+                </el-table>
+              </section>
             </el-tab-pane>
           </el-tabs>
         </el-tab-pane>
@@ -2383,6 +2416,7 @@
 
 <script setup lang="ts">
 import { businessDisplayText } from '@/utils/errorMessage'
+import { useInternalReporting } from '@/hooks/web/useInternalReporting'
 import { displayDecimal } from '@/utils/decimalDisplay'
 import {
   isReleaseInspectionIncomplete,
@@ -2509,6 +2543,7 @@ defineEmits<{
   retry: []
 }>()
 
+const internalReporting = useInternalReporting()
 const activeTab = ref('')
 const userStore = useUserStore()
 const uploadOnly = computed(() => userStore.roles.some(role => /^BATCH_ATTACHMENT_(INCOMING_INSPECTION_REPORT|STERILIZATION_REPORT|FINISHED_PRODUCT_INSPECTION_REPORT|FINISHED_PRODUCT_INSPECTION_RECORD)_UPLOAD_1$/.test(role)) &&
@@ -5741,6 +5776,10 @@ span.input-material-code--unmatched {
 }
 
 @media print {
+  .team-leader-workbench__internal-submissions {
+    display: none;
+  }
+
   .team-leader-workbench__production-record-two-line-table,
   .team-leader-workbench__production-record-parameter-mini-table {
     font-size: 10px;

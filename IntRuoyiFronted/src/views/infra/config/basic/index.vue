@@ -3,6 +3,7 @@
   <GxpAuditModeSetting v-if="canQuery" :can-update="canUpdate" />
   <el-alert v-else title="无权查看基础配置。" type="error" :closable="false" show-icon />
   <FrontlineSequenceSetting v-if="canQuery" :can-update="canUpdate" />
+  <InternalReportingSetting v-if="canQuery" :can-update="canUpdate" />
   <LeaderEntrySetting v-if="canQuery" :can-update="canUpdate" />
   <el-card v-if="canQuery && testMode && (canErp || canDcc)" class="config-shortcuts" shadow="never">
     <template #header>配置快捷导航</template>
@@ -18,6 +19,7 @@ import { useTestMode } from '@/store/modules/testMode'
 import IdleLogoutSetting from './components/IdleLogoutSetting.vue'
 import GxpAuditModeSetting from './components/GxpAuditModeSetting.vue'
 import FrontlineSequenceSetting from './components/FrontlineSequenceSetting.vue'
+import InternalReportingSetting from './components/InternalReportingSetting.vue'
 import LeaderEntrySetting from './components/LeaderEntrySetting.vue'
 defineOptions({ name: 'InfraBasicConfig' })
 const router = useRouter()

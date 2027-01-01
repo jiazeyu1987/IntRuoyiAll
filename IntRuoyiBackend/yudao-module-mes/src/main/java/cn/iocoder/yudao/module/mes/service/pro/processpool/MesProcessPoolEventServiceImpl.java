@@ -459,7 +459,7 @@ public class MesProcessPoolEventServiceImpl implements MesProcessPoolEventServic
 
     private boolean isProductionSubmit(MesProcessPoolCreateEventReqDTO reqDTO) {
         return reqDTO != null
-                && Objects.equals(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT, reqDTO.getEventType());
+                && MesProProcessPoolEventDO.isProductionSubmission(reqDTO.getEventType());
     }
 
     private void createQuantityFragments(MesProcessPoolCreateEventReqDTO reqDTO, MesProProcessPoolEventDO event) {

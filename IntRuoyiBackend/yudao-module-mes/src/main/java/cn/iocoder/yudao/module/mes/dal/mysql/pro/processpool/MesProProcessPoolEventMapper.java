@@ -41,7 +41,7 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
     @org.apache.ibatis.annotations.Select("""
             SELECT EXISTS (
                 SELECT 1 FROM mes_pro_process_pool_event e
-                WHERE e.tenant_id = #{tenantId} AND e.deleted = 0 AND e.event_type = 'PRODUCTION_SUBMIT'
+                WHERE e.tenant_id = #{tenantId} AND e.deleted = 0 AND e.event_type IN ('PRODUCTION_SUBMIT', 'INTERNAL_SUBMIT')
                   AND (JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.activeOrderId')) = CAST(#{activeOrderId} AS CHAR(32))
                     OR EXISTS (
                         SELECT 1 FROM mes_pro_process_pool_report_allocation a
@@ -74,6 +74,14 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
                 .in(MesProProcessPoolEventDO::getFeedbackSourceId, feedbackIds));
     }
 
+    default boolean existsInternalFeedback(Long tenantId, Long feedbackId) {
+        return exists(new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
+                .eq(MesProProcessPoolEventDO::getTenantId, tenantId)
+                .eq(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT)
+                .eq(MesProProcessPoolEventDO::getFeedbackSourceType, "MES_PRO_FEEDBACK")
+                .eq(MesProProcessPoolEventDO::getFeedbackSourceId, feedbackId));
+    }
+
     default List<MesProProcessPoolEventDO> selectFormalProductionByEventIds(Long tenantId, Collection<Long> eventIds) {
         if (eventIds.isEmpty()) return Collections.emptyList();
         return selectList(new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
@@ -90,12 +98,24 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
                 .eq(MesProProcessPoolEventDO::getId, id).last("FOR UPDATE NOWAIT"));
     }
 
+    default List<MesProProcessPoolEventDO> selectInternalSubmissions(Long activeOrderId, Long workOrderId, Long routeId) {
+        return selectList(new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
+                .eq(MesProProcessPoolEventDO::getWorkOrderId, workOrderId)
+                .eq(MesProProcessPoolEventDO::getRouteId, routeId)
+                .in(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT,
+                        MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+                .apply("JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.activeOrderId')) = {0}", activeOrderId.toString())
+                .apply("JSON_EXTRACT(raw_payload, '$.internalProcess') IS NOT NULL")
+                .orderByAsc(MesProProcessPoolEventDO::getServerSubmitTime, MesProProcessPoolEventDO::getId));
+    }
+
     default MesProProcessPoolEventDO selectSubmitByIdempotency(MesProProcessPoolEventDO event) {
         if (event == null || event.getEventIdempotencyKey() == null) {
             return null;
         }
-        LambdaQueryWrapperX<MesProProcessPoolEventDO> query = new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
-                .eq(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+        var query = new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
+                .in(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT,
+                        MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT)
                 .eq(MesProProcessPoolEventDO::getRouteId, event.getRouteId())
                 .eq(MesProProcessPoolEventDO::getRouteProcessId, event.getRouteProcessId())
                 .eq(MesProProcessPoolEventDO::getProcessId, event.getProcessId())

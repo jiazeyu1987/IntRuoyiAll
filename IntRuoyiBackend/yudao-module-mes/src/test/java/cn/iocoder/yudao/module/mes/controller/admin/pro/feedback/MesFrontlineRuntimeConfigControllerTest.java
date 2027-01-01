@@ -46,6 +46,8 @@ class MesFrontlineRuntimeConfigControllerTest {
     private MesFrontlineEmployeeSwitchService employeeSwitchService;
     @Mock
     private MesFrontlineRuntimeConfigService runtimeConfigService;
+    @Mock
+    private cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService internalReporting;
     @InjectMocks
     private MesFrontlineDeviceAccountController controller;
 
@@ -89,6 +91,7 @@ class MesFrontlineRuntimeConfigControllerTest {
 
         verify(runtimeConfigService).getRuntimeConfig(9001L, 8101L, 101L, 1001L, 201L);
         MesFrontlineRuntimeConfigRespVO data = response.getData();
+        org.junit.jupiter.api.Assertions.assertNull(data.getInternalReportingEnabled());
         assertEquals(101L, data.getRouteId());
         assertEquals(1001L, data.getRouteProcessId());
         assertEquals(201L, data.getProcessId());

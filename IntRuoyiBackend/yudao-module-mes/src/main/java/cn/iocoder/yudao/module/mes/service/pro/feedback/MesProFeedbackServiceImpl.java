@@ -166,7 +166,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
 
     @Override
     public MesProFeedbackDO getFeedback(Long id) {
-        return feedbackMapper.selectById(id);
+        return feedbackMapper.selectReportById(id);
     }
 
     @Override

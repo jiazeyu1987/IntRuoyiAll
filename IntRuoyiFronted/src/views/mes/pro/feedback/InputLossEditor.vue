@@ -1,8 +1,8 @@
 <template>
   <div class="input-loss">
-    <section aria-label="输入物料损耗数量" class="materials">
+    <section :aria-label="internalReporting ? '配件损耗数量' : '输入物料损耗数量'" class="materials">
       <div class="heading" aria-hidden="true">
-        <span>输入物料</span>
+        <span>{{ internalReporting ? '配件名称' : '输入物料' }}</span>
         <span>损耗数量</span>
       </div>
       <div v-for="m in materials" :key="m.materialId" class="material-row"
@@ -26,8 +26,9 @@
       <button type="button" :disabled="!validSets || !reasons.length" @click="fillSets">按套填入</button>
       <small v-if="!validSets" class="issue">套数必须是正整数</small>
     </div>
-    <section class="reasons" aria-label="输入损耗原因">
-      <strong>本次配件损耗原因（可多选）</strong>
+    <section class="reasons" :aria-label="internalReporting ? '配件损耗原因' : '输入损耗原因'">
+      <strong v-if="!internalReporting">本次配件损耗原因（可多选）</strong>
+      <strong v-else>损耗原因{{ reasons.length > 1 ? '（可多选）' : '' }}</strong>
       <div class="options">
         <label v-for="r in reasons" :key="r.reasonId" :class="{ checked: reasonIds.includes(String(r.reasonId)) }">
           <input type="checkbox" :checked="reasonIds.includes(String(r.reasonId))"
@@ -48,6 +49,7 @@ import { expandInputLosses, inputLossUnit, toggleInputLossReason, type InputLoss
 
 type LossReason = { reasonId: number | string; label: string }
 const props = defineProps<{
+  internalReporting?: boolean
   materials: FrontlineRuntimeMaterialVO[]
   reasons: LossReason[]
 }>()

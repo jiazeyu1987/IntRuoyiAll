@@ -19,7 +19,7 @@ for (const token of [
   'const handlePqcProcessChange = async',
   'qaProcessId: selectedPqcQaProcessId.value',
   'const targetQaProcessId = selectedPqcQaProcessId.value',
-  'Number(field.qaProcessId) === Number(targetQaProcessId)',
+  'String(field.qaProcessId) === String(targetQaProcessId)',
   "sourceReportId: sourceReportId.value || String(route.query.sourceReportId || '')",
   '请选择工序后查看一线PQC字段',
   'sourceSheetEmptyText',

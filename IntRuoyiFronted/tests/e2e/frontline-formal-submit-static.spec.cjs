@@ -151,7 +151,7 @@ assert.match(
 )
 assert.match(
   panel,
-  /data-production-submit-confirmation-dialog[\s\S]*确认正式提交/,
+  /<ElectronicSignatureDialog\b[^>]*:title="internalReporting \? '报工确认' : '确认正式提交'"[^>]*data-production-submit-confirmation-dialog[\s\S]*?data-production-submit-confirm-accept[^>]*>确认提交</,
   'production submit must show an explicit irreversible confirmation with the formal summary inside the component.'
 )
 assert.match(

@@ -101,6 +101,8 @@ public class MesFrontlineDeviceAccountController {
     @Resource
     private MesFrontlineRuntimeConfigService runtimeConfigService;
     @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService internalReporting;
+    @Resource
     private ActiveOrderSummaryReader orderSummaries;
     @Resource
     private MesFrontlineActiveOrderProcessService activeOrderProcessService;
@@ -186,8 +188,10 @@ public class MesFrontlineDeviceAccountController {
             @RequestParam("routeId") @NotNull Long routeId,
             @RequestParam("routeProcessId") @NotNull Long routeProcessId,
             @RequestParam("processId") @NotNull Long processId) {
-        return success(toRuntimeConfigRespVO(runtimeConfigService.getRuntimeConfig(getLoginUserId(),
-                activeOrderId, routeId, routeProcessId, processId)));
+        var response = toRuntimeConfigRespVO(runtimeConfigService.getRuntimeConfig(getLoginUserId(),
+                activeOrderId, routeId, routeProcessId, processId));
+        if (internalReporting.isEnabled()) response.setInternalReportingEnabled(true);
+        return success(response);
     }
 
     @PostMapping("/switch-employee")
@@ -227,8 +231,11 @@ public class MesFrontlineDeviceAccountController {
     public CommonResult<List<MesFrontlinePqcProcessRespVO>> getPqcActiveOrderProcesses(
             @RequestParam("activeOrderId") @NotNull Long activeOrderId,
             @RequestParam(value = "actualEmployeeId", required = false) Long actualEmployeeId) {
-        return success(pqcContextService.listProcessesByActiveOrder(activeOrderId, getLoginUserId(),
-                actualEmployeeId));
+        var processes = pqcContextService.listProcessesByActiveOrder(activeOrderId, getLoginUserId(), actualEmployeeId);
+        if (!processes.isEmpty() && internalReporting.isEnabled()) {
+            processes.forEach(process -> process.setInternalReportingEnabled(true));
+        }
+        return success(processes);
     }
 
     @GetMapping("/pqc/personnel")

@@ -412,6 +412,43 @@ class MesTeamLeaderBatchRecordBackfillServiceTest {
         assertEquals("DEV-A,DEV-B", changes.get(2).getNewValueJson());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"allocatedQuantity", "outputQuantity"})
+    void formalBatchQuantitySumsBothConfirmedReportsOfTheConfiguredLastStep(String quantityField) {
+        when(bindingMapper.selectListByRouteProcessIdsAndUseType(List.of(5001L), "BATCH"))
+                .thenReturn(List.of(binding()));
+        when(executionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(8801L));
+        when(executionMapper.selectById(8801L)).thenReturn(aggregateExecution());
+        when(ruleMapper.selectEnabledListByScopeAndTargetReport("ROUTE_VERSION", 401L, "BR-FORM-A"))
+                .thenReturn(List.of(rule(1L, quantityField, 5, 2,
+                        MesProBatchRecordExecutionFieldAuditValueType.NUMBER, "SUM")));
+        when(fieldAuditService.saveSystemCellLinkChanges(any()))
+                .thenReturn(new MesProBatchRecordExecutionFieldAuditSaveResult()
+                        .setFieldAuditRevision(2L).setCellValuesHash("after-hash")
+                        .setFieldAuditHeadHash("after-head").setChangedFieldCount(1));
+        var command = aggregateCommand();
+        command.getWorkOrder().setQuantity(new BigDecimal("1000"));
+        var quantities = List.of(600, 370);
+        for (int i = 0; i < quantities.size(); i++) {
+            command.getSourceEvents().get(i).setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+                    .setRawPayload("""
+                            {"activeOrderId":8101,"outputQuantity":%d,"lossQuantity":0,
+                             "internalProcess":{"sequence":4,"count":4,"name":"点胶二代压力泵"}}
+                            """.formatted(quantities.get(i)));
+            command.getAllocations().get(i).setAllocatedQuantity(BigDecimal.valueOf(quantities.get(i)));
+        }
+        command.setAllocation(command.getAllocations().get(1));
+
+        service.backfillCompletedProcess(command);
+
+        var audit = ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldAuditSaveChangesCommand.class);
+        verify(fieldAuditService).saveSystemCellLinkChanges(audit.capture());
+        var changes = audit.getValue().getChanges();
+        assertEquals(1, changes.size());
+        assertEquals(new BigDecimal("970"), changes.get(0).getNewValueJson());
+    }
+
     @Test
     void shouldBlockMultiSourceBackfillWhenAggregationStrategyIsMissing() {
         when(bindingMapper.selectListByRouteProcessIdsAndUseType(List.of(5001L), "BATCH"))

@@ -147,7 +147,7 @@
           <el-input v-model="row.item.inspectionTool" aria-label="检验器具及设备要求" />
           <el-select
             v-if="needsEquipment(row.item)"
-            :model-value="row.item.equipmentOptions.map((e) => e.equipmentId)"
+            :model-value="row.item.equipmentOptions.map((e) => String(e.equipmentId))"
             multiple
             filterable
             aria-label="通用规程检验设备"
@@ -399,29 +399,29 @@ function syncFinal() {
 }
 function equipmentOptions(item: Item) {
   const options = props.machinery.map((equipment) => ({
-    id: equipment.id,
+    id: String(equipment.id),
     code: equipment.code,
     name: equipment.name
   }))
   item.equipmentOptions.forEach((equipment) => {
-    if (!options.some((option) => option.id === equipment.equipmentId))
+    if (!options.some((option) => option.id === String(equipment.equipmentId)))
       options.push({
-        id: equipment.equipmentId,
+        id: String(equipment.equipmentId),
         code: equipment.equipmentCode,
         name: equipment.equipmentName
       })
   })
   return options
 }
-function selectEquipment(item: Item, ids: number[]) {
+function selectEquipment(item: Item, ids: string[]) {
   if (props.disabled || !needsEquipment(item)) return
   item.equipmentOptions = ids.map((id, index) => {
-    const existing = item.equipmentOptions.find((equipment) => equipment.equipmentId === id)
+    const existing = item.equipmentOptions.find((equipment) => String(equipment.equipmentId) === id)
     if (existing) return { ...existing, defaultFlag: index === 0, sort: index + 1 }
-    const equipment = props.machinery.find((equipment) => equipment.id === id)
+    const equipment = props.machinery.find((equipment) => String(equipment.id) === id)
     if (!equipment?.code) throw new Error('设备编号不存在，请刷新设备目录')
     return {
-      equipmentId: id,
+      equipmentId: equipment.id,
       equipmentCode: equipment.code,
       equipmentName: equipment.name,
       equipmentNumber: equipment.code,

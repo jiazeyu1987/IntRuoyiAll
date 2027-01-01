@@ -30,7 +30,7 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
                 1001L, "2026-07-30T08:30:00", 2001L, 6001L, 9001L, "PRODUCTION", 30001L)
                 .setReportAllocatedQuantity(new BigDecimal("150"))
                 .setReportUnallocatedQuantity(new BigDecimal("-140"));
-        MesProProcessPoolTimelineReadMapper mapper = new MesProProcessPoolTimelineReadMapper() {
+        MesProProcessPoolTimelineReadMapper mapper = new ProcessPoolTimelineTestSupport.TimelineFixture() {
             @Override
             public Long selectPqcReviewOrderCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
                 throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
@@ -172,7 +172,7 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
                           ]
                         }
                         """);
-        MesProProcessPoolTimelineReadMapper mapper = new MesProProcessPoolTimelineReadMapper() {
+        MesProProcessPoolTimelineReadMapper mapper = new ProcessPoolTimelineTestSupport.TimelineFixture() {
             @Override
             public Long selectPqcReviewOrderCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
                 throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");
@@ -260,7 +260,7 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
                 1001L, "2026-07-30T08:30:00", 2001L, 6001L, 9001L, "PRODUCTION", 30001L)
                 .setReportAllocatedQuantity(new BigDecimal("150"))
                 .setReportUnallocatedQuantity(new BigDecimal("-140"));
-        MesProProcessPoolTimelineReadMapper mapper = new MesProProcessPoolTimelineReadMapper() {
+        MesProProcessPoolTimelineReadMapper mapper = new ProcessPoolTimelineTestSupport.TimelineFixture() {
             @Override
             public Long selectPqcReviewOrderCount(ProcessPoolTimelinePageReqVO reqVO, com.baomidou.mybatisplus.core.conditions.Wrapper<?> filters) {
                 throw new UnsupportedOperationException("Order review queries are outside this timeline fixture");

@@ -76,7 +76,7 @@ export interface QaInspectionRegulationInspectionTypeRuleVO {
 }
 
 export interface QaInspectionRegulationItemEquipmentVO {
-  equipmentId: number
+  equipmentId: number | string
   equipmentCode: string
   equipmentName: string
   equipmentNumber: string
@@ -452,7 +452,7 @@ export interface PqcItemEquipmentNumberConfigVO {
 
 export interface PqcItemEquipmentGroupConfigVO {
   id?: number
-  equipmentId: number
+  equipmentId: number | string
   equipmentCode?: string
   equipmentName?: string
   enabled?: boolean

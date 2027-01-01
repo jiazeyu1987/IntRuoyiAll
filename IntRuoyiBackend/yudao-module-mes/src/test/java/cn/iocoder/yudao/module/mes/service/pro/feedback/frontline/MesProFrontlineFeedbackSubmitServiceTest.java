@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
+
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -467,6 +469,105 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         verify(processPoolSubmitEventService).createInitialAllocation(
                 801L, 81L, new BigDecimal("100"));
         verifyNoInteractions(feedbackMaterialService);
+    }
+
+    private static final String ASSEMBLY = """
+            {"internalProcessMapping":{"mode":"PIECE","names":["压活塞","套外套","目测二代异物","点胶二代压力泵"]}}
+            """;
+
+    @Test
+    void onlyConfiguredLastStepAllocatesAcrossSplitAndOutOfOrderSubmissions() {
+        var setting = org.mockito.Mockito.mock(MesInternalReportingSettingService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(submitService, "internalReporting", setting);
+        org.mockito.Mockito.lenient().when(setting.isEnabled()).thenReturn(true);
+        MesProFrontlineFeedbackSubmitSnapshotTestSupport.stubAuthorization(submitAuthorizationService, List.of(), ASSEMBLY);
+        when(feedbackService.createFrontlineFeedback(any())).thenReturn(501L, 502L, 503L, 504L, 505L);
+        when(processPoolSubmitEventService.createSubmitEvent(any())).thenReturn(801L, 802L, 803L, 804L, 805L);
+        when(signatureService.record(any(), any(MesProductionSubmitSignatureContext.class)))
+                .thenReturn(4001L, 4002L, 4003L, 4004L, 4005L);
+        stubValidLossReason();
+        int[] steps = {4, 2, 1, 4, 3};
+        int[] quantities = {600, 990, 1000, 370, 980};
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            for (int i = 0; i < steps.length; i++) {
+                var request = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq().setMaterialDetails(List.of())
+                        .setInternalProcessSequence(steps[i]).setProcessPoolSubmissionIdempotencyKey("internal-" + i);
+                request.getFeedbackPayload().setOutputQuantity(BigDecimal.valueOf(quantities[i]));
+                request.getRawPayload().put("internalProcess", Map.of("name", "伪造末道", "sequence", 4));
+                MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, request);
+            }
+        }
+        var captured = ArgumentCaptor.forClass(
+                cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolSubmitEventCreateReqBO.class);
+        verify(processPoolSubmitEventService, times(5)).createSubmitEvent(captured.capture());
+        for (int i = 0; i < steps.length; i++) {
+            var event = captured.getAllValues().get(i);
+            var step = (MesInternalProcessSelection) event.getRawPayload().get("internalProcess");
+            assertEquals(steps[i], step.sequence());
+            assertEquals(List.of("压活塞","套外套","目测二代异物","点胶二代压力泵").get(steps[i] - 1), step.name());
+            var stored = JsonUtils.parseTree(JsonUtils.toJsonString(event.getRawPayload()));
+            assertEquals(steps[i], stored.path("internalProcess").path("sequence").asInt());
+            assertEquals(step.name(), stored.path("internalProcess").path("name").asText());
+            assertEquals(4, stored.path("internalProcess").path("count").asInt());
+            assertEquals(81L, stored.path("activeOrderId").asLong());
+            assertEquals(quantities[i], stored.path("outputQuantity").asInt());
+            assertEquals(steps[i] != 4, event.isInternalOnly());
+            assertEquals(4001L + i, event.getSignatureId());
+            assertEquals(501L + i, event.getFeedbackId());
+            assertEquals(0, event.getOutputQuantity().compareTo(BigDecimal.valueOf(quantities[i])));
+            assertEquals(0, event.getLossQuantity().compareTo(new BigDecimal("2.5")));
+        }
+        var allocated = ArgumentCaptor.forClass(BigDecimal.class);
+        verify(processPoolSubmitEventService, times(2)).createInitialAllocation(any(), eq(81L), allocated.capture());
+        assertEquals(List.of(BigDecimal.valueOf(600), BigDecimal.valueOf(370)), allocated.getAllValues());
+        assertEquals(BigDecimal.valueOf(970), allocated.getAllValues().stream().reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+
+    @Test
+    void disabledReportingAcceptsOriginalSubmissionAndRejectsAStaleStepOnMappedOrder() {
+        var setting = org.mockito.Mockito.mock(MesInternalReportingSettingService.class);
+        ReflectionTestUtils.setField(submitService, "internalReporting", setting);
+        MesProFrontlineFeedbackSubmitSnapshotTestSupport.stubAuthorization(submitAuthorizationService, List.of(), ASSEMBLY);
+        when(feedbackService.createFrontlineFeedback(any())).thenReturn(501L);
+        when(processPoolSubmitEventService.createSubmitEvent(any())).thenReturn(801L);
+        when(signatureService.record(any(), any(MesProductionSubmitSignatureContext.class))).thenReturn(4001L);
+        stubValidLossReason();
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            var stale = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq().setMaterialDetails(List.of())
+                    .setInternalProcessSequence(1);
+            assertThrows(ServiceException.class, () ->
+                    MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, stale));
+            verify(processPoolSubmitEventService, org.mockito.Mockito.never()).createSubmitEvent(any());
+            var regular = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq().setMaterialDetails(List.of());
+            regular.getFeedbackPayload().setOutputQuantity(BigDecimal.valueOf(100));
+            MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, regular);
+        }
+        verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, BigDecimal.valueOf(100));
+        verify(processPoolSubmitEventService).createSubmitEvent(org.mockito.ArgumentMatchers.argThat(
+                event -> !event.isInternalOnly() && !event.getRawPayload().containsKey("internalProcess")));
+    }
+
+    @Test
+    void internalSelectionIsPartOfReplayIdentityAndMustBelongToFrozenMapping() {
+        var request = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq().setInternalProcessSequence(1);
+        var hash = MesProductionSubmitRequestIdentity.hash(request);
+        request.setInternalProcessSequence(4);
+        org.junit.jupiter.api.Assertions.assertNotEquals(hash, MesProductionSubmitRequestIdentity.hash(request));
+        var context = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProductionSubmitContext.class);
+        when(context.productionConfigSnapshotJson()).thenReturn(ASSEMBLY);
+        assertThrows(ServiceException.class, () -> MesInternalProcessSelection.resolve(context, null));
+        assertThrows(ServiceException.class, () -> MesInternalProcessSelection.resolve(context, 0));
+        assertThrows(ServiceException.class, () -> MesInternalProcessSelection.resolve(context, 5));
+        when(context.productionConfigSnapshotJson()).thenReturn("""
+                {"internalProcessMapping":{"mode":"TIME"}}
+                """);
+        assertNull(MesInternalProcessSelection.resolve(context, null));
+        assertThrows(ServiceException.class, () -> MesInternalProcessSelection.resolve(context, 1));
+        when(context.productionConfigSnapshotJson()).thenReturn("{}");
+        assertNull(MesInternalProcessSelection.resolve(context, null));
+        assertThrows(ServiceException.class, () -> MesInternalProcessSelection.resolve(context, 1));
     }
 
     @Test

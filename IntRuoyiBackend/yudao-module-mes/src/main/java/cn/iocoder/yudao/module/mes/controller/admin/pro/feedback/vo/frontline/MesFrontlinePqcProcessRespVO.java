@@ -13,6 +13,9 @@ import java.util.List;
 @Data
 public class MesFrontlinePqcProcessRespVO {
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Boolean internalReportingEnabled;
+
     @Schema(description = "工艺路线编号，仅用于追溯订单所属 DCC 项目")
     private Long routeId;
     @Schema(description = "工艺路线编码")

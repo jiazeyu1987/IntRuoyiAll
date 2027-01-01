@@ -94,7 +94,7 @@ public class MesProcessPoolEventRevisionServiceImpl implements MesProcessPoolEve
             throw exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, reqBO.getEventId());
         }
         if (revisionPolicy == RevisionPolicy.REJECTED_REVIEW_REQUIRED
-                && ("PRODUCTION_SUBMIT".equals(event.getEventType()) || "PQC_INSPECTION".equals(event.getEventType()))) {
+                && (MesProProcessPoolEventDO.isProductionSubmission(event.getEventType()) || "PQC_INSPECTION".equals(event.getEventType()))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
                     "正式生产报工或PQC检验记录必须通过对应业务补正入口修改");
         }

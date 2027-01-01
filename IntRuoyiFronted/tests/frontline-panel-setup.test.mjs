@@ -55,6 +55,10 @@ function panelTest(mode, name, verify) {
       getTenantId: () => 1, getVisitTenantId: () => undefined,
       preferencesEnabled: vue.ref(false), readPreference: () => undefined, rememberPreference() {},
       ALL_PQC_RANGES,
+      useInternalReporting: loadModule('../src/hooks/web/useInternalReporting.ts', {
+        ...vue, onMounted() {}, onActivated() {}, onDeactivated() {}, onBeforeUnmount() {},
+        authContextRevision: vue.ref(0)
+      }).useInternalReporting,
       useWorkflowInteractionLog: () => ({ saveError: vue.ref(''), saving: vue.ref(false) }),
       useApprovalCenterInvalidationStore: () => ({ syncSession: () => ({ key: 'test-session' }) }),
       createFormalActionGuard: () => ({ invalidate() {} }),
@@ -78,6 +82,8 @@ function panelTest(mode, name, verify) {
     try {
       const page = scope.run(() => new Function('deps', `with (deps) { ${code}
         return { deviceState, context, draft, handleSelectEmployee, productionSignaturePassword,
+          internalReporting, internalProcessNames, internalProcessSequence, buildProductionFormalSubmitConfirmation,
+          submittedProductionQuantity,
           productionDefectDraft, getProductionDefectQuantity, deviceParameterDraft, deviceMeteringValidityDraft,
           visibleDeviceCards, toggleProductionDeviceSelection, activeProductionDevice,
           selectedProductionDeviceKeys, selectedProductionMaterialKey, productionMaterialDrafts,
@@ -147,3 +153,82 @@ for (const materials of [[], [1, 2]]) {
     assert.equal(page.getProductionDefectQuantity('7'), 0)
   })
 }
+
+panelTest('production', 'internal step follows the order snapshot and is captured before signing', page => {
+  const { deviceState, internalProcessNames, internalProcessSequence } = page
+  const names = ['压活塞', '套外套', '目测二代异物', '点胶二代压力泵']
+  const select = (id, mapping, internalReportingEnabled = true) => {
+    deviceState.latestInternalReportingSetting = { enabled: internalReportingEnabled }
+    deviceState.runtimeConfig = {
+      materials: [], devices: [], defectReasons: [], internalReportingEnabled,
+      productionSubmitContext: {
+        activeOrderProcessSnapshotId: id,
+        productionConfigSnapshotJson: JSON.stringify({ internalProcessMapping: mapping })
+      }
+    }
+  }
+  select(1, { mode: 'PIECE', names })
+  assert.deepEqual(internalProcessNames.value, names)
+  page.submittedProductionQuantity.value = 370
+  assert.throws(() => page.buildProductionFormalSubmitConfirmation([]), /请选择内部工序/)
+  internalProcessSequence.value = 4
+  const pending = page.buildProductionFormalSubmitConfirmation([])
+  assert.equal(pending.text, '内部工序：4. 点胶二代压力泵\n报工数量：370 支')
+  assert.equal(pending.internalProcessSequence, 4)
+  deviceState.latestInternalReportingSetting = { enabled: false }
+  assert.equal(internalProcessSequence.value, undefined)
+  assert.equal(internalProcessNames.value, undefined)
+  const original = page.buildProductionFormalSubmitConfirmation([])
+  assert.equal(original.text, '完成数量：370支')
+  assert.equal(original.internalProcessSequence, undefined)
+  deviceState.latestInternalReportingSetting = { enabled: true }
+  assert.deepEqual(internalProcessNames.value, names)
+  internalProcessSequence.value = 4
+  select(2, { mode: 'PIECE', names })
+  assert.equal(internalProcessSequence.value, undefined)
+  for (const mode of [{ mode: 'TIME' }, undefined]) {
+    select(3, mode)
+    assert.equal(internalProcessNames.value, undefined)
+    assert.equal(page.buildProductionFormalSubmitConfirmation([]).internalProcessSequence, undefined)
+  }
+})
+
+test('production setting follows fresh responses, never old process cache or pending focus reads', async () => {
+  const scope = vue.effectScope()
+  let mount, focus, resolveRequest
+  const errors = []
+  const runtime = vue.ref({ enabled: false })
+  const oldWindow = globalThis.window
+  globalThis.window = { addEventListener(type, callback) { if (type === 'focus') focus = callback } }
+  try {
+    const hook = loadModule('../src/hooks/web/useInternalReporting.ts', {
+      ...vue, onMounted(fn) { mount = fn }, onActivated() {}, onDeactivated() {}, onBeforeUnmount() {},
+      authContextRevision: vue.ref(0), ElMessage: { error: v => errors.push(v) },
+      default: { get: () => new Promise(resolve => { resolveRequest = resolve }) }
+    })
+    const enabled = scope.run(() => hook.useInternalReporting(() => true, () => runtime.value))
+    mount()
+    assert.equal(resolveRequest, undefined)
+    assert.equal(enabled.value, false)
+    const refresh = focus()
+    resolveRequest({ enabled: true })
+    await refresh
+    assert.equal(enabled.value, true)
+    runtime.value = { enabled: false }
+    assert.equal(enabled.value, false)
+    const late = focus()
+    runtime.value = { enabled: true }
+    resolveRequest({ enabled: false })
+    await late
+    assert.equal(enabled.value, true)
+    const invalid = focus()
+    resolveRequest({})
+    await invalid
+    assert.deepEqual(errors, ['内部工序报工设置无效'])
+    assert.equal(enabled.value, true)
+  } finally {
+    scope.stop()
+    if (oldWindow === undefined) delete globalThis.window
+    else globalThis.window = oldWindow
+  }
+})

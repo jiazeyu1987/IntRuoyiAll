@@ -192,6 +192,7 @@ export interface ProFrontlineProcessPoolContextReqVO {
 }
 
 export interface ProFrontlineFeedbackSubmitReqVO {
+  internalProcessSequence?: number
   quantityDraftId?: number
   materialDetails: ProFrontlineFeedbackMaterialReqVO[]
   feedbackPayload: ProFrontlineFeedbackPayloadReqVO
@@ -305,6 +306,7 @@ export interface FrontlinePqcTaskSummaryVO {
 }
 
 export interface FrontlinePqcProcessVO {
+  internalReportingEnabled?: boolean
   productionDays?: { date: string; quantity: number; evidence: string }[]
   productionProblem?: string
   batchRangeName?: string
@@ -692,6 +694,7 @@ export interface FrontlineProductionSubmitContextVO {
 }
 
 export interface FrontlineRuntimeConfigVO {
+  internalReportingEnabled?: boolean
   routeId: number
   routeProcessId: number
   processId: number

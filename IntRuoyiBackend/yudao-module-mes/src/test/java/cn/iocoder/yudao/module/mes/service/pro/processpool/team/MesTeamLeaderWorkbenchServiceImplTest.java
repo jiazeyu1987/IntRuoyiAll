@@ -1,6 +1,11 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageReqVO.View;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO.Summary;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper.InternalSubmissionRow;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderSubmissionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineEventRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO;
@@ -18,6 +23,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -43,6 +51,8 @@ class MesTeamLeaderWorkbenchServiceImplTest {
     private MesActiveOrderHandoffService handoffService;
     @Mock
     private MesProProcessPoolTimelineReadMapper timelineReadMapper;
+    @Mock
+    private MesSubmissionSignatureIdentityReader signatures;
 
     @Mock
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper eventMapper;
@@ -77,11 +87,141 @@ class MesTeamLeaderWorkbenchServiceImplTest {
 
     private MesTeamLeaderWorkbenchServiceImpl service;
 
+    private final cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService internalReporting =
+            org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService.class);
+
     @BeforeEach
     void setUp() {
         org.mockito.Mockito.lenient().when(scopeService.listResponsibleEmployeeIds(7001L,"PRODUCTION")).thenReturn(Set.of(8001L));
         service = new MesTeamLeaderWorkbenchServiceImpl(scopeService, routeStartAuthorizationService, timelineService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", handoffService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "timelineReadMapper", timelineReadMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "submissionSignatureIdentityReader", signatures);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "internalReporting", internalReporting);
+        org.mockito.Mockito.lenient().when(internalReporting.isEnabled()).thenReturn(true);
+    }
+
+    @Test
+    void internalReportsShareHistoryProcessScopeAndIncludeOtherEmployeesAndFinalSteps() {
+        var process = new MesProRouteProcessDO();
+        process.setProcessId(3L);
+        when(routeStartAuthorizationService.listAuthorizedRouteProcesses(7001L)).thenReturn(java.util.List.of(process));
+        var page = new Page<InternalSubmissionRow>(2, 2, 4);
+        var first = internalRow(101L, 8001L, 1, "压活塞", 1000);
+        var last = internalRow(102L, 8002L, 2, "点胶", 970);
+        page.setRecords(java.util.List.of(first, last));
+        var params = new MesTeamLeaderInternalSubmissionPageReqVO();
+        params.setPageSize(2);
+        params.setPageNo(2);
+        params.setStartDate(LocalDate.of(2026, 7, 1));
+        params.setEndDate(LocalDate.of(2026, 7, 31));
+        params.setEmployees(List.of("MES_EMPLOYEE_PROFILE:8001", "MES_EMPLOYEE_PROFILE:8002"));
+        when(timelineReadMapper.selectInternalSubmissionStats(null, Set.of(3L), params, View.DETAIL))
+                .thenReturn(List.of(summary(4, 3960)));
+        when(timelineReadMapper.selectInternalSubmissionPage(any(), eq(Set.of(3L)), eq(params))).thenAnswer(call -> {
+            Page<?> request = call.getArgument(0);
+            assertEquals(2L, request.getCurrent());
+            assertEquals(2L, request.getSize());
+            return page;
+        });
+        var result = service.getInternalSubmissionPage(7001L, params);
+        assertEquals(4L, result.getTotal());
+        assertEquals(BigDecimal.valueOf(3960), result.getSummary().getOutputQuantity());
+        var rows = result.getList();
+        assertEquals(2, rows.size());
+        assertEquals("压活塞", rows.get(0).submission().name());
+        assertEquals(false, rows.get(0).submission().lastStep());
+        assertEquals("报工人8002", rows.get(1).submission().signerName());
+        assertEquals(970, rows.get(1).submission().outputQuantity().intValueExact());
+        assertEquals(true, rows.get(1).submission().lastStep());
+        assertEquals("B102", rows.get(1).batchCode());
+        verify(scopeService, never()).listResponsibleEmployeeIds(7001L, "PRODUCTION");
+    }
+
+    private InternalSubmissionRow internalRow(Long id, Long employee, int sequence, String name, int output) {
+        var row = new InternalSubmissionRow();
+        row.setActiveOrderId(id + 100L);
+        row.setWorkOrderCode("WO" + id);
+        row.setBatchCode("B" + id);
+        row.setProcessName("组装Ⅲ");
+        row.setId(id).setProcessId(3L).setActualEmployeeId(employee)
+                .setEventType(sequence == 2 ? "PRODUCTION_SUBMIT" : "INTERNAL_SUBMIT")
+                .setRawPayload(com.alibaba.fastjson.JSON.toJSONString(java.util.Map.of(
+                        "internalProcess", java.util.Map.of("sequence", sequence, "count", 2, "name", name),
+                        "outputQuantity", output, "lossQuantity", 0, "inputLosses", java.util.List.of(),
+                        "inputLossReasons", java.util.List.of())));
+        when(signatures.readInternalSource(row, row.getActiveOrderId())).thenReturn(
+                new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignerName("报工人" + employee).setSignatureId(id));
+        return row;
+    }
+
+    private Summary summary(long count, int quantity) {
+        var summary = new Summary();
+        summary.setReportCount(count);
+        summary.setOutputQuantity(BigDecimal.valueOf(quantity));
+        summary.setLossQuantity(BigDecimal.ZERO);
+        return summary;
+    }
+
+    @Test
+    void internalStepFilterGroupsByEmployeeWithIndependentReportAndGroupCounts() {
+        var process = new MesProRouteProcessDO();
+        process.setProcessId(3L);
+        when(routeStartAuthorizationService.listAuthorizedRouteProcesses(7001L)).thenReturn(List.of(process));
+        var query = new MesTeamLeaderInternalSubmissionPageReqVO();
+        query.setView(View.EMPLOYEE);
+        query.setSteps(List.of("压活塞"));
+        query.setStartDate(LocalDate.of(2026, 8, 1));
+        query.setEndDate(LocalDate.of(2026, 8, 31));
+        query.setPageNo(2);
+        query.setPageSize(1);
+        when(timelineReadMapper.selectInternalSubmissionStats(null, Set.of(3L), query, View.DETAIL))
+                .thenReturn(List.of(summary(6, 1100)));
+        var employee = summary(1, 100);
+        employee.setEmployeeKey("MES_EMPLOYEE_PROFILE:8002");
+        when(timelineReadMapper.selectInternalSubmissionStats(any(Page.class), eq(Set.of(3L)), eq(query), eq(View.EMPLOYEE)))
+                .thenAnswer(call -> {
+                    Page<?> page = call.getArgument(0);
+                    assertEquals(2L, page.getCurrent());
+                    assertEquals(1L, page.getSize());
+                    page.setTotal(2);
+                    return List.of(employee);
+                });
+        var result = service.getInternalSubmissionPage(7001L, query);
+        assertEquals(2L, result.getTotal());
+        assertEquals(6L, result.getSummary().getReportCount());
+        assertEquals(BigDecimal.valueOf(1100), result.getSummary().getOutputQuantity());
+        assertEquals(List.of(employee), result.getGroups());
+        verify(timelineReadMapper, never()).selectInternalSubmissionPage(any(), any(), any());
+    }
+
+    @Test
+    void disabledSettingBlocksInternalReportReads() {
+        when(internalReporting.isEnabled()).thenReturn(false);
+        assertThrows(ServiceException.class, () -> service.getInternalSubmissionPage(7001L,
+                new MesTeamLeaderInternalSubmissionPageReqVO()));
+        org.mockito.Mockito.verifyNoInteractions(timelineReadMapper);
+    }
+
+    @Test
+    void reversedDatesCannotQueryInternalReports() {
+        var query = new MesTeamLeaderInternalSubmissionPageReqVO();
+        query.setStartDate(LocalDate.of(2026, 8, 1));
+        query.setEndDate(LocalDate.of(2026, 7, 31));
+        assertThrows(ServiceException.class, () -> service.getInternalSubmissionPage(7001L, query));
+        org.mockito.Mockito.verifyNoInteractions(timelineReadMapper);
+    }
+
+    @Test
+    void noAuthorizedProcessesCannotReadInternalReports() {
+        when(routeStartAuthorizationService.listAuthorizedRouteProcesses(7001L)).thenReturn(java.util.List.of());
+        var query = new MesTeamLeaderInternalSubmissionPageReqVO();
+        query.setIncludeOptions(true);
+        var result = service.getInternalSubmissionPage(7001L, query);
+        assertEquals(0L, result.getTotal());
+        assertEquals(BigDecimal.ZERO, result.getSummary().getOutputQuantity());
+        assertEquals(List.of(), result.getOptions());
+        org.mockito.Mockito.verifyNoInteractions(timelineReadMapper);
     }
 
     @Test

@@ -347,7 +347,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
     }
 
     @Test
-    void pqcReviewReplayRequiresSignedReceiptWithSameTimeAndZone() {
+    void pqcReviewReplayRequiresSignedReceiptWithSameDeclaredTimeRegardlessOfZoneLabel() {
         var review = existingApprovedReview();
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event());
         when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(review);
@@ -360,21 +360,27 @@ class MesTeamLeaderSubmissionReviewServiceTest {
             String signed = "{\"businessOccurredAt\":\"2026-01-01T08:00:00\",\"businessTimeZone\":\"Asia/Shanghai\"}";
             review.setReviewSignatureSnapshotJson(signed);
             assertEquals(7004L, service.reviewSubmission(displayed(reviewReq())));
-            for (String stored : new String[]{null, "{}", signed.replace("Asia/Shanghai", "UTC"),
-                    signed.replace("08:00:00", "08:00:01")}) {
+            review.setReviewSignatureSnapshotJson(signed.replace("Asia/Shanghai", "UTC"));
+            assertEquals(7004L, service.reviewSubmission(displayed(reviewReq())));
+            for (String stored : new String[]{null, "{}", signed.replace("08:00:00", "08:00:01")}) {
                 review.setReviewSignatureSnapshotJson(stored);
-                assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+                assertPqcReplayRejected();
             }
             review.setReviewSignatureSnapshotJson(signed);
             request.removeHeader("X-Signature-Business-Time");
-            assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            assertPqcReplayRejected();
             review.setReviewSignatureSnapshotJson("{}").setReviewSignatureId(null);
-            assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+            assertPqcReplayRejected();
             verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
             org.mockito.Mockito.verifyNoInteractions(signatureService, processInspectionAggregationService);
         } finally {
             org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(attributes);
         }
+    }
+
+    private void assertPqcReplayRejected() {
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.reviewSubmission(displayed(reviewReq())));
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_SUBMISSION_REVIEW_TERMINAL_EXISTS.getCode(), ex.getCode());
     }
 
     @Test

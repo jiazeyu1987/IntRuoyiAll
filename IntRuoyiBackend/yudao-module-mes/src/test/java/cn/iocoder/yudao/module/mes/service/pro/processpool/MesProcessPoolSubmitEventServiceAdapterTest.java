@@ -126,6 +126,29 @@ class MesProcessPoolSubmitEventServiceAdapterTest {
     }
 
     @Test
+    void intermediateReportKeepsEvidenceButHasNoOutputOrLossFragmentsAndNoPqcNotice() {
+        when(eventService.createEvent(org.mockito.ArgumentMatchers.any())).thenReturn(802L);
+        when(signatureEvidenceService.snapshotForSubmission(3001L, 4001L,
+                new MesProductionSubmitSignatureContext(81L, 71L, 31L, "INTERNAL-01"))).thenReturn("signed");
+        var request = new MesProcessPoolSubmitEventCreateReqBO().setInternalOnly(true)
+                .setActiveOrderId(81L).setRouteProcessId(71L).setProcessId(31L).setSignatureEmployeeId(3001L)
+                .setSignatureId(4001L).setProcessPoolSubmissionIdempotencyKey("INTERNAL-01").setFeedbackId(501L)
+                .setOutputQuantity(BigDecimal.TEN).setLossQuantity(BigDecimal.ONE)
+                .setRawPayload(Map.of("outputQuantity", 10, "lossQuantity", 1, "internalProcess",
+                        Map.of("sequence", 1, "name", "压活塞", "count", 4)));
+        assertEquals(802L, submitEventService.createSubmitEvent(request));
+        var capture = ArgumentCaptor.forClass(MesProcessPoolCreateEventReqDTO.class);
+        verify(eventService).createEvent(capture.capture());
+        var event = capture.getValue();
+        assertEquals("INTERNAL_SUBMIT", event.getEventType());
+        assertEquals("signed", event.getSignatureSnapshot());
+        assertEquals(501L, event.getFeedbackSourceId());
+        assertTrue(event.getQuantityFragments().isEmpty());
+        assertEquals(10, com.alibaba.fastjson.JSON.parseObject(event.getRawPayload()).getIntValue("outputQuantity"));
+        org.mockito.Mockito.verifyNoInteractions(pqcNotifications, reportAllocationCommandService);
+    }
+
+    @Test
     void shouldDelegateInitialAllocationWithoutChangingSelectedOrderOrQuantity() {
         submitEventService.createInitialAllocation(801L, 81L, new BigDecimal("100.500"));
 

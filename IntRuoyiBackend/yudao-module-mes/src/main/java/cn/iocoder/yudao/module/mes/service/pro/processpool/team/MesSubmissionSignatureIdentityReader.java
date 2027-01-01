@@ -32,13 +32,22 @@ public class MesSubmissionSignatureIdentityReader {
     public MesTeamLeaderActiveOrderDetail.SignatureDetail read(Long signatureId, Long eventId,
                                                                Long activeOrderId, String action) {
         if (signatureId == null) return null;
-        var event = eventMapper.selectById(eventId);
+        return readSignature(signatureId, eventId, activeOrderId, action, eventMapper.selectById(eventId), false);
+    }
+
+    MesTeamLeaderActiveOrderDetail.SignatureDetail readInternalSource(MesProProcessPoolEventDO event, Long orderId) {
+        return readSignature(event.getSignatureId(), event.getId(), orderId, "PRODUCTION_SUBMIT", event, true);
+    }
+
+    private MesTeamLeaderActiveOrderDetail.SignatureDetail readSignature(Long signatureId, Long eventId,
+            Long activeOrderId, String action, MesProProcessPoolEventDO event, boolean internalSource) {
         require(event != null && Objects.equals(event.getId(), eventId)
                 && Objects.equals(event.getTenantId(), TenantContextHolder.getRequiredTenantId())
                 && Objects.equals(event.getSignatureId(), signatureId)
                 && Objects.equals(event.getActualEmployeeId(), event.getSignatureUserId()));
         if (Set.of("SIMULATED_PRODUCTION_SUBMIT", "SIMULATED_PQC_INSPECTION").contains(
                 event.getTemplateType() == null ? "" : event.getTemplateType())) {
+            require(!internalSource);
             return readSimulation(event, signatureId, activeOrderId, action);
         }
         var evidence = signatureQueryService.getById(signatureId);
@@ -77,8 +86,9 @@ public class MesSubmissionSignatureIdentityReader {
                 && Objects.equals(subject[9], content.getString("reviewSourceType"))
                 && Objects.equals(subject[10], content.getString("reviewSourceId")));
         if ("PRODUCTION_SUBMIT".equals(action)) {
-            var context = productionBinding.require(event, activeOrderId);
-            require("PRODUCTION_SUBMIT".equals(event.getEventType())
+            var context = internalSource ? productionBinding.requireInternalSource(event, activeOrderId)
+                    : productionBinding.require(event, activeOrderId);
+            require(MesProProcessPoolEventDO.isProductionSubmission(event.getEventType())
                     && MesProductionSubmitSignatureContext.SOURCE_TYPE.equals(subject[9])
                     && Objects.equals(context.activeOrderId(), content.getLong("reviewSourceId"))
                     && Objects.equals(context.sourceName(), subject[11])

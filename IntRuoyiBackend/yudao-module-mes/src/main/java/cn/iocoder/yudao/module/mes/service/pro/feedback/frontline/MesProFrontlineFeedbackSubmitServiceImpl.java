@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProductionReceiptQuery;
 
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRanges;
@@ -61,6 +63,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProF
 @Service
 @Validated
 public class MesProFrontlineFeedbackSubmitServiceImpl {
+    @jakarta.annotation.Resource private MesInternalReportingSettingService internalReporting;
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityCapacityService quantityCapacityService;
     @jakarta.annotation.Resource
@@ -205,10 +208,14 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
                 requireActiveOrderSnapshot(reqVO);
         handoffService.requireNoPendingProductionReturn(reqVO.getProcessPoolContext().getActiveOrderId(),
                 reqVO.getProcessPoolContext().getRouteProcessId(), reqVO.getSignatureEmployeeId(), reqVO.getSignatureIdentityDomain());
+        var contextSnapshot = identityTrace.sessionSnapshot().content().productionSubmitContext();
+        var internalProcess = MesInternalProcessSelection.resolveForSubmission(
+                contextSnapshot, reqVO.getInternalProcessSequence(), internalReporting);
+        boolean internalOnly = internalProcess != null && !internalProcess.contributesOutput();
         var quantityDraft = quantityDrafts.requireRetry(reqVO);
         var quantityCapacity = quantityCapacityService.evaluate(reqVO);
         // Production quantity limits are advisory; retain the actual signed submission.
-        String quantityWarningMessage = quantityCapacity.exceeded()
+        String quantityWarningMessage = !internalOnly && quantityCapacity.exceeded()
                 ? "累计生产数量" + quantityCapacity.projected().stripTrailingZeros().toPlainString()
                     + "超过参考上限" + quantityCapacity.upper().stripTrailingZeros().toPlainString()
                     + "，已保存正式报工，待组长处理；数量超限不影响进度和放行。"
@@ -230,6 +237,11 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
             applyFormalFeedbackAggregate(splitPayload, materialSubmission);
         }
 
+        // 中间工序保留原始数量和工单关联，不作为排产工序的完成量。
+        if (internalOnly) {
+            splitPayload.getFeedbackPayload().setScheduleOrderId(null);
+            splitPayload.getFeedbackPayload().setScheduleOrderProcessId(null);
+        }
         MesWorkflowDiagnostics.stage("PERSIST_PRODUCTION_FEEDBACK");
         Long feedbackId = feedbackService.createFrontlineFeedback(splitPayload.getFeedbackPayload());
         feedbackService.submitFeedback(feedbackId);
@@ -244,6 +256,12 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
                 .setFeedbackId(feedbackId)
                 .setRecordbookEntryId(null)
                 .setRecordbookEventId(null);
+        // 不从客户端原始字段或设备参数接受工序身份。
+        eventPayload.setInternalOnly(internalOnly);
+        eventPayload.getRawPayload().remove("internalProcess");
+        if (internalProcess != null) {
+            eventPayload.getRawPayload().put("internalProcess", internalProcess);
+        }
         eventPayload.getRawPayload().put(MesProductionSubmitRequestIdentity.RAW_KEY,
                 Map.of("version", MesProductionSubmitRequestIdentity.VERSION, "hash", originalRequestHash));
         if (quantityWarningMessage != null) {
@@ -260,14 +278,16 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         MesProFrontlineProcessPoolContextReqVO context = reqVO.getProcessPoolContext();
         BigDecimal allocationQuantity = materialSubmission == null
                 ? reqVO.getFeedbackPayload().getOutputQuantity() : materialSubmission.productionQuantity();
-        if (allocationQuantity.compareTo(BigDecimal.ZERO) > 0) {
+        if (!internalOnly && allocationQuantity.compareTo(BigDecimal.ZERO) > 0) {
             processPoolSubmitEventService.createInitialAllocation(processPoolEventId,
                     context.getActiveOrderId(), allocationQuantity);
         }
 
         appendProductionSubmitGxpAudit(eventPayload, processPoolEventId, identityTrace, parameterAuditResult, performedBy);
         quantityDrafts.submitted(quantityDraft, processPoolEventId, originalRequestHash);
-        handoffService.productionSubmitted(context.getActiveOrderId(), processPoolEventId, reqVO.getSignatureEmployeeId());
+        if (!internalOnly) {
+            handoffService.productionSubmitted(context.getActiveOrderId(), processPoolEventId, reqVO.getSignatureEmployeeId());
+        }
 
         MesProFrontlineFeedbackSubmitRespVO response = new MesProFrontlineFeedbackSubmitRespVO()
                 .setFeedbackId(feedbackId)
@@ -318,7 +338,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
             throw new IllegalArgumentException("PRODUCTION_REPLAY_IDENTITY_MISMATCH");
         }
         var event = productionReplayEvents.selectById(result.getProcessPoolEventId());
-        if (event == null || !productionReplayEvidence.isValidForEvent(event)) {
+        if (event == null || !(MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT.equals(event.getEventType())
+                ? productionReplayEvidence.isValidForInternalReceipt(event) : productionReplayEvidence.isValidForEvent(event))) {
             throw new IllegalStateException("PRODUCTION_REPLAY_EVIDENCE_INVALID");
         }
         var raw = JsonUtils.parseTree(event.getRawPayload());
@@ -403,6 +424,9 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         after.put("actualEmployeeId", eventPayload.getActualEmployeeId());
         after.put("signatureEmployeeId", eventPayload.getSignatureEmployeeId());
         after.put("signatureId", eventPayload.getSignatureId());
+        if (eventPayload.getRawPayload().containsKey("internalProcess")) {
+            after.put("internalProcess", eventPayload.getRawPayload().get("internalProcess"));
+        }
         after.put("outputQuantity", eventPayload.getOutputQuantity());
         after.put("lossQuantity", eventPayload.getLossQuantity());
         after.put("materialDetails", rawPayload.get("materialDetails"));

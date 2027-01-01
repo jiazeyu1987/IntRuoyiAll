@@ -75,6 +75,9 @@ function harness(materials = false, output = 10, loss = 2, missingParameters = [
     ),
     configuredDefectReasons: ref([{ key: '7', reasonId: 7, reasonCode: 'SCRATCH', label: '划伤' }]),
     submittedProductionQuantity: ref(output),
+    internalReporting: ref(true),
+    internalProcessSequence: ref(),
+    internalProcessNames: ref(),
     reportAnyOutput: ref(false),
     switchProductionMaterial() {},
     resolveErrorMessage: error => error.message ?? error,
@@ -187,7 +190,7 @@ for (const materials of [false, true]) {
       const { panel } = harness(materials, output, loss)
       const details = panel.assertProductionSubmissionReady()
       const pending = panel.buildProductionFormalSubmitConfirmation(details)
-      assert.equal(pending.text, `完成数量：${output}支\n${materials ? `正式输出物料 损耗 ${loss}支` : `成品损耗 ${loss}支 · 划伤`}`)
+      assert.equal(pending.text, `报工数量：${output} 支\n成品损耗：${loss} 支 · ${materials ? '正式输出物料' : '划伤'}`)
       const payload = panel.buildFrontlineFormalSubmitPayload({ fieldValues: {} }, pending)
       assert.equal(payload.feedbackPayload.outputQuantity, output)
       assert.equal(payload.feedbackPayload.lossQuantity, loss)
@@ -250,7 +253,7 @@ test('multiple materials show actual output while progress uses the maximum conv
     { materialId: 101, materialName: '杠杆', outputQuantity: 7, lossQuantity: 9 }
   ]
   const pending = panel.buildProductionFormalSubmitConfirmation(details)
-  assert.equal(pending.text, '弹簧 10支\n杠杆 7支\n弹簧 损耗 2支\n杠杆 损耗 9支')
+  assert.equal(pending.text, '报工数量：10 支 · 弹簧\n报工数量：7 支 · 杠杆\n成品损耗：2 支 · 弹簧\n成品损耗：9 支 · 杠杆')
   assert.equal(pending.quantities.outputQuantity, 7)
   assert.equal(pending.quantities.lossQuantity, 11)
 })

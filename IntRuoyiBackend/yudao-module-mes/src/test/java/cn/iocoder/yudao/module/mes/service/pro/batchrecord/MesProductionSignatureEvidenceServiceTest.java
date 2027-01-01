@@ -106,6 +106,13 @@ class MesProductionSignatureEvidenceServiceTest {
         verifyNoInteractions(signatures, audits);
     }
 
+    @Test void internalReceiptIsNeverFormalReleaseEvidence() {
+        org.junit.jupiter.api.Assertions.assertFalse(service.isValidForInternalReceipt(event));
+        event.setEventType("INTERNAL_SUBMIT");
+        org.junit.jupiter.api.Assertions.assertFalse(service.isValidForEvent(event));
+        assertTrue(service.isValidForInternalReceipt(event));
+    }
+
     @Test void formalPayloadMayExplicitlyDisableSimulationWithoutChangingFormalValidation() {
         event.setRawPayload("{\"activeOrderId\":10,\"simulated\":false,\"simulationStage\":\"\",\"simulationRunId\":\"\"}");
         assertTrue(service.isValidForEvent(event));

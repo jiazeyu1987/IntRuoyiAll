@@ -86,6 +86,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private List<InputMaterialDetail> inputMaterials;
         private List<SupplementMaterialDetail> supplementMaterials;
         private List<SubmissionDetail> submissions;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+        private List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.InternalSubmission> internalSubmissions;
         private List<PqcSubmissionDetail> pqcSubmissions;
     }
 

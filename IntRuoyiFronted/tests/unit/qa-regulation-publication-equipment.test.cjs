@@ -44,9 +44,25 @@ test('published version read failure is exposed and clears stale data and loadin
 function equipmentHarness() {
   const calls = [], row = { itemName: '尺寸', itemCode: 'I1', inspectionTool: '卡尺', equipmentOptions: [] }
   const context = { loadedQaVersionId: ref(2), needsEquipment, qaEquipmentBaseline: new Map(), qaEquipmentDirtyRows: new Set(), qaMachineryOptions: ref([{ id: 1, code: 'E1', name: '卡尺' }]), qaRegulationItems: ref([row]), qaCurrentConfigurationLoading: ref(false), selectedQaRegulationVersionStatus: ref('DRAFT'), selectedQaRegulationVersionId: ref(2), qaCurrentPublishedVersion: ref(), qaEquipmentAutoSaving: ref(false), qaRegulationSaving: ref(false), qaRegulationPublishing: ref(false), canEditCommonRegulationBindings: ref(true), qaRegulationDraft: { dccProjectCodeId: 10 }, resolveDccProjectId: String, resolvePositiveId: Number, resolveRequiredText: s => s, resolveDccProjectCodeErrorMessage: e => e.message, ElMessage: { success() {}, error() {}, warning() {} }, toQaEquipmentOptions: saved => saved.equipmentGroups.map(g => ({ equipmentId: g.equipmentId, equipmentNumber: g.equipmentNumbers[0].equipmentNumber })), QcTemplateApi: { savePqcItemEquipmentConfigBatch: async payload => { calls.push(structuredClone(payload)); return payload } } }
-  const names = ['resolvePositiveId', 'resolveRequiredText', 'rememberQaEquipmentBaseline', 'discardQaItemEquipment', 'getQaItemNameGroup', 'applyQaEquipmentOptionsToItemNameGroup', 'addQaItemEquipment', 'removeQaItemEquipment', 'handleQaItemEquipmentChange', 'saveQaItemEquipment']
+  context.requireExactJavaLong = load('src/utils/exactJavaLong.ts').requireExactJavaLong
+  const names = ['mergeQaMachineryOptions', 'resolveEquipmentId', 'resolvePositiveId', 'resolveRequiredText', 'rememberQaEquipmentBaseline', 'discardQaItemEquipment', 'getQaItemNameGroup', 'applyQaEquipmentOptionsToItemNameGroup', 'addQaItemEquipment', 'removeQaItemEquipment', 'handleQaItemEquipmentChange', 'saveQaItemEquipment']
   return { row, context, calls, ...extract(names, context) }
 }
+test('adjacent 19-digit equipment IDs remain distinct from the ledger through saving', async () => {
+  const h = equipmentHarness()
+  const machines = [
+    { id: '2121333283602424029', code: 'E1', name: '终端一' },
+    { id: '2121333283602424030', code: 'E2', name: '终端二' }
+  ]
+  h.context.qaMachineryOptions.value = h.mergeQaMachineryOptions(machines)
+  assert.equal(h.context.qaMachineryOptions.value.length, 2)
+  h.addQaItemEquipment(h.row)
+  h.handleQaItemEquipmentChange(h.row, 0, machines[1].id)
+  await h.saveQaItemEquipment(h.row)
+  assert.equal(h.calls[0].equipmentGroups[0].equipmentId, machines[1].id)
+  assert.equal(h.calls[0].equipmentGroups[0].equipmentNumbers[0].equipmentNumber, 'E2')
+})
+
 test('equipment add, select and delete remain local until explicit save', async () => {
   const h = equipmentHarness()
   h.addQaItemEquipment(h.row)
@@ -58,6 +74,29 @@ test('equipment add, select and delete remain local until explicit save', async 
   assert.deepEqual(h.calls[0].equipmentGroups, [])
   assert.equal(h.context.qaEquipmentDirtyRows.size, 0)
 })
+test('regulation editor keeps adjacent equipment IDs distinct and deduplicates numeric IDs', () => {
+  const editor = parse(fs.readFileSync('src/views/mes/pro/processpool/RegulationItemsEditor.vue', 'utf8'))
+    .descriptor.scriptSetup.content
+  const tree = ts.createSourceFile('editor.ts', editor, ts.ScriptTarget.Latest, true)
+  const functions = tree.statements.filter(node => ts.isFunctionDeclaration(node) &&
+    ['equipmentOptions', 'selectEquipment'].includes(node.name.text))
+  const machinery = [
+    { id: 12, code: 'E12', name: '设备一' },
+    { id: '2121333283602424030', code: 'E30', name: '设备二' },
+    { id: '2121333283602424031', code: 'E31', name: '设备三' }
+  ]
+  const runtime = { props: { machinery, disabled: false }, needsEquipment: () => true }
+  vm.runInNewContext(ts.transpileModule(functions.map(fn => fn.getText(tree)).join('\n'),
+    { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, runtime)
+  const item = { equipmentOptions: [{ equipmentId: '12', equipmentNumber: '原编号' }] }
+  assert.deepEqual(Array.from(runtime.equipmentOptions(item), option => option.id),
+    ['12', machinery[1].id, machinery[2].id])
+  runtime.selectEquipment(item, [machinery[2].id, '12'])
+  assert.equal(item.equipmentOptions[0].equipmentId, machinery[2].id)
+  assert.equal(item.equipmentOptions[0].equipmentNumber, 'E31')
+  assert.equal(item.equipmentOptions[1].equipmentNumber, '原编号')
+})
+
 test('discard restores equipment baseline without sending a save request', () => {
   const h = equipmentHarness()
   h.addQaItemEquipment(h.row)

@@ -1406,6 +1406,40 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void addOrderFreezesInternalProcessesOnlyOnTheirOwnNodeInConfiguredOrder() {
+        stubWorkOrderExists(confirmedWorkOrder());
+        var route = JSON.parseObject(activeRouteSnapshotJson(3));
+        var configs = route.getJSONObject("configSnapshots").getJSONArray("productionProcessConfigs");
+        var names = List.of("压活塞", "套外套", "目测二代异物", "点胶二代压力泵");
+        configs.getJSONObject(1).put("internalProcessMapping", Map.of("mode", "PIECE", "names", names));
+        configs.getJSONObject(2).put("internalProcessMapping", Map.of("mode", "TIME"));
+        java.util.Collections.swap(configs, 0, 1);
+        stubFormalRouteQaContext(1001L, 448L,
+                JSON.toJSONString(route, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
+                publishedRegulation(9902L, 928609L, 6001L));
+        stubSuccessfulActiveOrderInsert();
+
+        service.addActiveOrder(activeOrderReq());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<MesProcessPoolActiveOrderProcessSnapshotDO>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(processSnapshotMapper).insertBatch(captor.capture());
+        var snapshots = List.copyOf(captor.getValue());
+        assertEquals(3, snapshots.size());
+        var key = "internalProcessMapping";
+        assertFalse(JSON.parseObject(snapshots.get(0).getProductionConfigSnapshotJson()).containsKey(key));
+        var frozen = snapshots.get(1);
+        assertEquals(928602L, frozen.getRouteProcessId());
+        var mapping = JSON.parseObject(frozen.getProductionConfigSnapshotJson()).getJSONObject(key);
+        assertEquals("PIECE", mapping.getString("mode"));
+        assertEquals(names, mapping.getJSONArray("names").toJavaList(String.class));
+        assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(frozen.getProductionConfigSnapshotJson()),
+                frozen.getProductionConfigSnapshotSha256());
+        assertEquals("TIME", JSON.parseObject(snapshots.get(2).getProductionConfigSnapshotJson())
+                .getJSONObject(key).getString("mode"));
+    }
+
+    @Test
     void shouldAddWorkOrderToLeaderActivePoolWithoutPickList() {
         stubWorkOrderExists(confirmedWorkOrder());
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(2),

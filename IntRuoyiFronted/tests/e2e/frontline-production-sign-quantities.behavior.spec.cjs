@@ -7,6 +7,9 @@ function prepare({ output, losses = [], reasonIds = ['-1'], defects = {}, materi
   const state = {
     computed: get => ({ get value() { return get() } }),
     submittedProductionQuantity: { value: output },
+    internalReporting: { value: true },
+    internalProcessSequence: { value: undefined },
+    internalProcessNames: { value: undefined },
     captureInputLosses: require('../../src/views/mes/pro/feedback/inputLoss.ts').captureInputLosses,
     inputLossRows: { value: losses },
     inputLossReasonIds: { value: reasonIds },
@@ -84,7 +87,7 @@ test('组装配件损耗在签名前固定，产量和不合格数量保持独�
     quantity: 10, unitName: '个' }, { materialId: '8', materialName: '套筒', materialCode: 'B', quantity: 3, unitName: '支' }]
   const reasonIds = ['2', '5', '-1']
   const { text, signedPayload } = prepare({ output: 1000, losses, reasonIds })
-  assert.match(text, /配件损耗 弹簧 \/ A · 10个\n配件损耗 套筒 \/ B · 3支\n本次配件损耗原因：划伤、脱管、其他损耗$/)
+  assert.equal(text, '报工数量：1000 支\n配件损耗：10 个 · 弹簧 / A\n配件损耗：3 支 · 套筒 / B\n配件损耗原因：划伤、脱管、其他损耗')
   losses[0].quantity = 99
   reasonIds.pop()
   const result = signedPayload()
@@ -96,7 +99,7 @@ test('组装配件损耗在签名前固定，产量和不合格数量保持独�
 
 test('普通报工同时展示完成量与成品损耗，等待签名时草稿变化不改写产出和损耗', () => {
   const { state, text, signedPayload } = prepare({ output: 116, defects: { 1: 1, 2: 0, 99: 100 } })
-  assert.equal(text, '完成数量：116支\n成品损耗 1支 · 其他损耗')
+  assert.equal(text, '报工数量：116 支\n成品损耗：1 支 · 其他损耗')
   state.submittedProductionQuantity.value = 999
   state.productionDefectDraft[1] = 88
   state.draft.fieldValues.output = 999
@@ -111,10 +114,10 @@ test('普通报工同时展示完成量与成品损耗，等待签名时草稿�
 
 test('不展示零损耗，多项成品损耗分别列出并按实际损耗提交', () => {
   const zero = prepare({ output: 15 })
-  assert.equal(zero.text, '完成数量：15支')
+  assert.equal(zero.text, '报工数量：15 支')
   assert.equal(zero.signedPayload().feedbackPayload.lossDetails.length, 0)
   const multiple = prepare({ output: 1, defects: { 2: 1, 3: 4, 4: 2 } })
-  assert.equal(multiple.text, '完成数量：1支\n成品损耗 1支 · 划伤\n成品损耗 4支\n成品损耗 2支')
+  assert.equal(multiple.text, '报工数量：1 支\n成品损耗：1 支 · 划伤\n成品损耗：4 支\n成品损耗：2 支')
   assert.equal(multiple.signedPayload().feedbackPayload.lossQuantity, 7)
 })
 
@@ -123,16 +126,31 @@ const material = (id, outputQuantity, loss, quantityFactor) => ({
   materialSpecification: `${id}型`, quantityFactor, outputQuantity, defectQuantities: { 2: loss }
 })
 
+test('直接报工和单物料等量报工不重复显示数量，折算或多物料时保留折算量', () => {
+  const { computed, ref } = require('vue')
+  const configuredProductionMaterials = ref([])
+  const { showProductionConvertedQuantity } = loadPanelFunctions(['showProductionConvertedQuantity'], {
+    computed, configuredProductionMaterials
+  })
+  assert.equal(showProductionConvertedQuantity.value, false)
+  configuredProductionMaterials.value = [material(1, 10, 0, 1)]
+  assert.equal(showProductionConvertedQuantity.value, false)
+  configuredProductionMaterials.value = [material(1, 10, 0, 2)]
+  assert.equal(showProductionConvertedQuantity.value, true)
+  configuredProductionMaterials.value = [material(1, 10, 0, 1), material(2, 12, 0, 1)]
+  assert.equal(showProductionConvertedQuantity.value, true)
+})
+
 test('单物料展示实际完成数量，提交时仍按系数折算工序进度', () => {
   const { text, signedPayload } = prepare({ materials: [material(1, 2000, 1, 2)] })
-  assert.equal(text, '完成数量：2000支\n压力表 / P1 损耗 1支')
+  assert.equal(text, '报工数量：2000 支\n成品损耗：1 支 · 压力表 / P1')
   assert.equal(signedPayload().feedbackPayload.outputQuantity, 1000)
 })
 
 test('多物料逐行列出实际数量及带编码的损耗归属，签后保持同一快照', () => {
   const materials = [material(1, 11, 2, 2), material(2, 6, 1, 1)]
   const { text, signedPayload } = prepare({ materials, output: 999, defects: { 2: 2 } })
-  assert.equal(text, '压力表 11支\n压力表 6支\n压力表 / P1 损耗 2支\n压力表 / P2 损耗 1支')
+  assert.equal(text, '报工数量：11 支 · 压力表\n报工数量：6 支 · 压力表\n成品损耗：2 支 · 压力表 / P1\n成品损耗：1 支 · 压力表 / P2')
   materials[0].outputQuantity = 100
   materials[1].defectQuantities[2] = 100
   const { feedbackPayload, materialDetails } = signedPayload()
@@ -145,7 +163,7 @@ test('多物料逐行列出实际数量及带编码的损耗归属，签后保�
 test('任选一种时只显示有产出的数量，零产出行的真实损耗不漏报', () => {
   const materials = [material(1, 0, 3, 1), material(2, 6, 0, 0.2)]
   const { text, signedPayload } = prepare({ materials, anyOutput: true })
-  assert.equal(text, '完成数量：6支\n压力表 / P1 损耗 3支')
+  assert.equal(text, '报工数量：6 支\n成品损耗：3 支 · 压力表 / P1')
   const { feedbackPayload } = signedPayload()
   assert.equal(feedbackPayload.outputQuantity, 30)
   assert.equal(feedbackPayload.lossQuantity, 3)

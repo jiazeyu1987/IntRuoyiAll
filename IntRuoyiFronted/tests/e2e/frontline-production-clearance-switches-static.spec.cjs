@@ -61,9 +61,11 @@ assert.match(
   /v-if="activeProductionClearanceConfirmation[^"]*"[\s\S]*data-production-clearance-confirmation-dialog[\s\S]*role="dialog"[\s\S]*activeProductionClearanceConfirmation\.description/,
   'full description dialog must be rendered inside the component fullscreen root.'
 )
+const clearanceDialog = element('frontline-production-clearance-confirmation-modal')
+assert.ok(element('frontline-operator-panel').includes(clearanceDialog))
 assert.doesNotMatch(
-  panel,
-  /data-production-clearance-confirmation-dialog[\s\S]*append-to-body/,
+  clearanceDialog,
+  /append-to-body|<Teleport/,
   'clearance detail dialog must not teleport to body in fullscreen mode.'
 )
 assert.match(
@@ -81,6 +83,8 @@ assertStyle('.frontline-production-submit-panel .frontline-production-clearance-
   'grid-template-columns': 'minmax(0, 1fr) auto',
   'min-width': '0'
 })
+assert.match(element('frontline-production-clearance-checkbox'), /<em v-if="!internalReporting">.*'已选' : '未选'/)
+assertStyle('.internal-reporting .frontline-production-clearance-checkbox', { 'place-items': 'center' })
 assertStyle('.frontline-production-clearance-checkbox', {
   display: 'grid',
   'grid-template-columns': 'auto auto',

@@ -53,7 +53,9 @@ public class MesProcessPoolSubmitEventServiceImpl implements MesProcessPoolSubmi
     @Transactional(rollbackFor = Exception.class)
     public Long createSubmitEvent(MesProcessPoolSubmitEventCreateReqBO reqBO) {
         Long eventId = eventService.createEvent(toCreateEventReq(reqBO));
-        pqcNotifications.schedule(reqBO.getActiveOrderId(), eventId);
+        if (!reqBO.isInternalOnly()) {
+            pqcNotifications.schedule(reqBO.getActiveOrderId(), eventId);
+        }
         return eventId;
     }
 
@@ -86,7 +88,8 @@ public class MesProcessPoolSubmitEventServiceImpl implements MesProcessPoolSubmi
             return null;
         }
         return MesProcessPoolCreateEventReqDTO.builder()
-                .eventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+                .eventType(reqBO.isInternalOnly() ? MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT
+                        : MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
                 .eventIdempotencyKey(reqBO.getProcessPoolSubmissionIdempotencyKey())
                 .workOrderId(reqBO.getWorkOrderId())
                 .routeId(reqBO.getRouteId())
@@ -110,7 +113,7 @@ public class MesProcessPoolSubmitEventServiceImpl implements MesProcessPoolSubmi
                         reqBO.getSignatureEmployeeId(), reqBO.getSignatureId(),
                         new MesProductionSubmitSignatureContext(reqBO.getActiveOrderId(), reqBO.getRouteProcessId(),
                                 reqBO.getProcessId(), reqBO.getProcessPoolSubmissionIdempotencyKey())))
-                .quantityFragments(buildQuantityFragments(reqBO))
+                .quantityFragments(reqBO.isInternalOnly() ? List.of() : buildQuantityFragments(reqBO))
                 .build();
     }
 

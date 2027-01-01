@@ -1645,8 +1645,12 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper businessReviewMapper;
 
     @BeforeEach void verifiedPortFixture() { cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(service, signatureQueryService, 1L); }
+    private final cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService internalReporting =
+            org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService.class);
+
     @BeforeEach
     void setUp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "internalReporting", internalReporting);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver", concessionProgressResolver);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "formalLossSourceReader", formalLossSourceReader);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "formalLossReceiptMapper", formalLossReceiptMapper);
@@ -1719,6 +1723,59 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                     .toList();
         });
         lenient().when(eventRevisionMapper.selectListByEventId(anyLong())).thenReturn(List.of());
+    }
+
+    @Test
+    void originalOrderShowsAllInternalSubmissionsWhileFormalQuantitiesOnlyUseActualAllocations() {
+        when(internalReporting.isEnabled()).thenReturn(true);
+        var active = MesProcessPoolActiveOrderDO.builder().id(8101L).leaderUserId(3001L)
+                .workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build();
+        when(activeOrderMapper.selectById(8101L)).thenReturn(active);
+        when(activeOrderMapper.selectByIdIgnoreDeleted(8101L)).thenReturn(active);
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L,5001L,6001L,"组装Ⅲ","1000",7003L,"970","李四",null,"2026-08-13T08:10:00"),
+                row(9102L,5002L,6001L,"组装Ⅲ","1000",null,null,null,null,null)));
+        var events = new java.util.ArrayList<MesProProcessPoolEventDO>();
+        var names = List.of("压活塞", "套外套", "目测二代异物", "点胶二代压力泵");
+        for (int i = 0; i < names.size(); i++) {
+            var event = MesProProcessPoolEventDO.builder().id(7000L + i).routeProcessId(5001L).processId(6001L)
+                    .eventType(i == 3 ? "PRODUCTION_SUBMIT" : "INTERNAL_SUBMIT")
+                    .feedbackSourceId(900L + i).signatureId(17000L + i).actualEmployeeId(310L + i)
+                    .serverSubmitTime(java.time.LocalDateTime.parse("2026-08-13T08:10:00").plusMinutes(i))
+                    .rawPayload(com.alibaba.fastjson.JSON.toJSONString(java.util.Map.of(
+                            "outputQuantity", 1000 - i * 10, "lossQuantity", i,
+                            "inputLosses", i == 0 ? List.of(java.util.Map.of("materialName", "测试件",
+                                    "quantity", 2, "unitName", "支")) : List.of(),
+                            "inputLossReasons", i == 0 ? List.of(java.util.Map.of("reasonId", -1,
+                                    "reasonName", "其他损耗")) : List.of(), "internalProcess",
+                            java.util.Map.of("sequence", i + 1, "name", names.get(i), "count", 4)))).build();
+            events.add(event);
+            when(submissionSignatureIdentityReader.readInternalSource(event, 8101L))
+                    .thenReturn(new MesTeamLeaderActiveOrderDetail.SignatureDetail().setSignerName("报工人" + i)
+                            .setSignatureId(event.getSignatureId()));
+        }
+        when(eventMapper.selectInternalSubmissions(8101L, 9001L, 9201L)).thenReturn(events);
+        for (var detail : List.of(service.getDetail(3001L,8101L), service.getArchivedFormalDetail(8101L))) {
+            var process = detail.getProcesses().get(0);
+            assertEquals(0, new BigDecimal("970").compareTo(process.getSubmittedQuantity()));
+            assertEquals(1, process.getSubmissionCount());
+            var trace = process.getInternalSubmissions();
+            assertEquals(names, trace.stream().map(item -> item.name()).toList());
+            assertEquals("报工人0", trace.get(0).signerName());
+            assertEquals(BigDecimal.ZERO, trace.get(0).lossQuantity());
+            assertEquals(BigDecimal.valueOf(2), trace.get(0).inputLosses().get(0).quantity());
+            assertEquals("其他损耗", trace.get(0).inputLossReasons().get(0).reasonName());
+            assertTrue(trace.get(3).inputLosses().isEmpty());
+            assertEquals(17003L, trace.get(3).signatureId());
+            assertEquals(BigDecimal.valueOf(3), trace.get(3).lossQuantity());
+            assertTrue(detail.getProcesses().get(1).getInternalSubmissions().isEmpty());
+        }
+        assertTrue(service.getFormalDetail(8101L).getProcesses().get(0).getInternalSubmissions().isEmpty());
+        when(internalReporting.isEnabled()).thenReturn(false);
+        var original = service.getDetail(3001L, 8101L).getProcesses().get(0);
+        assertTrue(original.getInternalSubmissions().isEmpty());
+        assertEquals(0, new BigDecimal("970").compareTo(original.getSubmittedQuantity()));
+        org.mockito.Mockito.verify(eventMapper, org.mockito.Mockito.times(2)).selectInternalSubmissions(8101L, 9001L, 9201L);
     }
 
     @Test
