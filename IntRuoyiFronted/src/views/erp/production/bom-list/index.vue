@@ -143,31 +143,13 @@
                     prop="denominator"
                     :width="getColumnWidthString('denominator', 100)"
                   />
-                  <el-table-column
-                    v-if="isColumnVisible('sourceModifyTime')"
-                    column-key="sourceModifyTime"
-                    label="ERP修改时间"
-                    align="center"
-                    prop="sourceModifyTime"
-                    :formatter="dateFormatter"
-                    :width="getColumnWidthString('sourceModifyTime', 180)"
-                  />
-                  <el-table-column
-                    v-if="isColumnVisible('lastSyncTime')"
-                    column-key="lastSyncTime"
-                    label="最后同步时间"
-                    align="center"
-                    prop="lastSyncTime"
-                    :formatter="dateFormatter"
-                    :width="getColumnWidthString('lastSyncTime', 180)"
-                  />
                   <el-table-column label="操作" fixed="right" width="170" align="center">
                     <template #default="{ row }">
                       <DataSyncEditHistory resource="bom" :record-id="row.historyKey" :label="row.bomNumber" />
                       <DataSyncDelete
                         permission="erp:data-bom:operate"
                         :label="`物料清单 ${row.bomNumber} 的子项 ${row.childMaterialCode}（行 ${row.lineNo}）`"
-                        description="只在本系统删除，金蝶数据不变。只删除这一行。后续同步会跳过这一行，其他行照常同步。"
+                        description="仅在本系统删除，原始数据不变。只删除这一行。后续更新会跳过这一行，其他行照常更新。"
                         :remove="() => ErpBomListApi.delete(row.id)"
                         @success="handleDeleted"
                       />
@@ -225,7 +207,6 @@ import {
   useUserTableColumns,
   type UserTableColumnDefinition
 } from '@/hooks/web/useUserTableColumns'
-import { dateFormatter } from '@/utils/formatTime'
 import {
   ErpBomListApi,
   type ErpBomListQuery,
@@ -412,18 +393,6 @@ const defaultColumns: UserTableColumnDefinition[] = [
     sortable: false,
     width: 100
   },
-  {
-    key: 'sourceModifyTime',
-    label: 'ERP修改时间',
-    sortable: false,
-    width: 180
-  },
-  {
-    key: 'lastSyncTime',
-    label: '最后同步时间',
-    sortable: false,
-    width: 180
-  }
 ]
 const {
   columns,

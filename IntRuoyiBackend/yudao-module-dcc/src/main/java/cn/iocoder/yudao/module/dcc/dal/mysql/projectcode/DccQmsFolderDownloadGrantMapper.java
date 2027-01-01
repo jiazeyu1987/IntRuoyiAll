@@ -12,6 +12,16 @@ import java.util.List;
 /** Every query explicitly binds tenant ownership, including organization and library joins. */
 @Mapper
 public interface DccQmsFolderDownloadGrantMapper {
+    // Table names are fixed by the enum. No request strings are interpolated into SQL.
+    enum Kind {
+        DOWNLOAD("dcc_qms_folder_download_grant", "QMS文件夹下载授权"),
+        BROWSE("dcc_qms_folder_browse_grant", "QMS文件夹浏览授权");
+        public final String table;
+        public final String label;
+        Kind(String table, String label) { this.table = table; this.label = label; }
+        public String getTable() { return table; }
+        public String getLabel() { return label; }
+    }
     record Folder(Long id, Long projectId, Long parentId, String name) {}
     record Grant(Long folderId, String subjectType, Long subjectId,
                  Long grantedBy, LocalDateTime grantedAt) {}
@@ -79,33 +89,33 @@ public interface DccQmsFolderDownloadGrantMapper {
     @Select("""
         SELECT g.folder_id AS folderId, g.subject_type AS subjectType,
                g.subject_id AS subjectId, g.granted_by AS grantedBy, g.granted_at AS grantedAt
-        FROM dcc_qms_folder_download_grant g
+        FROM ${kind.table} g
         JOIN dcc_project_folder f ON f.id=g.folder_id AND f.tenant_id=g.tenant_id
         WHERE g.tenant_id=#{tenant} AND f.project_code_id=#{project} AND f.deleted=0 AND f.active=1 AND f.in_archive=0
         ORDER BY g.folder_id,g.subject_type,g.subject_id
         """)
-    List<Grant> grants(@Param("tenant") Long tenant, @Param("project") Long project);
+    List<Grant> grants(@Param("kind") Kind kind, @Param("tenant") Long tenant, @Param("project") Long project);
 
     @Delete("""
         <script>
-        DELETE FROM dcc_qms_folder_download_grant WHERE tenant_id=#{tenant} AND folder_id=#{folder}
+        DELETE FROM ${kind.table} WHERE tenant_id=#{tenant} AND folder_id=#{folder}
         AND (subject_type,subject_id) IN
         <foreach collection="subjects" item="s" open="(" separator="," close=")">(#{s.type},#{s.id})</foreach>
         </script>
         """)
-    int remove(@Param("tenant") Long tenant, @Param("folder") Long folder,
+    int remove(@Param("kind") Kind kind, @Param("tenant") Long tenant, @Param("folder") Long folder,
                @Param("subjects") Collection<Subject> subjects);
 
     @Insert("""
         <script>
-        INSERT INTO dcc_qms_folder_download_grant
+        INSERT INTO ${kind.table}
             (tenant_id,folder_id,subject_type,subject_id,granted_by,granted_at) VALUES
         <foreach collection="subjects" item="subject" separator=",">
             (#{tenant},#{folder},#{subject.type},#{subject.id},#{actor},CURRENT_TIMESTAMP)
         </foreach>
         </script>
         """)
-    int addAll(@Param("tenant") Long tenant, @Param("folder") Long folder,
+    int addAll(@Param("kind") Kind kind, @Param("tenant") Long tenant, @Param("folder") Long folder,
                 @Param("actor") Long actor, @Param("subjects") List<Subject> subjects);
 
     /** Only a current effective version in its actual storage placement can use folder grants. */
@@ -130,15 +140,15 @@ public interface DccQmsFolderDownloadGrantMapper {
     @Insert("""
         INSERT INTO system_operate_log
           (tenant_id, user_id, user_type, type, sub_type, biz_id, action, success, extra)
-        VALUES (#{tenant}, #{actor}, #{userType}, 'QMS文件夹下载授权', '变更直接授权', #{folder}, #{action}, 1, #{extra})
+        VALUES (#{tenant}, #{actor}, #{userType}, #{kind.label}, '变更直接授权', #{folder}, #{action}, 1, #{extra})
         """)
-    int log(@Param("tenant") Long tenant, @Param("folder") Long folder, @Param("actor") Long actor,
+    int log(@Param("kind") Kind kind, @Param("tenant") Long tenant, @Param("folder") Long folder, @Param("actor") Long actor,
             @Param("userType") Integer userType, @Param("action") String action, @Param("extra") String extra);
 
     @Select("""
         SELECT id,create_time AS time,extra FROM system_operate_log
-        WHERE tenant_id=#{tenant} AND biz_id=#{folder} AND type='QMS文件夹下载授权'
+        WHERE tenant_id=#{tenant} AND biz_id=#{folder} AND type=#{kind.label}
           AND sub_type='变更直接授权' AND success=1 AND deleted=0 ORDER BY create_time DESC,id DESC
         """)
-    List<LogEntry> history(@Param("tenant") Long tenant, @Param("folder") Long folder);
+    List<LogEntry> history(@Param("kind") Kind kind, @Param("tenant") Long tenant, @Param("folder") Long folder);
 }

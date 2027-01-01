@@ -18,10 +18,10 @@
         />
       </el-form-item>
       <el-form-item label="名称" prop="name">
-        <el-input v-model="formData.name" placeholder="请输入名称" />
+        <el-input v-model="categoryNameDisplay" placeholder="请输入名称" />
       </el-form-item>
       <el-form-item label="编码" prop="code">
-        <el-input v-model="formData.code" placeholder="请输入编码" />
+        <el-input v-model="categoryCodeDisplay" placeholder="请输入编码" />
       </el-form-item>
       <el-form-item label="排序" prop="sort">
         <el-input v-model="formData.sort" placeholder="请输入排序" />
@@ -45,6 +45,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { businessCategoryName, businessCategoryCode } from '@/utils/errorMessage'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { ProductCategoryApi, ProductCategoryVO } from '@/api/erp/product/category'
 import { defaultProps, handleTree } from '@/utils/tree'
@@ -67,6 +68,18 @@ const formData = ref({
   code: undefined,
   sort: undefined,
   status: CommonStatusEnum.ENABLE
+})
+const categoryNameDisplay = computed({
+  get: () => businessCategoryName(formData.value.name ?? ''),
+  set: (value: string) => {
+    if (value !== businessCategoryName(formData.value.name ?? '')) formData.value.name = value
+  }
+})
+const categoryCodeDisplay = computed({
+  get: () => businessCategoryCode(formData.value.code ?? ''),
+  set: (value: string) => {
+    if (value !== businessCategoryCode(formData.value.code ?? '')) formData.value.code = value
+  }
 })
 const formRules = reactive({
   parentId: [{ required: true, message: '上级编号不能为空', trigger: 'blur' }],
@@ -139,7 +152,7 @@ const getProductCategoryTree = async () => {
   productCategoryTree.value = []
   const data = await ProductCategoryApi.getProductCategoryList()
   const root: Tree = { id: 0, name: '顶级产品分类', children: [] }
-  root.children = handleTree(data, 'id', 'parentId')
+  root.children = handleTree(data.map((item) => ({ ...item, name: businessCategoryName(item.name) })), 'id', 'parentId')
   productCategoryTree.value.push(root)
 }
 </script>

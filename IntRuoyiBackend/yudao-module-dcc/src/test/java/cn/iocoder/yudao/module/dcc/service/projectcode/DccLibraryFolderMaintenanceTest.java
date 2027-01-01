@@ -103,7 +103,11 @@ class DccLibraryFolderMaintenanceTest {
         when(folders.selectById(20L)).thenReturn(row);
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->service.save(7L,10L,input()));
         when(permissions.hasAnyRoles(7L,"doc_control","super_admin","tenant_admin")).thenReturn(true);
-        assertSame(row,service.save(7L,10L,input()));
+        var signer = mock(cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderSignature.class);
+        ReflectionTestUtils.setField(service,"signer",signer);
+        assertSame(row,service.save(7L,10L,new DccProjectFolderMaintenanceService.Save(null,0L,"目录",0,"维护目录","test-pin")));
+        if ("QMS".equals(scope)) verify(signer).sign(any(),eq(7L),eq("CREATE"),eq("20"),anyString(),anyString(),anyString(),eq("test-pin"));
+        else verifyNoInteractions(signer);
         when(jdbc.queryForList(anyString(),eq(Long.class),eq(1L),eq(10L),eq(20L)))
                 .thenReturn(List.of(20L),List.of(),List.of(),List.of());
         when(folders.selectByIdForUpdate(10L,20L)).thenReturn(row);

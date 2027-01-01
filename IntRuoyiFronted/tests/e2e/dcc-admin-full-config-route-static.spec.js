@@ -18,6 +18,12 @@ function assertContains(source, expected, label) {
 const routeSource = readUtf8(
   path.join(repoRoot, 'src/router/modules/remaining.ts')
 )
+const guardSource = readUtf8(path.join(repoRoot, 'src/permission.ts'))
+assertContains(
+  guardSource,
+  "'/dcc/controlled-file/admin': 'dcc:controlled-file:category:manage'",
+  'dcc admin direct navigation permission'
+)
 const sqlSource = readUtf8(
   path.join(backendRoot, 'sql/mysql/20260630_dcc_admin_full_config_menu.sql')
 )

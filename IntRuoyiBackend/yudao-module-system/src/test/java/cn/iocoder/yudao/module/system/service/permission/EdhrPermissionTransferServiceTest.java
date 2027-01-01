@@ -63,7 +63,7 @@ class EdhrPermissionTransferServiceTest {
         var user = new AdminUserDO(); user.setId(20L); user.setUsername("target_operator"); user.setNickname("目标人员"); user.setStatus(0);
         when(users.selectByUsername("target_operator")).thenReturn(user);
         when(users.selectPermissionSubjectForUpdate(2L, 20L)).thenReturn(user);
-        when(permissions.getUserRoleIdListByUserId(20L)).thenReturn(Set.of(30L));
+        when(permissions.getDirectRoleIds(20L)).thenReturn(Set.of(30L));
         when(roleService.createRole(any(), any())).thenReturn(40L);
     }
     private <T> T inject(String field, Class<T> type) {
@@ -207,7 +207,7 @@ class EdhrPermissionTransferServiceTest {
         when(roles.selectList()).thenReturn(List.of(existing, role));
         when(roles.selectPermissionSubjectForUpdate(2L, 40L)).thenReturn(role);
         when(permissions.getRoleMenuListByRoleId(40L)).thenReturn(Set.of(100L, 101L));
-        when(permissions.getUserRoleIdListByUserId(20L)).thenReturn(Set.of(30L, 40L));
+        when(permissions.getDirectRoleIds(20L)).thenReturn(Set.of(30L, 40L));
         byte[] bytes = workbook();
         var preview = service.preview(bytes, null);
         assertTrue(preview.errors().isEmpty(), preview.errors().toString());
@@ -231,7 +231,7 @@ class EdhrPermissionTransferServiceTest {
     @Test void changedAccountStateRequiresFreshPreview() throws Exception {
         byte[] bytes = workbook();
         var preview = service.preview(bytes, null);
-        when(permissions.getUserRoleIdListByUserId(20L)).thenReturn(Set.of());
+        when(permissions.getDirectRoleIds(20L)).thenReturn(Set.of());
         var ex = assertThrows(RuntimeException.class, () -> service.confirm(bytes, null, preview.token(), "检查预览后账号状态变化"));
         assertTrue(ex.getMessage().contains("预览后已变化"));
         verifyNoInteractions(roleService);

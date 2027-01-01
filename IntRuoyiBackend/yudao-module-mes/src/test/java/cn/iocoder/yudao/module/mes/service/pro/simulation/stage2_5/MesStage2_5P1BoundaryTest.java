@@ -8,6 +8,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -104,8 +107,10 @@ class MesStage2_5P1BoundaryTest {
         assertEquals(java.util.List.of(first, second), bindings);
     }
 
-    @Test
-    void p2ReadsFormalCompletionSourcesWithoutRequiringP1MaterialBindings() throws Exception {
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "ERP-91")
+    void p2ReadsFormalCompletionSourcesWithoutRequiringP1MaterialBindings(String sourceBillNo) throws Exception {
         var constructor = MesStage2_5BackfillBatchExecutionSimulationServiceImpl.class.getConstructors()[0];
         Map<Class<?>, Object> dependencies = new LinkedHashMap<>();
         Object[] arguments = java.util.Arrays.stream(constructor.getParameterTypes())
@@ -120,7 +125,7 @@ class MesStage2_5P1BoundaryTest {
                 .simulationRunId("P1-81").activeStatus("ACTIVE").version(0).build();
         order.setTenantId(1L);
         var workOrder = MesProWorkOrderDO.builder().id(91L).productId(21L).quantity(BigDecimal.TEN)
-                .code("WO-91").orderSourceCode("ERP-91").batchCode("B-91").build();
+                .code("WO-91").orderSourceCode(sourceBillNo).batchCode("B-91").build();
         workOrder.setTenantId(1L);
         when(orders.selectByIdForUpdate(81L)).thenReturn(order);
         when(workOrders.selectById(91L)).thenReturn(workOrder);
@@ -135,6 +140,15 @@ class MesStage2_5P1BoundaryTest {
                     request -> "a".repeat(64).equals(request.getSimulationLossReviewKey())));
             verifyNoInteractions(bindings);
             verify(orders, never()).deleteById(any(java.io.Serializable.class));
+            for (String missing : java.util.List.of("code", "batchCode")) {
+                workOrder.setCode("code".equals(missing) ? null : "WO-91");
+                workOrder.setBatchCode("batchCode".equals(missing) ? null : "B-91");
+                var failure = assertThrows(IllegalStateException.class, () -> service.simulate(
+                        MesStage2_5BackfillBatchExecutionSimulationCommand.validate("P2-81", 81L, 0, 1L)
+                                .setSimulationLossReviewKey("a".repeat(64))));
+                assertEquals("STAGE2_5_FIXTURE_INVALID", failure.getMessage());
+            }
+            verifyNoMoreInteractions(completion);
         } finally {
             TenantContextHolder.clear();
         }
@@ -160,6 +174,7 @@ class MesStage2_5P1BoundaryTest {
                 order, workOrder, java.util.List.of(), java.util.List.of(), receipt, batch, backfill);
         assertNotNull(snapshot);
         assertEquals("activeOrderCompletionBackfill.v1", snapshot.get("sourceInputContract"));
+        assertEquals("WO-91", snapshot.get("erpWorkOrderNo"));
         assertEquals("BACKFILL_COMPLETED", snapshot.get("status"));
         assertFalse(snapshot.containsKey("specialNodeUploadStatus"));
         assertEquals(java.util.List.of(), snapshot.get("optionalLossReportLinks"));

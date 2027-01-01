@@ -2,13 +2,13 @@
   <div class="erp-configuration-screen">
     <el-alert
       v-if="!canConfigure"
-      title="当前未开启测试模式或缺少ERP同步配置权限。"
+      title="当前未开启测试模式或缺少数据更新配置权限。"
       type="error"
       :closable="false"
     />
     <template v-else>
       <el-tabs v-model="section" class="erp-list-tabs">
-        <el-tab-pane label="同步配置" name="settings" />
+        <el-tab-pane label="更新配置" name="settings" />
         <el-tab-pane label="运行记录与对账" name="runtime" />
       </el-tabs>
       <TableAutoSyncSetting v-show="section === 'settings'" class="erp-configuration-content" />

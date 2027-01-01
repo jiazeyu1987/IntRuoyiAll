@@ -3,9 +3,9 @@
     <template #header>
       <div class="profile-nas-table-sync__header">
         <div>
-          <div class="profile-nas-table-sync__title">NAS表格自动同步</div>
+          <div class="profile-nas-table-sync__title">NAS表格自动更新</div>
           <div class="profile-nas-table-sync__subtitle">
-            统一配置每天自动同步哪些 ERP 表数据、几点开始以及写入哪个 NAS 目录。
+            统一配置每天自动更新哪些业务表数据、几点开始以及写入哪个 NAS 目录。
           </div>
         </div>
         <el-tag v-if="form.jobId" type="info">Job {{ form.jobId }}</el-tag>
@@ -15,16 +15,16 @@
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
 
     <el-form class="profile-nas-table-sync__form" label-width="120px" :disabled="loading">
-      <el-form-item label="启用自动同步">
+      <el-form-item label="启用自动更新">
         <el-switch v-model="form.enabled" />
       </el-form-item>
       <el-form-item label="每日开始时间">
         <el-time-picker v-model="form.dailyStartTime" value-format="HH:mm:ss" format="HH:mm:ss" />
       </el-form-item>
-      <el-form-item label="ERP 表数据">
+      <el-form-item label="业务表数据">
         <el-checkbox-group v-model="selectedSyncTypes" class="profile-nas-table-sync__checks">
           <el-checkbox v-for="item in syncTypes" :key="item.syncType" :label="item.syncType">
-            {{ item.label }}
+            {{ businessDisplayText(item.label) }}
           </el-checkbox>
         </el-checkbox-group>
       </el-form-item>
@@ -49,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { toChineseErrorMessage } from '@/utils/errorMessage'
+import { businessDisplayText, toChineseErrorMessage } from '@/utils/errorMessage'
 import { useTestMode } from '@/store/modules/testMode'
 
 import { ElMessage } from 'element-plus'
@@ -80,9 +80,9 @@ const form = reactive<ErpNasTableSyncPlanVO>({
 })
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
-  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
+  if (error instanceof Error && error.message.trim()) return businessDisplayText(toChineseErrorMessage(error.message))
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  return typeof responseMessage === 'string' && responseMessage.trim() ? toChineseErrorMessage(responseMessage) : defaultMessage
+  return typeof responseMessage === 'string' && responseMessage.trim() ? businessDisplayText(toChineseErrorMessage(responseMessage)) : defaultMessage
 }
 
 const applyPlan = (plan: ErpNasTableSyncPlanVO) => {
@@ -113,7 +113,7 @@ const loadData = async () => {
     applyPlan(plan)
     
   } catch (error) {
-    loadError.value = resolveErrorMessage(error, 'NAS表格自动同步配置加载失败')
+    loadError.value = resolveErrorMessage(error, 'NAS表格自动更新配置加载失败')
     ElMessage.error(loadError.value)
   } finally {
     loading.value = false
@@ -138,9 +138,9 @@ const handleSave = async () => {
   try {
     const plan = await ErpNasTableSyncApi.savePlan(buildSavePayload())
     applyPlan(plan)
-    ElMessage.success('NAS表格自动同步配置已保存')
+    ElMessage.success('NAS表格自动更新配置已保存')
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, 'NAS表格自动同步配置保存失败'))
+    ElMessage.error(resolveErrorMessage(error, 'NAS表格自动更新配置保存失败'))
   } finally {
     saving.value = false
   }
@@ -163,7 +163,7 @@ const handleRunOnce = async () => {
   try {
     const result = await ErpNasTableSyncApi.runOnce()
     if (result.status === 'FAILED') {
-      ElMessage.error(toChineseErrorMessage(result.failureMessage || '立即执行一次失败'))
+      ElMessage.error(businessDisplayText(toChineseErrorMessage(result.failureMessage || '立即执行一次失败')))
     } else {
       ElMessage.success('立即执行一次已完成')
     }

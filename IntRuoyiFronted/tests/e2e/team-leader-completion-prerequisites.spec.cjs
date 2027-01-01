@@ -42,7 +42,7 @@ assert.equal(context.canApply(noReview), false)
 assert.match(context.reason(noReview), /生产复核未完成/)
 const noBatch = { ...ready, batchCode: ' ', releaseApplyBlockReason: '缺少正式生产批号，请由上游岗位维护后再申请完工' }
 assert.equal(context.canApply(noBatch), false)
-assert.match(context.reason(noBatch), /缺少正式生产批号.*数据同步 → 生产订单.*补录批号/)
+assert.match(context.reason(noBatch), /缺少正式生产批号.*业务数据 → 生产订单.*补录批号/)
 assert.equal(context.canApply({ ...ready, batchCode: undefined }), false)
 assert.equal(context.canApply({ ...ready, productionProgressPercent: 0, inspectionProgressPercent: 0, formalProductionReviewComplete: false }), true)
 assert.equal(context.canApply({ ...ready, productionProgressPercent: 99 }), true)

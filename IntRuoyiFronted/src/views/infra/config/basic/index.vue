@@ -7,7 +7,7 @@
   <el-card v-if="canQuery && testMode && (canErp || canDcc)" class="config-shortcuts" shadow="never">
     <template #header>配置快捷导航</template>
     <div class="config-shortcuts__links">
-      <el-button v-if="canErp" class="app-test-button" @click="router.push({ name: 'ErpTableAutoSyncConfig' })">ERP配置</el-button>
+      <el-button v-if="canErp" class="app-test-button" @click="router.push({ name: 'ErpTableAutoSyncConfig' })">数据连接配置</el-button>
       <el-button v-if="canDcc" class="app-test-button" @click="router.push({ name: 'DccRegistrationCertificateConfig' })">注册证配置</el-button>
     </div>
   </el-card>

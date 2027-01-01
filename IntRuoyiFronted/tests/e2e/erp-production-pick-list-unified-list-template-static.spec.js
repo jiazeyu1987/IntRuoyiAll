@@ -25,10 +25,11 @@ for (const token of [
   '申请数量',
   '实发数量',
   '库存状态',
-  '最后同步时间'
 ]) {
   assert(page.includes(token), 'production pick list standard template must include ' + token)
 }
+
+assert.doesNotMatch(page, /ERP 修改时间|最后同步时间|key: 'sourceModifyTime'|key: 'lastSyncTime'/)
 
 assert(/<template #table(?:="[^"]*")?>/.test(page), 'production pick list must render the table in template slot')
 assert(page.includes('<template #actions>'), 'production pick list must render actions in template slot')

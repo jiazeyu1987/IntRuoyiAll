@@ -55,7 +55,7 @@
         />
       </el-form-item>
       <el-form-item label="备注" prop="remark">
-        <el-input type="textarea" v-model="formData.remark" placeholder="请输入备注" />
+        <el-input type="textarea" v-model="remarkDisplay" placeholder="请输入备注" />
       </el-form-item>
     </el-form>
     <template #footer>
@@ -65,6 +65,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { WarehouseApi, WarehouseVO } from '@/api/erp/stock/warehouse'
 import { CommonStatusEnum } from '@/utils/constants'
@@ -89,6 +90,12 @@ const formData = ref<Partial<WarehouseVO>>({
   warehousePrice: undefined,
   truckagePrice: undefined,
   status: undefined
+})
+const remarkDisplay = computed({
+  get: () => businessRecordRemark(formData.value.remark ?? ''),
+  set: (value: string) => {
+    if (value !== businessRecordRemark(formData.value.remark ?? '')) formData.value.remark = value
+  }
 })
 const formRules = reactive({
   name: [{ required: true, message: '仓库名称不能为空', trigger: 'blur' }],

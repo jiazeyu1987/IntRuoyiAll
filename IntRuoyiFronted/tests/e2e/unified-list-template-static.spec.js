@@ -57,7 +57,7 @@ assert.match(
 )
 assert.match(
   scheduleOrderSource,
-  /<el-tabs[\s\S]*<el-tab-pane label="排产工单" name="scheduleOrders"[\s\S]*<el-tab-pane label="同步工单" name="workOrderAdmission"/,
+  /<el-tabs[\s\S]*<el-tab-pane label="排产工单" name="scheduleOrders"[\s\S]*<el-tab-pane label="来源工单" name="workOrderAdmission"/,
   '排产工单和同步工单必须保留同屏页签入口。'
 )
 assert.doesNotMatch(

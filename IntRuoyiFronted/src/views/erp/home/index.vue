@@ -1,14 +1,14 @@
 <template>
-  <doc-alert title="ERP 手册（功能开启）" url="https://doc.iocoder.cn/erp/build/" />
+  <doc-alert title="业务手册（功能开启）" url="https://doc.iocoder.cn/erp/build/" />
 
   <div class="flex flex-col">
     <el-row v-if="isSuperAdmin" :gutter="16" class="row">
       <el-col :span="24">
         <div class="erp-write-permission-panel">
           <div class="erp-write-permission-panel__main">
-            <div class="erp-write-permission-panel__title">ERP 写权限</div>
+            <div class="erp-write-permission-panel__title">外部系统写入权限</div>
             <div class="erp-write-permission-panel__desc">
-              关闭后禁止系统写入外部 ERP；打开后允许已授权的 ERP 写入入口执行。
+              关闭后禁止向外部系统写入数据；打开后仅允许已授权的入口写入。
             </div>
           </div>
           <div class="erp-write-permission-panel__action">
@@ -135,13 +135,13 @@ const toggleExternalWritePermission = async () => {
   try {
     await ErpKingdeeConfigApi.updateExternalWritePermission({ enabled: nextEnabled })
     if (nextEnabled) {
-      message.success('ERP 写权限已打开')
+      message.success('外部系统写入权限已打开')
     } else {
-      message.error('ERP 写权限已关闭')
+      message.error('外部系统写入权限已关闭')
     }
   } catch (error) {
     externalWriteEnabled.value = previousEnabled
-    message.error('ERP 写权限保存失败，请稍后重试')
+    message.error('外部系统写入权限保存失败，请稍后重试')
     throw error
   } finally {
     externalWriteLoading.value = false

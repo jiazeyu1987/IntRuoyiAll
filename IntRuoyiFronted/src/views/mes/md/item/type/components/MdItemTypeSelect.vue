@@ -3,16 +3,16 @@
   <el-tooltip :disabled="!selectedItem" placement="top" :show-after="500">
     <template #content>
       <div v-if="selectedItem" class="leading-6">
-        <div>编码：{{ selectedItem.code || '-' }}</div>
-        <div>名称：{{ selectedItem.name || '-' }}</div>
-        <div>备注：{{ selectedItem.remark || '-' }}</div>
+        <div>编码：{{ businessCategoryCode(selectedItem.code || '') || '-' }}</div>
+        <div>名称：{{ businessCategoryName(selectedItem.name || '') || '-' }}</div>
+        <div>备注：{{ businessRecordRemark(selectedItem.remark || '') || '-' }}</div>
       </div>
     </template>
     <el-tree-select
       v-bind="$attrs"
       v-model="selectValue"
       :data="treeData"
-      :props="defaultProps"
+      :props="categoryTreeProps"
       :placeholder="placeholder"
       :disabled="disabled"
       check-strictly
@@ -25,8 +25,11 @@
 </template>
 
 <script setup lang="ts">
+import { businessCategoryName, businessCategoryCode, businessRecordRemark } from '@/utils/errorMessage'
 import { MdItemTypeApi, MdItemTypeVO } from '@/api/mes/md/item/type'
 import { defaultProps, handleTree } from '@/utils/tree'
+
+const categoryTreeProps = { ...defaultProps, label: (data: { name?: string }) => businessCategoryName(data.name || '') }
 
 defineOptions({ name: 'MdItemTypeSelect', inheritAttrs: false })
 

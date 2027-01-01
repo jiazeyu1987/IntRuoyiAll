@@ -59,8 +59,8 @@
       :default-expand-all="isExpandAll"
       v-if="refreshTable"
     >
-      <el-table-column label="分类名称" align="left" prop="name" />
-      <el-table-column label="分类编码" align="center" prop="code" />
+      <el-table-column label="分类名称" align="left" prop="name"><template #default="{ row }">{{ businessCategoryName(row.name || '') }}</template></el-table-column>
+      <el-table-column label="分类编码" align="center" prop="code"><template #default="{ row }">{{ businessCategoryCode(row.code || '') }}</template></el-table-column>
       <el-table-column label="物料/产品" align="center" prop="itemOrProduct">
         <template #default="scope">
           <dict-tag :type="DICT_TYPE.MES_MD_ITEM_OR_PRODUCT" :value="scope.row.itemOrProduct" />
@@ -116,6 +116,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessCategoryName, businessCategoryCode } from '@/utils/errorMessage'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'

@@ -6,7 +6,7 @@
     :close-on-click-modal="false"
   >
     <el-alert
-      title="保存为本地物料清单草稿，不会修改金蝶数据。"
+      title="保存为本地物料清单草稿，不会修改原始数据。"
       type="info"
       :closable="false"
       class="mb-16px"

@@ -45,11 +45,11 @@ for (const token of [
   '仓库',
   '库存状态',
   '车间',
-  'ERP 修改时间',
-  '最后同步时间'
 ]) {
   assert(page.includes(token), 'production pick list page must render ' + token)
 }
+
+assert.doesNotMatch(page, /ERP 修改时间|最后同步时间|key: 'sourceModifyTime'|key: 'lastSyncTime'/)
 
 assert(!page.includes('ErpProductionMaterialListApi'), 'production pick list must not reuse material list API')
 assert(!page.includes('kingdeeProductionMaterialListSyncJob'), 'production pick list must not trigger material list job')

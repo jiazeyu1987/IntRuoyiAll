@@ -7,13 +7,13 @@
           <div class="source-title"
             >本工单领料
             <el-tag :type="manual ? 'success' : 'info'">{{
-              manual ? '手工登记' : 'ERP 领料单'
+              manual ? '手工登记' : '生产领料单'
             }}</el-tag></div
           >
           <p class="muted">{{
             manual
               ? '已登记的批号和数量将用于本工单生产报工。'
-              : '可使用 ERP 领料单，也可按本工单用料手工登记。'
+              : '可使用生产领料单，也可按本工单用料手工登记。'
           }}</p>
         </div>
         <div class="source-actions">
@@ -24,7 +24,7 @@
             v-if="manual && state.editable"
             :disabled="busy || !erpRows.length || !!erpError"
             @click="save('ERP')"
-            >改用 ERP 单据</el-button
+            >改用生产领料单</el-button
           >
         </div>
       </div>
@@ -52,7 +52,7 @@
       >
     </template>
     <details :open="!manual" class="erp-details">
-      <summary>查看 ERP 原领料单</summary>
+      <summary>查看原领料单</summary>
       <el-alert v-if="erpError" :title="erpError" type="warning" :closable="false" />
       <el-table
         v-else
@@ -60,8 +60,8 @@
         :data="erpRows"
         :empty-text="
           state?.editable && !manual
-            ? '暂无 ERP 领料单，可点击上方“手工登记”填写'
-            : '暂无 ERP 领料单'
+            ? '暂无生产领料单，可点击上方“手工登记”填写'
+            : '暂无生产领料单'
         "
         size="small"
       >
@@ -106,7 +106,7 @@
               :disabled="catalogLoading || !!erpError || busy || !materials.length"
               @click="copyErp"
             >
-              带入 ERP 明细
+              带入单据明细
             </el-button>
           </div>
           <el-table
@@ -358,14 +358,14 @@ function copyErp() {
   for (const row of erpRows.value) {
     const matches = materials.value.filter((g) => g.code === row.code && g.unit === row.unit)
     if (matches.length !== 1) {
-      formError.value = `ERP 物料“${row.name || row.code}”与本工单领料物料或单位不一致，无法带入，请手动填写`
+      formError.value = `原领料单物料“${row.name || row.code}”与本工单领料物料或单位不一致，无法带入，请手动填写`
       return
     }
     const id = String(matches[0].materialId)
     const rows = copied.get(id) || []
     const existing = rows.find((r) => r.lot === (row.lot || '').trim())
     if (!validQuantity(String(row.quantity))) {
-      formError.value = `ERP 物料“${row.name || row.code}”的实发数量无效，未带入明细，请核对原单`
+      formError.value = `原领料单物料“${row.name || row.code}”的实发数量无效，未带入明细，请核对原单`
       return
     }
     if (existing) existing.quantity = totalQuantity([existing.quantity, String(row.quantity)])
@@ -445,7 +445,7 @@ onMounted(async () => {
         erpRows.value = v
       })
       .catch((e) => {
-        erpError.value = 'ERP 领料单查询失败：' + message(e)
+        erpError.value = '生产领料单查询失败：' + message(e)
       })
       .finally(() => {
         erpLoading.value = false

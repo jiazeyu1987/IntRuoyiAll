@@ -91,7 +91,7 @@
               :loading="kingdeeSyncLoading"
               v-hasPermi="['mes:md-item:create']"
             >
-              <Icon icon="ep:refresh" class="mr-5px" /> 增量同步
+              <Icon icon="ep:refresh" class="mr-5px" /> 更新物料
             </el-button>
           </el-form-item>
         </el-form>
@@ -111,7 +111,7 @@
           <el-table-column label="物料名称" align="center" prop="name" />
           <el-table-column label="规格型号" align="center" prop="specification" />
           <el-table-column label="单位" align="center" prop="unitMeasureName" />
-          <el-table-column label="物料分类" align="center" prop="itemTypeName" />
+          <el-table-column label="物料分类" align="center" prop="itemTypeName"><template #default="{ row }">{{ businessCategoryName(row.itemTypeName || '') }}</template></el-table-column>
           <el-table-column label="物料/产品" align="center" prop="itemOrProduct">
             <template #default="scope">
               <dict-tag :type="DICT_TYPE.MES_MD_ITEM_OR_PRODUCT" :value="scope.row.itemOrProduct" />
@@ -182,6 +182,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessCategoryName } from '@/utils/errorMessage'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { isSearchFormInputEmpty } from '@/utils/search'
@@ -319,7 +320,7 @@ const handleSyncKingdeeItems = async () => {
   kingdeeSyncLoading.value = true
   try {
     await ErpKingdeeSyncApi.runIncrementalSync('PRODUCT')
-    message.success('MES 物料增量同步任务已提交')
+    message.success('物料更新任务已提交')
     await typeTreeRef.value?.loadTree?.()
     await getList()
   } finally {

@@ -296,7 +296,7 @@
           >
             <template #default="scope">
               <el-link
-                v-if="scope.row.productionMaterialListCount > 0 && canOpenBusinessLink(router, { path: '/erp/production/material-list' }, 'erp:production-material-list:query')"
+                v-if="scope.row.productionMaterialListCount > 0 && canOpenBusinessLink(router, { path: '/mes/business-data/material-list' }, 'erp:production-material-list:query')"
                 type="primary"
                 @click="handleOpenProductionMaterialList(scope.row)"
               >
@@ -365,7 +365,7 @@
               <DataSyncDelete
                 permission="mes:pro-work-order:delete"
                 :label="`生产订单 ${row.code}`"
-                description="只在本系统删除，金蝶数据不变。后续同步会跳过这张生产订单。"
+                description="仅在本系统删除，原始数据不变。后续更新会跳过这张生产订单。"
                 :remove="() => ProWorkOrderApi.deleteWorkOrder(row.id)"
                 @success="handleDeleted"
               />
@@ -379,7 +379,7 @@
   <WorkOrderForm ref="formRef" @success="handleFormSuccess" />
 
   <el-dialog v-if="testModeEnabled" v-model="localTestDialog.visible" title="准备本轮虚拟数据" width="900px" :close-on-click-modal="false">
-    <el-alert title="本地虚拟来源，不计入 ERP 同步。只准备本轮输入，不自动提交、审批或办理生产业务。相同 RUN 与槽位复用原 ID、保留原状态；新 RUN 独立。" type="warning" :closable="false" class="mb-16px" />
+    <el-alert title="本地虚拟来源，不计入来源数据更新。只准备本轮输入，不自动提交、审批或办理生产业务。相同 RUN 与槽位复用原 ID、保留原状态；新 RUN 独立。" type="warning" :closable="false" class="mb-16px" />
     <el-form label-width="120px" :disabled="localTestDialog.busy">
       <el-form-item label="本轮 RUN" required>
         <el-input v-model="localTestDialog.runId" data-local-test-run placeholder="输入本轮唯一 RUN，复用时填写原 RUN" />
@@ -646,7 +646,7 @@ const prepareLocalTestData = async () => {
       throw new Error('必须先对当前输入完成可用预检，缺失项禁止创建')
     }
     localTestDialog.busy = true
-    const confirmed = await message.confirm(`确认准备本地虚拟输入？来源 LOCAL_TEST_RUN，RUN ${payload.runId}，正式申请 ${payload.requestId}，槽位 ${payload.orders.map(row => row.slot).join('、')}。不计 ERP 同步，不自动办理业务。相同参数复用原 ID/原状态；相同 RUN 参数不同将报冲突。`).then(() => true, (reason: unknown) => {
+    const confirmed = await message.confirm(`确认准备本地虚拟输入？来源 LOCAL_TEST_RUN，RUN ${payload.runId}，正式申请 ${payload.requestId}，槽位 ${payload.orders.map(row => row.slot).join('、')}。不计来源数据更新，不自动办理业务。相同参数复用原 ID/原状态；相同 RUN 参数不同将报冲突。`).then(() => true, (reason: unknown) => {
       if (reason === 'cancel' || reason === 'close') return false
       throw reason
     })
@@ -881,11 +881,11 @@ const loadListFromRoute = async () => {
   openForm('detail', openId)
 }
 const handleCreateKingdeeProductionOrder = async (row: WorkOrderTreeRow) => {
-  await message.confirm(`确认根据生产订单 ${row.code} 创建 ERP 测试生产订单？`)
+  await message.confirm(`确认根据生产订单 ${row.code} 创建测试生产订单？`)
   erpCreateLoadingId.value = row.id
   try {
     const result = await ProWorkOrderApi.createKingdeeProductionOrder(row.id)
-    message.success(`ERP 测试生产订单已创建，单据编号：${result.erpBillNo}`)
+    message.success(`测试生产订单已创建，单据编号：${result.erpBillNo}`)
     await getList()
   } finally {
     erpCreateLoadingId.value = null
@@ -911,7 +911,7 @@ const submitAiE2eOrder = async () => {
       quantity: 100,
       batchNumber: aiE2eDialog.batchNumber.trim()
     })
-    message.success(`AI E2E订单已创建，ERP单号：${result.erpBillNo}`)
+    message.success(`AI E2E订单已创建，来源单号：${result.erpBillNo}`)
     aiE2eDialog.visible = false
     await getList()
   } finally {
@@ -920,7 +920,7 @@ const submitAiE2eOrder = async () => {
 }
 const handleOpenProductionMaterialList = async (row: WorkOrderTreeRow) => {
   await router.push({
-    path: '/erp/production/material-list',
+    path: '/mes/business-data/material-list',
     query: { productionOrderNo: row.code }
   })
 }

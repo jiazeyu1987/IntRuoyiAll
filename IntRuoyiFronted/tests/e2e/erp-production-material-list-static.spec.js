@@ -30,8 +30,6 @@ for (const token of [
   'detailDialogTitle',
   '单据编号',
   '子项数量',
-  'ERP修改时间',
-  '最后同步时间',
   '子项物料编码',
   '子项物料名称',
   '规格型号',
@@ -43,6 +41,8 @@ for (const token of [
 ]) {
   assert(pageSource.includes(token), `ERP production material list page must contain ${token}.`)
 }
+
+assert.doesNotMatch(pageSource, /ERP修改时间|最后同步时间|key: 'sourceModifyTime'|key: 'lastSyncTime'/)
 
 assert(
   /<el-link[\s\S]*?@click="openDetailDialog\(row\)"/.test(pageSource),

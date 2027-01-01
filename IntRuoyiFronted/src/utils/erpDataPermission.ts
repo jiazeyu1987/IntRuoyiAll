@@ -9,7 +9,7 @@ const permissions: Record<string, string> = {
 }
 export const erpSyncPermission = (syncType: string): string => {
   const permission = permissions[syncType]
-  if (!permission) throw new Error(`不支持的ERP同步类型：${syncType}`)
+  if (!permission) throw new Error(`不支持的数据更新类型：${syncType}`)
   return permission
 }
 export const requiresExplicitErpGrant = (permission: string): boolean =>

@@ -22,17 +22,27 @@ async function setup(options = {}) {
   const users = [123, 124, 125, 126].map(id => ({ id, username: 'u' + id, nickname: '人员' + id,
     deptId: id === 125 ? 2 : 1, status: id === 126 ? 1 : 0 }))
   const roles = options.roles || { 123: [11], 124: [12], 125: [] }
-  const writes = [], events = [], messages = [], confirmations = [], reads = []
+  const writes = [], departmentWrites = [], events = [], messages = [], confirmations = [], reads = []
   const imports = {
     vue,
     '@/utils/permissionAudit': loadAudit(options.crypto),
-    '@/api/system/dept': { getSimpleDeptList: async () => [{ id: 1 }, { id: 2 }] },
-    '@/api/system/user': { getSelectionPage: async ({ scopeRoleId }) => {
-      const list = users.filter(user => !scopeRoleId || roles[user.id]?.includes(scopeRoleId))
-      return { list, total: list.length }
-    } },
-    '../user/components/userPicker': { departmentIds: id => [id] },
+    '@/api/system/user': {
+      getDepartmentTree: async () => [{ id: 1, name: '一组', parentId: 3 }, { id: 2, name: '二组', parentId: 3 },
+        { id: 3, name: '研发', parentId: 0 }],
+      getSelectionPage: async () => ({ list: users, total: users.length })
+    },
+    '../user/components/userPicker': { departmentIds: id => id === 3 ? [3, 1, 2] : [id] },
     '@/api/system/permission': {
+      getRoleTargets: async roleId => ({
+        deptIds: options.depts || [], excludedUserIds: options.excluded || [], allowDepartments: !options.manager,
+        userIds: users.filter(user => roles[user.id]?.includes(roleId)).map(user => user.id)
+      }),
+      assignRoleDepartments: async data => {
+        if (options.conflict) throw new Error('部门授权已变化')
+        departmentWrites.push(JSON.parse(JSON.stringify(data)))
+        options.depts = [...data.deptIds]
+        options.excluded = [...data.excludedUserIds]
+      },
       registrationManagerCode: 'manager', getRegistrationScopes: async () => options.scopes || {},
       getUserRoleList: async id => {
         reads.push(id)
@@ -59,7 +69,7 @@ async function setup(options = {}) {
   }, ...Object.values(globals))
   const form = module.default.setup({}, { expose() {}, emit: e => events.push(e) })
   await form.open(role)
-  return { ...form, writes, events, messages, confirmations, reads }
+  return { ...form, writes, departmentWrites, events, messages, confirmations, reads }
 }
 
 test('opens the three-column picker directly, filters, batches and undoes without adding inactive users', async () => {
@@ -185,4 +195,76 @@ test('invalid IDs are rejected before permission reads', async () => {
   f.toggle('invalid')
   await assert.rejects(f.save(), /人员列表/)
   assert.deepEqual(f.reads, [])
+})
+
+test('department selection filters the list, red exclusion is reversible and survives reopening', async () => {
+  const f = await setup()
+  assert.match(descriptor.template.content, /class="exclude"[\s\S]*?@change="toggleExclusion\(row.id\)"/)
+  assert.match(descriptor.styles[0].content, /--el-checkbox-checked-icon-color: var\(--el-color-danger\)/)
+  f.query.value = 'u125'
+  f.page.value = 3
+  f.toggleDept(1)
+  assert.equal(f.deptId.value, 1)
+  assert.equal(f.page.value, 1)
+  assert.deepEqual(f.current.value.map(p => p.id), ['123', '124', '126'])
+  assert.equal(f.counts.value.get(1), 2)
+  assert.equal(f.counts.value.get(3), 3)
+  assert.deepEqual(f.selected.value, [])
+  f.toggleExclusion('123')
+  assert.deepEqual([...f.effective.value], ['124'])
+  assert.match(f.current.value[0].sources[0], /已排除/)
+  assert.equal(f.eligible(f.current.value).length, 0)
+  f.toggleExclusion('123')
+  assert.equal(f.effective.value.size, 2)
+  f.toggleExclusion('124')
+  await f.save()
+  assert.deepEqual(f.departmentWrites[0].deptIds, [1])
+  assert.deepEqual(f.departmentWrites[0].excludedUserIds, [124])
+  assert.match(f.departmentWrites[0].idempotencyKey, /^SYSTEM-PERM-ROLE-DEPARTMENT-99-/)
+  assert.deepEqual(f.writes, [])
+  await f.open(f.role.value)
+  assert.deepEqual(f.deptIds.value, [1])
+  assert.deepEqual(f.excluded.value, ['124'])
+  f.kind.value = '已排除'
+  assert.deepEqual(f.exclusions.value.map(p => p.id), ['124'])
+  f.toggleExclusion('124')
+  assert.equal(f.gained.value, 1)
+  await f.save()
+  assert.deepEqual(f.departmentWrites[1].expectedExcludedUserIds, [124])
+  assert.deepEqual(f.departmentWrites[1].excludedUserIds, [])
+})
+
+test('parent and child overlap, independent direct grants and exclusion warnings are explicit', async () => {
+  const f = await setup({ roles: { 123: [99] }, depts: [1] })
+  f.toggleDept(3)
+  assert.equal(f.inherited(1), true)
+  assert.equal(f.effective.value.size, 3)
+  f.toggleExclusion('123')
+  f.toggleExclusion('124')
+  assert.equal(f.effective.value.size, 2)
+  assert.match(f.exclusionLabel('123'), /仍有个人直授/)
+  f.toggleDept(3)
+  assert.deepEqual(f.deptIds.value, [1])
+  assert.deepEqual([...f.effective.value], ['123'])
+  await f.save()
+  assert.match(f.confirmations[0], /仍有个人直授.*人员123/)
+  assert.deepEqual(f.writes, [])
+})
+
+test('removing a draft branch clears orphan draft exclusions, reset and conflicts keep saved data', async () => {
+  const f = await setup({ depts: [1], excluded: [123], conflict: true })
+  f.toggleDept(2)
+  f.toggleExclusion('125')
+  f.toggleDept(2)
+  assert.equal(f.dirty.value, false)
+  f.toggleExclusion('123')
+  await assert.rejects(f.save(), /已变化/)
+  assert.equal(f.visible.value, true)
+  assert.equal(f.dirty.value, true)
+  f.reset()
+  assert.deepEqual(f.excluded.value, ['123'])
+  assert.equal(f.dirty.value, false)
+  const restricted = await setup({ manager: true })
+  restricted.toggleDept(1)
+  assert.deepEqual(restricted.deptIds.value, [])
 })

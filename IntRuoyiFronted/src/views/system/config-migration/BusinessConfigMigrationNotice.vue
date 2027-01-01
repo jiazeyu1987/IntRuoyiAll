@@ -1,7 +1,7 @@
 <template>
   <div class="config-migration-links">
     <el-button v-if="canErp" @click="configRouter.push({ name: 'ErpTableAutoSyncConfig' })"
-      >ERP · 自动同步配置</el-button
+      >数据连接 · 自动更新配置</el-button
     >
     <el-button v-if="canDcc" @click="configRouter.push({ name: 'DccRegistrationCertificateConfig' })"
       >DCC · 注册证配置</el-button

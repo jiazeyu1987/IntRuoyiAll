@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectFolderDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper;
 import cn.iocoder.yudao.module.dcc.service.file.DccArchiveAccessService;
+import cn.iocoder.yudao.module.dcc.service.file.DccLibraryMoveAccess;
+import cn.iocoder.yudao.module.dcc.service.file.DccProjectFolderStorageService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectConfigurationAuditService;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
@@ -31,6 +33,8 @@ public class DccLibraryTreeService {
     private final ElectronicSignatureService signatures;
     private final DccFolderSignature signer;
     private final GxpAuditService audit;
+    private final DccLibraryMoveAccess moveAccess;
+    private final DccProjectFolderStorageService storage;
 
     public record Node(Long id, Long parentId, String name, String scope, Long projectId, boolean root, int files) {}
     public record Change(String action, Long id, String scope, Long parentId, String name, String reason,
@@ -44,6 +48,31 @@ public class DccLibraryTreeService {
         return nodes(TenantContextHolder.getRequiredTenantId(),false).stream()
                 .filter(n -> ARCHIVE.equals(n.scope()) || editable.computeIfAbsent(n.projectId(),
                         id -> access.hasProjectEditorOrOwner(actor,id))).toList();
+    }
+
+    public List<Node> moveTree(Long actor) {
+        var scopes = moveAccess.scopes(actor);
+        if (scopes.isEmpty()) throw new ServiceException(403,"无文件库移动权限");
+        var result = new ArrayList<Node>();
+        if (scopes.contains(ARCHIVE)) result.add(new Node(0L,0L,"作废文件夹",ARCHIVE,null,true,0));
+        for (var node : nodes(TenantContextHolder.getRequiredTenantId(), false))
+            if (scopes.contains(node.scope())) result.add(node);
+        return result;
+    }
+
+    public List<Long> lockLibraries(Long tenant) {
+        var projects=jdbc.queryForList("""
+            SELECT id FROM dcc_project_code WHERE tenant_id=? AND deleted=0 AND status='ENABLE'
+              AND library_scope IN ('QMS','GENERAL') ORDER BY id FOR UPDATE
+            """,Long.class,tenant);
+        if (projects.size()!=2) throw invalid();
+        return projects;
+    }
+
+    public Map<Long,Node> lockNodes(Long tenant) {
+        var result = new LinkedHashMap<Long,Node>();
+        for (var n:nodes(tenant,true)) result.put(n.id(),n);
+        return result;
     }
 
     private void requireManager(Long actor) {
@@ -65,7 +94,7 @@ public class DccLibraryTreeService {
                 && r.getString("project_name").equals(r.getString("name")),r.getInt("files")),tenant);
     }
 
-    static String path(Map<Long,Node> nodes, Node node) {
+    public static String path(Map<Long,Node> nodes, Node node) {
         var names = new ArrayDeque<String>();
         var seen = new HashSet<Long>();
         String scope = node.scope();
@@ -94,7 +123,7 @@ public class DccLibraryTreeService {
     }
 
     static void validateMove(Node source, Node target, String scope, Set<Long> ids) {
-        if (source.root() || (!ARCHIVE.equals(source.scope()) && !ARCHIVE.equals(scope) && !source.scope().equals(scope))
+        if (source.root()
                 || (target==null ? !ARCHIVE.equals(scope) : !target.scope().equals(scope) || ids.contains(target.id()))
                 || source.scope().equals(scope) && source.parentId().equals(target==null ? 0L : target.id())) throw invalid();
     }
@@ -105,16 +134,11 @@ public class DccLibraryTreeService {
 
     @Transactional(rollbackFor=Exception.class, isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void change(Long actor, Change c) {
-        requireManager(actor);
+        if (!"MOVE".equals(c.action())) requireManager(actor);
         reasons.validateReason(c.reason());
         Long tenant=TenantContextHolder.getRequiredTenantId();
-        var projects=jdbc.queryForList("""
-            SELECT id FROM dcc_project_code WHERE tenant_id=? AND deleted=0 AND status='ENABLE'
-              AND library_scope IN ('QMS','GENERAL') ORDER BY id FOR UPDATE
-            """,Long.class,tenant);
-        if (projects.size()!=2) throw invalid();
-        Map<Long,Node> nodes=new LinkedHashMap<>();
-        for (var n:nodes(tenant,true)) nodes.put(n.id(),n);
+        var projects=lockLibraries(tenant);
+        var nodes=lockNodes(tenant);
         Node source=nodes.get(c.id());
         boolean create="CREATE".equals(c.action()), edit="RENAME".equals(c.action());
         boolean delete="DELETE".equals(c.action()), move="MOVE".equals(c.action());
@@ -125,15 +149,20 @@ public class DccLibraryTreeService {
         Node target=nodes.get(parent);
         if (parent==null || parent!=0 && target==null || create && target!=null && !ARCHIVE.equals(target.scope())) throw invalid();
         Set<Long> ids=create ? Set.of() : subtree(nodes.values(),source.id());
-        if (move) validateMove(source,target,c.scope(),ids);
+        if (move) {
+            validateMove(source,target,c.scope(),ids);
+            if (ids.stream().anyMatch(key -> !nodes.get(key).scope().equals(source.scope())))
+                throw invalid();
+            moveAccess.require(actor, source.scope(), target == null ? ARCHIVE : target.scope());
+        }
         if (move && ARCHIVE.equals(source.scope()) && !ARCHIVE.equals(c.scope())
                 && !new NamedParameterJdbcTemplate(jdbc).queryForList("""
                     SELECT f.id FROM dcc_project_file_placement l JOIN dcc_controlled_file f
                       ON f.tenant_id=l.tenant_id AND f.id=l.controlled_file_id AND f.deleted=0
                     WHERE l.tenant_id=:tenant AND l.deleted=0 AND l.project_folder_id IN (:ids)
-                      AND f.status='OBSOLETE' AND f.superseded_by_file_id IS NOT NULL FOR UPDATE
+                      AND f.status IN ('OBSOLETE','SUPERSEDED') FOR UPDATE
                     """, Map.of("tenant",tenant,"ids",ids),Long.class).isEmpty())
-            throw new ServiceException(400,"目录含已换版的作废文件，不能移回普通文件夹");
+            throw new ServiceException(400,"目录含已作废或已替换的文件，不能移回普通文件夹");
         String scope=delete || edit ? source.scope() : c.scope();
         if (move && !ARCHIVE.equals(scope)) access.assertProjectEditorOrOwner(actor,target.projectId());
         String name=create || edit ? Objects.toString(c.name(),"").trim() : source.name();
@@ -186,13 +215,20 @@ public class DccLibraryTreeService {
         } else if (edit) {
             if (jdbc.update("UPDATE dcc_project_folder SET name=? WHERE tenant_id=? AND id=?",name,tenant,id)!=1) throw invalid();
         } else {
-            if (!ARCHIVE.equals(scope) && ids.stream().anyMatch(key -> !target.projectId().equals(nodes.get(key).projectId())))
+            boolean restoring = ARCHIVE.equals(source.scope()) && !ARCHIVE.equals(scope);
+            if (!ARCHIVE.equals(scope) && (ids.stream().anyMatch(key -> !target.projectId().equals(nodes.get(key).projectId()))
+                    || restoring && !new NamedParameterJdbcTemplate(jdbc).queryForList("""
+                        SELECT controlled_file_id FROM dcc_project_file_placement
+                        WHERE tenant_id=:tenant AND project_folder_id IN (:ids) AND deleted=0 AND project_code_id<>:project
+                        FOR UPDATE
+                        """,Map.of("tenant",tenant,"ids",ids,"project",target.projectId()),Long.class).isEmpty()))
                 reassign(tenant,ids,target.projectId());
             var params=Map.of("tenant",tenant,"ids",ids,"archive",ARCHIVE.equals(scope),"id",id,"parent",parent);
             new NamedParameterJdbcTemplate(jdbc).update("""
                 UPDATE dcc_project_folder SET in_archive=:archive,parent_id=CASE WHEN id=:id THEN :parent ELSE parent_id END
                 WHERE tenant_id=:tenant AND id IN (:ids)
                 """,params);
+            if (restoring && files > 0) storage.restoreArchivePlacements(actor, target.projectId(), ids);
         }
         audit.append(GxpAuditCommand.builder().operationId("dcc.project-folder."+(create?"create":delete?"delete":"update"))
                 .subjectId("DCC_PROJECT_FOLDER:"+id).subjectVersion(version).reason(c.reason().trim())

@@ -44,6 +44,15 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
         org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
             ()->guard.requireBodyRead(99L,file,g07Context(DccControlledFileBodyReadContext.Intent.APPROVAL_HISTORY,"round-exact","historic-task")));
     }
+    @Test void qmsFolderCannotBeOpenedThroughAReferenceOrDirectoryManagerShortcut() {
+        var file=activeFile();
+        when(permissionSupport.blocksQmsRead(99L,file)).thenReturn(true);
+        when(projectReferenceReadAccess.canRead(99L,file)).thenReturn(true);
+        assertFalse(guard.canReadProjectReference(99L,file));
+        assertFalse(guard.isAllowed(99L,file,true,null));
+        assertFalse(guard.canReadRetainedVersion(99L,file,null));
+    }
+
     @Test void archiveCannotBeReadThroughRequesterOrManagerShortcuts() {
         var file=activeFile();file.setStatus("OBSOLETE");file.setRequesterId(99L);
         assertFalse(guard.isAllowed(99L,file,true,null));

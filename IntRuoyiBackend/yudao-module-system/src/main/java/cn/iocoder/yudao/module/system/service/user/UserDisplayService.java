@@ -32,7 +32,9 @@ public class UserDisplayService {
         Map<Long, DeptDO> departments = deptIds.isEmpty() ? new HashMap<>() : deptMapper.selectByIds(deptIds).stream()
                 .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
         List<UserPostDO> postLinks = userPostMapper.selectList(UserPostDO::getUserId, ids);
-        List<UserRoleDO> roleLinks = userRoleMapper.selectList(UserRoleDO::getUserId, ids);
+        List<UserRoleDO> roleLinks = new ArrayList<>(userRoleMapper.selectList(UserRoleDO::getUserId, ids));
+        roleLinks.addAll(userRoleMapper.departmentMembers(
+                cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(), null, ids));
         Set<Long> postIds = postLinks.stream().map(UserPostDO::getPostId).collect(Collectors.toSet());
         Set<Long> roleIds = roleLinks.stream().map(UserRoleDO::getRoleId).collect(Collectors.toSet());
         Map<Long, PostDO> posts = postIds.isEmpty() ? Map.of() : postMapper.selectByIds(postIds).stream()

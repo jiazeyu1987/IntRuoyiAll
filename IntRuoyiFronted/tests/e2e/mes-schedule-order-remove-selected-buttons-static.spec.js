@@ -8,7 +8,7 @@ assert.equal(fs.existsSync(pagePath), true, '排产工单页面必须存在。')
 
 const source = fs.readFileSync(pagePath, 'utf8')
 const scheduleTabStart = source.indexOf('<el-tab-pane label="排产工单" name="scheduleOrders">')
-const admissionTabStart = source.indexOf('<el-tab-pane label="同步工单" name="workOrderAdmission">')
+const admissionTabStart = source.indexOf('<el-tab-pane label="来源工单" name="workOrderAdmission">')
 
 assert.ok(scheduleTabStart >= 0, '必须存在排产工单页签。')
 assert.ok(admissionTabStart > scheduleTabStart, '同步工单页签必须继续存在。')
@@ -21,7 +21,7 @@ assert.ok(actionsStart >= 0 && actionsEnd > actionsStart, '排产工单页签必
 
 const actionsSource = scheduleTabSource.slice(actionsStart, actionsEnd)
 
-for (const forbidden of ['同步工单', '批量冻结', '批量解冻', '批量删除']) {
+for (const forbidden of ['来源工单', '批量冻结', '批量解冻', '批量删除']) {
   assert.equal(actionsSource.includes(forbidden), false, `排产工单页签工具栏不能继续渲染 ${forbidden}。`)
 }
 

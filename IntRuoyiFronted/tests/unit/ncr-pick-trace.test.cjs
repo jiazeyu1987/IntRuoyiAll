@@ -26,9 +26,10 @@ const helpers = Function('exports', `${helperJs}; return exports`)({})
 const decimalJs = ts.transpileModule(fs.readFileSync('src/utils/decimalDisplay.ts', 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
 const { displayDecimal } = Function('exports', `${decimalJs}; return exports`)({})
-const setup = detail => Function('props', 'computed', 'hasFormalInputMaterialEvidence', 'inputMaterialEvidenceKey', 'displayDecimal',
-  `${js}; return { ${names.join(',')}, detail: props.detail, displayDecimal }`)(
-  { detail }, computed, helpers.hasFormalInputMaterialEvidence, helpers.inputMaterialEvidenceKey, displayDecimal)
+const { businessDisplayText } = require('../helpers/load-chinese-errors.cjs')()
+const setup = detail => Function('props', 'computed', 'hasFormalInputMaterialEvidence', 'inputMaterialEvidenceKey', 'displayDecimal', 'businessDisplayText',
+  `${js}; return { ${names.join(',')}, detail: props.detail, displayDecimal, businessDisplayText }`)(
+  { detail }, computed, helpers.hasFormalInputMaterialEvidence, helpers.inputMaterialEvidenceKey, displayDecimal, businessDisplayText)
 const code = 'A001.02.034.201'
 const line = { pickListId: '2118566488787140609', billNo: '881SOUT00252219', materialCode: code, materialName: '弹簧', actualQuantity: 3019, lotNumber: 'YG250901' }
 const trace = { source: 'ERP_CURRENT', note: 'ERP 当前源单，不是完工快照', lines: [line] }
@@ -46,8 +47,10 @@ test('总表和领料页均标明参考来源，单号、批号与实发量可�
     return h('span', this.rows.map(row => this.prop ? row[this.prop] : this.$slots.default({ row })))
   } })
   const html = await renderToString(app)
-  assert.equal(html.split(trace.note).length, 3)
-  assert.match(html, /ERP 参考：881SOUT00252219：YG250901/)
+  assert.equal(html.split(businessDisplayText(trace.note)).length, 3)
+  assert.equal(state.detail.reviewPickTrace.note, trace.note)
+  assert.doesNotMatch(html, /ERP|金蝶/)
+  assert.match(html, /原领料单参考：881SOUT00252219：YG250901/)
   assert.match(html, /data-ncr-pick-trace[\s\S]*881MO085766[\s\S]*881SOUT00252219[\s\S]*3019[\s\S]*YG250901/)
   assert.deepEqual(state.pickListDocuments.value, [])
   assert.equal(state.productionMaterialListActualUsageByCode.value.size, 0)
@@ -61,10 +64,10 @@ test('只按完整编码匹配，跨单逐行保留来源，缺批号显示具�
   detail.reviewPickTrace = { ...trace, lines: [line, { ...line, pickListId: '2118566488787140610', billNo: 'B', lotNumber: 'LOT-B' },
     { ...line, pickListId: '2118566488787140610', billNo: 'B', lotNumber: null, missingReason: '明细未记录批号' },
     { ...line, materialCode: code + '0', lotNumber: 'WRONG' }] }
-  assert.equal(label(), 'ERP 参考：881SOUT00252219：YG250901；B：LOT-B；B：明细未记录批号')
+  assert.equal(label(), '原领料单参考：881SOUT00252219：YG250901；B：LOT-B；B：明细未记录批号')
   const material = state.pickListMaterials.value[0]
-  assert.equal(state.formatSummaryMaterialBatchCodes({ ...material, sourcePickListNos: [line.billNo] }), 'ERP 参考：881SOUT00252219：YG250901')
-  assert.equal(state.formatSummaryMaterialBatchCodes({ ...material, sourcePickListIds: [line.pickListId] }), 'ERP 参考：881SOUT00252219：YG250901')
+  assert.equal(state.formatSummaryMaterialBatchCodes({ ...material, sourcePickListNos: [line.billNo] }), '原领料单参考：881SOUT00252219：YG250901')
+  assert.equal(state.formatSummaryMaterialBatchCodes({ ...material, sourcePickListIds: [line.pickListId] }), '原领料单参考：881SOUT00252219：YG250901')
   assert.match(state.formatSummaryMaterialBatchCodes({ ...material, sourcePickListIds: [line.pickListId], sourcePickListNos: ['B'] }), /未匹配/)
   detail.reviewPickTrace = { ...trace, lines: [] }
   assert.match(label(), /未匹配本工单/)

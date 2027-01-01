@@ -15,6 +15,9 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 @Service
 public class DccProjectFolderStorageService {
  @Resource private DccProjectFolderStorageMappingMapper mappings;
+ @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper projects;
+ @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper folders;
+ @Resource private org.springframework.jdbc.core.JdbcTemplate db;
  @Resource private DccFileDirectoryMapper directories;
  @Resource private DccFileTypeTaxonomyAdminService taxonomy;
  @Resource private DccControlledFileEditPermissionSupport editPermission;
@@ -35,6 +38,57 @@ public class DccProjectFolderStorageService {
     || !"ENABLE".equals(project.getStatus()) || !Objects.equals(category,taxonomy.resolveActiveCategoryId(type))) throw fail(FOLDER_INVALID);
   if(controlledImport) importPermission.assertProjectCategory(actor,project.getId(),category);
   else editPermission.assertUploadProjectCategory(actor,project.getId(),category,type);
+  return resolveMapping(tenant,actor,project,folder,category,type);
+ }
+
+ // Moving an existing controlled file is independent of permission to upload a new file.
+ @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
+ DccDerivedUploadStorage resolveLibraryMove(Long actor,DccProjectCodeDO project,DccProjectFolderDO folder,Long category,Long type) {
+  Long tenant=TenantContextHolder.getRequiredTenantId();
+  if(!java.util.Set.of("QMS","GENERAL").contains(project.getLibraryScope()) || !tenant.equals(project.getTenantId())
+      || !tenant.equals(folder.getTenantId()) || !project.getId().equals(folder.getProjectCodeId())
+      || !Boolean.TRUE.equals(folder.getActive()) || Boolean.TRUE.equals(folder.getInArchive())
+      || !Objects.equals(category,taxonomy.resolveActiveCategoryId(type))) throw fail(FOLDER_INVALID);
+  return resolveMapping(tenant,actor,project,folder,category,type);
+ }
+
+ // 单独归档的文件保留原存储目录。整棵目录移回时，仅重建与目标目录不一致的映射。
+ @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
+ public void restoreArchivePlacements(Long actor, Long projectId, java.util.Set<Long> ids) {
+  Long tenant=TenantContextHolder.getRequiredTenantId();
+  record Placement(long file,long master,long folder,long category,long type,long directory) {}
+  var rows=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).query("""
+      SELECT f.id,f.master_id,l.project_folder_id,f.category_id,f.file_type_taxonomy_id,f.directory_id
+      FROM dcc_project_file_placement l JOIN dcc_controlled_file f
+        ON f.tenant_id=l.tenant_id AND f.id=l.controlled_file_id AND f.deleted=0
+      JOIN dcc_project_folder_storage_mapping m
+        ON m.tenant_id=l.tenant_id AND m.storage_directory_id=f.directory_id AND m.deleted=0
+      WHERE l.tenant_id=:tenant AND l.project_folder_id IN (:ids) AND l.project_code_id=:project
+        AND l.deleted=0 AND f.status='ACTIVE' AND m.project_folder_id<>l.project_folder_id
+      ORDER BY f.id FOR UPDATE
+      """,java.util.Map.of("tenant",tenant,"ids",ids,"project",projectId),
+      (r,i)->new Placement(r.getLong(1),r.getLong(2),r.getLong(3),r.getLong(4),r.getLong(5),r.getLong(6)));
+  if (rows.isEmpty()) return;
+  var project=projects.selectByIdForUpdate(projectId);
+  for (var row:rows) {
+   var folder=folders.selectByIdForUpdate(projectId,row.folder());
+   var next=resolveLibraryMove(actor,project,folder,row.category(),row.type()).storageDirectoryId;
+   if (db.update("""
+       UPDATE dcc_project_file_placement SET storage_directory_id=? WHERE tenant_id=? AND controlled_file_id=?
+         AND project_code_id=? AND storage_directory_id=? AND deleted=0
+       """,next,tenant,row.file(),projectId,row.directory())!=1
+       || db.update("""
+       UPDATE dcc_controlled_file SET directory_id=? WHERE tenant_id=? AND id=? AND dcc_project_code_id=?
+         AND directory_id=? AND deleted=0
+       """,next,tenant,row.file(),projectId,row.directory())!=1
+       || db.update("""
+       UPDATE dcc_controlled_file_master SET directory_id=? WHERE tenant_id=? AND id=? AND dcc_project_code_id=?
+         AND directory_id=? AND current_active_controlled_file_id=? AND deleted=0
+       """,next,tenant,row.master(),projectId,row.directory(),row.file())!=1) throw fail(FOLDER_INVALID);
+  }
+ }
+
+ private DccDerivedUploadStorage resolveMapping(Long tenant,Long actor,DccProjectCodeDO project,DccProjectFolderDO folder,Long category,Long type) {
   var currentCategory=mappings.lockCurrentCategory(tenant,category);
   if(currentCategory==null || !Boolean.TRUE.equals(currentCategory.getActive())
      || !Objects.equals(type,currentCategory.getFileTypeTaxonomyId())) throw fail(FOLDER_INVALID);

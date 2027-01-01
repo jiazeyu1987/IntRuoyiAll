@@ -73,7 +73,7 @@ const affected = computed(() => {
   const seen = new Set([current.value.id])
   for (const item of list) {
     for (const child of nodes.value) {
-      if (child.parentId === item.id && !seen.has(child.id)) {
+      if (child.id !== '0' && child.parentId === item.id && !seen.has(child.id)) {
         list.push(child)
         seen.add(child.id)
       }
@@ -82,8 +82,7 @@ const affected = computed(() => {
   return list
 })
 const files = computed(() => affected.value.reduce((sum, n) => sum + Number(n.files), 0))
-const options = computed(() => [root, ...nodes.value].filter(n =>
-  (current.value?.scope === 'ARCHIVE' || n.scope === 'ARCHIVE' || current.value?.scope === n.scope) &&
+const options = computed(() => nodes.value.filter(n =>
   !(current.value?.scope === n.scope && current.value.parentId === n.id) &&
   !affected.value.some(item => item.id === n.id)
 ).map(n => ({ ...n, path: path(n) })))
@@ -92,7 +91,8 @@ const open = async (kind: Action, id?: string) => {
   if (busy.value) return
   busy.value = true
   try {
-    const rows = await request.get<FolderNode[]>({ url: '/dcc/project-codes/library/tree' })
+    const rows = await request.get<FolderNode[]>({ url: kind === 'MOVE'
+      ? '/dcc/project-codes/library/move-tree' : '/dcc/project-codes/library/tree' })
     nodes.value = rows.map(n => ({ ...n, id: String(n.id), parentId: String(n.parentId) }))
     current.value = id && id !== '0' ? byId.value.get(String(id)) : root
     if (!current.value || (kind !== 'CREATE' && current.value.root)) return ElMessage.warning('请选择非根目录')

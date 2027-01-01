@@ -13,6 +13,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.util.UUID;
+import cn.iocoder.yudao.module.dcc.service.file.DccLibraryMoveAccess;
 import static org.mockito.Mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -22,12 +23,15 @@ class DccLibraryTreeServiceTest {
     final ElectronicSignatureService signatures=mock(ElectronicSignatureService.class);
     final DccFolderSignature adapter=new DccFolderSignature();
     final GxpAuditService audit=mock(GxpAuditService.class);
+    final DccLibraryMoveAccess moveAccess=mock(DccLibraryMoveAccess.class);
+    final cn.iocoder.yudao.module.dcc.service.file.DccProjectFolderStorageService storage=mock(cn.iocoder.yudao.module.dcc.service.file.DccProjectFolderStorageService.class);
     final DccLibraryTreeService service=new DccLibraryTreeService(db,null,mock(DccProjectFolderMaintenanceService.class),
-            new DccProjectConfigurationAuditService(),mock(DccProjectAccessService.class),archive,signatures,adapter,audit);
+            new DccProjectConfigurationAuditService(),mock(DccProjectAccessService.class),archive,signatures,adapter,audit,moveAccess,storage);
     final Change move=new Change("MOVE",2L,"ARCHIVE",0L,null,"整理","QMS / A","作废文件夹",1,1,"test-pin");
 
     @BeforeEach void init() {
         TenantContextHolder.setTenantId(1L);
+        doThrow(new ServiceException(403,"无权移动")).when(moveAccess).require(eq(8L),anyString(),anyString());
         when(archive.canQuery(7L)).thenReturn(true);
         when(archive.canManageLibrary(7L)).thenReturn(true);
         db.execute("CREATE TABLE dcc_project_code(id bigint,tenant_id bigint,project_name varchar,library_scope varchar,status varchar,deleted int)");
@@ -36,6 +40,7 @@ class DccLibraryTreeServiceTest {
         db.execute("INSERT INTO dcc_project_folder(id,tenant_id,project_code_id,parent_id,name,in_archive) VALUES(1,1,10,0,'QMS',0),(2,1,10,1,'A',0),(3,1,10,2,'B',0),(4,1,20,0,'通用',0),(5,1,10,1,'空',0)");
         db.execute("CREATE TABLE dcc_project_file_placement(tenant_id bigint,controlled_file_id bigint,project_folder_id bigint,deleted int)");
         db.execute("INSERT INTO dcc_project_file_placement VALUES(1,90,3,0)");
+        db.execute("ALTER TABLE dcc_project_file_placement ADD project_code_id bigint DEFAULT 10");
         db.execute("CREATE TABLE dcc_controlled_file(id bigint,tenant_id bigint,status varchar,deleted int)");
         db.execute("INSERT INTO dcc_controlled_file VALUES(90,1,'ACTIVE',0)");
         db.execute("ALTER TABLE dcc_controlled_file ADD superseded_by_file_id bigint");
@@ -58,8 +63,9 @@ class DccLibraryTreeServiceTest {
         service.change(7L, move);
         when(archive.canQuery(8L)).thenReturn(true);
         assertEquals(2, service.tree(8L).size());
-        assertThrows(ServiceException.class, () -> service.change(8L, move));
-        verify(archive).canManageLibrary(8L);
+        assertThrows(ServiceException.class, () -> service.change(8L,
+                new Change("MOVE",2L,"QMS",1L,null,"还原","作废文件夹 / A","QMS",1,1,"test-pin")));
+        verify(moveAccess).require(8L,"ARCHIVE","QMS");
     }
 
     @Test void moveAndReturnPreserveStatusAndHierarchy() {
@@ -69,6 +75,7 @@ class DccLibraryTreeServiceTest {
         service.change(7L,new Change("MOVE",2L,"QMS",1L,null,"还原","作废文件夹 / A","QMS",1,1,"test-pin"));
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM dcc_project_folder WHERE in_archive=1",Integer.class));
         assertEquals("ACTIVE",db.queryForObject("SELECT status FROM dcc_controlled_file",String.class));
+        verify(storage).restoreArchivePlacements(7L,10L,java.util.Set.of(2L,3L));
         verify(audit,times(2)).append(any());
     }
     @Test void cannotRestoreParentContainingRetiredRevision() {
@@ -79,19 +86,20 @@ class DccLibraryTreeServiceTest {
         assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM dcc_project_folder WHERE in_archive=1",Integer.class));
         verify(audit,times(1)).append(any());
     }
-    @Test void rejectWrongActorRootCycleDirectTransferAndNonEmptyDelete() {
+    @Test void rejectWrongActorRootCycleAndNonEmptyDelete() {
         assertThrows(ServiceException.class,()->service.change(8L,move));
-        for (long target:new long[]{2,3,4}) {
-            assertThrows(ServiceException.class,()->service.change(7L,new Change("MOVE",2L,target==4?"GENERAL":"QMS",
+        for (long target:new long[]{2,3}) {
+            assertThrows(ServiceException.class,()->service.change(7L,new Change("MOVE",2L,"QMS",
                     target,null,"整理","QMS / A","通用",1,1,"test-pin")));
         }
         for (long id:new long[]{1,2,3}) assertThrows(ServiceException.class,()->service.change(7L,
                 new Change("DELETE",id,"QMS",null,null,"删除","QMS","",0,0,"test-pin")));
         verifyNoInteractions(signatures,audit);
     }
-    @Test void restoreToOtherLibraryUpdatesLocationWithoutChangingState() {
+    @Test void transferDirectly() { transfer(false); }
+    @Test void restoreToOtherLibraryUpdatesLocationWithoutChangingState() { transfer(true); }
+    private void transfer(boolean viaArchive) {
         db.execute("ALTER TABLE dcc_project_file_placement ADD id bigint DEFAULT 1");
-        db.execute("ALTER TABLE dcc_project_file_placement ADD project_code_id bigint DEFAULT 10");
         db.execute("ALTER TABLE dcc_controlled_file ADD master_id bigint DEFAULT 70");
         db.execute("ALTER TABLE dcc_controlled_file ADD dcc_project_code_id bigint DEFAULT 10");
         db.execute("CREATE TABLE dcc_controlled_file_master(id bigint,tenant_id bigint,dcc_project_code_id bigint)");
@@ -100,8 +108,8 @@ class DccLibraryTreeServiceTest {
         db.execute("INSERT INTO dcc_controlled_file_name_claim VALUES(70,1,10,0)");
         db.execute("CREATE TABLE dcc_project_folder_storage_mapping(tenant_id bigint,project_folder_id bigint,project_code_id bigint,deleted int)");
         db.execute("INSERT INTO dcc_project_folder_storage_mapping VALUES(1,3,10,0)");
-        service.change(7L,move);
-        service.change(7L,new Change("MOVE",2L,"GENERAL",4L,null,"还原","作废文件夹 / A","通用",1,1,"test-pin"));
+        if (viaArchive) service.change(7L,move);
+        service.change(7L,new Change("MOVE",2L,"GENERAL",4L,null,"还原",viaArchive ? "作废文件夹 / A" : "QMS / A","通用",1,1,"test-pin"));
         for (var table:java.util.List.of("dcc_controlled_file_master","dcc_controlled_file_name_claim","dcc_controlled_file"))
             assertEquals(20,db.queryForObject("SELECT dcc_project_code_id FROM "+table,Integer.class));
         assertEquals(20,db.queryForObject("SELECT project_code_id FROM dcc_project_folder_storage_mapping",Integer.class));

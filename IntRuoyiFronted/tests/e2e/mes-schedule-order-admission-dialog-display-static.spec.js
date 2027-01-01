@@ -8,7 +8,7 @@ assert(fs.existsSync(pagePath), `排产工单页面必须存在：${pagePath}`)
 const source = fs.readFileSync(pagePath, 'utf8')
 
 assert(
-  source.includes('<el-tab-pane label="同步工单" name="workOrderAdmission">') &&
+  source.includes('<el-tab-pane label="来源工单" name="workOrderAdmission">') &&
     source.includes('class="schedule-order-pool__admission-tab"') &&
     source.includes('table-key="mes.pro.scheduleOrder.admissionDiff"') &&
     !source.includes('v-model="workOrderAdmissionVisible"'),

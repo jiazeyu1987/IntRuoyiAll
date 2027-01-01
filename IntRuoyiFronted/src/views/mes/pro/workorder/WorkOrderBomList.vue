@@ -19,7 +19,7 @@
         </template>
       </el-table-column>
       <el-table-column label="预计使用量" align="center" :formatter="decimalColumn" prop="quantity" width="120" />
-      <el-table-column label="备注" align="center" prop="remark" min-width="120" />
+      <el-table-column label="备注" align="center" prop="remark" min-width="120"><template #default="{ row }">{{ formatBomRemark(row.remark) }}</template></el-table-column>
       <el-table-column
         label="操作"
         align="center"
@@ -83,7 +83,7 @@
           <el-input-number v-model="formData.quantity" :min="0" :precision="2" class="!w-1/1" />
         </el-form-item>
         <el-form-item label="备注" prop="remark">
-          <el-input type="textarea" v-model="formData.remark" placeholder="请输入备注" />
+          <el-input type="textarea" v-model="remarkInput" placeholder="请输入备注" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -184,6 +184,14 @@ const formRules = reactive({
 })
 
 /** 重置表单 */
+const formatBomRemark = (remark?: string) => remark?.replace(/^ERP BOM版本[:：]/, 'BOM版本：')
+const remarkInput = computed({
+  get: () => formatBomRemark(formData.value.remark) ?? '',
+  set: (value: string) => {
+    if (value !== (formatBomRemark(formData.value.remark) ?? '')) formData.value.remark = value
+  }
+})
+
 const resetForm = () => {
   formData.value = {
     id: undefined,

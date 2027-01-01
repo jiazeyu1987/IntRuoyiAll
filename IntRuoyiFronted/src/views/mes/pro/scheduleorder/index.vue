@@ -186,10 +186,10 @@
                         v-if="Number(row.blockingIssueCount || 0) > 0"
                         effect="dark"
                         placement="top"
-                        :content="row.latestBlockingIssueMessage || '存在阻断问题'"
+                        :content="businessDisplayText(row.latestBlockingIssueMessage || '存在阻断问题')"
                       >
                         <span class="schedule-order-pool__blocking-reason">
-                          阻断：{{ row.latestBlockingIssueMessage || '存在阻断问题' }}
+                          阻断：{{ businessDisplayText(row.latestBlockingIssueMessage || '存在阻断问题') }}
                         </span>
                       </el-tooltip>
                     </div>
@@ -515,7 +515,7 @@
             </template>
           </ScheduleOrderMainList>
         </el-tab-pane>
-        <el-tab-pane label="同步工单" name="workOrderAdmission">
+        <el-tab-pane label="来源工单" name="workOrderAdmission">
           <div class="schedule-order-pool__admission-tab">
             <UnifiedListTemplate
               class="schedule-order-pool__admission-template"
@@ -743,7 +743,7 @@
                           :aria-label="
                             row.selectable
                               ? '可加入'
-                              : `不能加入：${row.message || getReasonCodeText(row.reasonCode)}`
+                              : `不能加入：${businessDisplayText(row.message || getReasonCodeText(row.reasonCode))}`
                           "
                         >
                           <Icon
@@ -754,7 +754,7 @@
                           <span>{{
                             row.selectable
                               ? '可加入'
-                              : row.message || getReasonCodeText(row.reasonCode)
+                              : businessDisplayText(row.message || getReasonCodeText(row.reasonCode))
                           }}</span>
                         </span>
                         <el-button
@@ -796,7 +796,7 @@
                               { 'schedule-order-pool__risk-text': row.severity === 'BLOCKED' }
                             ]"
                           >
-                            {{ row.message || getReasonCodeText(row.reasonCode) }}
+                            {{ businessDisplayText(row.message || getReasonCodeText(row.reasonCode)) }}
                           </span>
                         </div>
                       </template>
@@ -1634,27 +1634,27 @@
 
     <el-dialog
       v-model="erpWorkOrderCleanupDialogVisible"
-      title="ERP 全量清理预检结果"
+      title="来源工单全量清理预检结果"
       width="900px"
       :close-on-click-modal="false"
       :close-on-press-escape="!erpWorkOrderCleanupDeleting"
       :show-close="!erpWorkOrderCleanupDeleting"
     >
-      <el-alert v-if="erpWorkOrderCleanupAnalyzing" title="正在核对全部工单与 ERP 来源，可能需要数分钟，请等待；尚未执行删除。" type="info" :closable="false" show-icon />
+      <el-alert v-if="erpWorkOrderCleanupAnalyzing" title="正在核对全部工单与数据来源，可能需要数分钟，请等待；尚未执行删除。" type="info" :closable="false" show-icon />
       <el-alert v-if="erpWorkOrderCleanupError && !erpWorkOrderCleanupPreview" :title="erpWorkOrderCleanupError" type="error" :closable="false" show-icon />
       <template v-if="erpWorkOrderCleanupPreview">
         <el-alert
-          :title="`已核对全部同步工单中的 ${erpWorkOrderCleanupPreview.analyzedCount} 个 ERP 来源工单，发现 ${erpWorkOrderCleanupPreview.missingWorkOrders.length} 个在当前 ERP 环境中不存在；其中 ${erpWorkOrderCleanupDeletableItems.length} 个可删除。`"
+          :title="`已核对 ${erpWorkOrderCleanupPreview.analyzedCount} 个来源工单，发现 ${erpWorkOrderCleanupPreview.missingWorkOrders.length} 个在当前来源系统中不存在；其中 ${erpWorkOrderCleanupDeletableItems.length} 个可删除。`"
           type="warning"
           :closable="false"
           show-icon
         />
         <p>
-          确认后将删除可清理的系统生产订单、BOM 和 ERP 同步关联。已进入排产或生产流程的工单保留。
+          确认后将删除可清理的系统生产订单、BOM 和来源关联。已进入排产或生产流程的工单保留。
         </p>
         <p v-if="erpWorkOrderCleanupPreview.unverifiableCount > 0">
-          另有 {{ erpWorkOrderCleanupPreview.unverifiableCount }} 个工单缺少完整 ERP
-          同步关联，无法核对，保留不删除。
+          另有 {{ erpWorkOrderCleanupPreview.unverifiableCount }} 个工单缺少完整来源
+          关联，无法核对，保留不删除。
         </p>
         <el-table
           :data="erpWorkOrderCleanupPreview.missingWorkOrders"
@@ -1663,7 +1663,7 @@
           border
         >
           <el-table-column label="工单编码" prop="workOrderCode" min-width="170" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
-          <el-table-column label="ERP 订单编号" prop="sourceBillNo" min-width="170" />
+          <el-table-column label="来源订单编号" prop="sourceBillNo" min-width="170" />
           <el-table-column label="处理结果" width="100">
             <template #default="{ row }">
               <el-tag :type="row.deletable ? 'danger' : 'info'">{{
@@ -1673,7 +1673,7 @@
           </el-table-column>
           <el-table-column label="说明" min-width="260">
             <template #default="{ row }">{{
-              row.deletable ? 'ERP 中不存在，且无排产或生产记录' : row.retainReason
+              row.deletable ? '来源系统中不存在，且无排产或生产记录' : businessDisplayText(row.retainReason || '')
             }}</template>
           </el-table-column>
         </el-table>
@@ -1701,6 +1701,7 @@
 
 <script setup lang="ts">
 import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
+import { businessDisplayText } from '@/utils/errorMessage'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { h } from 'vue'
 import ReplanWarnings from './ReplanWarnings.vue'
@@ -3034,14 +3035,14 @@ const getWorkOrderAdmissionList = async () => {
     if (requestSerial === workOrderAdmissionRequestSerial) {
       workOrderAdmissionTotal.value = 0
       workOrderAdmissionLoadError.value = `本次查询未成功，未显示查询结果：${error instanceof Error ? error.message : String(error)}`
-      console.error('[MES] 加载同步工单列表失败', error)
+      console.error('[MES] 加载来源工单列表失败', error)
       console.error('[MES-ADMISSION-QUERY] stage=failed', {
         requestSerial,
         elapsedMs: Math.round(performance.now() - requestStartedAt),
         error
       })
       message.error(
-        `加载同步工单列表失败：${error instanceof Error ? error.message : String(error)}`
+        `加载来源工单列表失败：${error instanceof Error ? error.message : String(error)}`
       )
     }
     throw error
@@ -3263,7 +3264,7 @@ const submitRouteBinding = async () => {
       itemId: target.productId!,
       routeId
     })
-    message.success('工艺路线绑定成功，正在刷新同步工单分析')
+    message.success('工艺路线绑定成功，正在刷新来源工单分析')
     routeBindingDialogVisible.value = false
     await getWorkOrderAdmissionList()
   } catch (error) {
@@ -3321,7 +3322,7 @@ const confirmDeleteErpMissingWorkOrders = async () => {
       }))
     })
     erpWorkOrderCleanupDialogVisible.value = false
-    message.success(`已删除 ${deletedCount} 个 ERP 不存在的工单`)
+    message.success(`已删除 ${deletedCount} 个来源系统中不存在的工单`)
     selectedWorkOrders.value = []
     workOrderAdmissionQueryParams.pageNo = 1
     await getWorkOrderAdmissionList()
@@ -3338,7 +3339,7 @@ const deleteSelectedWorkOrders = async () => {
   if (!ids.length || selectedWorkOrderDeleting.value) return
   try {
     await message.confirm(
-      `确认删除选中的 ${ids.length} 个同步工单？已进入排产、生产或有下游记录的工单将保留，并显示原因。仅删除本系统工单及同步关联，不删除 ERP 原单；后续 ERP 同步可能重新导入。`
+      `确认删除选中的 ${ids.length} 个来源工单？已进入排产、生产或有下游记录的工单将保留，并显示原因。仅删除本系统工单及来源关联，不删除原单；后续数据更新可能重新导入。`
     )
   } catch (action) {
     if (action === 'cancel' || action === 'close') return
@@ -3353,7 +3354,7 @@ const deleteSelectedWorkOrders = async () => {
     await ElMessageBox.alert(
       h('div', { style: { whiteSpace: 'pre-wrap', maxHeight: '60vh', overflowY: 'auto' } },
         `已删除 ${result.deletedCount} 个工单，保留 ${result.retainedItems.length} 个。` +
-        result.retainedItems.map((item) => `\n${item.workOrderCode}：${item.reason}`).join('')),
+        result.retainedItems.map((item) => `\n${item.workOrderCode}：${businessDisplayText(item.reason || '')}`).join('')),
       '工单删除结果',
       { type: result.retainedItems.length ? 'warning' : 'success', confirmButtonText: '知道了',
         closeOnClickModal: false, closeOnPressEscape: false, showClose: false }
@@ -3571,16 +3572,16 @@ const applyReplan = async () => {
                 (issue) =>
                   issue.severity === 'BLOCKED' && !isPreflightIssueAttributableToWorkOrder(issue)
               )
-              .map((issue) => issue.message)
+              .map((issue) => businessDisplayText(issue.message || ''))
               .join('；')
         )
       }
       if (hasErpSourceWarning(preflightResult.value)) {
         throw new Error(
-          '工单缺少 ERP 正式来源记录，已停止重排。请先处理来源问题：' +
+          '工单缺少正式来源记录，已停止重排。请先处理来源问题：' +
             (preflightResult.value.issues || [])
               .filter((issue) => issue.reasonCode === 'WARN_ERP_SYNC_RECORD_MISSING')
-              .map((issue) => issue.message)
+              .map((issue) => businessDisplayText(issue.message || ''))
               .join('；')
         )
       }
@@ -3592,7 +3593,7 @@ const applyReplan = async () => {
           '重排预览存在无法归因到工单的阻断问题，不能应用重排：' +
             (freshPreview.issues || [])
               .filter((issue) => issue.severity === 'BLOCKING')
-              .map((issue) => issue.message)
+              .map((issue) => businessDisplayText(issue.message || ''))
               .join('；')
         )
       }
@@ -3604,7 +3605,7 @@ const applyReplan = async () => {
           h('p', '开始日期：' + applyRequest.startTime + '。更新所选工单的可重排任务，保留执行中、已有报工及受保护任务。'),
           h('p', `预览新增任务 ${freshPreview.summary.generatedTaskCount} 个，保留任务 ${freshPreview.summary.preservedTaskCount} 个，阻断问题 ${freshPreview.summary.blockingIssueCount} 条。`),
           ...(freshPreview.issues || []).filter((issue) => issue.severity === 'BLOCKING')
-            .map((issue) => h('p', `${issue.workOrderCode || '工单阻断'}：${issue.message}`)),
+            .map((issue) => h('p', `${issue.workOrderCode || '工单阻断'}：${businessDisplayText(issue.message || '')}`)),
           warnings.length ? h(ReplanWarnings, { issues: warnings }) : h('p', '本次预览没有告警。')
         ]), '确认重排范围', {
           confirmButtonText: '确认重排', cancelButtonText: '取消', type: 'warning',
@@ -3752,7 +3753,7 @@ const openWorkOrder = (row: MesProScheduleOrderVO) => {
 const handleOpenProductionMaterialList = (row: MesProScheduleOrderVO) => {
   if (!checkPermi(['erp:production-material-list:query'])) return
   router.push({
-    path: '/erp/production/material-list',
+    path: '/mes/business-data/material-list',
     query: { productionOrderNo: row.erpWorkOrderCode || row.code }
   })
 }
@@ -3951,7 +3952,7 @@ const getReasonCodeText = (reasonCode?: string) => {
       BLOCKED_INVALID_FINITE_CAPACITY: '缺产能',
       BLOCKED_INVALID_INFINITE_FORMULA: '缺无限产能公式',
       BLOCKED_CALENDAR_RULE_MISSING: '缺日历',
-      WARN_ERP_SYNC_RECORD_MISSING: '缺 ERP 同步证据'
+      WARN_ERP_SYNC_RECORD_MISSING: '缺来源关联证据'
     }[reasonCode || ''] || '未知原因'
   )
 }
@@ -4038,7 +4039,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
     label: '分析',
     type: 'text',
     getValue: (row) =>
-      [row.selectable ? '可加入' : row.message || getReasonCodeText(row.reasonCode)].join(' ')
+      [row.selectable ? '可加入' : businessDisplayText(row.message || getReasonCodeText(row.reasonCode))].join(' ')
   },
   {
     key: 'quantity',
@@ -4059,7 +4060,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
     label: '不可排原因',
     type: 'text',
     getValue: (row) =>
-      [getReasonCodeText(row.reasonCode), row.message || getReasonCodeText(row.reasonCode)].join(
+      [getReasonCodeText(row.reasonCode), businessDisplayText(row.message || getReasonCodeText(row.reasonCode))].join(
         ' '
       )
   }
@@ -4161,7 +4162,7 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
     label: '来源生产订单号',
     type: 'text',
     getValue: (row) =>
-      [getScheduleOrderSourceCodeText(row), row.latestBlockingIssueMessage || '存在阻断问题'].join(
+      [getScheduleOrderSourceCodeText(row), businessDisplayText(row.latestBlockingIssueMessage || '存在阻断问题')].join(
         ' '
       )
   },

@@ -32,7 +32,7 @@ public class RegistrationDashboardController {
     public record Dashboard(int year, List<Entry> entries, List<Company> companies) {}
 
     @GetMapping("/dcc/registration-certificates/dashboard")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current') and @ss.hasPermission('dcc:registration-certificate:dashboard')")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:dashboard')")
     public CommonResult<Dashboard> dashboard() {
         LocalDate today = clock.businessDate();
         Long tenantId = TenantContextHolder.getRequiredTenantId();

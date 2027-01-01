@@ -13,12 +13,13 @@
       <el-table-column prop="requiredQty" label="需求数量" min-width="100" />
       <el-table-column prop="availableQty" label="可用数量" min-width="100" />
       <el-table-column prop="shortageQty" label="缺料数量" min-width="100" />
-      <el-table-column prop="message" label="说明" min-width="260" />
+      <el-table-column prop="message" label="说明" min-width="260"><template #default="{ row }">{{ businessDisplayText(row.message || '') }}</template></el-table-column>
     </el-table>
   </div>
 </template>
 
 <script setup lang="ts">
+import { businessDisplayText } from '@/utils/errorMessage'
 import type { ProTaskAutoScheduleIssueVO } from '@/api/mes/pro/task/autoSchedule'
 
 const props = defineProps<{ issues: ProTaskAutoScheduleIssueVO[] }>()
@@ -27,7 +28,7 @@ const materialCount = computed(() => props.issues.filter((issue) => Number(issue
 const filtered = computed(() => {
   const query = keyword.value.trim().toLowerCase()
   return props.issues.filter((issue) =>
-    [issue.workOrderCode, issue.processName, issue.materialCode, issue.materialName, issue.message]
+    [issue.workOrderCode, issue.processName, issue.materialCode, issue.materialName, businessDisplayText(issue.message || '')]
       .join(' ').toLowerCase().includes(query)
   )
 })
@@ -36,7 +37,7 @@ const exportWarnings = async () => {
   const workbook = utils.book_new()
   const rows = filtered.value.map((issue) => [issue.workOrderCode, issue.processName,
     issue.materialCode, issue.materialName, issue.requiredQty, issue.availableQty,
-    issue.shortageQty, issue.message])
+    issue.shortageQty, businessDisplayText(issue.message || '')])
   utils.book_append_sheet(workbook, utils.aoa_to_sheet([
     ['工单', '工序', '物料编码', '物料名称', '需求数量', '可用数量', '缺料数量', '说明'], ...rows
   ]), '重排告警')

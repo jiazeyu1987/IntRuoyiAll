@@ -54,7 +54,7 @@ class MesProEdhrBatchVisibilitySqlParityTest {
         when(orders.selectById(anyLong())).thenAnswer(call -> first(rows(db,
                 "SELECT * FROM mes_pro_process_pool_active_order WHERE tenant_id=1 AND deleted=0 AND id="+call.getArgument(0),MesProcessPoolActiveOrderDO.class)));
         when(applications.selectByBatchExecutionId(anyLong())).thenAnswer(call -> first(rows(db,
-                "SELECT * FROM mes_pro_process_pool_active_order_release_application WHERE tenant_id=1 AND deleted=0 AND batch_execution_id="+call.getArgument(0),MesProcessPoolActiveOrderReleaseApplicationDO.class)));
+                "SELECT * FROM mes_pro_process_pool_active_order_release_application WHERE tenant_id=1 AND deleted=0 AND batch_execution_id="+call.getArgument(0)+" ORDER BY id DESC LIMIT 1",MesProcessPoolActiveOrderReleaseApplicationDO.class)));
         when(releases.selectByBatchExecutionId(anyLong())).thenAnswer(call -> first(rows(db,
                 "SELECT * FROM mes_pro_edhr_release_transaction WHERE tenant_id=1 AND deleted=0 AND batch_execution_id="+call.getArgument(0)+" ORDER BY id DESC LIMIT 1",MesProEdhrReleaseTransactionDO.class)));
         when(work.selectTimelineListByBatchExecutionId(anyLong())).thenAnswer(call -> rows(db,

@@ -13,7 +13,7 @@ const apiSource = fs.readFileSync(apiPath, 'utf8')
 
 assert.match(source, /<el-tabs[\s\S]*v-model="scheduleOrderActiveTab"/, '排产工单页面必须使用页签承载同步工单。')
 assert.match(source, /<el-tab-pane[\s\S]*label="排产工单"[\s\S]*name="scheduleOrders"/, '主列表必须保留为排产工单页签。')
-assert.match(source, /<el-tab-pane[\s\S]*label="同步工单"[\s\S]*name="workOrderAdmission"/, '同步工单必须是独立页签。')
+assert.match(source, /<el-tab-pane[\s\S]*label="来源工单"[\s\S]*name="workOrderAdmission"/, '来源工单必须是独立页签。')
 assert.match(source, /const scheduleOrderActiveTab = ref<'scheduleOrders' \| 'workOrderAdmission'>\('scheduleOrders'\)/, '页面必须维护稳定的排产工单页签状态。')
 assert.match(
   source,

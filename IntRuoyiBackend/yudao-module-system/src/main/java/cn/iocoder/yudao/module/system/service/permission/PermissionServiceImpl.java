@@ -134,7 +134,8 @@ public class PermissionServiceImpl implements PermissionService {
 
         // 情况一：动态权益优先判断。无静态角色的责任型用户也可能拥有最小入口权限。
         for (String permission : permissions) {
-            if (entitlement.test(permission)) {
+            // 集团证照明细只允许通过指定角色访问，动态权益和租户通用菜单不能单独放行。
+            if (!REGISTRATION_DASHBOARD.equals(permission) && entitlement.test(permission)) {
                 return true;
             }
         }
@@ -150,11 +151,13 @@ public class PermissionServiceImpl implements PermissionService {
         // 情况三：如果永久角色是超管，也说明有权限
         if (CollUtil.isNotEmpty(permanentRoles)
                 && superAdmin.test(permanentRoles)
-                && Arrays.stream(permissions).anyMatch(permission -> !ErpDataPermission.requiresExplicitGrant(permission))) {
+                && Arrays.stream(permissions).anyMatch(permission -> !REGISTRATION_DASHBOARD.equals(permission)
+                        && !ErpDataPermission.requiresExplicitGrant(permission))) {
             return true;
         }
 
         Set<String> requested = new HashSet<>(Arrays.asList(permissions));
+        requested.remove(REGISTRATION_DASHBOARD);
         if (commonMenuSupplier.get().stream().anyMatch(menu -> requested.contains(menu.getPermission()))) return true;
 
         // 情况四：永久角色无法放行时，才判断临时角色并记录使用审计
@@ -193,8 +196,9 @@ public class PermissionServiceImpl implements PermissionService {
                         .in(SystemEntitlementGrantDO::getPermissionCode, Arrays.asList(permissions)))
                 .stream().collect(Collectors.groupingBy(SystemEntitlementGrantDO::getResolvedUserId,
                         Collectors.mapping(SystemEntitlementGrantDO::getPermissionCode, Collectors.toSet())));
-        List<UserRoleDO> permanentGrants = userRoleMapper.selectList(new LambdaQueryWrapperX<UserRoleDO>()
-                .eq(UserRoleDO::getTenantId, tenantId).in(UserRoleDO::getUserId, enabledIds));
+        List<UserRoleDO> permanentGrants = new ArrayList<>(userRoleMapper.selectList(new LambdaQueryWrapperX<UserRoleDO>()
+                .eq(UserRoleDO::getTenantId, tenantId).in(UserRoleDO::getUserId, enabledIds)));
+        permanentGrants.addAll(userRoleMapper.departmentMembers(tenantId, null, enabledIds));
         LocalDateTime now = LocalDateTime.now();
         List<TemporaryRoleGrantDO> temporaryGrants = temporaryRoleGrantMapper.selectList(
                 new LambdaQueryWrapperX<TemporaryRoleGrantDO>()
@@ -280,6 +284,12 @@ public class PermissionServiceImpl implements PermissionService {
      * @return 是否拥有
      */
     private boolean hasAnyPermission(List<RoleDO> roles, String permission) {
+        if (REGISTRATION_DASHBOARD.equals(permission)) {
+            return canViewRegistrationDashboard(roles);
+        }
+        if (DOCUMENT_DASHBOARD.equals(permission) && executiveDocumentGrant(roles)) {
+            return true;
+        }
         List<Long> menuIds = menuService.getMenuIdListByPermissionFromCache(permission);
         // 采用严格模式，如果权限找不到对应的 Menu 的话，也认为没有权限
         if (CollUtil.isEmpty(menuIds)) {
@@ -297,6 +307,8 @@ public class PermissionServiceImpl implements PermissionService {
 
         // 原五类角色不再承载 ERP 数据权限，套餐刷新或旧配置导入也不能恢复它们。
         Set<Long> roleIds = roles.stream()
+                // 集团管理层仅提供看板，其他角色的业务授权仍独立生效。
+                .filter(role -> !EXECUTIVE_VIEWER.equals(role.getCode()))
                 .filter(role -> !ErpDataPermission.requiresExplicitGrant(permission)
                         || !ErpDataPermission.LEGACY_ROLES.contains(role.getCode()))
                 .map(RoleDO::getId).collect(java.util.stream.Collectors.toSet());
@@ -310,6 +322,47 @@ public class PermissionServiceImpl implements PermissionService {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean hasExecutiveDocumentDashboard(Long userId) {
+        return userId != null && executiveDocumentGrant(getEnableUserRoleListByUserIdFromCache(userId));
+    }
+
+    // 不能把其他角色的看板授权与集团管理层身份拼接成全租户数据权限。
+    private boolean executiveDocumentGrant(List<RoleDO> roles) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId == null || TenantContextHolder.isIgnore()) return false;
+        Set<Long> viewerIds = roles.stream()
+                .filter(role -> EXECUTIVE_VIEWER.equals(role.getCode()) && tenantId.equals(role.getTenantId())
+                        && CommonStatusEnum.isEnable(role.getStatus()))
+                .map(RoleDO::getId).collect(java.util.stream.Collectors.toSet());
+        if (viewerIds.isEmpty()) return false;
+        return menuService.getMenuListByTenant(new MenuListReqVO()).stream()
+                .filter(menu -> DOCUMENT_DASHBOARD.equals(menu.getPermission())
+                        && CommonStatusEnum.isEnable(menu.getStatus()))
+                .anyMatch(menu -> CollUtil.containsAny(viewerIds,
+                        getSelf().getMenuRoleIdListByMenuIdFromCache(menu.getId())));
+    }
+
+    private boolean canViewRegistrationDashboard(List<RoleDO> roles) {
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId == null || roles.isEmpty()) return false;
+        List<RoleDO> localRoles = roles.stream()
+                .filter(role -> tenantId.equals(role.getTenantId()))
+                .toList();
+        boolean admin = TenantAdminBusinessPolicy.isTenantAdmin(localRoles)
+                || localRoles.stream().anyMatch(role -> RoleCodeEnum.isSuperAdmin(role.getCode()));
+        Set<Long> viewerRoleIds = localRoles.stream()
+                .filter(role -> REGISTRATION_MANAGER.equals(role.getCode()) || EXECUTIVE_VIEWER.equals(role.getCode()))
+                .map(RoleDO::getId).collect(Collectors.toSet());
+        if (!admin && viewerRoleIds.isEmpty()) return false;
+        // 管理员随套餐开通。其他人必须由注册部经理或集团管理层角色本身获得看板菜单。
+        return menuService.getMenuListByTenant(new MenuListReqVO()).stream()
+                .filter(menu -> REGISTRATION_DASHBOARD.equals(menu.getPermission())
+                        && CommonStatusEnum.isEnable(menu.getStatus()))
+                .anyMatch(menu -> admin || CollUtil.containsAny(viewerRoleIds,
+                        getSelf().getMenuRoleIdListByMenuIdFromCache(menu.getId())));
     }
 
     @Override
@@ -434,6 +487,8 @@ public class PermissionServiceImpl implements PermissionService {
     public void processRoleDeleted(Long roleId) {
         // 标记删除 UserRole
         userRoleMapper.deleteListByRoleId(roleId);
+        userRoleMapper.clearDepartments(TenantContextHolder.getRequiredTenantId(), roleId);
+        userRoleMapper.clearExclusions(TenantContextHolder.getRequiredTenantId(), roleId);
         // 标记删除 RoleMenu
         roleMenuMapper.deleteListByRoleId(roleId);
     }
@@ -458,7 +513,7 @@ public class PermissionServiceImpl implements PermissionService {
                 ? menuService.getMenuListByTenant(new MenuListReqVO())
                 : menuService.getMenuList();
         Set<Long> scopedIds = getErpScopedMenuIds(allMenus);
-        Set<Long> menuIds = getExplicitRoleMenuIds(roles, scopedIds);
+        Set<Long> menuIds = getExplicitRoleMenuIds(roles, scopedIds, allMenus);
         boolean superAdmin = roleService.hasAnySuperAdmin(convertSet(roles, RoleDO::getId));
         allMenus.stream().filter(menu -> !scopedIds.contains(menu.getId()))
                 .filter(menu -> superAdmin || (tenantAdmin && TenantAdminBusinessPolicy.isBusinessMenu(menu)))
@@ -484,10 +539,15 @@ public class PermissionServiceImpl implements PermissionService {
         return scopedIds;
     }
 
-    private Set<Long> getExplicitRoleMenuIds(List<RoleDO> roles, Set<Long> scopedIds) {
+    private Set<Long> getExplicitRoleMenuIds(List<RoleDO> roles, Set<Long> scopedIds, List<MenuDO> allMenus) {
+        Set<Long> executiveIds = convertSet(roles, RoleDO::getId, role -> EXECUTIVE_VIEWER.equals(role.getCode()));
+        Set<Long> dashboardIds = executiveIds.isEmpty() ? Set.of() : convertSet(allMenus, MenuDO::getId,
+                menu -> REGISTRATION_DASHBOARD.equals(menu.getPermission())
+                        || DOCUMENT_DASHBOARD.equals(menu.getPermission()));
         Set<Long> legacyRoleIds = roles.stream().filter(role -> ErpDataPermission.LEGACY_ROLES.contains(role.getCode()))
                 .map(RoleDO::getId).collect(java.util.stream.Collectors.toSet());
         return roleMenuMapper.selectListByRoleId(convertSet(roles, RoleDO::getId)).stream()
+                .filter(grant -> !executiveIds.contains(grant.getRoleId()) || dashboardIds.contains(grant.getMenuId()))
                 .filter(grant -> !scopedIds.contains(grant.getMenuId()) || !legacyRoleIds.contains(grant.getRoleId()))
                 .map(RoleMenuDO::getMenuId).collect(java.util.stream.Collectors.toCollection(HashSet::new));
     }
@@ -518,6 +578,7 @@ public class PermissionServiceImpl implements PermissionService {
     }
 
     private static final String REGISTRATION_MANAGER = "dcc_registration_certificate_approver";
+    private static final String EXECUTIVE_VIEWER = "dcc_executive_viewer";
     static final Set<String> REGISTRATION_TYPES = Set.of("DOMESTIC", "CE", "FDA");
 
     @Override
@@ -788,22 +849,136 @@ public class PermissionServiceImpl implements PermissionService {
     @CacheEvict(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
     public void processUserDeleted(Long userId) {
         userRoleMapper.deleteListByUserId(userId);
+        userRoleMapper.deleteUserExclusions(TenantContextHolder.getRequiredTenantId(), userId);
     }
 
     @Override
-    public Set<Long> getUserRoleIdListByUserId(Long userId) {
+    public RoleTargets getRoleTargets(Long roleId) {
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        RoleDO role = roleMapper.selectOne(new LambdaQueryWrapperX<RoleDO>()
+                .eq(RoleDO::getTenantId, tenant).eq(RoleDO::getId, roleId));
+        if (role == null) throw exception(ROLE_NOT_EXISTS);
+        return new RoleTargets(userRoleMapper.departmentIds(tenant, roleId),
+                visibleUsers(tenant, getDirectUserIds(Set.of(roleId))),
+                visibleUsers(tenant, userRoleMapper.excludedIds(tenant, roleId)), canAssignDepartments(role));
+    }
+
+    private Set<Long> visibleUsers(Long tenant, Set<Long> ids) {
+        return ids.isEmpty() ? Set.of() : convertSet(adminUserMapper.selectList(
+                new LambdaQueryWrapperX<AdminUserDO>().select(AdminUserDO::getId)
+                        .eq(AdminUserDO::getTenantId, tenant).in(AdminUserDO::getId, ids)), AdminUserDO::getId);
+    }
+
+    private boolean canAssignDepartments(RoleDO role) {
+        return CommonStatusEnum.isEnable(role.getStatus()) && !REGISTRATION_MANAGER.equals(role.getCode())
+                && !EXECUTIVE_VIEWER.equals(role.getCode())
+                && !RoleCodeEnum.isAdminRole(role.getCode()) && !hasAnyRestrictedRole(Set.of(role.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void assignRoleDepartments(Long roleId, Set<Long> expectedDeptIds, Set<Long> deptIds,
+                               Set<Long> expectedExcludedUserIds, Set<Long> excludedUserIds,
+                                      String reason, String idempotencyKey) {
+        requirePermissionCommandEvidence(reason, idempotencyKey);
+        Objects.requireNonNull(deptIds);
+        Objects.requireNonNull(expectedDeptIds);
+        var requested = new LinkedHashMap<>(departmentState(roleId, deptIds, Objects.requireNonNull(excludedUserIds)));
+        requested.put("expectedExcludedUserIds", PermissionCommandProtocol.ids(Objects.requireNonNull(expectedExcludedUserIds)));
+        requested.put("expectedDeptIds", PermissionCommandProtocol.ids(expectedDeptIds));
+        var command = permissionCommandProtocol.begin("system.permission.role-department.assign", roleId,
+                reason, idempotencyKey, requested);
+        if (command.replayed()) return;
+        Long tenant = command.tenantId();
+        var authority = approvalAuthority.lockTenantApprovalAuthority(tenant);
+        RoleDO role = requirePermissionRole(tenant, roleId);
+        Set<Long> before = userRoleMapper.departmentIds(tenant, roleId);
+        Set<Long> previous = userRoleMapper.excludedIds(tenant, roleId);
+        if (!before.equals(expectedDeptIds) || !visibleUsers(tenant, previous).equals(expectedExcludedUserIds)) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(409,
+                    "部门授权已变化，请重新打开后核对");
+        }
+        Set<Long> added = new HashSet<>(deptIds);
+        added.removeAll(before);
+        if (!added.isEmpty()) {
+            if (!canAssignDepartments(role)) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(400,
+                        "停用角色、高权限角色、注册部经理和集团管理层不能按部门授权");
+            }
+            // The simple tree contains every department. Validate the full branch under the actor's data scope.
+            Set<Long> branch = new HashSet<>(added);
+            var tree = deptService.getSimpleDeptList();
+            boolean changed;
+            do {
+                changed = false;
+                for (var dept : tree) {
+                    if (branch.contains(dept.getParentId())) changed |= branch.add(dept.getId());
+                }
+            } while (changed);
+            deptService.validateDeptList(branch);
+        }
+        userRoleMapper.clearDepartments(tenant, roleId);
+        if (!deptIds.isEmpty()) userRoleMapper.insertDepartments(tenant, roleId, deptIds);
+        Set<Long> saved = userRoleMapper.departmentIds(tenant, roleId);
+        if (!saved.equals(deptIds)) throw new IllegalStateException("角色部门授权保存失败");
+        Set<Long> newlyExcluded = new HashSet<>(excludedUserIds);
+        newlyExcluded.removeAll(previous);
+        if (!newlyExcluded.isEmpty() && (!visibleUsers(tenant, newlyExcluded).equals(newlyExcluded)
+                || !convertSet(userRoleMapper.departmentMembers(tenant, Set.of(roleId), newlyExcluded),
+                        UserRoleDO::getUserId).equals(newlyExcluded))) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(409,
+                    "排除人员不在当前授权部门内，请重新打开后核对");
+        }
+        // Retain exclusions outside the operator's data scope, including after personnel transfers.
+        Set<Long> next = new HashSet<>(previous);
+        next.removeAll(expectedExcludedUserIds);
+        next.addAll(excludedUserIds);
+        if (!previous.equals(next)) {
+            userRoleMapper.clearExclusions(tenant, roleId);
+            if (!next.isEmpty()) userRoleMapper.insertExclusions(tenant, roleId, next);
+            if (!next.equals(userRoleMapper.excludedIds(tenant, roleId))) throw new IllegalStateException("排除人员保存失败");
+        }
+        approvalAuthority.incrementLockedAuthorityRevision(tenant, authority.revision());
+        permissionCommandProtocol.finish(command, departmentState(roleId, before, previous),
+                departmentState(roleId, saved, next));
+    }
+
+    private Map<String, Object> departmentState(Long roleId, Set<Long> departments, Set<Long> excluded) {
+        return Map.of("roleId", roleId.toString(), "deptIds", PermissionCommandProtocol.ids(departments),
+                "excludedUserIds", PermissionCommandProtocol.ids(excluded));
+    }
+
+    @Override
+    public Set<Long> getDirectRoleIds(Long userId) {
         return convertSet(userRoleMapper.selectListByUserId(userId), UserRoleDO::getRoleId);
     }
 
     @Override
-    @Cacheable(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
+    public Set<Long> getDirectUserIds(Collection<Long> roleIds) {
+        return convertSet(userRoleMapper.selectListByRoleIds(roleIds), UserRoleDO::getUserId);
+    }
+
+    @Override
+    public Set<Long> getUserRoleIdListByUserId(Long userId) {
+        Set<Long> ids = new LinkedHashSet<>(getDirectRoleIds(userId));
+        userRoleMapper.departmentMembers(TenantContextHolder.getRequiredTenantId(), null, Set.of(userId))
+                .forEach(grant -> ids.add(grant.getRoleId()));
+        return ids;
+    }
+
+    @Override
     public Set<Long> getUserRoleIdListByUserIdFromCache(Long userId) {
+        // A cached union would keep granting roles after a transfer or a department revocation.
         return getUserRoleIdListByUserId(userId);
     }
 
     @Override
     public Set<Long> getUserRoleIdListByRoleId(Collection<Long> roleIds) {
-        return convertSet(userRoleMapper.selectListByRoleIds(roleIds), UserRoleDO::getUserId);
+        if (CollUtil.isEmpty(roleIds)) return Set.of();
+        Set<Long> ids = new LinkedHashSet<>(getDirectUserIds(roleIds));
+        userRoleMapper.departmentMembers(TenantContextHolder.getRequiredTenantId(), roleIds, null)
+                .forEach(grant -> ids.add(grant.getUserId()));
+        return ids;
     }
 
     /**
@@ -835,7 +1010,8 @@ public class PermissionServiceImpl implements PermissionService {
                         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId())).toList();
         if (roles.isEmpty()) return Set.of();
         // 临时管理员不自动补齐菜单，旧角色也不能恢复 ERP 目录或按钮。
-        return getExplicitRoleMenuIds(roles, getErpScopedMenuIds(menuService.getMenuList()));
+        List<MenuDO> allMenus = menuService.getMenuList();
+        return getExplicitRoleMenuIds(roles, getErpScopedMenuIds(allMenus), allMenus);
     }
 
     private List<RoleDO> getEnableTemporaryRoleListByUserId(Long userId) {

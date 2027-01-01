@@ -118,7 +118,7 @@
         </el-col>
         <el-col :span="24">
           <el-form-item label="备注" prop="remark">
-            <el-input type="textarea" v-model="formData.remark" placeholder="请输入备注" />
+            <el-input type="textarea" v-model="remarkDisplay" placeholder="请输入备注" />
           </el-form-item>
         </el-col>
       </el-row>
@@ -130,6 +130,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { businessCategoryName, businessRecordRemark } from '@/utils/errorMessage'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { ProductApi, ProductVO } from '@/api/erp/product/product'
 import { ProductCategoryApi, ProductCategoryVO } from '@/api/erp/product/category'
@@ -163,6 +164,12 @@ const formData = ref<Partial<ProductVO>>({
   salePrice: undefined,
   minPrice: undefined
 })
+const remarkDisplay = computed({
+  get: () => businessRecordRemark(formData.value.remark ?? ''),
+  set: (value: string) => {
+    if (value !== businessRecordRemark(formData.value.remark ?? '')) formData.value.remark = value
+  }
+})
 const formRules = reactive({
   name: [{ required: true, message: '产品名称不能为空', trigger: 'blur' }],
   barCode: [{ required: true, message: '产品条码不能为空', trigger: 'blur' }],
@@ -190,7 +197,7 @@ const open = async (type: string, id?: number) => {
       formData.value = product
     }
     const categoryData = await ProductCategoryApi.getProductCategorySimpleList()
-    categoryList.value = handleTree(categoryData, 'id', 'parentId')
+    categoryList.value = handleTree(categoryData.map((item) => ({ ...item, name: businessCategoryName(item.name) })), 'id', 'parentId')
     unitList.value = await ProductUnitApi.getProductUnitSimpleList()
   } catch (error) {
     dialogVisible.value = false

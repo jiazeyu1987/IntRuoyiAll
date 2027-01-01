@@ -50,7 +50,7 @@ test('existing code-link query mappings retain controller-declared grants', () =
   function walk(dir) { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { if (entry.name === 'target' || entry.name === '.git') continue; const file = path.join(dir, entry.name); if (entry.isDirectory()) walk(file); else if (entry.name.endsWith('Controller.java')) controllers.push(fs.readFileSync(file, 'utf8')) } }
   walk(backend)
   const mappings = {
-    Material: ['mes:md-item:query', '/mes/md/item'], Product: ['erp:product:query', '/mes/md/erp-product'],
+    Material: ['mes:md-item:query', '/mes/md/item'], Product: ['erp:product:query', '/mes/business-data/product'],
     Machinery: ['mes:dv-machinery:query', '/mes/dv/machinery'], Workstation: ['mes:md-workstation:query', '/mes/md/workstation'],
     Process: ['mes:pro-process:query', '/mes/pro/process'], Route: ['mes:pro-route:query', '/mes/pro/route'],
     Execution: ['mes:pro-batch-record-execution:query', '/mes/pro/feedback/edhr-execution/form'],

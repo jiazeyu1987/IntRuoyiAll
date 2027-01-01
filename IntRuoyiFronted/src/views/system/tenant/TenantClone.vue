@@ -95,7 +95,7 @@
           <el-alert
             type="warning"
             :closable="false"
-            title="不合并、不覆盖。选中的组织模块须处于初始化状态，保留原管理员；复制 ERP 时目标不能有 ERP 数据、同步历史或相关生产记录。"
+            title="不合并、不覆盖。选中的组织模块须处于初始化状态，保留原管理员；复制业务数据时目标不能有业务数据、更新历史或相关生产记录。"
           />
         </template>
       </template>
@@ -133,20 +133,20 @@
             :indeterminate="group.partial"
             @change="toggleGroup(group.codes, !!$event)"
           >
-            <strong>{{ group.name }}</strong>
+            <strong>{{ businessDisplayText(group.name) }}</strong>
           </el-checkbox>
           <el-checkbox-group v-model="selected" class="options" @change="templateId = undefined">
             <el-checkbox v-for="item in group.items" :key="item.code" :value="item.code">{{
-              item.label
+              businessDisplayText(item.label)
             }}</el-checkbox>
           </el-checkbox-group>
         </div>
         <el-alert v-if="missing.length" type="warning" :closable="false" title="尚未勾选必要依赖">
-          {{ missing.map((item) => item.label).join('、') }}
+          {{ missing.map((item) => businessDisplayText(item.label)).join('、') }}
           <el-button type="primary" link @click="includeMissing">勾选这些依赖</el-button>
         </el-alert>
         <div v-if="hasErp" class="muted"
-          >来源和目标须使用相同的 ERP 地址及账套。已有目标请先关闭 ERP 外部写入和自动同步。</div
+          >来源和目标须使用相同的数据连接地址及账套。已有目标请先关闭数据连接外部写入和自动更新。</div
         >
         <div class="template-bar save-bar">
           <el-input
@@ -183,10 +183,12 @@
           }}{{ result.targetTenantId ? `（${result.targetTenantId}）` : '（新建）' }}</h3
         >
         <ul class="notices"
-          ><li v-for="notice in result.notices" :key="notice">{{ notice }}</li></ul
+          ><li v-for="notice in result.notices" :key="notice">{{ businessDisplayText(notice) }}</li></ul
         >
         <el-table :data="result.tables" size="small" max-height="310" stripe>
-          <el-table-column prop="label" label="内容" />
+          <el-table-column prop="label" label="内容">
+            <template #default="{ row }">{{ businessDisplayText(row.label) }}</template>
+          </el-table-column>
           <el-table-column
             prop="count"
             :label="result.copied ? '已复制条数' : '预计条数'"
@@ -237,6 +239,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessDisplayText } from '@/utils/errorMessage'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { TenantPackageVO } from '@/api/system/tenantPackage'
 import type { TenantVO } from '@/api/system/tenant'

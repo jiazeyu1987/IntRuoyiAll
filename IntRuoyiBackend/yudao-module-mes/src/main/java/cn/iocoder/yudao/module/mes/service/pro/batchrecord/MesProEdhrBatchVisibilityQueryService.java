@@ -41,8 +41,6 @@ public class MesProEdhrBatchVisibilityQueryService {
         if (overview) return new MesProEdhrBatchVisibilityQuery(tenantId, userId, true, List.of());
         if (visibilityMapper.exists(query(request, tenantId, traceScope).apply(MesProEdhrBatchVisibilitySql.invalidManagerSnapshot(userId))))
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
-        if (visibilityMapper.exists(query(request, tenantId, traceScope).apply(MesProEdhrBatchVisibilitySql.duplicateApplication(userId))))
-            throw new TooManyResultsException("Expected one formal batch release application");
         if (visibilityMapper.exists(query(request, tenantId, traceScope).apply(MesProEdhrBatchVisibilitySql.invalidPqcSnapshot(userId))))
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
         if (visibilityMapper.exists(query(request, tenantId, traceScope).apply(MesProEdhrBatchVisibilitySql.duplicateReport(userId))))

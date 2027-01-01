@@ -56,7 +56,7 @@ export const saveProjectFolder = (projectId: number | string, data: ProjectFolde
   request.put({ url: `/dcc/project-codes/${projectId}/folders`, data, ignoreErrorMessage: true })
 export const applyProjectFolderTemplate = (projectId: number | string, data: { templateId: number; changeReason: string }): Promise<boolean> =>
   request.post({ url: `/dcc/project-codes/${projectId}/folders/apply-template`, data, timeout: 120000, ignoreErrorMessage: true })
-export const saveLibraryFolder = (scope: 'QMS' | 'GENERAL', data: ProjectFolderSave): Promise<ProjectFolder> =>
+export const saveLibraryFolder = (scope: 'QMS' | 'GENERAL', data: ProjectFolderSave & { signaturePassword?: string }): Promise<ProjectFolder> =>
   request.put({ url: '/dcc/project-codes/library/folders', params: { scope }, data, ignoreErrorMessage: true })
 export const deleteProjectFolder = (projectId: number | string, folderId: number | string, data: { confirmed: boolean; changeReason: string }): Promise<boolean> =>
   request.delete({ url: `/dcc/project-codes/${projectId}/folders/${folderId}`, data, ignoreErrorMessage: true })

@@ -112,7 +112,7 @@ public class MesProSchedulerWorkbenchFullConfigPackageServiceImpl
             return List.of();
         }
         Map<Long, RoleDO> roleMap = convertMap(roles, RoleDO::getId);
-        Set<Long> userIds = permissionService.getUserRoleIdListByRoleId(roleMap.keySet());
+        Set<Long> userIds = permissionService.getDirectUserIds(roleMap.keySet());
         List<AdminUserDO> users = adminUserService.getUserList(userIds);
         return users.stream()
                 .sorted(Comparator.comparing(AdminUserDO::getUsername))
@@ -125,7 +125,7 @@ public class MesProSchedulerWorkbenchFullConfigPackageServiceImpl
         UserRoleBindingItem item = new UserRoleBindingItem();
         item.setUsername(user.getUsername());
         item.setNickname(user.getNickname());
-        item.setRoleCodes(permissionService.getUserRoleIdListByUserId(user.getId()).stream()
+        item.setRoleCodes(permissionService.getDirectRoleIds(user.getId()).stream()
                 .map(roleMap::get)
                 .filter(role -> role != null && StringUtils.hasText(role.getCode()))
                 .sorted(Comparator.comparing(RoleDO::getCode))

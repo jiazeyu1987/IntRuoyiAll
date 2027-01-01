@@ -7,7 +7,7 @@ const pagePath = path.resolve(process.cwd(), 'src/views/mes/pro/scheduleorder/in
 assert.equal(fs.existsSync(pagePath), true, '排产工单页面必须存在。')
 
 const source = fs.readFileSync(pagePath, 'utf8')
-const admissionTabStart = source.indexOf('<el-tab-pane label="同步工单" name="workOrderAdmission">')
+const admissionTabStart = source.indexOf('<el-tab-pane label="来源工单" name="workOrderAdmission">')
 assert.ok(admissionTabStart >= 0, '同步工单页签必须存在。')
 
 const admissionTabSource = source.slice(admissionTabStart)

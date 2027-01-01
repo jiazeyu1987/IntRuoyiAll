@@ -133,6 +133,7 @@ const reset = () => {
 }
 
 const setCurrent = (deptId: number) => {
+  currentNodeId = deptId
   treeRef.value?.setCurrentKey(deptId)
 }
 

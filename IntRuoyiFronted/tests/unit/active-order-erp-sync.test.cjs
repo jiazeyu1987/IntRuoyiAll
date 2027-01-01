@@ -11,6 +11,8 @@ const end = source.indexOf('const resolveActiveOrderCandidateByKeyword =', start
 assert.ok(start > 0 && end > start)
 const script = ts.transpile(source.slice(start, end), { target: ts.ScriptTarget.ES2022 })
 const ref = (value) => ({ value })
+const { toChineseErrorMessage } = require('../helpers/load-chinese-errors.cjs')()
+const errorResolver = source.slice(source.indexOf('const resolveErrorMessage ='), source.indexOf('const normalizePositiveNumber ='))
 
 function setup({ sync, search } = {}) {
   const alerts = []
@@ -25,7 +27,7 @@ function setup({ sync, search } = {}) {
     activeOrderCandidateRequest: 0,
     syncTeamLeaderProductionOrder: sync || (async (code) => ({ code, syncedCount: 1 })),
     searchTeamLeaderActiveOrderCandidates: search || (async () => [{ workOrderId: 1, workOrderCode: 'MO-001' }]),
-    resolveErrorMessage: (error) => error.message,
+    Error, toChineseErrorMessage,
     normalizePositiveNumber: (value) => Number(value) > 0 ? Number(value) : undefined,
     ElMessage: { error: () => {} },
     ElMessageBox: { alert: async (...args) => alerts.push(args) },
@@ -39,7 +41,7 @@ function setup({ sync, search } = {}) {
   }
   state.findActiveOrderCandidateById = (id) => state.activeOrderCandidateOptions.value.find((row) => row.workOrderId === id)
   vm.createContext(state)
-  vm.runInContext(`${script}\nthis.run = syncActiveOrderFromErp; this.search = searchActiveOrderCandidates`, state)
+  vm.runInContext(`${ts.transpile(errorResolver, { target: ts.ScriptTarget.ES2022 })}${script}\nthis.run = syncActiveOrderFromErp; this.search = searchActiveOrderCandidates`, state)
   return { state, alerts }
 }
 
@@ -49,7 +51,7 @@ test('同步成功只刷新本地候选，清除原选择并保留人工确认�
   assert.equal(state.activeOrderForm.workOrderId, undefined)
   assert.equal(state.activeOrderSelectedCandidate.value, undefined)
   assert.equal(state.activeOrderCandidateOptions.value[0].workOrderCode, 'MO-001')
-  assert.match(alerts[0][0], /已同步到本地生产订单列表.*确认工艺路线/)
+  assert.match(alerts[0][0], /已加入生产订单列表.*确认工艺路线/)
   assert.equal(alerts[0][2].type, 'success')
   assert.equal(state.activeOrderErpSyncing.value, false)
 })
@@ -58,8 +60,9 @@ for (const message of ['ERP中未找到生产订单 MO-001，请检查订单号�
   test(`同步失败弹框保留准确原因：${message}`, async () => {
     const { state, alerts } = setup({ sync: async () => { throw new Error(message) } })
     await state.run()
-    assert.ok(alerts[0][0].includes(message))
-    assert.equal(alerts[0][1], 'ERP订单同步失败')
+    assert.ok(alerts[0][0].includes(toChineseErrorMessage(message)))
+    assert.doesNotMatch(alerts[0][0], /ERP|金蝶/)
+    assert.equal(alerts[0][1], '订单获取失败')
     assert.equal(state.activeOrderErpSyncing.value, false)
   })
 }
@@ -67,7 +70,7 @@ for (const message of ['ERP中未找到生产订单 MO-001，请检查订单号�
 test('候选刷新失败必须说明订单已同步，不能误报同步失败', async () => {
   const { state, alerts } = setup({ search: async () => { throw new Error('本地搜索服务不可用') } })
   await state.run()
-  assert.match(alerts[0][0], /已同步到本地生产订单列表，但下拉候选刷新失败/)
+  assert.match(alerts[0][0], /已加入生产订单列表，但下拉候选刷新失败/)
   assert.equal(alerts[0][2].type, 'warning')
   assert.equal(state.activeOrderForm.workOrderId, undefined)
 })
@@ -75,9 +78,9 @@ test('候选刷新失败必须说明订单已同步，不能误报同步失败',
 test('同步成功但产品不在负责范围时说明路线与组长检查入口，不自动选择', async () => {
   const { state, alerts } = setup({ search: async () => [] })
   await state.run()
-  assert.match(alerts[0][0], /已同步到本地生产订单列表.*不在当前账号负责的产品范围/)
+  assert.match(alerts[0][0], /已加入生产订单列表.*不在当前账号负责的产品范围/)
   assert.match(alerts[0][0], /路线绑定.*路线是否已生效.*生产组长配置/)
-  assert.equal(alerts[0][1], 'ERP订单同步结果')
+  assert.equal(alerts[0][1], '订单获取结果')
   assert.equal(alerts[0][2].type, 'warning')
   assert.equal(state.activeOrderCandidateError.value, alerts[0][0])
   assert.equal(state.activeOrderForm.workOrderId, undefined)

@@ -92,6 +92,7 @@ public interface DccProjectBrowserMapper {
         LEFT JOIN dcc_project_file_placement placement ON placement.controlled_file_id=f.id AND placement.project_code_id=f.dcc_project_code_id AND placement.tenant_id=f.tenant_id AND placement.storage_directory_id=f.directory_id AND placement.deleted=0
         LEFT JOIN dcc_project_folder folder ON folder.id=placement.project_folder_id AND folder.project_code_id=f.dcc_project_code_id AND folder.tenant_id=f.tenant_id AND folder.deleted=0 AND folder.active=1
         WHERE reference.tenant_id=#{tenant} AND reference.project_id=#{query.dccProjectCodeId} AND reference.folder_id=#{query.projectFolderId}
+          AND (COALESCE(p.library_scope,'') != 'QMS' OR (${permission.sqlSegment}))
         <if test="query.status != null and query.status != ''">AND f.status=#{query.status}</if>
         <if test="query.latestVersionOnly == true or (query.latestVersionOnly == null and (query.status == null or query.status == ''))">
           AND (f.status IN ('OBSOLETE','SUPERSEDED') OR (f.status='ACTIVE' AND f.controlled_time IS NOT NULL AND f.activated_time IS NOT NULL))

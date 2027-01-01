@@ -72,7 +72,7 @@
           <dict-tag :type="DICT_TYPE.INFRA_BOOLEAN_STRING" :value="scope.row.frozen" />
         </template>
       </el-table-column>
-      <el-table-column label="备注" align="center" prop="remark" min-width="180" />
+      <el-table-column label="备注" align="center" prop="remark" min-width="180" ><template #default="{ row }">{{ businessRecordRemark(row.remark || '') }}</template></el-table-column>
       <el-table-column
         label="创建时间"
         align="center"
@@ -131,6 +131,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import StorageCodeLink from '@/components/StorageCodeLink.vue'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'

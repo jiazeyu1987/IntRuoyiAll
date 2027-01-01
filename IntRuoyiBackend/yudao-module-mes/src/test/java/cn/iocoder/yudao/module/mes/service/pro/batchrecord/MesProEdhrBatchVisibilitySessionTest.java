@@ -90,7 +90,7 @@ class MesProEdhrBatchVisibilitySessionTest {
         when(orders.selectList(any(Wrapper.class))).thenReturn(List.of(order(USER)));
         when(tasks.selectVisibilityTasksByBatchExecutionIds(anyCollection()))
                 .thenThrow(new AssertionError("owner must not load form tasks"));
-        when(applications.selectList(any(Wrapper.class)))
+        when(applications.selectListByBatchExecutionIds(anyCollection()))
                 .thenThrow(new AssertionError("owner must not inspect downstream release applications"));
         assertEquals(List.of(1L), service.filterVisible(List.of(batch(1)), USER).stream()
                 .map(MesProEdhrBatchExecutionDO::getId).toList());
@@ -138,7 +138,7 @@ class MesProEdhrBatchVisibilitySessionTest {
         application.setActiveOrderId(20L); application.setWorkOrderId(30L); application.setRouteId(40L);
         application.setRouteVersionId(50L); application.setPqcReleaseWorkTaskId(61L);
         application.setApplicationStatus("RELEASED"); application.setPqcDecision("APPROVE");
-        when(applications.selectList(any(Wrapper.class))).thenReturn(List.of(application));
+        when(applications.selectListByBatchExecutionIds(java.util.Set.of(1L))).thenReturn(List.of(application));
         var task = new MesProEdhrWorkTaskDO().setId(61L).setBatchExecutionId(1L).setWorkOrderId(30L)
                 .setRouteId(40L).setTaskType("PQC_PRODUCTION_RELEASE").setBusinessScopeType("RELEASE_APPLICATION")
                 .setBusinessScopeId(31L).setOwnershipLocked(true).setCandidateUserSnapshot("71")
@@ -147,7 +147,7 @@ class MesProEdhrBatchVisibilitySessionTest {
         assertEquals(1, service.filterVisible(List.of(batch(1)), USER).size());
         task.setBusinessScopeId(32L);
         assertTrue(service.filterVisible(List.of(batch(1)), USER).isEmpty());
-        when(applications.selectList(any(Wrapper.class))).thenReturn(List.of(application, application));
+        when(applications.selectListByBatchExecutionIds(java.util.Set.of(1L))).thenReturn(List.of(application, application));
         assertThrows(org.apache.ibatis.exceptions.TooManyResultsException.class,
                 () -> service.filterVisible(List.of(batch(1)), USER));
     }

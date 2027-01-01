@@ -83,7 +83,7 @@
                   </th>
                 </tr>
                 <tr v-if="detail.reviewPickTrace" data-ncr-pick-summary-note>
-                  <td colspan="6">{{ detail.reviewPickTrace.note }}</td>
+                  <td colspan="6">{{ businessDisplayText(detail.reviewPickTrace.note) }}</td>
                 </tr>
                 <tr>
                   <th>物料编码</th>
@@ -941,7 +941,7 @@
         >
           <slot name="pick-source"></slot>
           <section v-if="detail.reviewPickTrace" data-ncr-pick-trace>
-            <p>{{ detail.reviewPickTrace.note }}</p>
+            <p>{{ businessDisplayText(detail.reviewPickTrace.note) }}</p>
             <el-table v-if="detail.reviewPickTrace.lines.length" :data="detail.reviewPickTrace.lines" size="small" border>
               <el-table-column label="生产订单编号" min-width="140">
                 <template #default>{{ detail.workOrderCode }}</template>
@@ -2288,6 +2288,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessDisplayText } from '@/utils/errorMessage'
 import { displayDecimal } from '@/utils/decimalDisplay'
 import {
   isReleaseInspectionIncomplete,
@@ -2917,7 +2918,7 @@ const openActiveOrderDocument = (link: ActiveOrderDocumentLink) => {
   if (props.handoffReadOnly) { ElMessage.warning('当前为原轮次只读查看，请返回正常业务入口查看单据。'); return }
   if (link.type === 'pick') {
     router.push({
-      path: '/erp/production/pick-list',
+      path: '/mes/business-data/pick-list',
       query: {
         sourceBillNo: link.no
       }
@@ -2925,7 +2926,7 @@ const openActiveOrderDocument = (link: ActiveOrderDocumentLink) => {
     return
   }
   router.push({
-    path: '/erp/production/replenishment-list',
+    path: '/mes/business-data/replenishment-list',
     query: {
       sourceBillNo: link.no
     }
@@ -4230,7 +4231,7 @@ const formatSummaryMaterialBatchCodes = (material?: ActiveOrderDetailPickListMat
     .filter(line => !material.sourcePickListNos.length || material.sourcePickListNos.includes(line.billNo))
     .map(line => `${line.billNo}：${line.lotNumber ?? line.missingReason}`)
     .join('；')
-  if (trace.source === 'ERP_CURRENT') return labels ? `ERP 参考：${labels}` : '未匹配本工单已审核的同编码领料行'
+  if (trace.source === 'ERP_CURRENT') return labels ? `原领料单参考：${labels}` : '未匹配本工单已审核的同编码领料行'
   return labels || '未关联同编码冻结领料行'
 }
 

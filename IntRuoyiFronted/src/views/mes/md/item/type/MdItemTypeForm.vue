@@ -12,7 +12,7 @@
         <el-tree-select
           v-model="formData.parentId"
           :data="itemTypeTree"
-          :props="defaultProps"
+          :props="categoryTreeProps"
           check-strictly
           default-expand-all
           placeholder="请选择上级分类"
@@ -20,14 +20,14 @@
         />
       </el-form-item>
       <el-form-item label="分类编码" prop="code">
-        <el-input v-model="formData.code" placeholder="请输入分类编码">
+        <el-input v-model="codeInput" placeholder="请输入分类编码">
           <template #append>
             <el-button @click="handleGenerateCode">自动生成</el-button>
           </template>
         </el-input>
       </el-form-item>
       <el-form-item label="分类名称" prop="name">
-        <el-input v-model="formData.name" placeholder="请输入分类名称" />
+        <el-input v-model="nameInput" placeholder="请输入分类名称" />
       </el-form-item>
       <el-form-item label="物料/产品标识" prop="itemOrProduct">
         <el-radio-group v-model="formData.itemOrProduct">
@@ -55,7 +55,7 @@
         </el-radio-group>
       </el-form-item>
       <el-form-item label="备注" prop="remark">
-        <el-input type="textarea" v-model="formData.remark" placeholder="请输入备注" />
+        <el-input type="textarea" v-model="remarkInput" placeholder="请输入备注" />
       </el-form-item>
     </el-form>
     <template #footer>
@@ -65,6 +65,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { businessCategoryName, businessCategoryCode, businessRecordRemark } from '@/utils/errorMessage'
 import type { FormRules } from 'element-plus'
 import { getIntDictOptions, getStrDictOptions, DICT_TYPE } from '@/utils/dict'
 import { MdItemTypeApi, MdItemTypeVO } from '@/api/mes/md/item/type'
@@ -72,6 +73,8 @@ import { AutoCodeRecordApi } from '@/api/mes/md/autocode/record'
 import { defaultProps, handleTree } from '@/utils/tree'
 import { CommonStatusEnum } from '@/utils/constants'
 import { MesItemOrProductEnum, MesAutoCodeRuleCode } from '@/views/mes/utils/constants'
+
+const categoryTreeProps = { ...defaultProps, label: (data: { name?: string }) => businessCategoryName(data.name || '') }
 
 defineOptions({ name: 'MdItemTypeForm' })
 
@@ -94,6 +97,27 @@ const formData = ref<ItemTypeFormData>({
   status: CommonStatusEnum.ENABLE,
   remark: undefined as unknown as string
 })
+const nameInput = computed({
+  get: () => businessCategoryName(formData.value.name ?? ''),
+  set: (value: string) => {
+    if (value !== businessCategoryName(formData.value.name ?? '')) formData.value.name = value
+  }
+})
+
+const codeInput = computed({
+  get: () => businessCategoryCode(formData.value.code ?? ''),
+  set: (value: string) => {
+    if (value !== businessCategoryCode(formData.value.code ?? '')) formData.value.code = value
+  }
+})
+
+const remarkInput = computed({
+  get: () => businessRecordRemark(formData.value.remark ?? ''),
+  set: (value: string) => {
+    if (value !== businessRecordRemark(formData.value.remark ?? '')) formData.value.remark = value
+  }
+})
+
 const formRules = reactive<FormRules<ItemTypeFormData>>({
   parentId: [{ required: true, message: '上级分类不能为空', trigger: 'blur' }],
   code: [{ required: true, message: '分类编码不能为空', trigger: 'blur' }],

@@ -73,7 +73,7 @@ class MesTeamRosterImportServiceTest {
         when(roles.getRoleList()).thenReturn(List.of(new RoleDO().setId(7L).setName("生产组长权限角色").setStatus(0)));
         when(permissions.hasAnyPermissionsInRoles(anyCollection(), any(String[].class))).thenReturn(true);
         when(users.getUserByUsername("zhangfeihong")).thenReturn(user(10, "张飞红", "zhangfeihong"));
-        when(permissions.getUserRoleIdListByUserId(10L)).thenReturn(Set.of(2L));
+        when(permissions.getDirectRoleIds(10L)).thenReturn(Set.of(2L));
         var result = service.importLeader(List.of(leader()));
         assertEquals("zhangfeihong", result.get(0).username());
         verify(permissions).assignUserRole(eq(10L), eq(Set.of(2L, 7L)), contains("压力泵"), startsWith("team-roster:"));

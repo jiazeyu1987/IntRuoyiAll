@@ -16,6 +16,8 @@ const handler = ts.transpileModule(resolver + source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
 }).outputText
 const ref = value => ({ value })
+const { toChineseErrorMessage } = require('../helpers/load-chinese-errors.cjs')()
+const errorResolver = source.slice(source.indexOf('const resolveErrorMessage ='), source.indexOf('const normalizePositiveNumber ='))
 
 function harness(failure) {
   let writes = 0
@@ -38,10 +40,10 @@ function harness(failure) {
     applyTeamLeaderActiveOrderRelease: async () => { writes++; throw failure },
     approvalInvalidation: { syncSession: () => ({ key: 'session' }) },
     isActiveOrderReleaseTransportTimeout: () => false,
-    resolveErrorMessage: (error, defaultMessage) => error.message || defaultMessage
+    Error, toChineseErrorMessage
   }
   vm.createContext(context)
-  vm.runInContext(handler + '\nglobalThis.run = submitActiveOrderReleaseApplication', context)
+  vm.runInContext(ts.transpile(errorResolver, { target: ts.ScriptTarget.ES2022 }) + handler + '\nglobalThis.run = submitActiveOrderReleaseApplication', context)
   return { context, errors, successes, get writes() { return writes } }
 }
 
@@ -94,12 +96,14 @@ test('persistent feedback can be dismissed and clears its message for the next e
   assert.doesNotMatch(panel, /openActiveOrderSubmissionDetail|查看订单详情并处理缺项/)
 })
 
-test('missing pick list keeps the actual order number and ERP synchronization instruction visible', async () => {
+test('missing pick list keeps the order number and actionable business instruction without integration terms', async () => {
   const message = '当前系统缺少生产订单(MO-001)对应的领料单,请在确保ERP里存在然后在系统里进行同步'
   const h = harness(new Error(message))
   await h.context.run({ id: 1009200589, workOrderId: '30', routeId: '40', routeVersionId: '50', version: 1 })
-  assert.equal(h.context.releaseApplicationErrorMessage.value, message)
-  assert.equal(h.errors[0], message)
+  const expected = '当前系统缺少生产订单(MO-001)对应的领料单,请确认原领料单存在后重新获取'
+  assert.equal(h.context.releaseApplicationErrorMessage.value, expected)
+  assert.equal(h.errors[0], expected)
+  assert.doesNotMatch(h.errors[0], /ERP|金蝶|同步/)
   assert.equal(h.successes.length, 0)
 })
 

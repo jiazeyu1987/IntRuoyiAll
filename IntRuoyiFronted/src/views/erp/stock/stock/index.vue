@@ -82,6 +82,7 @@
             label="产品分类"
             align="center"
             prop="categoryName"
+            :formatter="(_row, _column, value) => businessCategoryName(value)"
             :min-width="getColumnWidthString('categoryName', 140)"
           />
           <el-table-column
@@ -106,7 +107,7 @@
               <DataSyncDelete
                 permission="erp:data-stock:operate"
                 :label="`库存 ${row.productBarCode} / ${row.warehouseName}（${row.id}）`"
-                description="只在本系统删除，金蝶数据不变。只能删除数量为零的库存。调整流水和修改记录会保留。后续同步会跳过该物料在此仓库的库存。"
+                description="仅在本系统删除，原始数据不变。只能删除数量为零的库存。调整流水和修改记录会保留。后续更新会跳过该物料在此仓库的库存。"
                 :remove="() => StockApi.deleteStock(row.id)"
                 @success="handleDeleted"
               />
@@ -119,6 +120,7 @@
   <StockCreateForm ref="formRef" @success="handleCreated" />
 </template>
 <script setup lang="ts">
+import { businessCategoryName } from '@/utils/errorMessage'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import StockCreateForm from './StockCreateForm.vue'
 import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'

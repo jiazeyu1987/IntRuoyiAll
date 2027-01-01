@@ -66,7 +66,7 @@ assert.ok(
 
 assert.ok(
   /<UserTableColumnSettings[\s\S]*class="schedule-order-pool__header-column-settings"/.test(source) &&
-    /同步工单[\s\S]*导出[\s\S]*手动重排[\s\S]*UserTableColumnSettings/.test(source),
+    /来源工单[\s\S]*导出[\s\S]*手动重排[\s\S]*UserTableColumnSettings/.test(source),
   '页面标题栏右侧仍必须保留同步工单、导出、手动重排和显示字段。'
 )
 

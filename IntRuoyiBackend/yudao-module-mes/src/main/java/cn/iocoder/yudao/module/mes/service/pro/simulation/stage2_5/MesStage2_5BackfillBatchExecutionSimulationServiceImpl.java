@@ -686,7 +686,7 @@ public class MesStage2_5BackfillBatchExecutionSimulationServiceImpl
                 || !Objects.equals(workOrder.getTenantId(), TenantContextHolder.getTenantId())
                 || workOrder.getProductId() == null || workOrder.getQuantity() == null
                 || workOrder.getQuantity().signum() <= 0 || blank(workOrder.getCode())
-                || blank(workOrder.getOrderSourceCode()) || blank(workOrder.getBatchCode())) {
+                || blank(workOrder.getBatchCode())) {
             throw new IllegalStateException("STAGE2_5_FIXTURE_INVALID");
         }
         return workOrder;
@@ -883,7 +883,7 @@ public class MesStage2_5BackfillBatchExecutionSimulationServiceImpl
         snapshot.put("activeOrderCode", String.valueOf(activeOrder.getId()));
         snapshot.put("workOrderId", String.valueOf(workOrder.getId()));
         snapshot.put("workOrderCode", workOrder.getCode());
-        snapshot.put("erpWorkOrderNo", workOrder.getOrderSourceCode());
+        snapshot.put("erpWorkOrderNo", workOrder.getCode());
         snapshot.put("routeId", String.valueOf(activeOrder.getRouteId()));
         snapshot.put("routeVersionId", String.valueOf(activeOrder.getRouteVersionId()));
         snapshot.put("routeVersionNo", batch.getRouteVersionNo());

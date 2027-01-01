@@ -34,6 +34,7 @@ const whiteList = [
 // These existing management entries are removed from the dynamic menu when unauthorized.
 // Report an explicit access denial instead of letting the catch-all render a missing page.
 const managementEntryPermissions: Record<string, string> = {
+  '/dcc/controlled-file/admin': 'dcc:controlled-file:category:manage',
   '/system/user': 'system:user:query',
   '/system/role/organization-role': 'system:post:query'
 }
@@ -124,6 +125,12 @@ router.beforeEach(async (to, from, next) => {
         const nextData = to.path === path ? { path, query, hash, replace: true } : { path, query, hash }
         next(nextData)
       } else {
+        // 从原菜单链接进入已授权的业务数据页时，保留同一页面的查询条件和锚点。
+        const dataPage = to.matched.find(record => record.aliasOf?.path.startsWith('/mes/business-data/'))
+        if (dataPage && to.name) {
+          next({ name: to.name, params: to.params, query: to.query, hash: to.hash, replace: true })
+          return
+        }
         const logDestination = operationLogDestination(to.path, to.query, to.hash)
         if (logDestination) {
           next(logDestination)
@@ -133,7 +140,9 @@ router.beforeEach(async (to, from, next) => {
           next(from.path === '/login' ? '/user/profile' : { path: '/403', query: { redirect: to.fullPath }, replace: true })
           return
         }
-        const requiredPermission = managementEntryPermissions[to.path]
+        // 静态管理页可直接输入地址，路径大小写不同时也按匹配到的路由校验。
+        const matchedPath = to.matched[to.matched.length - 1]?.path
+        const requiredPermission = managementEntryPermissions[to.path] || managementEntryPermissions[matchedPath]
         if (
           requiredPermission &&
           // A granted organization-role page permits reading; action buttons keep their own permissions.

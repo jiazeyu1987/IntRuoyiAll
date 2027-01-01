@@ -160,7 +160,7 @@
           <el-form-item label="备注" prop="remark">
             <el-input
               type="textarea"
-              v-model="formData.remark"
+              v-model="remarkInput"
               placeholder="请输入备注"
               :disabled="isDetail"
           />
@@ -272,7 +272,7 @@
         @click="handleSyncErpBom"
         :loading="erpBomSyncLoading"
       >
-        ERP同步BOM
+        更新物料清单
       </el-button>
       <el-button v-if="formType === 'detail' && formData.id" type="primary" plain @click="handleBarcode">
         查看条码
@@ -285,6 +285,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import type { FormRules } from 'element-plus'
 import { formatDate, formatDateTimeValue, toDateTimeValue } from '@/utils/formatTime'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
@@ -409,6 +410,13 @@ const createFormRules = reactive<FormRules<WorkOrderFormData>>({
   quantity: [{ required: true, message: '工单数量不能为空', trigger: 'blur' }],
   requestDate: [{ required: true, message: '需求日期不能为空', trigger: 'change' }]
 })
+const remarkInput = computed({
+  get: () => businessRecordRemark(formData.value.remark ?? ''),
+  set: (value: string) => {
+    if (value !== businessRecordRemark(formData.value.remark ?? '')) formData.value.remark = value
+  }
+})
+
 const formRules = computed(() => formType.value === 'update'
   ? (isBusinessReadonly.value ? {} : { name: createFormRules.name, requestDate: createFormRules.requestDate })
   : createFormRules)
@@ -432,12 +440,12 @@ const handleSyncErpBom = async () => {
   }
   const assignedVersion = String(formData.value.bomVersion || '').trim()
   await message.confirm(assignedVersion
-    ? `本订单指定BOM编码：${assignedVersion}。将按该编码精确匹配ERP已审核BOM并更新本地用料。编码不匹配时会停止同步，请由ERP负责人核对订单BOM关联及审核状态。确认同步？`
-    : '本订单未记录BOM编码。仅当该产品只有一个已审核BOM时可以同步；多个版本时将停止，请由ERP负责人先确认订单BOM关联。确认查询并同步？')
+    ? `本订单指定BOM编码：${assignedVersion}。将按该编码精确匹配已审核BOM并更新本地用料。编码不匹配时会停止更新，请由业务数据负责人核对订单BOM关联及审核状态。确认更新？`
+    : '本订单未记录BOM编码。仅当该产品只有一个已审核BOM时可以更新；多个版本时将停止，请由业务数据负责人先确认订单BOM关联。确认查询并更新？')
   erpBomSyncLoading.value = true
   try {
     const result = await ProWorkOrderApi.syncErpBom(formData.value.id)
-    message.success(`ERP BOM同步成功：版本 ${result.erpBomVersion}，共 ${result.syncedBomCount} 条`)
+    message.success(`物料清单更新成功：版本 ${result.erpBomVersion}，共 ${result.syncedBomCount} 条`)
     await Promise.all([workOrderBomListRef.value?.reload?.(), workOrderItemListRef.value?.reload?.()])
     emit('success')
   } finally {

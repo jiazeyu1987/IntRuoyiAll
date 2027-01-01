@@ -10,6 +10,7 @@ public final class MesProEdhrBatchVisibilitySql {
     private static final String RULE = "mes_pro_edhr_process_form_permission_rule";
     private static final String WORK = "mes_pro_edhr_work_task";
     private static final String HANDOVER = "mes_pro_edhr_market_release_handover";
+    private static final String APPLICATION = "mes_pro_process_pool_active_order_release_application";
     // Literal whitespace works in both MySQL ICU and H2 Java regex engines (POSIX classes do not).
     private static final String SPACE = "[\0 \t\n\r\f\u000B\u001c-\u001f\u00a0\u1680\u180e\u2000-\u200a\u200c\u2028\u2029\u202a\u202f\u205f\u2800\u3000\u3164\ufeff]";
     private MesProEdhrBatchVisibilitySql() {}
@@ -77,8 +78,9 @@ public final class MesProEdhrBatchVisibilitySql {
     }
     private static String pqcTask() { return pqcTask(true); }
     private static String pqcTask(boolean statusCheck) {
-        return "SELECT w.* FROM mes_pro_process_pool_active_order_release_application app JOIN " + WORK
+        return "SELECT w.* FROM " + APPLICATION + " app JOIN " + WORK
                 + " w ON w.id=app.pqc_release_work_task_id WHERE " + batch("app") + " AND " + live("w")
+                + " AND app.id=(SELECT MAX(latest_round.id) FROM " + APPLICATION + " latest_round WHERE " + batch("latest_round") + ")"
                 + " AND app.id>0 AND app.active_order_id=a.id AND app.work_order_id=" + BATCH + ".work_order_id"
                 + " AND app.route_id=" + BATCH + ".route_id AND app.route_version_id=" + BATCH + ".route_version_id"
                 + " AND app.pqc_release_work_task_id>0 AND (w.batch_execution_id IS NULL OR w.batch_execution_id=" + BATCH + ".id)"
@@ -199,12 +201,6 @@ public final class MesProEdhrBatchVisibilitySql {
                 + ") AND EXISTS (SELECT 1 FROM mes_pro_process_pool_active_order a WHERE " + formalOrder()
                 + " AND (a.leader_user_id IS NULL OR a.leader_user_id<>" + userId + ") AND EXISTS ("
                 + pqcTask(false) + " AND " + invalidSnapshot("w.candidate_user_snapshot") + "))";
-    }
-    public static String duplicateApplication(Long userId) {
-        return handoverReadable(userId) + " AND NOT (" + handoverGrant(userId) + " OR " + managerGrant(userId)
-                + ") AND EXISTS (SELECT 1 FROM mes_pro_process_pool_active_order a WHERE " + formalOrder()
-                + " AND NOT (" + actor("a.leader_user_id", userId)
-                + ") AND (SELECT COUNT(*) FROM mes_pro_process_pool_active_order_release_application app WHERE " + batch("app") + ")>1)";
     }
     public static String duplicateReport(Long userId) {
         return handoverReadable(userId) + " AND NOT " + earlierGrant(userId)

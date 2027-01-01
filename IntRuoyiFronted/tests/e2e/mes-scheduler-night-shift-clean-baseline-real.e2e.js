@@ -523,7 +523,7 @@ async function admitWorkOrder(page, workOrder) {
       response.request().method() === 'GET',
     { timeout: 60000 }
   )
-  await page.getByRole('tab', { name: '同步工单', exact: true }).click()
+  await page.getByRole('tab', { name: '来源工单', exact: true }).click()
   await initialResponsePromise
   const searchResponse = await applyAdmissionWorkOrderFilter(page)
   const searchBody = await parseResponseBody(searchResponse)

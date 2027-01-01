@@ -197,7 +197,7 @@
             @click="erpCopyRef?.open(scope.row)"
             v-hasPermi="['system:tenant:update']"
           >
-            复制 ERP 数据
+            复制业务数据
           </el-button>
           <el-button
             v-if="!scope.row.defaultLogin && scope.row.status === 0"

@@ -79,14 +79,13 @@ public final class MesProEdhrBatchVisibilityBenchmark {
         String base=" FROM mes_pro_edhr_batch_execution WHERE tenant_id=1 AND deleted=0 AND ";
         String[] sql={
                 "SELECT EXISTS(SELECT 1"+base+MesProEdhrBatchVisibilitySql.invalidManagerSnapshot(71L)+")",
-                "SELECT EXISTS(SELECT 1"+base+MesProEdhrBatchVisibilitySql.duplicateApplication(71L)+")",
                 "SELECT EXISTS(SELECT 1"+base+MesProEdhrBatchVisibilitySql.invalidPqcSnapshot(71L)+")",
                 "SELECT EXISTS(SELECT 1"+base+MesProEdhrBatchVisibilitySql.duplicateReport(71L)+")",
                 "SELECT r.id FROM mes_pro_edhr_process_form_permission_rule r WHERE EXISTS(SELECT 1"+base+
                         MesProEdhrBatchVisibilitySql.handoverReadable(71L)+" AND NOT "+MesProEdhrBatchVisibilitySql.earlierGrant(71L)+" AND "+MesProEdhrBatchVisibilitySql.taskForRule()+")",
                 "SELECT COUNT(*)"+base+MesProEdhrBatchVisibilitySql.visible(71L,false,List.of(1L)),
                 "SELECT id"+base+MesProEdhrBatchVisibilitySql.visible(71L,false,List.of(1L))+" ORDER BY id DESC LIMIT 20"};
-        String[] names={"manager-invalid","duplicate-application","pqc-invalid","duplicate-report","effective-rules","count","page"};
+        String[] names={"manager-invalid","pqc-invalid","duplicate-report","effective-rules","count","page"};
         for(int run=1;run<=5;run++) {
             long total=System.nanoTime();
             for(int i=0;i<sql.length;i++) {
@@ -94,7 +93,7 @@ public final class MesProEdhrBatchVisibilityBenchmark {
                 try(var statement=db.createStatement();var result=statement.executeQuery(sql[i])) {
                     while(result.next()) {if(rows==0)first=result.getLong(1);rows++;}
                 }
-                if((i<4&&first!=0)||(i==4&&rows!=1)||(i==5&&first!=size)||(i==6&&rows!=20))throw new AssertionError(names[i]+" unexpected result");
+                if((i<3&&first!=0)||(i==3&&rows!=1)||(i==4&&first!=size)||(i==5&&rows!=20))throw new AssertionError(names[i]+" unexpected result");
                 System.out.printf("batches=%d phase=%s run=%d stage=%s ms=%.2f rows=%d first=%d%n",size,run<=2?"warmup":"measure",run,names[i],(System.nanoTime()-begin)/1_000_000.0,rows,first);
             }
             System.out.printf("batches=%d phase=%s run=%d TOTAL_ms=%.2f%n",size,run<=2?"warmup":"measure",run,(System.nanoTime()-total)/1_000_000.0);

@@ -647,10 +647,10 @@ index 2dcc5c0..5fe0317 100644
          // 新增项目
          const res = await createProjectApi({
 diff --git a/src/views/project/templateMarket/index.vue b/src/views/project/templateMarket/index.vue
-index fffc9e1..89f2abf 100644
+index fffc9e1..34f7bf2 100644
 --- a/src/views/project/templateMarket/index.vue
 +++ b/src/views/project/templateMarket/index.vue
-@@ -1,19 +1,346 @@
+@@ -1,19 +1,350 @@
  <template>
 -  <div class="go-project-template-market">
 -    <n-space vertical>
@@ -658,13 +658,15 @@ index fffc9e1..89f2abf 100644
 -      <n-h3>暂时还没有东西呢</n-h3>
 -    </n-space>
 -  </div>
-+  <main class="market">
++  <DccMarket v-if="documents" @back="documents=false; load()" />
++  <main v-else class="market">
 +    <div class="heading">
 +      <div>
 +        <h2>模板市场</h2>
 +        <p>注册证管理 · 蓝白系列 · 1920 × 1080 · 当前租户数据</p>
 +      </div>
 +      <div class="filters">
++        <button @click="documents=true">文控看板</button>
 +        <button
 +          v-for="option in [
 +            '精选',
@@ -782,7 +784,8 @@ index fffc9e1..89f2abf 100644
 -import { requireErrorImg } from '@/utils'
 +import { NAlert } from "naive-ui";
 +import { computed, ref, shallowRef, onMounted } from "vue";
-+import { useRouter } from "vue-router";
++import DccMarket from "./DccMarket.vue";
++import { useRoute, useRouter } from "vue-router";
 +import {
 +  dimensions,
 +  designs,
@@ -795,6 +798,7 @@ index fffc9e1..89f2abf 100644
 +import { ResultEnum } from "@/enums/httpEnum";
 +import Preview from "./Preview.vue";
 +const router = useRouter();
++const documents = ref(useRoute().query.section === "dcc");
 +const filter = ref("精选");
 +const from = ref(""),
 +  until = ref(""),
@@ -852,7 +856,7 @@ index fffc9e1..89f2abf 100644
 +    error.value = "注册证预览加载失败。" + String(e);
 +  }
 +}
-+onMounted(load);
++onMounted(()=>{ if(!documents.value) load() });
 +const selected = shallowRef<Design>();
 +const name = ref("");
 +const projectId = ref<number>();
@@ -1723,3 +1727,222 @@ index 0000000..dab0f4c
 +}
 +</script>
 \ No newline at end of file
+diff --git a/src/dccDisplay.ts b/src/dccDisplay.ts
+new file mode 100644
+--- /dev/null
++++ b/src/dccDisplay.ts
+@@ -0,0 +1,4 @@
++export * from '../../../IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/model'
++export {default as Panel} from '../../../IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/Panel.vue'
++export {default as Screen} from '../../../IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/Screen.vue'
++export {default as Detail} from '../../../IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/Detail.vue'
+diff --git a/src/dccData.ts b/src/dccData.ts
+new file mode 100644
+--- /dev/null
++++ b/src/dccData.ts
+@@ -0,0 +1,42 @@
++import {computed, onMounted, onUnmounted, ref, shallowRef} from 'vue'
++import {get} from '@/api/http'
++import {endpoint, summarize, type Report} from '@/dccDisplay'
++
++// One live request per canvas. Never save document names in a GoView project.
++const report=shallowRef<Report>()
++const scope=ref({qms:'',archive:''})
++const stats=computed(()=>report.value && summarize(report.value))
++const filtered=computed(()=>scope.value.qms && report.value ? summarize(report.value,scope.value.qms) : stats.value)
++const error=ref(''), updated=ref('')
++
++let timer:number, subscribers=0, loading=false
++async function refresh(){
++  if (loading) return
++  loading=true
++  try {
++    const response=await get<Report>(endpoint)
++    if (!response.data?.files) throw new Error('未返回文控数据')
++    report.value=response.data
++    updated.value=new Date().toLocaleTimeString('zh-CN')
++    error.value=''
++  } catch (e) {
++    report.value=undefined
++    error.value='文控数据加载失败：'+String(e)
++  } finally { loading=false }
++}
++export function useDccData(){
++  onMounted(()=>{
++    if (++subscribers===1){
++      refresh()
++      timer=window.setInterval(refresh,60000)
++    }
++  })
++  onUnmounted(()=>{
++    if (--subscribers===0){
++      window.clearInterval(timer)
++      report.value=undefined
++      scope.value={qms:'',archive:''}
++    }
++  })
++  return {report,scope,filtered,stats,updated,error,refresh}
++}
+diff --git a/src/views/project/templateMarket/DccMarket.vue b/src/views/project/templateMarket/DccMarket.vue
+new file mode 100644
+--- /dev/null
++++ b/src/views/project/templateMarket/DccMarket.vue
+@@ -0,0 +1,75 @@
++<template>
++  <main class="documents">
++    <header><h2>文控看板</h2>1920 × 1080　·　当前租户数据
++      <n-button @click="emit('back')">注册证模板</n-button>
++    </header>
++    <n-alert v-if="error" type="error">{{error}} <n-button @click="refresh">重新加载</n-button></n-alert>
++    <n-spin v-else-if="!report"/>
++    <section v-else>
++      <article v-for="page in pages" :key="page">
++        <Screen :page="page" :report="report" :updated="updated"/>
++        <footer><h3>{{titles[page]}}</h3><n-button @click="selected=page">预览</n-button>
++          <n-button type="primary" :disabled="!!busy" :loading="busy===page" @click="create(page)">
++            {{ids[page]?'重试保存':'创建副本并编辑'}}
++          </n-button>
++        </footer>
++      </article>
++    </section>
++    <n-alert v-if="failure" type="error">{{failure}}</n-alert>
++    <n-modal :show="!!selected" @update:show="selected=undefined">
++      <n-card v-if="selected && report" style="width:min(96vw,150vh)" closable @close="selected=undefined">
++        <Screen :page="selected" :report="report" :updated="updated"/>
++      </n-card>
++    </n-modal>
++  </main>
++</template>
++<script setup lang="ts">
++import {ref} from 'vue'
++import {NAlert} from 'naive-ui'
++import {useRouter} from 'vue-router'
++import {createProjectApi,saveProjectApi} from '@/api/path'
++import {ChartEnum} from '@/enums/pageEnum'
++import {ResultEnum} from '@/enums/httpEnum'
++import {useDccData} from '@/dccData'
++import {layout, Screen, pages, titles, type Page} from '@/dccDisplay'
++import DccPanel from '@/packages/components/Informations/Texts/DccPanel/config'
++const emit=defineEmits(['back'])
++const {report,updated,error,refresh}=useDccData()
++const router=useRouter()
++const selected=ref<Page>(), busy=ref<Page>(), failure=ref('')
++const ids=ref<Partial<Record<Page,number>>>({})
++async function create(page:Page){
++  if(busy.value)return
++  busy.value=page
++  failure.value=''
++  try {
++    const componentList=layout(page).map(block=>{
++      const c=new DccPanel()
++      const {x,y,w,h}=block
++      Object.assign(c.attr,{x,y,w,h})
++      Object.assign(c.option,block)
++      c.chartConfig.title=block.title
++      return c
++    })
++    const content=JSON.stringify({editCanvasConfig:{width:1920,height:1080,background:'#f4f7fb',previewSurround:'#f4f7fb',previewScaleType:'fit',selectColor:true},componentList})
++    if(!ids.value[page]){
++      const result=await createProjectApi({name:'文控看板 · '+titles[page]})
++      if(result?.code!==ResultEnum.SUCCESS||!result.data)throw Error('创建 GoView 项目失败')
++      ids.value[page]=result.data
++    }
++    const saved=await saveProjectApi({id:ids.value[page],content})
++    if(saved?.code!==ResultEnum.SUCCESS||!saved.data)throw Error('保存文控模板失败，请重试')
++    await router.push({name:ChartEnum.CHART_HOME_NAME,params:{id:String(ids.value[page])}})
++  } catch(e){failure.value=String(e)}
++  finally {busy.value=undefined}
++}
++</script>
++<style scoped>
++.documents{padding:30px}
++section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(510px,100%),1fr));gap:24px}
++article{border:1px solid #8191aa40;border-radius:12px;overflow:hidden}
++footer,header{display:flex;align-items:center;gap:12px}
++header{margin-bottom:22px}
++footer{padding:20px}
++h2,h3{margin:0 auto 0 0}
++</style>
+diff --git a/src/packages/components/Informations/Texts/DccPanel/config.ts b/src/packages/components/Informations/Texts/DccPanel/config.ts
+new file mode 100644
+--- /dev/null
++++ b/src/packages/components/Informations/Texts/DccPanel/config.ts
+@@ -0,0 +1,8 @@
++import { PublicConfigClass } from '@/packages/public'
++import { TextCommonConfig } from '../TextCommon'
++import { layout } from '@/dccDisplay'
++export default class DccPanel extends PublicConfigClass {
++  key = 'DccPanel'
++  chartConfig = {...TextCommonConfig,key:this.key,chartKey:'VDccPanel',conKey:'VCDccPanel',title:'文控看板'}
++  option = { ...layout('qms')[0], dataset: null }
++}
+diff --git a/src/packages/components/Informations/Texts/DccPanel/config.vue b/src/packages/components/Informations/Texts/DccPanel/config.vue
+new file mode 100644
+--- /dev/null
++++ b/src/packages/components/Informations/Texts/DccPanel/config.vue
+@@ -0,0 +1,32 @@
++<template>
++  <collapse-item name="文控看板" :expanded="true">
++    <setting-item-box name="标题" :alone="true">
++      <setting-item><n-input v-model:value="optionData.title" maxlength="24"/></setting-item>
++    </setting-item-box>
++    <setting-item-box name="强调色" :alone="true">
++      <setting-item><n-color-picker v-model:value="optionData.accent" :modes="['hex']" :show-alpha="false"/></setting-item>
++    </setting-item-box>
++    <n-button v-if="panels.length===defaults.length" block @click="resetLayout">恢复本页文控默认布局</n-button>
++  </collapse-item>
++</template>
++<script setup lang="ts">
++import { CollapseItem, SettingItemBox, SettingItem } from '@/components/Pages/ChartItemSetting'
++import { computed } from 'vue'
++import { layout, type Block } from '@/dccDisplay'
++import { useChartEditStore } from '@/store/modules/chartEditStore/chartEditStore'
++const props=defineProps<{optionData:Block}>()
++const store=useChartEditStore()
++const defaults=computed(()=>layout(props.optionData.page))
++const panels=computed(()=>store.getComponentList.filter(c=>!c.isGroup && c.key==='DccPanel' && c.option.page===props.optionData.page))
++function resetLayout(){
++  for(const block of defaults.value){
++    const c=panels.value.find(p=>p.option.part===block.part)
++    if(!c)continue
++    const {x,y,w,h}=block
++    Object.assign(c.attr,{x,y,w,h})
++    Object.assign(c.option,block)
++    c.chartConfig.title=block.title
++  }
++  store.setEditCanvasConfig('background','#f4f7fb')
++}
++</script>
+diff --git a/src/packages/components/Informations/Texts/DccPanel/index.vue b/src/packages/components/Informations/Texts/DccPanel/index.vue
+new file mode 100644
+--- /dev/null
++++ b/src/packages/components/Informations/Texts/DccPanel/index.vue
+@@ -0,0 +1,28 @@
++<template>
++  <div style="overflow:hidden">
++    <div v-if="error" style="color:#993a20">{{error}}</div>
++    <div v-else-if="report && stats" :style="style">
++      <Panel :block="block" :report="report" :stats="stats" :updated="updated" :scope="scope[block.page]" @filter="scope[block.page]=$event" @open="open"/>
++      <Detail v-if="group" :group="group" :report="report" @close="group=undefined"/>
++    </div>
++    <div v-else>正在读取文控数据…</div>
++  </div>
++</template>
++<script setup lang="ts">
++import {computed,shallowRef,watch} from 'vue'
++import {Panel, Detail, type Block, type Group} from '@/dccDisplay'
++import {useDccData} from '@/dccData'
++import {isPreview} from '@/utils'
++const props=defineProps<{chartConfig:{option:Block;attr:{w:number;h:number}}}>()
++const {report,scope,stats:all,filtered,error,updated}=useDccData()
++const stats=computed(()=>block.value.page==='qms'?filtered.value:all.value)
++const group=shallowRef<Group>()
++const block=computed(()=>props.chartConfig.option)
++const style=computed(()=>{
++  const {w,h}=block.value
++  const box=props.chartConfig.attr
++  return {width:w+'px',height:h+'px',transformOrigin:'0 0',transform:'scale('+box.w/w+','+box.h/h+')'}
++})
++function open(g:Group){if(isPreview())group.value=g}
++watch(report,()=>{group.value=undefined})
++</script>

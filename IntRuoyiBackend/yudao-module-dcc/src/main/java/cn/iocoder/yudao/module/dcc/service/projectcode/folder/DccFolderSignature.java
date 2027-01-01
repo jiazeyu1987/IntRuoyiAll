@@ -13,7 +13,12 @@ public class DccFolderSignature implements ElectronicSignatureSubjectAdapter {
 
     public String moduleCode() { return "DCC_FOLDER"; }
     public Set<SignatureActionDefinition> supportedActions() {
-        return Set.of(new SignatureActionDefinition(moduleCode(),"MOVE",TYPE,"MOVE","移动文件夹","1"),
+        return Set.of(new SignatureActionDefinition(moduleCode(),"GRANT_BROWSE",TYPE,"GRANT_BROWSE","文件夹浏览授权","1"),
+                new SignatureActionDefinition(moduleCode(),"GRANT_DOWNLOAD",TYPE,"GRANT_DOWNLOAD","文件夹下载授权","1"),
+                new SignatureActionDefinition(moduleCode(),"MOVE_FILES",TYPE,"MOVE_FILES","批量移动文件","1"),
+                new SignatureActionDefinition(moduleCode(),"CREATE",TYPE,"CREATE","新增文件夹","1"),
+                new SignatureActionDefinition(moduleCode(),"RENAME",TYPE,"RENAME","编辑文件夹","1"),
+                new SignatureActionDefinition(moduleCode(),"MOVE",TYPE,"MOVE","移动文件夹","1"),
                 new SignatureActionDefinition(moduleCode(),"DELETE",TYPE,"DELETE","删除空文件夹","1"));
     }
 
@@ -23,8 +28,9 @@ public class DccFolderSignature implements ElectronicSignatureSubjectAdapter {
         return intent.snapshot();
     }
 
-    Long sign(ElectronicSignatureService signatures, Long actor, String action, String id, String version,
+    public Long sign(ElectronicSignatureService signatures, Long actor, String action, String id, String version,
               String snapshot, String reason, String pin) {
+        if (pin == null || pin.isBlank()) throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400,"请输入本人电子签名 PIN 码");
         var command = new SignatureSubjectCommand(actor,moduleCode(),action,TYPE,id,version,reason);
         locked.set(new Intent(command,new SignatureSubjectSnapshot(TYPE,id,version,snapshot,null,null,null,null,null,null,null)));
         try {

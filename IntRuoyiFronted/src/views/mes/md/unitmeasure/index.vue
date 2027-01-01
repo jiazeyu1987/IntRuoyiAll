@@ -79,7 +79,7 @@
           <dict-tag :type="DICT_TYPE.COMMON_STATUS" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column label="备注" align="center" prop="remark" />
+      <el-table-column label="备注" align="center" prop="remark" ><template #default="{ row }">{{ businessRecordRemark(row.remark || '') }}</template></el-table-column>
       <el-table-column
         label="创建时间"
         align="center"
@@ -122,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import { decimalColumn } from '@/utils/decimalDisplay'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter } from '@/utils/formatTime'

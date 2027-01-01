@@ -90,7 +90,7 @@ class MesProRouteBatchRecordAttachmentOwnerServiceTest {
         AtomicLong roleId = new AtomicLong(900L);
         when(roleService.createRole(any(RoleSaveReqVO.class), isNull())).thenAnswer(invocation -> roleId.incrementAndGet());
         when(permissionService.getUserRoleIdListByRoleId(anySet())).thenReturn(Collections.emptySet());
-        when(permissionService.getUserRoleIdListByUserId(any())).thenReturn(Collections.emptySet());
+        when(permissionService.getDirectRoleIds(any())).thenReturn(Collections.emptySet());
 
         List<MesProRouteBatchRecordAttachmentOwnerRespVO> result = service.initializeBatchRecordAttachmentOwners(
                 new MesProRouteBatchRecordAttachmentOwnerInitReqVO().setRouteId(10L).setRouteVersionId(1002L));

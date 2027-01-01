@@ -1,5 +1,5 @@
 <template>
-  <doc-alert title="【ERP】金蝶连接与同步配置" url="https://doc.iocoder.cn/erp/" />
+  <doc-alert title="数据连接与更新配置" url="https://doc.iocoder.cn/erp/" />
 
   <ContentWrap>
     <el-form
@@ -12,7 +12,7 @@
       <el-card shadow="never">
         <template #header>
           <div class="flex items-center justify-between">
-            <CardTitle title="金蝶配置" />
+            <CardTitle title="数据连接配置" />
             <el-button type="primary" @click="onSubmit" v-hasPermi="['erp:kingdee-config:save']">
               保存
             </el-button>
@@ -22,7 +22,7 @@
         <el-tabs>
           <el-tab-pane label="基础连接">
             <el-form-item label="基础地址" prop="baseUrl">
-              <el-input v-model="formData.baseUrl" placeholder="请输入金蝶基础地址" />
+              <el-input v-model="formData.baseUrl" placeholder="请输入外部系统基础地址" />
             </el-form-item>
             <el-form-item label="账套 ID" prop="acctId">
               <el-input v-model="formData.acctId" placeholder="请输入账套 ID" />
@@ -39,7 +39,7 @@
               />
             </el-form-item>
             <el-form-item label="应用 ID" prop="appId">
-              <el-input v-model="formData.appId" placeholder="请输入金蝶应用 ID" />
+              <el-input v-model="formData.appId" placeholder="请输入外部系统应用 ID" />
             </el-form-item>
             <el-form-item label="SimPas 签名数据" prop="signedData">
               <el-input
@@ -57,13 +57,13 @@
             </el-form-item>
           </el-tab-pane>
 
-          <el-tab-pane label="产品同步">
+          <el-tab-pane label="产品更新">
             <el-form-item label="产品查询上限" prop="product.queryLimit">
               <el-input-number v-model="formData.product.queryLimit" :min="1" class="!w-260px" />
             </el-form-item>
           </el-tab-pane>
 
-          <el-tab-pane label="生产同步">
+          <el-tab-pane label="生产更新">
             <el-form-item label="生产订单模板单号" prop="productionOrder.templateBillNo">
               <el-input
                 v-model="formData.productionOrder.templateBillNo"
@@ -79,7 +79,7 @@
             </el-form-item>
           </el-tab-pane>
 
-          <el-tab-pane label="采购同步">
+          <el-tab-pane label="采购更新">
             <el-form-item label="采购组织编码" prop="purchaseOrder.purchaseOrgNumber">
               <el-input
                 v-model="formData.purchaseOrder.purchaseOrgNumber"
@@ -102,7 +102,7 @@
             </el-form-item>
           </el-tab-pane>
 
-          <el-tab-pane label="销售同步">
+          <el-tab-pane label="销售更新">
             <el-form-item label="销售查询天数" prop="saleOrder.queryDays">
               <el-input-number
                 v-model="formData.saleOrder.queryDays"

@@ -132,10 +132,13 @@ class ErpDataRolePermissionTest extends BaseMockitoUnitTest {
         when(roles.getRoleListFromCache(Set.of(1L))).thenReturn(List.of(new RoleDO().setId(1L).setCode("super_admin").setStatus(0)));
         when(roles.hasAnySuperAdmin(Set.of(1L))).thenReturn(true);
         when(menus.getMenuIdListByPermissionFromCache("erp:product:query")).thenReturn(List.of(2566L));
+        TenantContextHolder.setTenantId(7L);
         try (var spring=mockStatic(SpringUtil.class)) {
             spring.when(() -> SpringUtil.getBean(PermissionServiceImpl.class)).thenReturn(service);
             assertFalse(service.hasAnyPermissions(7L,"erp:product:query"));
             assertTrue(service.hasAnyPermissions(7L,"mes:pro-feedback:query"));
+        } finally {
+            TenantContextHolder.clear();
         }
     }
 

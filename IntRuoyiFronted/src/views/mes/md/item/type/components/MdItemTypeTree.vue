@@ -38,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessCategoryName } from '@/utils/errorMessage'
 import { MdItemTypeApi, MdItemTypeVO } from '@/api/mes/md/item/type'
 import { handleTree } from '@/utils/tree'
 import { Search as iconSearch } from '@element-plus/icons-vue'
@@ -53,7 +54,7 @@ const emit = defineEmits<{
 const treeRef = ref() // 树组件 Ref
 const filterText = ref('') // 搜索关键字
 const treeData = ref<MdItemTypeVO[]>([]) // 树形数据
-const treeProps = { children: 'children', label: 'name' } // 树属性映射
+const treeProps = { children: 'children', label: (data: MdItemTypeVO) => businessCategoryName(data.name || '') } // 树属性映射
 let currentNodeId: number | undefined // 当前选中节点 ID（用于 toggle 判断）
 
 /** 过滤树节点（按名称匹配） */
@@ -61,7 +62,7 @@ const filterNode = (value: string, data: MdItemTypeVO) => {
   if (!value) {
     return true
   }
-  return data.name?.includes(value)
+  return data.name?.includes(value) || businessCategoryName(data.name || '').includes(value)
 }
 
 /** 监听搜索关键字变化，触发树过滤 */

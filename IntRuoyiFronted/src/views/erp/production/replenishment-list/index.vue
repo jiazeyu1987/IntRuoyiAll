@@ -225,31 +225,13 @@
             prop="departmentName"
             :width="getReplenishmentListColumnWidthString('departmentName', 150)"
           />
-          <el-table-column
-            v-if="isReplenishmentListColumnVisible('sourceModifyTime')"
-            label="ERP 修改时间"
-            prop="sourceModifyTime"
-            align="center"
-            :width="getReplenishmentListColumnWidthString('sourceModifyTime', 180)"
-          >
-            <template #default="{ row }">{{ formatDate(row.sourceModifyTime) || '-' }}</template>
-          </el-table-column>
-          <el-table-column
-            v-if="isReplenishmentListColumnVisible('lastSyncTime')"
-            label="最后同步时间"
-            prop="lastSyncTime"
-            align="center"
-            :width="getReplenishmentListColumnWidthString('lastSyncTime', 180)"
-          >
-            <template #default="{ row }">{{ formatDate(row.lastSyncTime) || '-' }}</template>
-          </el-table-column>
           <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
               <DataSyncEditHistory resource="replenish" :record-id="row.id" />
               <DataSyncDelete
                 permission="erp:data-replenishment:operate"
                 :label="`生产补料单 ${row.sourceBillNo}`"
-                description="只在本系统删除，金蝶数据不变。将同时删除该单的全部明细。后续同步会跳过这张单据。"
+                description="仅在本系统删除，原始数据不变。将同时删除该单的全部明细。后续更新会跳过这张单据。"
                 :remove="() => ErpProductionReplenishmentListApi.delete(row.id)"
                 @success="handleDeleted"
               />
@@ -406,8 +388,6 @@ const replenishmentListDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'stockOrgName', label: '库存组织', width: 170, sortable: false },
   { key: 'productionOrgName', label: '生产组织', width: 170, sortable: false },
   { key: 'departmentName', label: '补料部门', width: 150, sortable: false },
-  { key: 'sourceModifyTime', label: 'ERP 修改时间', width: 180, sortable: false },
-  { key: 'lastSyncTime', label: '最后同步时间', width: 180, sortable: false }
 ]
 
 const replenishmentListQuickFilterDefinitions: TableQuickFilterDefinition[] = [
@@ -423,7 +403,7 @@ const replenishmentListQuickFilterDefinitions: TableQuickFilterDefinition[] = [
     label: '单据状态',
     type: 'text',
     queryParamKey: 'documentStatus',
-    placeholder: '请输入金蝶状态'
+    placeholder: '请输入单据状态'
   },
   {
     key: 'productionOrderNo',

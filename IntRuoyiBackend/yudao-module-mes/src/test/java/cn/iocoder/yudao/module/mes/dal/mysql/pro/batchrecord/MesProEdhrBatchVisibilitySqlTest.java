@@ -72,6 +72,18 @@ public class MesProEdhrBatchVisibilitySqlTest {
             execute(db, "UPDATE mes_pro_process_pool_active_order_release_application SET application_status='PQC_RELEASE_PENDING'");
             execute(db, "UPDATE mes_pro_edhr_work_task SET status='OVERDUE'");
             check(db, true, List.of(), "pending overdue PQC permits null batch");
+            execute(db, "INSERT INTO mes_pro_process_pool_active_order_release_application(id,batch_execution_id,active_order_id,work_order_id,route_id,route_version_id,pqc_release_work_task_id,application_status) VALUES(32,1,20,30,40,50,62,'PQC_RELEASE_PENDING')");
+            execute(db, "INSERT INTO mes_pro_edhr_work_task(id,batch_execution_id,work_order_id,route_id,task_type,business_scope_type,business_scope_id,ownership_locked,status,candidate_user_snapshot) VALUES(62,1,30,40,'PQC_PRODUCTION_RELEASE','RELEASE_APPLICATION',32,1,'TODO','72')");
+            check(db, false, List.of(), "previous PQC candidate has no grant on the new round");
+            execute(db, "UPDATE mes_pro_edhr_work_task SET candidate_user_snapshot='bad' WHERE id=61");
+            execute(db, "UPDATE mes_pro_edhr_work_task SET candidate_user_snapshot='71' WHERE id=62");
+            execute(db, "INSERT INTO mes_pro_process_pool_active_order_release_application(id,batch_execution_id,tenant_id,deleted) VALUES(33,1,2,0),(34,1,1,1),(35,2,1,0)");
+            check(db, true, List.of(), "latest local live PQC candidate for this batch");
+            assertProbe(db, MesProEdhrBatchVisibilitySql.invalidPqcSnapshot(71L), false, "bad historical candidate does not block the latest round");
+            execute(db, "UPDATE mes_pro_edhr_work_task SET candidate_user_snapshot='bad' WHERE id=62");
+            assertProbe(db, MesProEdhrBatchVisibilitySql.invalidPqcSnapshot(71L), true, "bad current candidate still blocks the list");
+            execute(db, "DELETE FROM mes_pro_process_pool_active_order_release_application WHERE id>31");
+            execute(db, "DELETE FROM mes_pro_edhr_work_task WHERE id=62");
             execute(db, "UPDATE mes_pro_edhr_work_task SET candidate_user_snapshot='bad',status='CANCELLED'");
             assertProbe(db, MesProEdhrBatchVisibilitySql.invalidPqcSnapshot(71L), true, "PQC snapshot evaluated before status");
             execute(db, "UPDATE mes_pro_process_pool_active_order SET leader_user_id=71");

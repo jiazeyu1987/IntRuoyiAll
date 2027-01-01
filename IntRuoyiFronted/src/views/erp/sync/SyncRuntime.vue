@@ -6,7 +6,7 @@
       <el-tab-pane v-if="hasPermission(['erp:data-config:operate'])" label="物料对账" name="reconcile" />
     </el-tabs>
     <ReconcilePanel v-if="activeList === 'reconcile'" />
-  <Dialog title="新增ERP工单" v-model="productionOrderDialogVisible" width="720px">
+  <Dialog title="新增外部工单" v-model="productionOrderDialogVisible" width="720px">
     <el-form
       ref="productionOrderFormRef"
       :model="productionOrderForm"
@@ -16,8 +16,8 @@
     >
       <el-row :gutter="16">
         <el-col :span="12">
-          <el-form-item label="ERP工单号" prop="billNo">
-            <el-input v-model="productionOrderForm.billNo" placeholder="请输入ERP生产订单号" />
+          <el-form-item label="外部工单号" prop="billNo">
+            <el-input v-model="productionOrderForm.billNo" placeholder="请输入外部生产订单号" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -30,7 +30,7 @@
         </el-col>
         <el-col :span="12">
           <el-form-item label="单位编码" prop="unitNumber">
-            <el-input v-model="productionOrderForm.unitNumber" placeholder="请输入ERP单位编码" />
+            <el-input v-model="productionOrderForm.unitNumber" placeholder="请输入外部单位编码" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -85,24 +85,24 @@
     <template #footer>
       <el-button @click="productionOrderDialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="productionOrderSubmitting" @click="submitProductionOrder">
-        创建并提交ERP工单
+        创建并提交外部工单
       </el-button>
     </template>
   </Dialog>
 
   <ContentWrap v-if="lastProductionOrderClosure" class="erp-production-order-closure">
     <el-alert
-      title="ERP已保存并提交；MES 工单生成需要等待生产订单同步任务完成。"
+      title="外部系统已保存并提交；MES 工单生成需要等待生产订单更新任务完成。"
       type="success"
       :closable="false"
       show-icon
       class="mb-12px"
     />
     <el-descriptions :column="3" border>
-      <el-descriptions-item label="ERP工单号">
+      <el-descriptions-item label="外部工单号">
         {{ lastProductionOrderClosure.erpBillNo }}
       </el-descriptions-item>
-      <el-descriptions-item label="ERP FID">
+      <el-descriptions-item label="外部记录ID">
         {{ lastProductionOrderClosure.erpFid }}
       </el-descriptions-item>
       <el-descriptions-item label="保存/提交">
@@ -112,12 +112,12 @@
       <el-descriptions-item label="MES工单生成状态">
         {{
           lastProductionOrderClosure.syncSubmitted
-            ? '同步任务已提交，等待生成确认'
-            : '待触发生产订单同步'
+            ? '更新任务已提交，等待生成确认'
+            : '待触发生产订单更新'
         }}
       </el-descriptions-item>
-      <el-descriptions-item label="同步处理器">
-        {{ lastProductionOrderClosure.syncHandlerName || 'kingdeeProductionOrderSyncJob' }}
+      <el-descriptions-item label="更新处理器">
+        {{ getHandlerLabel(lastProductionOrderClosure.syncHandlerName || 'kingdeeProductionOrderSyncJob') }}
       </el-descriptions-item>
       <el-descriptions-item label="下一步责任">
         A2 在 MES 生产订单与排产工单池确认入池
@@ -144,7 +144,7 @@
           <el-table-column
             v-if="isColumnVisible('label')"
             column-key="label"
-            label="同步对象"
+            label="更新对象"
             :min-width="getColumnWidthString('label', 150)"
           >
             <template #default="{ row }">{{ row.label }}</template>
@@ -173,7 +173,7 @@
             :width="getColumnWidthString('schedule', 210)"
           >
             <template #default="{ row }">
-              <el-button link type="primary" @click="openJobPage(row.handlerName)"
+              <el-button link type="primary" @click="openJobPage(row.jobHandlerName)"
                 >任务配置</el-button
               >
 
@@ -217,7 +217,7 @@
           @click="openProductionOrderDialog"
           v-hasPermi="['erp:kingdee-sync:query']"
         >
-          <Icon icon="ep:plus" class="mr-5px" /> 新增ERP工单
+          <Icon icon="ep:plus" class="mr-5px" /> 新增外部工单
         </el-button>
       </template>
       <template #table="{ resolveRows }"
@@ -242,7 +242,7 @@
           <el-table-column
             v-if="isRunColumnVisible('syncType')"
             column-key="syncType"
-            label="同步类型"
+            label="更新类型"
             :width="getRunColumnWidthString('syncType', 150)"
           >
             <template #default="{ row }">{{ getSyncTypeLabel(row.syncType) }}</template>
@@ -257,7 +257,7 @@
           <el-table-column
             v-if="isRunColumnVisible('targetCode')"
             column-key="targetCode"
-            label="同步目标编号"
+            label="更新目标编号"
             prop="targetCode"
             :width="getRunColumnWidthString('targetCode', 180)"
           />
@@ -342,7 +342,7 @@
             prop="failureMessage"
             :width="getRunColumnWidthString('failureMessage', 220)"
           >
-            <template #default="{ row }">{{ row.failureMessage ? toChineseErrorMessage(row.failureMessage) : '' }}</template>
+            <template #default="{ row }">{{ row.failureMessage ? businessDisplayText(toChineseErrorMessage(row.failureMessage)) : '' }}</template>
           </el-table-column>
           <el-table-column label="操作" width="155" fixed="right">
             <template #default="{ row }">
@@ -351,7 +351,7 @@
               </span>
               <el-tooltip
                 v-if="row.status === 10 || row.status === 50"
-                content="任务意外中断时使用。系统确认没有执行实例后才结束记录，保留数据和断点；随后可继续同步。"
+                content="任务意外中断时使用。系统确认没有执行实例后才结束记录，保留数据和断点；随后可继续更新。"
               >
                 <span v-hasPermi="['erp:data-config:operate']">
                   <el-button link type="warning" :loading="resumingRunIds.has(row.id)" @click="recoverInterruptedRun(row)">核验中断</el-button>
@@ -359,7 +359,7 @@
               </el-tooltip>
               <el-tooltip
                 v-if="[30, 60].includes(row.status) && syncTypes.some(t => t.type === row.syncType)"
-                :content="row.resumeAvailable ? `从已确认批次后继续，已续传 ${row.resumeCount} 次` : row.resumeUnavailableReason"
+                :content="row.resumeAvailable ? `从已确认批次后继续，已续传 ${row.resumeCount} 次` : businessDisplayText(row.resumeUnavailableReason || '')"
                 :disabled="!row.resumeAvailable && !row.resumeUnavailableReason"
               >
                 <span v-hasPermi="['erp:data-config:operate', erpSyncPermission(row.syncType)]">
@@ -369,7 +369,7 @@
                     :loading="resumingRunIds.has(row.id)"
                     :disabled="!row.resumeAvailable || resumingRunIds.has(row.id)"
                     @click="resumeRun(row)"
-                  >继续同步</el-button>
+                  >继续更新</el-button>
                 </span>
               </el-tooltip>
             </template>
@@ -383,13 +383,13 @@
       ></template>
     </UnifiedListTemplate>
   </ContentWrap>
-  <Dialog v-model="failureVisible" title="同步失败明细" width="1000px">
+  <Dialog v-model="failureVisible" title="更新失败明细" width="1000px">
     <el-table :data="failureRows" v-loading="failureLoading" border max-height="500">
       <el-table-column prop="sourceId" label="来源ID" width="150" />
       <el-table-column prop="sourceCode" label="来源单号" width="180" />
-      <el-table-column prop="stage" label="失败阶段" width="160" />
+      <el-table-column prop="stage" label="失败阶段" width="160"><template #default="{ row }">{{ businessDisplayText(row.stage) }}</template></el-table-column>
       <el-table-column prop="reason" label="失败原因" min-width="360">
-        <template #default="{ row }"><div style="white-space: pre-wrap; user-select: text">{{ row.reason ? toChineseErrorMessage(row.reason) : '' }}</div></template>
+        <template #default="{ row }"><div style="white-space: pre-wrap; user-select: text">{{ row.reason ? businessDisplayText(toChineseErrorMessage(row.reason)) : '' }}</div></template>
       </el-table-column>
       <el-table-column v-if="failureSyncType" label="定向重试" width="110">
         <template #default="{ row }">
@@ -405,7 +405,7 @@
 </template>
 <script setup lang="ts">
 import { vDecimalDisplay } from '@/directives/decimalDisplay'
-import { toChineseErrorMessage } from '@/utils/errorMessage'
+import { businessDisplayText, toChineseErrorMessage } from '@/utils/errorMessage'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { erpSyncPermission } from '@/utils/erpDataPermission'
@@ -442,7 +442,7 @@ import type { TableQuickFilterDefinition } from '@/hooks/web/useTableQuickFilter
 const watermarkColumns: UserTableColumnDefinition[] = [
   {
     "key": "label",
-    "label": "同步对象",
+    "label": "更新对象",
     "width": 150,
     "sortable": false
   },
@@ -460,7 +460,7 @@ const watermarkColumns: UserTableColumnDefinition[] = [
   },
 ]
 const watermarkFilters: TableQuickFilterDefinition[] = [
-  { key: 'label', label: '同步对象', type: 'text', queryParamKey: 'label', operators: ['contains'] },
+  { key: 'label', label: '更新对象', type: 'text', queryParamKey: 'label', operators: ['contains'] },
   {
     "key": "handlerName",
     "label": "处理器",
@@ -506,7 +506,7 @@ const recoverInterruptedRun = async (row: ErpKingdeeSyncRunVO) => {
   try {
     await message.confirm('系统将核验任务是否仍在执行；只有确认已中断，才会结束运行记录并保留断点。是否核验？')
     await ErpKingdeeSyncApi.recoverRun(row.id)
-    message.success('已核验并结束中断记录，请刷新后继续同步')
+    message.success('已核验并结束中断记录，请刷新后继续更新')
     await getRunList()
   } finally {
     resumingRunIds.delete(row.id)
@@ -516,9 +516,9 @@ const resumeRun = async (row: ErpKingdeeSyncRunVO) => {
   if (!row.resumeAvailable || ![30, 60].includes(row.status) || resumingRunIds.has(row.id)) return
   resumingRunIds.add(row.id)
   try {
-    await message.confirm('将从上次已提交的断点继续，保留原同步范围和已完成数量。失败明细继续保留，不会专门重跑失败清单。是否继续？')
+    await message.confirm('将从上次已提交的断点继续，保留原更新范围和已完成数量。失败明细继续保留，不会专门重跑失败清单。是否继续？')
     const result = await ErpKingdeeSyncApi.resumeRun(row.id, row.syncType)
-    message.success(result.message)
+    message.success(businessDisplayText(result.message))
     await getRunList()
   } finally {
     resumingRunIds.delete(row.id)
@@ -528,8 +528,8 @@ const { push } = useRouter()
 
 const syncTypes = [
   { type: 'PRODUCT', label: '物料列表', handlerName: 'kingdeeProductItemSyncJob' },
-  { type: 'STOCK', label: 'ERP 库存', handlerName: 'kingdeeStockSyncJob' },
-  { type: 'STOCK_MOVE', label: '金蝶调拨单', handlerName: 'kingdeeStockMoveSyncJob' },
+  { type: 'STOCK', label: '库存', handlerName: 'kingdeeStockSyncJob' },
+  { type: 'STOCK_MOVE', label: '调拨单', handlerName: 'kingdeeStockMoveSyncJob' },
   { type: 'PURCHASE_ORDER', label: '采购订单', handlerName: 'kingdeePurchaseOrderSyncJob' },
   { type: 'SALE_ORDER', label: '销售订单', handlerName: 'kingdeeSaleOrderSyncJob' },
   { type: 'PRODUCTION_ORDER', label: '生产订单', handlerName: 'kingdeeProductionOrderSyncJob' },
@@ -588,7 +588,7 @@ const productionOrderForm = reactive<ErpKingdeeProductionOrderCreateReqVO>({
   batchNumber: ''
 })
 const productionOrderRules = reactive<FormRules>({
-  billNo: [{ required: true, message: '请输入ERP生产订单号', trigger: 'blur' }],
+  billNo: [{ required: true, message: '请输入外部生产订单号', trigger: 'blur' }],
   materialNumber: [{ required: true, message: '请输入物料编码', trigger: 'blur' }],
   unitNumber: [{ required: true, message: '请输入单位编码', trigger: 'blur' }],
   quantity: [{ required: true, message: '请输入生产数量', trigger: 'blur' }],
@@ -600,6 +600,8 @@ const productionOrderRules = reactive<FormRules>({
 const syncStatusRows = computed(() =>
   syncTypes.map((item) => ({
     ...item,
+    jobHandlerName: item.handlerName,
+    handlerName: item.label,
     lastSuccessTime: watermarks.value[item.type]
   }))
 )
@@ -689,7 +691,7 @@ const submitProductionOrder = async () => {
       syncHandlerName: 'kingdeeProductionOrderSyncJob',
       confirmedAt: new Date().toISOString()
     }
-    message.success(`ERP已保存并提交：${result.erpBillNo}`)
+    message.success(`外部系统已保存并提交：${result.erpBillNo}`)
     productionOrderDialogVisible.value = false
     await getList()
   } finally {
@@ -697,17 +699,20 @@ const submitProductionOrder = async () => {
   }
 }
 
+const getHandlerLabel = (handlerName: string) =>
+  syncTypes.find((item) => item.handlerName === handlerName)?.label || businessDisplayText(handlerName)
+
 const openJobPage = (handlerName: string) => {
   push({ name: 'InfraJob', query: { handlerName } })
 }
 
 const runFilters: TableQuickFilterDefinition[] = [
-  { key: 'targetCode', label: '同步目标编号', type: 'text', operators: ['eq'], queryParamKey: 'targetCode' },
-  { key: 'syncType', label: '同步类型', type: 'select', queryParamKey: 'syncType', options: syncTypes.map(item => ({label:item.label,value:item.type})) },
+  { key: 'targetCode', label: '更新目标编号', type: 'text', operators: ['eq'], queryParamKey: 'targetCode' },
+  { key: 'syncType', label: '更新类型', type: 'select', queryParamKey: 'syncType', options: syncTypes.map(item => ({label:item.label,value:item.type})) },
   { key: 'status', label: '运行状态', type: 'select', queryParamKey: 'status', options: [10,20,30,40,50,60].map(value => ({label: getStatusLabel(value), value})) }
 ]
 const runDefaultColumns: UserTableColumnDefinition[] = [
-  { key: 'targetCode', label: '同步目标编号', width: 180, sortable: false },
+  { key: 'targetCode', label: '更新目标编号', width: 180, sortable: false },
   { key: 'startedAt', label: '开始时间', width: 170, sortable: false },
   { key: 'endedAt', label: '结束时间', width: 170, sortable: false },
   {
@@ -718,7 +723,7 @@ const runDefaultColumns: UserTableColumnDefinition[] = [
   },
   {
     "key": "syncType",
-    "label": "同步类型",
+    "label": "更新类型",
     "width": 150,
     "sortable": false
   },
@@ -787,7 +792,7 @@ onMounted(getList)
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
   {
     key: 'syncType',
-    label: '同步类型',
+    label: '更新类型',
     type: 'select',
     options: syncTypes.map(item => ({label: item.label, value: item.type}))
   },

@@ -17,7 +17,7 @@ assert.match(apiSource, /\/mes\/pro\/auto-schedule\/apply\/latest-success/)
 assert.match(apiSource, /appliedAt\?: string/)
 
 const scheduleTabStart = pageSource.indexOf('<el-tab-pane label="排产工单" name="scheduleOrders">')
-const admissionTabStart = pageSource.indexOf('<el-tab-pane label="同步工单" name="workOrderAdmission">')
+const admissionTabStart = pageSource.indexOf('<el-tab-pane label="来源工单" name="workOrderAdmission">')
 assert.ok(scheduleTabStart >= 0, '必须存在排产工单页签。')
 assert.ok(admissionTabStart > scheduleTabStart, '同步工单页签必须位于排产工单页签之后。')
 const scheduleTabSource = pageSource.slice(scheduleTabStart, admissionTabStart)

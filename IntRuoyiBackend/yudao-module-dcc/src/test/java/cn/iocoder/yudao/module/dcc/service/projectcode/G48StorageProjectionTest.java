@@ -12,6 +12,7 @@ import static org.mockito.Mockito.*;
 
 @Import({DccPublicUploadPlacementService.class,cn.iocoder.yudao.module.dcc.service.file.DccProjectFolderStorageService.class,
  cn.iocoder.yudao.module.dcc.service.file.DccControlledFileEditPermissionSupport.class,
+ cn.iocoder.yudao.module.dcc.service.file.DccControlledFileImportPermissionSupport.class,
  cn.iocoder.yudao.module.dcc.service.file.DccStorageMappingMutationGuard.class,
  cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionServiceImpl.class})
 @Sql(scripts={"/sql/dcc_b_combination_tables.sql","/sql/dcc_b_gxp_audit_tables.sql","/sql/g48_storage_mapping.sql"},executionPhase=Sql.ExecutionPhase.BEFORE_TEST_METHOD)
@@ -37,6 +38,7 @@ class G48StorageProjectionTest extends DccProjectFormalCombinationTest {
   when(taxonomy.resolveActiveCategoryId(8803L)).thenReturn(1L);
   when(filePermissions.hasCategoryPermission(any(),any(),any())).thenReturn(true);
   when(filePermissions.hasEditableProjectCategory(any(),any(),any())).thenReturn(true);
+  when(filePermissions.hasUploadProjectCategory(eq(7L),anyLong(),eq(1L))).thenReturn(true);
   directory(101L,1L,true);
   jdbc.update("INSERT INTO dcc_file_category(id,tenant_id,code,name,source,lifecycle_stage,active,file_type_taxonomy_id,approval_source_mode) VALUES(1,1,'STORAGE-CAT','类别','LOCAL','CONTROLLED',1,8803,'PUBLIC_MATRIX')");
   jdbc.update("INSERT INTO dcc_category_directory_binding(category_id,directory_id,active,tenant_id) VALUES(1,101,1,1)");

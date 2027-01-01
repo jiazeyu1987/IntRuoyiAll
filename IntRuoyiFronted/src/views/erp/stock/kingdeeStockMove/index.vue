@@ -1,5 +1,5 @@
 <template>
-  <doc-alert title="【ERP】金蝶调拨单只读展示" url="https://doc.iocoder.cn/erp/" />
+  <doc-alert title="调拨单只读展示" url="https://doc.iocoder.cn/erp/" />
 
   <ContentWrap>
     <UnifiedListTemplate
@@ -128,24 +128,6 @@
           >
             <template #default="{ row }">{{ firstItem(row)?.toWarehouseName || '-' }}</template>
           </el-table-column>
-          <el-table-column
-            v-if="isStockMoveColumnVisible('sourceModifyTime')"
-            label="ERP 修改时间"
-            prop="sourceModifyTime"
-            align="center"
-            :width="getStockMoveColumnWidthString('sourceModifyTime', 180)"
-          >
-            <template #default="{ row }">{{ formatDate(row.sourceModifyTime) || '-' }}</template>
-          </el-table-column>
-          <el-table-column
-            v-if="isStockMoveColumnVisible('lastSyncTime')"
-            label="最后同步时间"
-            prop="lastSyncTime"
-            align="center"
-            :width="getStockMoveColumnWidthString('lastSyncTime', 180)"
-          >
-            <template #default="{ row }">{{ formatDate(row.lastSyncTime) || '-' }}</template>
-          </el-table-column>
         </el-table>
       </template>
     </UnifiedListTemplate>
@@ -178,8 +160,6 @@ const stockMoveDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'materialNames', label: '物料', minWidth: 240, sortable: false },
   { key: 'fromWarehouseName', label: '调出仓库', width: 180, sortable: false },
   { key: 'toWarehouseName', label: '调入仓库', width: 180, sortable: false },
-  { key: 'sourceModifyTime', label: 'ERP 修改时间', width: 180, sortable: false },
-  { key: 'lastSyncTime', label: '最后同步时间', width: 180, sortable: false }
 ]
 
 const stockMoveQuickFilterDefinitions: TableQuickFilterDefinition[] = [
@@ -195,7 +175,7 @@ const stockMoveQuickFilterDefinitions: TableQuickFilterDefinition[] = [
     label: '单据状态',
     type: 'text',
     queryParamKey: 'documentStatus',
-    placeholder: '请输入金蝶状态'
+    placeholder: '请输入单据状态'
   },
   {
     key: 'transferDirect',

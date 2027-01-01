@@ -4,6 +4,46 @@ const statusMessages: Record<string, string> = errorCode
 const networkMessage = '网络连接异常，未收到服务响应，请检查网络或联系管理员'
 const timeoutMessage = '请求超时，未收到处理结果，请刷新核对后再操作'
 
+// 只转换系统自动生成的默认值。表单保留原值，用户编辑时才写入新值。
+export const businessCategoryName = (value: string): string => {
+  if (value === 'Kingdee Imported Stock Product') return '库存产品'
+  if (value === 'Kingdee Imported Product' || value === '金蝶同步产品') return '产品'
+  return value
+}
+
+export const businessCategoryCode = (value: string): string => {
+  if (value === 'KINGDEE_STOCK_PRODUCT') return 'STOCK_PRODUCT'
+  if (value === 'KINGDEE_PRODUCT') return 'PRODUCT'
+  return value
+}
+
+export const businessRecordRemark = (value: string): string => {
+  if (!value) return value
+  if (value === 'ERP imported item' || value === 'Kingdee imported item') return '导入物料'
+  if (value === 'ERP imported unit' || value === 'Kingdee imported unit') return '导入单位'
+  if (value === 'Kingdee nightly sync detected work order snapshot drift')
+    return '夜间更新发现工单快照发生变化'
+  if (value === 'LOCAL_TEST_RUN：本地虚拟上游已确认输入；不代表ERP同步、ERP审核、生产或检验完成')
+    return 'LOCAL_TEST_RUN：本地虚拟上游已确认输入；不代表数据更新、审核、生产或检验完成'
+  return value
+    .replace(/^Kingdee K3Cloud production order: (\S+)$/, '生产订单：$1')
+    .replace(/^Kingdee warehouse (\S+)$/, '仓库 $1')
+}
+
+const hasSourceName = /金蝶|kingdee|K3Cloud|(?<![a-z0-9_-])ERP(?![a-z0-9_-])/i
+
+/** 只处理系统生成的提示。订单号、物料编码、配置值和原始回执不做替换。 */
+export const businessDisplayText = (value: string): string => {
+  if (!value) return value
+  return value
+    .replace(/请在确保ERP里存在然后在系统里进行同步/g, '请确认原领料单存在后重新获取')
+    .replace(/本地 ERP /g, '本系统')
+    .replace(/(?:金蝶\s*|Kingdee\s*)?(?:K3Cloud|云星空)|金蝶\s*ERP(?![a-z0-9_-])|金蝶|Kingdee/gi, '外部系统')
+    .replace(/(?<![a-z0-9_-])ERP\s*(?=当前|源单|生产|领料|物料|库存|订单|正式|BOM\b|已审核|同步|来源)/gi, '')
+    .replace(/外部\s*ERP(?![a-z0-9_-])|(?<![a-z0-9_-])ERP(?![a-z0-9_-])/gi, '外部系统')
+    .replace(/同步更新|同步/g, '更新')
+}
+
 /** 只转换错误的展示文案，调用方仍须拒绝请求并保留原始错误和状态码。 */
 export const toChineseErrorMessage = (message: string | number, code?: number | string): string => {
   const text = String(message).trim()
@@ -24,7 +64,8 @@ export const toChineseErrorMessage = (message: string | number, code?: number | 
     return '服务器访问目标服务或文件地址时网络不可达，请联系管理员检查服务地址、网络路由和防火墙'
   // 已有中文前缀时也转换常见英文异常，同时保留业务条件、编号和周围文字。
   if (/[\u3400-\u9fff]/.test(text)) {
-    return String(message).replace(
+    const display = hasSourceName.test(text) ? businessDisplayText(String(message)) : String(message)
+    return display.replace(
       /(?<![A-Za-z0-9_-])(?:Network Error|Failed to fetch|Load failed|Request failed with status code\s*\d{3}|HTTP\s+\d{3}|timeout of \d+ms exceeded|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|Invalid URL|URI malformed)(?![A-Za-z0-9_-])/gi,
       (fragment) => toChineseErrorMessage(fragment)
     )

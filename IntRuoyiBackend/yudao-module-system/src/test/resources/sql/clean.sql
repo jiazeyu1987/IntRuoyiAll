@@ -17,6 +17,8 @@ DELETE FROM "system_entitlement_audit_event";
 DELETE FROM "system_entitlement_grant";
 DELETE FROM "system_entitlement_claim";
 DELETE FROM "system_entitlement_policy";
+DELETE FROM "system_role_department_exclusion";
+DELETE FROM "system_role_department";
 DELETE FROM "system_user_role";
 DELETE FROM "system_dict_type";
 DELETE FROM "system_user_session";

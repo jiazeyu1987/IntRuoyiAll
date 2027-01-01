@@ -100,6 +100,19 @@ const normalizeMesProRouteMenuComponent = (route: AppCustomRouteRecordRaw) => {
   route.component = MES_PRO_ROUTE_LIST_COMPONENT
 }
 
+// 只给授权树中的业务数据页设置展示地址，保留服务端菜单地址用于已有链接。
+const businessDataPaths: Record<string, string> = {
+  '/mes/md/erp-product': '/mes/business-data/product',
+  '/mes/md/erp-stock': '/mes/business-data/stock',
+  '/erp/production/bom-list': '/mes/business-data/bom-list',
+  '/erp/production/material-list': '/mes/business-data/material-list',
+  '/erp/production/pick-list': '/mes/business-data/pick-list',
+  '/erp/production/replenishment-list': '/mes/business-data/replenishment-list',
+  '/erp/production/inventory-list': '/mes/business-data/inventory-list',
+  '/erp/kingdee-sync': '/mes/business-data/connection',
+  '/erp/sync/config': '/mes/business-data/settings'
+}
+
 const applyRouteMetaOverrides = (
   route: AppCustomRouteRecordRaw,
   meta: AppRouteRecordRaw['meta']
@@ -108,7 +121,7 @@ const applyRouteMetaOverrides = (
   const componentPath = normalizeInternalComponentPath(route.component)
   const configActiveMenus: Record<string, string> = {
     'mes/pro/edhr-config/index': '/mes/pro/edhr-config',
-    'erp/sync/config/index': '/erp/kingdee-sync',
+    'erp/sync/config/index': businessDataPaths['/erp/kingdee-sync'],
     'dcc/registration-certificate/config/index': '/dcc/registration-certificate/config',
     'infra/config/basic/index': '/infra/config/basic'
   }
@@ -116,6 +129,9 @@ const applyRouteMetaOverrides = (
     ? edhrPageIcons[componentPath]
     : edhrDirectoryIcons[routePath]
   if (edhrIcon) meta.icon = edhrIcon
+  if (routePath === 'mes/edhr-data-sync') meta.title = '业务数据'
+  if (componentPath === 'erp/sync/index') meta.title = '数据连接配置'
+  if (componentPath === 'erp/sync/config/index') meta.title = '自动更新配置'
   if (routePath === 'mes/edhr-process-routes') meta.title = '工艺路线'
   if (routePath === 'mes/edhr-process-settings') meta.title = '工序管理'
   if (configActiveMenus[componentPath]) {
@@ -333,10 +349,21 @@ export const generateRoute = (routes: AppCustomRouteRecordRaw[]): AppRouteRecord
     if (hasChildren) {
       data.component = Layout
       const childRoutes = generateRoute(route.children!)
+      const isBusinessData = normalizeInternalRoutePath(route.path) === 'mes/edhr-data-sync'
+      if (isBusinessData) {
+        for (const child of childRoutes) {
+          if (!Object.hasOwn(businessDataPaths, child.path)) continue
+          child.alias = child.path
+          child.path = businessDataPaths[child.path]
+        }
+      }
       if (hasParentRoute) {
         data.children = [buildParentRouteChild(route, meta), ...childRoutes]
       } else {
         data.redirect = getRedirect(route.path, route.children!)
+        if (isBusinessData && childRoutes[0]?.alias === data.redirect && data.redirect) {
+          data.redirect = childRoutes[0].path
+        }
         data.children = childRoutes
       }
       res.push(data)

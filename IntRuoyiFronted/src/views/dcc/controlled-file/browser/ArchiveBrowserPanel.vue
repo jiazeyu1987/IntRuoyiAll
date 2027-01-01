@@ -2,11 +2,11 @@
   <div class="archive-layout">
     <aside>
       <h4>作废文件夹</h4>
-      <div v-if="canDelete" class="archive-actions">
-        <el-button @click="dialog?.open('CREATE', selected)">新增文件夹</el-button>
-        <el-button :disabled="!selected" @click="dialog?.open('RENAME', selected)">编辑文件夹</el-button>
-        <el-button :disabled="!selected" @click="dialog?.open('MOVE', selected)">移动文件夹</el-button>
-        <el-button :disabled="!selected" @click="dialog?.open('DELETE', selected)">删除文件夹</el-button>
+      <div v-if="canDelete || canMove" class="archive-actions">
+        <el-button v-if="canDelete" @click="dialog?.open('CREATE', selected)">新增文件夹</el-button>
+        <el-button v-if="canDelete" :disabled="!selected" @click="dialog?.open('RENAME', selected)">编辑文件夹</el-button>
+        <el-button v-if="canMove" :disabled="!selected" @click="dialog?.open('MOVE', selected)">移动文件夹</el-button>
+        <el-button v-if="canDelete" :disabled="!selected" @click="dialog?.open('DELETE', selected)">删除文件夹</el-button>
       </div>
       <el-tree
         :data="tree"
@@ -36,9 +36,14 @@
           <el-input v-model="keyword" clearable placeholder="输入文件名称或编号" />
         </el-form-item>
         <el-button type="primary" native-type="submit">检索</el-button>
+        <el-button v-if="canMove" type="primary" :disabled="loading || !checked.length"
+          @click="openMove">批量移动{{ checked.length ? '（' + checked.length + '）' : '' }}</el-button>
       </el-form>
+      <QmsFileMoveDialog v-if="canMove" ref="fileMove" :source="moveSource" @saved="refresh" />
       <div class="archive-table">
-        <el-table ref="table" v-loading="loading" :data="rows" row-key="id" height="100%" scrollbar-always-on>
+        <el-table ref="table" v-loading="loading" :data="rows" row-key="id" height="100%" scrollbar-always-on
+          @selection-change="changeSelection">
+          <el-table-column v-if="canMove" type="selection" width="46" :selectable="selectable" />
           <el-table-column label="文件" min-width="232">
             <template #default="{ row }">
               <div class="single-line" :title="row.fileName">{{ row.fileName }}</div>
@@ -47,7 +52,7 @@
           </el-table-column>
           <el-table-column label="状态" width="92">
             <template #default="{ row }">
-              <el-tag type="danger" size="small">已作废</el-tag>
+              <el-tag type="danger" size="small">{{ row.status === 'ACTIVE' ? '归档中' : '已作废' }}</el-tag>
               <div class="secondary">{{ archiveMethod(row) }}</div>
             </template>
           </el-table-column>
@@ -103,7 +108,7 @@
     >
       <template #header>
         <div v-if="preview" class="archive-heading">
-          <el-tag type="danger">已作废</el-tag>
+          <el-tag type="danger">{{ preview.status === 'ACTIVE' ? '目录迁入' : '已作废' }}</el-tag>
           <strong class="single-line" :title="preview.fileName">{{ preview.fileName }}</strong>
           <span>{{ preview.fileNumber }} · {{ preview.versionNo }}</span>
         </div>
@@ -136,6 +141,7 @@ import { downloadByData } from '@/utils/filt'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import ProtectedPdfViewer from '../view/index.vue'
 import { buildControlledFileTraceabilityPath } from '../view/presentation'
+import QmsFileMoveDialog from './QmsFileMoveDialog.vue'
 import LibraryFolderDialog, { type FolderNode } from './LibraryFolderDialog.vue'
 
 type TreeNode = { id: string; name: string; children: TreeNode[] }
@@ -157,6 +163,19 @@ const message = useMessage()
 const canDelete = computed(() =>
   user.getRoles.some((role: string) => ['super_admin', 'tenant_admin', 'doc_control'].includes(role))
 )
+const canMove = ref(false)
+const fileMove = ref<InstanceType<typeof QmsFileMoveDialog>>()
+const checked = ref<ArchiveRow[]>([])
+const moveSource = computed(() => String(checked.value[0]?.projectFolderId ?? '0'))
+const selectable = (row: ArchiveRow) => row.status === 'ACTIVE' && row.projectFolderId != null
+  && (!checked.value.length || String(row.projectFolderId) === moveSource.value)
+const changeSelection = (items: ArchiveRow[]) => { checked.value = items }
+const openMove = async () => {
+  if (checked.value.some(row => !selectable(row))) return message.warning('请选择同一目录下的生效文件')
+  await fileMove.value?.open(checked.value.map(row => ({
+    controlledFileId: String(row.id), fileNumber: row.fileNumber, fileName: row.fileName, versionNo: row.versionNo
+  })))
+}
 const keyword = ref('')
 const projectId = ref<string>()
 const projects = ref<Project[]>([])
@@ -190,6 +209,9 @@ const selectFolder = (node: TreeNode) => {
   selected.value = node.id === '0' ? undefined : node.id
   return search()
 }
+onMounted(async () => {
+  canMove.value = (await request.get<string[]>({ url: '/dcc/project-codes/library/move-scopes' })).includes('ARCHIVE')
+})
 const refresh = async () => {
   const nodes = await request.get<FolderNode[]>({ url: '/dcc/project-codes/library/tree' })
   folders.clear()
@@ -217,6 +239,7 @@ const load = async (pageNo: number) => {
   const current = ++requestId
   loading.value = true
   error.value = ''
+  checked.value = []
   rows.value = []
   page.value = pageNo
   try {

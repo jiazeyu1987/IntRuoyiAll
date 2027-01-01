@@ -33,7 +33,7 @@
             ><span>产品编码</span><strong>{{ detail.productCode || '—' }}</strong></div
           >
           <div class="order-field"
-            ><span>ERP生产数量</span
+            ><span>订单数量</span
             ><strong>{{ displayDecimal(detail.quantity ?? '—') }}</strong></div
           >
           <div class="order-field"
@@ -77,8 +77,7 @@
             <el-button v-if="canCorrect" type="primary" plain @click="startEdit">修改</el-button>
           </div>
           <p v-if="editing && canCorrect" class="batch-hint">
-            原批次号为 {{ detail.batchCode }}。本次只修改本系统，后续同步可能按金蝶 ERP
-            的批次号更新。
+            原批次号为 {{ detail.batchCode }}。本次只修改本系统，后续更新可能恢复原订单的批次号。
           </p>
         </section>
       </template>

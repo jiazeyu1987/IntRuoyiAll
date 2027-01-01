@@ -20,6 +20,7 @@ function compile(name) {
 const transpile = code => ts.transpileModule(code, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
 }).outputText
+const displayTools = require('../helpers/load-chinese-errors.cjs')()
 const api = {}
 const calls = []
 new Function('exports', 'require', transpile(read('src/api/erp/edit-history/index.ts')))(
@@ -49,7 +50,7 @@ for (const [resource, [name, key, action]] of Object.entries(pages)) {
     assert.ok(lastColumn.includes('resource="' + resource + '" :record-id="' + key + '"'))
     const permission = api.editPermissions[resource]
     assert.match(lastColumn, /<DataSyncDelete\b/)
-    assert.match(lastColumn, /description="只在本系统删除，金蝶数据不变。[^"]*后续同步会跳过/)
+    assert.match(lastColumn, /description="仅在本系统删除，原始数据不变。[^"]*后续更新会跳过/)
     assert.match(read('src/views/erp/components/DataSyncEditHistory.vue'), /editPermissions\[/)
     assert.ok(backend.includes('case "' + resource + '" -> "' + permission + '"'))
   })
@@ -60,7 +61,7 @@ function mount(getEditHistoryPage) {
   const props = vue.reactive({ resource: 'product', recordId: '9007199254740993' })
   const exports = {}
   const imports = {
-    vue, '@/api/erp/edit-history': { ...api, getEditHistoryPage },
+    vue, '@/utils/errorMessage': displayTools, '@/api/erp/edit-history': { ...api, getEditHistoryPage },
     '@/utils/formatTime': { formatDateTimeValue: String }
   }
   new Function('exports', 'require', 'ref', 'watch', transpile(component.script))(

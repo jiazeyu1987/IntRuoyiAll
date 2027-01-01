@@ -277,6 +277,16 @@ public class RoleServiceImpl implements RoleService {
             return Collections.emptyMap();
         }
         Map<Long, Long> countMap = userRoleMapper.selectCountMapByRoleIds(roleIds);
+        // Count overlapping department and direct grants once, without per-role queries.
+        Map<Long, Set<Long>> covered = new HashMap<>();
+        userRoleMapper.departmentMembers(
+                cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(), roleIds, null)
+                .forEach(link -> covered.computeIfAbsent(link.getRoleId(), key -> new HashSet<>()).add(link.getUserId()));
+        if (!covered.isEmpty()) {
+            userRoleMapper.selectListByRoleIds(covered.keySet())
+                    .forEach(link -> covered.get(link.getRoleId()).add(link.getUserId()));
+            covered.forEach((role, users) -> countMap.put(role, (long) users.size()));
+        }
         roleIds.forEach(roleId -> countMap.putIfAbsent(roleId, 0L));
         return countMap;
     }

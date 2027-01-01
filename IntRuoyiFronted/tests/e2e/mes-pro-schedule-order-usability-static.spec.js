@@ -25,7 +25,7 @@ for (const token of [
 }
 
 for (const token of [
-  '同步工单',
+  '来源工单',
   '重新检查',
   '入池状态',
   '不可排原因',

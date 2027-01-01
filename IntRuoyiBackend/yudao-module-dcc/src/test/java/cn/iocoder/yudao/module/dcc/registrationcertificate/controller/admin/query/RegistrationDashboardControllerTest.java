@@ -14,6 +14,13 @@ import static org.mockito.Mockito.*;
 
 class RegistrationDashboardControllerTest {
     @Test
+    void dashboardUsesItsOwnPermissionWithoutGrantingGeneralCertificateSearch() throws Exception {
+        var guard = RegistrationDashboardController.class.getMethod("dashboard")
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertEquals("@ss.hasPermission('dcc:registration-certificate:dashboard')", guard.value());
+    }
+
+    @Test
     void companyRosterComesFromCurrentTenantAndIncludesCompaniesWithoutCertificates() {
         var mapper = mock(RegistrationDashboardMapper.class);
         var clock = mock(DccRegistrationCertificateBusinessClock.class);

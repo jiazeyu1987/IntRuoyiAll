@@ -65,7 +65,7 @@ class MesProEdhrBatchVisibilityQueryServiceTest {
         verify(candidates).resolveProcessFormRule(first);
         verify(candidates).resolveProcessFormRule(third);
         verifyNoMoreInteractions(candidates);
-        verify(batches,times(5)).buildPageQuery(any());
+        verify(batches,times(4)).buildPageQuery(any());
         verifyNoMoreInteractions(batches);
         service.prepare(new EdhrBatchExecutionPageReqVO(),71L);
         verify(candidates,times(2)).resolveProcessFormRule(first);
@@ -87,7 +87,7 @@ class MesProEdhrBatchVisibilityQueryServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.prepare(request,71L));
         service.prepare(request,71L,new MesProEdhrTraceSearchScope(Set.of(99L)));
         @SuppressWarnings("unchecked") var probe = ArgumentCaptor.forClass(LambdaQueryWrapperX.class);
-        verify(mapper,times(4)).exists(probe.capture());
+        verify(mapper,times(3)).exists(probe.capture());
         verify(mapper).selectEffectiveRules(probe.capture());
         for (var query : probe.getAllValues()) {
             String sql=query.getSqlSegment();

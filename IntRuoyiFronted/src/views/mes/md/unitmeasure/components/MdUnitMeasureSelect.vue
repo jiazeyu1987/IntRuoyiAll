@@ -9,7 +9,7 @@
         <div v-if="!selectedItem.primaryFlag && selectedItem.changeRate != null">
           换算比例：{{ displayDecimal(selectedItem.changeRate) }}
         </div>
-        <div v-if="selectedItem.remark">备注：{{ selectedItem.remark }}</div>
+        <div v-if="selectedItem.remark">备注：{{ businessRecordRemark(selectedItem.remark) }}</div>
       </div>
     </template>
     <el-select
@@ -36,6 +36,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import { displayDecimal } from '@/utils/decimalDisplay'
 import { MdUnitMeasureApi, MdUnitMeasureVO } from '@/api/mes/md/unitmeasure'
 

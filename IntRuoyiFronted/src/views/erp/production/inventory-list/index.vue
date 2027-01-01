@@ -106,34 +106,13 @@
             prop="stockOrgName"
             :width="getColumnWidthString('stockOrgName', 180)"
           />
-          <el-table-column v-if="isColumnVisible('sourceFormId')" column-key="sourceFormId" prop="sourceFormId" label="数据来源" align="center" :width="getColumnWidthString('sourceFormId', 110)">
-            <template #default="{ row }">{{ row.sourceFormId === 'LOCAL_MANUAL' ? '手工录入' : 'ERP同步' }}</template>
-          </el-table-column>
-          <el-table-column
-            v-if="isColumnVisible('sourceModifyTime')"
-            column-key="sourceModifyTime"
-            label="ERP修改时间"
-            align="center"
-            prop="sourceModifyTime"
-            :formatter="dateFormatter"
-            :width="getColumnWidthString('sourceModifyTime', 180)"
-          />
-          <el-table-column
-            v-if="isColumnVisible('lastSyncTime')"
-            column-key="lastSyncTime"
-            label="最后同步时间"
-            align="center"
-            prop="lastSyncTime"
-            :formatter="dateFormatter"
-            :width="getColumnWidthString('lastSyncTime', 180)"
-          />
           <el-table-column label="操作" fixed="right" width="170" align="center">
             <template #default="{ row }">
               <DataSyncEditHistory resource="inventory" :record-id="row.id" />
               <DataSyncDelete
                 permission="erp:data-inventory:operate"
                 :label="`即时库存 ${row.materialNumber}（仓库 ${row.warehouseNumber}，批号 ${row.lotNumber}，编号 ${row.id}）`"
-                description="只在本系统删除，金蝶数据不变。只删除选中的库存明细，保留修改记录。后续同步会跳过这条明细。"
+                description="仅在本系统删除，原始数据不变。只删除选中的库存明细，保留修改记录。后续更新会跳过这条明细。"
                 :remove="() => ErpInventoryListApi.delete(row.id)"
                 @success="handleDeleted"
               />
@@ -159,7 +138,6 @@ import {
   useUserTableColumns,
   type UserTableColumnDefinition
 } from '@/hooks/web/useUserTableColumns'
-import { dateFormatter } from '@/utils/formatTime'
 import InventoryListForm from './InventoryListForm.vue'
 import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
 import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
@@ -277,19 +255,6 @@ const defaultColumns: UserTableColumnDefinition[] = [
     sortable: false,
     width: 180
   },
-  { key: 'sourceFormId', label: '数据来源', sortable: false, width: 110 },
-  {
-    key: 'sourceModifyTime',
-    label: 'ERP修改时间',
-    sortable: false,
-    width: 180
-  },
-  {
-    key: 'lastSyncTime',
-    label: '最后同步时间',
-    sortable: false,
-    width: 180
-  }
 ]
 const {
   columns,

@@ -2,10 +2,10 @@
   <div v-if="canSync" class="recent-full-sync">
     <span>最近</span>
     <el-input-number v-model="days" :min="1" :precision="0" :step="1" :disabled="submitting"
-      controls-position="right" aria-label="全量同步天数" class="recent-full-sync__days" />
+      controls-position="right" aria-label="全量获取天数" class="recent-full-sync__days" />
     <span>天</span>
     <el-button type="primary" plain :loading="submitting" @click="submit">
-      按天全量同步
+      按天全量获取
     </el-button>
   </div>
 </template>
@@ -31,7 +31,7 @@ const submit = async () => {
   submitting.value = true
   try {
     await ErpKingdeeSyncApi.runRecentFullSync(props.syncType, days.value, clickedAt)
-    ElMessage.success('全量同步任务已提交，后台执行；可在同步运行记录中查看结果')
+    ElMessage.success('全量获取任务已提交，后台执行；可在运行记录中查看结果')
   } finally {
     submitting.value = false
   }

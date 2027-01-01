@@ -238,10 +238,7 @@ public class MesProEdhrBatchExecutionVisibilityService {
             }).toList();
             if (remaining.isEmpty()) return visibleInOrder(batches, visibleIds);
             if (!formalOrders.isEmpty()) {
-                var applications = releaseApplicationMapper.selectList(
-                        new LambdaQueryWrapperX<MesProcessPoolActiveOrderReleaseApplicationDO>()
-                                .in(MesProcessPoolActiveOrderReleaseApplicationDO::getBatchExecutionId,
-                                        formalOrders.keySet())).stream()
+                var applications = releaseApplicationMapper.selectListByBatchExecutionIds(formalOrders.keySet()).stream()
                         .collect(Collectors.groupingBy(MesProcessPoolActiveOrderReleaseApplicationDO::getBatchExecutionId));
                 Set<Long> pqcIds = applications.values().stream().flatMap(List::stream)
                         .map(MesProcessPoolActiveOrderReleaseApplicationDO::getPqcReleaseWorkTaskId)

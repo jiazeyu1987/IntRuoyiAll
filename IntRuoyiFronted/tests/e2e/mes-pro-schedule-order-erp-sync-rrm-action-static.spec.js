@@ -23,7 +23,7 @@ assert.match(
 
 assert.match(
   source,
-  /async function verifyScheduleOrderErpCandidateAdmission[\s\S]*?getByRole\('tab',\s*\{\s*name:\s*'同步工单'\s*\}\)/,
+  /async function verifyScheduleOrderErpCandidateAdmission[\s\S]*?getByRole\('tab',\s*\{\s*name:\s*'来源工单'\s*\}\)/,
   'AC-M01 action must use the real "同步工单" tab, not API-only verification.'
 )
 

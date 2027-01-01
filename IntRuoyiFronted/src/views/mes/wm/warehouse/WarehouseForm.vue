@@ -60,7 +60,7 @@
       <el-row>
         <el-col :span="24">
           <el-form-item label="备注" prop="remark">
-            <el-input v-model="formData.remark" type="textarea" placeholder="请输入备注" />
+            <el-input v-model="remarkInput" type="textarea" placeholder="请输入备注" />
           </el-form-item>
         </el-col>
       </el-row>
@@ -80,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import { WmWarehouseApi, WmWarehouseVO } from '@/api/mes/wm/warehouse'
 import { AutoCodeRecordApi } from '@/api/mes/md/autocode/record'
@@ -121,8 +122,15 @@ const formData = ref({
   area: undefined,
   chargeUserId: undefined,
   frozen: false,
-  remark: undefined
+  remark: undefined as string | undefined
 }) // 表单数据
+const remarkInput = computed({
+  get: () => businessRecordRemark(formData.value.remark ?? ''),
+  set: (value: string) => {
+    if (value !== businessRecordRemark(formData.value.remark ?? '')) formData.value.remark = value
+  }
+})
+
 const formRules = reactive({
   code: [{ required: true, message: '仓库编码不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '仓库名称不能为空', trigger: 'blur' }],

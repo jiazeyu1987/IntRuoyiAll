@@ -10,7 +10,7 @@
     >
       <div class="profile-erp-table-sync__top-settings">
         <div class="profile-erp-table-sync__schedule-settings">
-          <el-form-item label="启用自动同步">
+          <el-form-item label="启用自动更新">
             <el-switch v-model="form.enabled" :disabled="!canSaveSchedule" />
           </el-form-item>
           <el-form-item label="每日开始时间">
@@ -21,7 +21,7 @@
               format="HH:mm:ss"
               :clearable="false"
             />
-            <span class="ml-3 text-[12px] text-gray-500">仅当前租户，按北京时间依次同步所选表格</span>
+            <span class="ml-3 text-[12px] text-gray-500">仅当前租户，按北京时间依次更新所选表格</span>
           </el-form-item>
         </div>
 
@@ -38,7 +38,7 @@
           >
         </div>
 
-        <section class="profile-erp-table-sync__connection-setting" aria-label="ERP连接">
+        <section class="profile-erp-table-sync__connection-setting" aria-label="数据连接">
           <div class="profile-erp-table-sync__connection-status">
             <span class="profile-erp-table-sync__connection-label">当前连接</span>
             <el-tag
@@ -55,7 +55,7 @@
               v-model="selectedConnectionType"
               :options="segmentedConnectionOptions"
               :disabled="connectionOptions.length !== 2"
-              aria-label="选择 ERP 连接"
+              aria-label="选择数据连接"
             />
             <el-button
               class="profile-erp-table-sync__connection-save"
@@ -72,7 +72,7 @@
       </div>
     </el-form>
     <el-tabs v-model="activeList" class="erp-list-tabs">
-      <el-tab-pane label="同步对象" name="configuration" />
+      <el-tab-pane label="更新对象" name="configuration" />
       <el-tab-pane label="运行中任务" name="running" />
     </el-tabs>
     <fieldset
@@ -84,7 +84,7 @@
         v-if="activeSyncRun"
         type="info"
         :closable="false"
-        :title="`${resolveSyncTypeName(activeSyncRun.syncType)}正在${activeSyncRun.status === 40 ? '停止' : '同步'}，结束后可发起下一项同步。`"
+        :title="`${resolveSyncTypeName(activeSyncRun.syncType)}正在${activeSyncRun.status === 40 ? '停止' : '更新'}，结束后可发起下一项更新。`"
       />
       <div class="profile-erp-table-sync__list">
         <ErpLocalList
@@ -117,7 +117,7 @@
                 v-if="isColumnVisible('erpTableName')"
                 column-key="erpTableName"
                 prop="erpTableName"
-                label="ERP表格名称"
+                label="来源表格名称"
                 :min-width="getColumnWidthString('erpTableName', 180)"
               />
               <el-table-column
@@ -188,7 +188,7 @@
               <el-table-column
                 v-if="isColumnVisible('latestStatus')"
                 column-key="latestStatus"
-                label="同步成功/失败"
+                label="更新成功/失败"
                 :min-width="getColumnWidthString('latestStatus', 140)"
               >
                 <template #default="{ row }">
@@ -221,7 +221,7 @@
                     :disabled="syncStartDisabled"
                     @click="handleRunSync(row, 'FULL')"
                   >
-                    全量同步
+                    全量更新
                   </el-button>
                   <el-button
                     type="primary"
@@ -230,7 +230,7 @@
                     :disabled="syncStartDisabled"
                     @click="handleRunSync(row, 'INCREMENTAL')"
                   >
-                    增量同步
+                    增量更新
                   </el-button>
                 </template>
               </el-table-column>
@@ -256,7 +256,7 @@
             row-key="id"
             class="profile-erp-table-sync__running-table"
             border
-            :empty-text="runningRunsLoaded ? '暂无正在进行的同步 Job' : '运行事实未知'"
+            :empty-text="runningRunsLoaded ? '暂无正在进行的更新任务' : '运行事实未知'"
             data-user-table-column-explicit
             data-user-table-key="erp.sync.running"
             @header-dragend="handleHeaderDragend"
@@ -265,7 +265,7 @@
             <el-table-column
               v-if="isColumnVisible('col0')"
               column-key="col0"
-              label="ERP表格名称"
+              label="来源表格名称"
               :min-width="getColumnWidthString('col0', 180)"
             >
               <template #default="{ row }">{{ resolveSyncTypeName(row.syncType) }}</template>
@@ -341,7 +341,7 @@
   </el-card>
 </template>
 <script setup lang="ts">
-import { toChineseErrorMessage } from '@/utils/errorMessage'
+import { businessDisplayText, toChineseErrorMessage } from '@/utils/errorMessage'
 const activeList = ref('configuration')
 import { formatErpListInteger } from '@/views/erp/utils/integerDisplay'
 import { useDocumentVisibility, useTimeoutPoll } from '@vueuse/core'
@@ -354,7 +354,7 @@ import type { TableQuickFilterDefinition } from '@/hooks/web/useTableQuickFilter
 const syncConfigurationColumns: UserTableColumnDefinition[] = [
   {
     key: 'erpTableName',
-    label: 'ERP表格名称',
+    label: '来源表格名称',
     width: 180,
     sortable: false
   },
@@ -388,7 +388,7 @@ const syncConfigurationColumns: UserTableColumnDefinition[] = [
   { key: 'failedCount', label: '失败行数', width: 110, sortable: false },
   {
     key: 'latestStatus',
-    label: '同步成功/失败',
+    label: '更新成功/失败',
     width: 140,
     sortable: false
   },
@@ -402,7 +402,7 @@ const syncConfigurationColumns: UserTableColumnDefinition[] = [
 const syncConfigurationFilters: TableQuickFilterDefinition[] = [
   {
     key: 'erpTableName',
-    label: 'ERP表格名称',
+    label: '来源表格名称',
     type: 'text',
     queryParamKey: 'erpTableName',
     operators: ['contains']
@@ -422,7 +422,7 @@ const runningJobsColumns: UserTableColumnDefinition[] = [
   { key: 'progressStatus', label: '统计状态', width: 230, sortable: false },
   {
     key: 'col0',
-    label: 'ERP表格名称',
+    label: '来源表格名称',
     width: 180,
     sortable: false
   },
@@ -491,7 +491,7 @@ const canRunSync = computed(() => hasErpConfigCapability(['erp:kingdee-sync:quer
 const canSaveConnection = computed(() => hasErpConfigCapability([]))
 const requireCapability = (allowed: boolean) => {
   if (allowed) return true
-  ElMessage.error('无权执行此配置操作，请检查ERP配置操作权限。')
+  ElMessage.error('无权执行此配置操作，请检查数据连接配置操作权限。')
   return false
 }
 
@@ -512,14 +512,14 @@ const syncTypes: ProfileErpSyncType[] = [
   },
   {
     syncType: 'STOCK',
-    erpTableName: 'ERP 库存',
+    erpTableName: '库存',
     localTabName: '即时库存',
     handlerName: 'kingdeeStockSyncJob'
   },
   {
     syncType: 'STOCK_MOVE',
-    erpTableName: '金蝶调拨单',
-    localTabName: '金蝶调拨单',
+    erpTableName: '调拨单',
+    localTabName: '调拨单',
     handlerName: 'kingdeeStockMoveSyncJob'
   },
   {
@@ -604,8 +604,8 @@ const handleRefreshRun = async (row: ErpKingdeeSyncRunVO) => {
 const handleDeleteRun = async (row: ErpKingdeeSyncRunVO) => {
   if (!requireCapability(canRunSync.value) || deletingRunIds.value.has(row.id)) return
   try {
-    await ElMessageBox.confirm('将先停止此任务，确认执行退出后删除运行记录。已经同步的业务数据保留。',
-      '删除同步任务', { type: 'warning', confirmButtonText: '停止并删除', cancelButtonText: '取消' })
+    await ElMessageBox.confirm('将先停止此任务，确认执行退出后删除运行记录。已经更新的业务数据保留。',
+      '删除更新任务', { type: 'warning', confirmButtonText: '停止并删除', cancelButtonText: '取消' })
   } catch (action) {
     if (action === 'cancel' || action === 'close') return
     throw action
@@ -641,14 +641,14 @@ const form = reactive<ProfileErpTableSyncForm>({
 })
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
-  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
+  if (error instanceof Error && error.message.trim()) return businessDisplayText(toChineseErrorMessage(error.message))
   const responseData =
     typeof error === 'object' && error !== null && 'response' in error
       ? (error as { response?: { data?: { msg?: unknown; message?: unknown } } }).response?.data
       : undefined
   const responseMessage = responseData?.msg || responseData?.message
   return typeof responseMessage === 'string' && responseMessage.trim()
-    ? toChineseErrorMessage(responseMessage)
+    ? businessDisplayText(toChineseErrorMessage(responseMessage))
     : defaultMessage
 }
 
@@ -723,11 +723,11 @@ const resolveLatestRunTime = (latestRun?: ErpKingdeeSyncRunVO) => {
 const resolveFailureReason = (latestRun?: ErpKingdeeSyncRunVO) => {
   if (!latestRun || latestRun.status !== 30) return '-'
   const failureMessage = latestRun.failureMessage?.trim()
-  return failureMessage ? toChineseErrorMessage(failureMessage) : '-'
+  return failureMessage ? businessDisplayText(toChineseErrorMessage(failureMessage)) : '-'
 }
 
 const resolveSyncTypeName = (syncType: string) =>
-  syncTypes.find((item) => item.syncType === syncType)?.erpTableName || `未知ERP表格（${syncType}）`
+  syncTypes.find((item) => item.syncType === syncType)?.erpTableName || `未知来源表格（${syncType}）`
 
 const resolveRunCount = (run: ErpKingdeeSyncRunVO | undefined, key: SyncRunCountKey) => {
   const value = getSyncRunCount(run, key)
@@ -796,7 +796,7 @@ const fetchLatestRuns = async (background: boolean) => {
           pageSize: 1,
           syncType: item.syncType
         } as PageParam & { syncType: string })
-        if (!Array.isArray(page?.list)) throw new Error('同步运行结果返回格式无效')
+        if (!Array.isArray(page?.list)) throw new Error('更新运行结果返回格式无效')
         return page.list[0] as ErpKingdeeSyncRunVO | undefined
       })
     )
@@ -806,7 +806,7 @@ const fetchLatestRuns = async (background: boolean) => {
   } catch (error) {
     latestRuns.value = []
     latestRunsLoaded.value = false
-    latestRunsError.value = resolveErrorMessage(error, '同步运行结果加载失败')
+    latestRunsError.value = resolveErrorMessage(error, '更新运行结果加载失败')
     throw error
   } finally {
     runLoading.value = false
@@ -829,14 +829,14 @@ const fetchRunningSyncRuns = async (background: boolean) => {
       pageSize: RUNNING_SYNC_RUN_PAGE_SIZE,
       status: RUNNING_SYNC_STATUS
     } as PageParam & { status: number })
-    if (!Array.isArray(page?.list)) throw new Error('运行中的同步Job返回格式无效')
+    if (!Array.isArray(page?.list)) throw new Error('运行中的更新任务返回格式无效')
     runningSyncRuns.value = page.list
     runningRunsLoaded.value = true
     runningRunsError.value = ''
   } catch (error) {
     runningSyncRuns.value = []
     runningRunsLoaded.value = false
-    runningRunsError.value = resolveErrorMessage(error, '运行中的同步 Job 加载失败')
+    runningRunsError.value = resolveErrorMessage(error, '运行中的更新任务 加载失败')
     throw error
   } finally {
     runningJobLoading.value = false
@@ -861,7 +861,7 @@ const applyActiveConnection = (data: ErpKingdeeActiveConnectionVO) => {
         item.connectionName === REQUIRED_CONNECTION_OPTIONS[item.connectionType]
     )
   if (!validActiveType || !validOptions) {
-    throw new Error('ERP 连接配置返回格式无效')
+    throw new Error('数据连接配置返回格式无效')
   }
   currentConnectionType.value = data.activeConnectionType
   currentConnectionName.value = REQUIRED_CONNECTION_OPTIONS[data.activeConnectionType]
@@ -880,7 +880,7 @@ const loadData = async () => {
   try {
     await Promise.all([loadActiveConnection(), loadJobs(), loadLatestRuns(), loadRunningSyncRuns()])
   } catch (error) {
-    loadError.value = resolveErrorMessage(error, 'ERP表格自动同步配置加载失败')
+    loadError.value = resolveErrorMessage(error, '来源表格自动更新配置加载失败')
     ElMessage.error(loadError.value)
   } finally {
     loading.value = false
@@ -897,9 +897,9 @@ const handleSaveConnection = async () => {
       connectionType: selectedConnectionType.value
     })
     applyActiveConnection(data)
-    ElMessage.success(`ERP 当前连接已切换为${currentConnectionName.value}`)
+    ElMessage.success(`当前数据连接已切换为${currentConnectionName.value}`)
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, 'ERP 连接保存失败'))
+    ElMessage.error(resolveErrorMessage(error, '数据连接保存失败'))
   } finally {
     connectionSaving.value = false
   }
@@ -908,7 +908,7 @@ const handleSaveConnection = async () => {
 const handleSave = async () => {
   if (!requireCapability(canSaveSchedule.value)) return
   if (!jobsLoaded.value || jobLoading.value || saving.value) {
-    ElMessage.error('同步任务配置尚未有效加载，无法保存')
+    ElMessage.error('更新任务配置尚未有效加载，无法保存')
     return
   }
   if (!dailyCronExpression.value) {
@@ -916,7 +916,7 @@ const handleSave = async () => {
     return
   }
   if (form.enabled && selectedSyncTypes.value.length === 0) {
-    ElMessage.error('启用自动同步时至少选择一个 ERP 表格')
+    ElMessage.error('启用自动更新时至少选择一个来源表格')
     return
   }
   saving.value = true
@@ -932,11 +932,11 @@ const handleSave = async () => {
       }))
     })
     ElMessage.success(
-      `ERP表格自动同步配置已保存：${form.enabled ? selectedSyncTypeSet.size : 0}/${syncTypes.length}`
+      `来源表格自动更新配置已保存：${form.enabled ? selectedSyncTypeSet.size : 0}/${syncTypes.length}`
     )
     await loadJobs()
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, 'ERP表格自动同步配置保存失败'))
+    ElMessage.error(resolveErrorMessage(error, '来源表格自动更新配置保存失败'))
   } finally {
     saving.value = false
   }
@@ -980,14 +980,14 @@ const handleRunSync = async (row: ProfileErpSyncTableRow, mode: 'FULL' | 'INCREM
     }
     const runVisible = await waitForSubmittedRun(row.syncType, previousRunId, submittedAt)
     if (runVisible) {
-      ElMessage.success(`已提交 ${row.erpTableName} 单表 ERP ${modeName}同步任务`)
+      ElMessage.success(`已提交 ${row.erpTableName} 单表 ${modeName}更新任务`)
     } else {
       ElMessage.warning(
-        `已提交 ${row.erpTableName} ${modeName}同步，但运行记录尚未生成，请检查调度任务状态`
+        `已提交 ${row.erpTableName} ${modeName}更新，但运行记录尚未生成，请检查调度任务状态`
       )
     }
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, `${modeName}同步失败`))
+    ElMessage.error(resolveErrorMessage(error, `${modeName}更新失败`))
   } finally {
     syncingType.value = ''
   }
@@ -1009,7 +1009,7 @@ const refreshVisibleRunProgress = async (background = true) => {
   // Loaders expose errors and clear stale counters; polling must remain available after a failed read.
   const [result] = await Promise.allSettled([refresh(background)])
   if (result.status === 'rejected' && !background) {
-    ElMessage.error(resolveErrorMessage(result.reason, '同步进度刷新失败'))
+    ElMessage.error(resolveErrorMessage(result.reason, '更新进度刷新失败'))
   }
 }
 const { pause: pauseProgressPolling, resume: resumeProgressPolling } = useTimeoutPoll(

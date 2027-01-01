@@ -1,5 +1,15 @@
 {
   "changes": [
+    {"source":"IntRuoyiFronted/src/router/modules/businessConfig.ts","kind":"router","value":"0fd2de940b2bef903ce2c8500f22fd4a4183a2373401588e8683e55cd2d06e54","reason":"业务数据下的数据连接配置、自动更新配置仅调整前端显示地址和标题，复用原菜单、权限、角色及租户套餐授权，无需新增菜单迁移。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/index.vue","kind":"permission","value":"report:go-view-project:query","reason":"文控看板设计入口沿用 GoView 已有项目查询和修改权限，不授予文控用户额外报表权限。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/index.vue","kind":"permission","value":"report:go-view-project:update","reason":"文控看板设计入口沿用 GoView 已有项目查询和修改权限，不授予文控用户额外报表权限。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/controlled-file/dashboard/index.vue","kind":"page","value":"dcc/controlled-file/dashboard/index","migrations":["IntRuoyiBackend/sql/mysql/20261231_dcc_document_dashboard.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccDashboardController.java","kind":"permission","value":"dcc:controlled-file:dashboard","migrations":["IntRuoyiBackend/sql/mysql/20261231_dcc_document_dashboard.sql","IntRuoyiBackend/sql/mysql/20261231_zz_dcc_executive_document_dashboard.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/permission/PermissionService.java","kind":"permission","value":"dcc:controlled-file:dashboard","migrations":["IntRuoyiBackend/sql/mysql/20261231_dcc_document_dashboard.sql","IntRuoyiBackend/sql/mysql/20261231_zz_dcc_executive_document_dashboard.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccDashboardController.java","kind":"permission","value":"dcc:controlled-file:query","reason":"文控看板复用受控浏览查询权限，菜单 6807 的授权范围保持不变。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccLibraryMoveAccess.java","kind":"permission","value":"dcc:controlled-file:archive:query","reason":"文件和文件夹迁移复用已有作废文件夹浏览权限，并校验文控 2.0 角色。未新增菜单、路由、权限标识或角色、租户套餐授权。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccLibraryMoveAccess.java","kind":"permission","value":"dcc:library:qms:edit","reason":"文件和文件夹迁移复用已有QMS 文件夹编辑权限，并校验文控 2.0 角色。未新增菜单、路由、权限标识或角色、租户套餐授权。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccLibraryMoveAccess.java","kind":"permission","value":"dcc:library:general:edit","reason":"文件和文件夹迁移复用已有通用文件夹编辑权限，并校验文控 2.0 角色。未新增菜单、路由、权限标识或角色、租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesPqcProjectNotificationController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:maintain","reason":"检验组长在现有人员管理中配置本组项目通知，读写均沿用组长维护权限并校验检验组长或包装检验组长角色。仅增加接收人表和站内信模板，无新菜单、路由、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/feedback/vo/frontline/MesFrontlinePqcProcessRespVO.java","kind":"permission","value":"HH:mm:ss","reason":"检验员实际完成时间 businessOccurredAt 的 JSON 序列化格式，未新增菜单或权限。"},
     {"source":"IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/datasync/DataSyncEditHistoryService.java","kind":"permission","value":"erp:product:update","reason":"修改记录查询按页签校验物料列表现有操作权限，与该页签修改接口一致，不新增菜单或角色、套餐授权。"},
@@ -40,9 +50,9 @@
     {"source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/query/DccRegistrationCertificateStatisticsController.java", "kind": "permission", "value": "dcc:registration-certificate:query-current", "reason": "注册证列表全量统计沿用注册证现行查询权限和租户范围，未增加角色、菜单或套餐权限。"},
     {"source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/change/DccRegistrationCertificateChangeService.java", "kind": "permission", "value": "dcc:registration-certificate:void", "reason": "整证撤销服务补充原控制器同一撤销权限校验，不新增菜单或变更任何角色及套餐授权。"},
     {"source": "IntRuoyiFronted/src/views/dcc/registration-certificate/index/RegistrationCertificateStatistics.vue", "kind": "permission", "value": "dcc:registration-certificate:query-current", "reason": "注册证列表筛选区下方的三行统计组件沿用注册证查询权限，持有该权限才展示并请求，未新增菜单或授权。"},
-    {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/dashboard/index.vue","kind":"page","value":"dcc/registration-certificate/dashboard/index","migrations":["IntRuoyiBackend/sql/mysql/20261230_registration_certificate_dashboard.sql"]},
-    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/query/RegistrationDashboardController.java","kind":"permission","value":"dcc:registration-certificate:dashboard","migrations":["IntRuoyiBackend/sql/mysql/20261230_registration_certificate_dashboard.sql"]},
-    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/query/RegistrationDashboardController.java","kind":"permission","value":"dcc:registration-certificate:query-current","migrations":["IntRuoyiBackend/sql/mysql/20261230_registration_certificate_dashboard.sql"]},
+    {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/dashboard/index.vue","kind":"page","value":"dcc/registration-certificate/dashboard/index","migrations":["IntRuoyiBackend/sql/mysql/20261230_registration_certificate_dashboard.sql","IntRuoyiBackend/sql/mysql/20261231_registration_dashboard_roles.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/query/RegistrationDashboardController.java","kind":"permission","value":"dcc:registration-certificate:dashboard","migrations":["IntRuoyiBackend/sql/mysql/20261230_registration_certificate_dashboard.sql","IntRuoyiBackend/sql/mysql/20261231_registration_dashboard_roles.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/service/permission/PermissionService.java","kind":"permission","value":"dcc:registration-certificate:dashboard","migrations":["IntRuoyiBackend/sql/mysql/20261231_registration_dashboard_roles.sql"]},
     {"source": "IntRuoyiFronted/src/router/modules/businessConfig.ts", "kind": "router", "value": "8662daf66b1998879dfb9f8c6b8d8225ec36e84ac5a0f1b2fab2cf3e2208e027", "reason": "注册证既有列表入口拆为内部办理页，复用原查询、变更、延续和撤销权限，不新增菜单、角色或租户套餐授权。"},
     {"source": "IntRuoyiFronted/src/views/dcc/registration-certificate/handling/options.ts", "kind": "permission", "value": "dcc:registration-certificate:change:submit", "reason": "列表弹窗和办理页统一复用原变更、延续权限，不新增菜单、角色或租户套餐授权。"},
     {"source": "IntRuoyiFronted/src/views/dcc/registration-certificate/handling/options.ts", "kind": "permission", "value": "dcc:registration-certificate:renewal:upload", "reason": "列表弹窗和办理页统一复用原变更、延续权限，不新增菜单、角色或租户套餐授权。"},
@@ -692,6 +702,12 @@
       "kind": "permission",
       "value": "mes:pro-process-pool-team-leader:maintain",
       "reason": "生产人员名单导入复用班组人员维护权限，后端严格限定名单组长为当前用户，并复用正式工关联与临时工档案维护服务；不新增菜单或权限。"
+    },
+    {
+      "source": "IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/controller/admin/user/UserController.java",
+      "kind": "permission",
+      "value": "system:permission:assign-user-role",
+      "reason": "角色分配弹窗复用既有用户角色分配权限读取含主管的部门树，部门及排除人员仍在原角色分配入口管理，不新增菜单、角色权限或租户套餐授权。"
     },
     {
       "source": "IntRuoyiFronted/src/views/system/user/index.vue",
@@ -1778,6 +1794,12 @@
       "migrations": [
         "IntRuoyiBackend/sql/mysql/20261026_edhr_root_menu_business_order.sql"
       ]
+    },
+    {
+      "source": "IntRuoyiFronted/src/permission.ts",
+      "kind": "permission",
+      "value": "dcc:controlled-file:category:manage",
+      "reason": "文控管理员静态入口复用菜单 6819 已有的管理权限，阻止仅有看板权限的用户直达配置页面。未新增菜单、权限、角色或租户套餐授权。"
     },
     {
       "source": "IntRuoyiFronted/src/permission.ts",

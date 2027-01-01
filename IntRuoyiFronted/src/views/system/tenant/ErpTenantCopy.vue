@@ -1,5 +1,5 @@
 <template>
-  <Dialog v-model="visible" title="复制其他租户的 ERP 数据" width="760px"
+  <Dialog v-model="visible" title="复制其他租户的业务数据" width="760px"
     :close-on-click-modal="false" :close-on-press-escape="!busy" :before-close="beforeClose">
     <el-form label-width="100px">
       <el-form-item label="来源租户" required>
@@ -10,13 +10,15 @@
       </el-form-item>
     </el-form>
     <el-alert v-if="result?.copied" type="success" :closable="false" class="mb-16px"
-      title="复制完成。请进入目标租户，在 ERP 配置中执行全量同步补齐，再使用增量同步。" />
+      title="复制完成。请进入目标租户，在数据连接配置中执行全量更新补齐，再使用增量更新。" />
     <el-alert v-else type="warning" :closable="false" class="mb-16px"
-      title="复制后双方独立；历史遗漏需通过目标租户的全量同步补齐，最近 N 天同步仅覆盖所选时间范围。" />
+      title="复制后双方独立；历史遗漏需通过目标租户的全量更新补齐，最近 N 天更新仅覆盖所选时间范围。" />
     <template v-if="result">
       <p>{{ result.sourceTenantName }} → {{ result.targetTenantName }}，共 {{ result.total }} 条记录</p>
       <el-table :data="result.tables" max-height="360">
-        <el-table-column prop="label" label="数据范围" />
+        <el-table-column prop="label" label="数据范围">
+          <template #default="{ row }">{{ businessDisplayText(row.label) }}</template>
+        </el-table-column>
         <el-table-column prop="count" :label="result.copied ? '已复制条数' : '可复制条数'" width="140" />
       </el-table>
     </template>
@@ -34,6 +36,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessDisplayText } from '@/utils/errorMessage'
 import * as TenantApi from '@/api/system/tenant'
 import { executeErpTenantCopy, previewErpTenantCopy, type ErpTenantCopyResult } from '@/api/erp/tenantCopy'
 

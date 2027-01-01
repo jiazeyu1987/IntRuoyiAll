@@ -28,7 +28,8 @@ const businessConfigRoutes: AppRouteRecordRaw[] = [
     ]
   },
   {
-    path: '/erp/sync/config',
+    path: '/mes/business-data/settings',
+    alias: '/erp/sync/config',
     component: Layout,
     name: 'ErpTableAutoSyncConfigRoot',
     meta: { hidden: true },
@@ -41,8 +42,8 @@ const businessConfigRoutes: AppRouteRecordRaw[] = [
           hidden: true,
           canTo: true,
           noCache: true,
-          title: '同步配置',
-          activeMenu: '/erp/kingdee-sync'
+          title: '自动更新配置',
+          activeMenu: '/mes/business-data/connection'
         }
       }
     ]

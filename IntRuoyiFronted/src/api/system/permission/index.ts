@@ -70,3 +70,23 @@ export const saveTenantCommonMenus = (
 export const registrationManagerCode = 'dcc_registration_certificate_approver'
 export const getRegistrationScopes = (): Promise<Record<string, string[]>> =>
   request.get({ url: '/system/permission/registration-scopes' })
+
+export interface RoleTargets {
+  deptIds: number[]
+  excludedUserIds: number[]
+  userIds: number[]
+  allowDepartments: boolean
+}
+
+export const getRoleTargets = (roleId: number): Promise<RoleTargets> =>
+  request.get({ url: '/system/permission/role-targets', params: { roleId } })
+
+export const assignRoleDepartments = (data: {
+  roleId: number
+  expectedDeptIds: number[]
+  deptIds: number[]
+  expectedExcludedUserIds: number[]
+  excludedUserIds: number[]
+  reason: string
+  idempotencyKey: string
+}) => request.post({ url: '/system/permission/assign-role-departments', data })

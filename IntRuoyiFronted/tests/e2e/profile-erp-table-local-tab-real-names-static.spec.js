@@ -19,7 +19,7 @@ const syncTypesBlock = syncTypesMatch[0]
 const expectedLocalNames = [
   "localTabName: '物料'",
   "localTabName: '即时库存'",
-  "localTabName: '金蝶调拨单'",
+  "localTabName: '调拨单'",
   "localTabName: '采购订单'",
   "localTabName: '销售订单'",
   "localTabName: '生产订单'",

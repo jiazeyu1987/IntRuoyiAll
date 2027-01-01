@@ -224,8 +224,8 @@ function vueBindings(file, names, scope) {
   assert.equal(selected.length, names.length)
   const compiled = ts.transpileModule(selected.map(s => s.getText(ast)).join('\n') +
     `\nreturn { ${names.join(', ')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-  return Function('toChineseErrorMessage', 'toChineseUploadErrorMessage', ...Object.keys(scope), compiled)(
-    messages.toChineseErrorMessage, messages.toChineseUploadErrorMessage, ...Object.values(scope))
+  return Function('toChineseErrorMessage', 'toChineseUploadErrorMessage', 'businessDisplayText', ...Object.keys(scope), compiled)(
+    messages.toChineseErrorMessage, messages.toChineseUploadErrorMessage, messages.businessDisplayText, ...Object.values(scope))
 }
 
 for (const kind of ['write', 'mindmap']) {
@@ -411,7 +411,7 @@ test('ERP failure retry displays Chinese failure and preserves successful outcom
     })
     await retry()
     if (status === 'FAILED') assert.match(notices[0], /服务器处理失败/)
-    else assert.equal(notices[0], outcome.reason)
+    else assert.equal(notices[0], '成功更新 1 条记录')
     assert.equal(busy.value, false)
     assert.equal(loads, 1)
     assert.equal(outcome.reason, status === 'FAILED' ? '500' : '成功同步 1 条记录')
@@ -501,7 +501,7 @@ test('native PDF search failure shows Chinese and releases the searching state',
 test('ERP automatic sync failures translate only failed runs and preserve raw run facts', () => {
   const file = 'src/views/erp/sync/config/components/TableAutoSyncSetting.vue'
   const { resolveFailureReason, resolveErrorMessage } = vueBindings(file, ['resolveFailureReason', 'resolveErrorMessage'], {})
-  for (const [reason, expected] of [['500', /服务器处理失败/], ['Network Error', /网络连接异常/], ['具体同步条件 ERP-1', /具体同步条件 ERP-1/]]) {
+  for (const [reason, expected] of [['500', /服务器处理失败/], ['Network Error', /网络连接异常/], ['具体同步条件 ERP-1', /具体更新条件 ERP-1/]]) {
     const run = { status: 30, failureMessage: reason }
     assert.match(resolveFailureReason(run), expected)
     assert.equal(run.failureMessage, reason)

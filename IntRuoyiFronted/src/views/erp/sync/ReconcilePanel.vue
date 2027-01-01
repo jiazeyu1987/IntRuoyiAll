@@ -6,7 +6,7 @@
   <el-table v-if="report" :data="visibleRows.slice((page-1)*100,page*100)" v-loading="busy" @selection-change="onSelection">
     <el-table-column type="selection" :selectable="canFill" />
     <el-table-column prop="key" label="物料编码" />
-    <el-table-column prop="sourceCount" label="金蝶条数" />
+    <el-table-column prop="sourceCount" label="来源条数" />
     <el-table-column prop="localCount" label="本地条数" />
     <el-table-column label="结果"><template #default="{ row }">{{ labels[row.status] }} {{ row.fields.join('、') }}</template></el-table-column>
     <el-table-column label="操作"><template #default="{ row }"><el-button v-if="row.status === 'LOCAL_MISSING'" :disabled="busy" @click="fill([row.key])">补此编码</el-button></template></el-table-column>
@@ -24,7 +24,7 @@ const visibleRows = computed(() => (report.value?.rows ?? []).filter(r => !diffe
 const codes = ref('')
 const busy = ref(false)
 const report = ref<MaterialReport>()
-const labels: Record<string,string> = { MATCH:'一致', LOCAL_MISSING:'本地缺少', SOURCE_MISSING:'金蝶未找到', DUPLICATE:'编码重复', DIFFERENT:'字段差异' }
+const labels: Record<string,string> = { MATCH:'一致', LOCAL_MISSING:'本地缺少', SOURCE_MISSING:'来源未找到', DUPLICATE:'编码重复', DIFFERENT:'字段差异' }
 const check = async () => {
   page.value = 1
   selected.value = []

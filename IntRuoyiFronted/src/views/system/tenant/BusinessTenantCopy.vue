@@ -29,7 +29,7 @@
         <el-checkbox-group v-model="scopes" class="copy-scopes">
           <el-checkbox value="ACCOUNTS" disabled>部门、岗位、用户、业务权限及签名授权</el-checkbox>
           <el-checkbox value="APPROVAL_POLICIES">业务审批策略及关联审批流程</el-checkbox>
-          <el-checkbox value="ERP">ERP 业务账、金蝶订单及用料</el-checkbox>
+          <el-checkbox value="ERP">业务账、外部订单及用料</el-checkbox>
           <el-checkbox value="PRODUCTS" :disabled="certificates">产品目录、项目与关联</el-checkbox>
           <el-checkbox value="DEVICES">车间、工位、设备与分组</el-checkbox>
           <el-checkbox value="DOCUMENT_RULES" :disabled="certificates"
@@ -74,14 +74,14 @@
       />
       <div class="copy-note">
         <p
-          >只新建租户，不覆盖已有数据。副本关闭 ERP
+          >只新建租户，不覆盖已有数据。副本关闭数据连接
           外部写入，不复制生产历史、签署记录、放行结果或在途审批。</p
         >
         <p v-if="has('APPROVAL_POLICIES')"
           >复制通用审批策略的当前配置、仍生效的版本及其所需流程。文控受控文件策略随文控复制，工序表单策略随所选工艺路线复制。无法对应的审批人或表单会阻止复制。</p
         >
         <p v-if="has('ERP')"
-          >金蝶生产订单按未投产状态复制，包含对应的用料和未关联订单的金蝶用料，不含本地自建订单及其用料。ERP 或展厅所需的产品主数据会一并复制。</p
+          >外部生产订单按未投产状态复制，包含对应的用料和未关联订单的外部用料，不含本地自建订单及其用料。业务账或展厅所需的产品主数据会一并复制。</p
         >
         <p v-else-if="has('SHOWROOM')">展厅所需的产品主数据会一并复制。</p>
         <p v-if="has('DOCUMENT_RULES')"

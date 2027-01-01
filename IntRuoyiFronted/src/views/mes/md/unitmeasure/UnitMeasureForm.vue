@@ -61,7 +61,7 @@
         </el-radio-group>
       </el-form-item>
       <el-form-item label="备注" prop="remark">
-        <el-input type="textarea" v-model="formData.remark" placeholder="请输入备注" />
+        <el-input type="textarea" v-model="remarkInput" placeholder="请输入备注" />
       </el-form-item>
     </el-form>
     <template #footer>
@@ -71,6 +71,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { getBoolDictOptions, getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { MdUnitMeasureApi, MdUnitMeasureVO } from '@/api/mes/md/unitmeasure'
@@ -102,6 +103,13 @@ const dialogTitle = ref('') // 弹窗的标题
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
 const formType = ref('') // 表单的类型：create - 新增；update - 修改
 const formData = ref<UnitMeasureFormData>(createDefaultFormData())
+const remarkInput = computed({
+  get: () => businessRecordRemark(formData.value.remark ?? ''),
+  set: (value: string) => {
+    if (value !== businessRecordRemark(formData.value.remark ?? '')) formData.value.remark = value
+  }
+})
+
 const formRules = reactive({
   code: [{ required: true, message: '单位编码不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '单位名称不能为空', trigger: 'blur' }],

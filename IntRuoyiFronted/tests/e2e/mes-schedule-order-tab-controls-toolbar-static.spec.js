@@ -38,12 +38,12 @@ const headerStart = source.indexOf('<template #header>')
 const headerEnd = source.indexOf('</template>', headerStart)
 const headerSource = headerStart >= 0 && headerEnd > headerStart ? source.slice(headerStart, headerEnd) : ''
 
-for (const forbidden of ['同步工单', '导出', '手动重排', '批量冻结', '批量解冻', '批量删除', 'UserTableColumnSettings']) {
+for (const forbidden of ['来源工单', '导出', '手动重排', '批量冻结', '批量解冻', '批量删除', 'UserTableColumnSettings']) {
   assert.equal(headerSource.includes(forbidden), false, `页签外标题栏不能继续渲染 ${forbidden}。`)
 }
 
 const scheduleTabStart = source.indexOf('<el-tab-pane label="排产工单" name="scheduleOrders">')
-const admissionTabStart = source.indexOf('<el-tab-pane label="同步工单" name="workOrderAdmission">')
+const admissionTabStart = source.indexOf('<el-tab-pane label="来源工单" name="workOrderAdmission">')
 assert.ok(scheduleTabStart >= 0, '必须存在排产工单页签。')
 assert.ok(admissionTabStart > scheduleTabStart, '同步工单页签必须位于排产工单页签之后。')
 const scheduleTabSource = source.slice(scheduleTabStart, admissionTabStart)
@@ -64,7 +64,7 @@ const scheduleActionsSource =
   scheduleActionsStart >= 0 && scheduleActionsEnd > scheduleActionsStart
     ? scheduleTabSource.slice(scheduleActionsStart, scheduleActionsEnd)
     : ''
-for (const forbidden of ['同步工单', '批量冻结', '批量解冻', '批量删除']) {
+for (const forbidden of ['来源工单', '批量冻结', '批量解冻', '批量删除']) {
   assert.equal(scheduleActionsSource.includes(forbidden), false, `排产工单页签工具栏不能继续渲染 ${forbidden}。`)
 }
 assert.match(

@@ -21,7 +21,7 @@ function host(request) {
   const source = component('QmsFolderDownloadGrants').scriptSetup.content
     .replace(/^import .*$/gm, '')
     .replace('defineExpose({ open })',
-      'Object.assign(exports,{open,save,review,deptIds,userIds,error,loaded,visible,batch,undo,toggle,dirty,restore,close,switchTab})')
+      'Object.assign(exports,{open,save,pin,review,deptIds,userIds,error,loaded,visible,batch,undo,toggle,dirty,restore,close,switchTab})')
   const c = { exports: {}, ref: vue.ref, reactive: vue.reactive, computed: vue.computed, ...helpers,
     request: { post: async () => options(), ...request }, clearTimeout, setTimeout, defineEmits: () => () => {},
     ElMessage: { success() {}, info() {} }, ElMessageBox: { confirm: async () => true } }
@@ -43,11 +43,15 @@ test('preserves long IDs and submits only reviewed direct grants', async () => {
   assert.equal(calls.length, 0)
   await h.toggle('USER','72')
   await h.review()
+  await h.save()
+  assert.equal(calls.length, 0)
+  h.pin.value = 'test-pin'
   await Promise.all([h.save(), h.save()])
+  assert.equal(h.pin.value, '')
   assert.equal(calls[0].url, '/dcc/qms-folder-download-grants/123')
   assert.equal(calls.length, 1)
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data)),
-    {deptIds:['9223372036854775000'],userIds:[],revision:'rev',preview:'verified'})
+    {deptIds:['9223372036854775000'],userIds:[],revision:'rev',preview:'verified',signaturePassword:'test-pin'})
   assert.equal(h.visible.value, false)
 })
 
@@ -69,6 +73,7 @@ test('save conflict keeps draft, refresh merges concurrent additions', async () 
   await h.open('1', '目录')
   await h.toggle('USER','7')
   await h.review()
+  h.pin.value = 'test-pin'
   await h.save()
   assert.equal(h.visible.value, true)
   assert.equal(h.error.value, '保存冲突')
@@ -150,4 +155,25 @@ test('library files table hides reference counts and management actions for libr
   assert.match(template, /v-if="!readOnly" label="引用情况"/)
   assert.match(template, /v-if="canManage \?/)
   assert.match(template, /v-if="canDelete && !row.file.folderGrantOnly"/)
+})
+
+test('browse requests use a separate scope and only send the PIN at confirmation', async () => {
+  const reads = [], writes = []
+  const h = host({
+    get: async req => { reads.push(req); return grant() },
+    post: async req => { reads.push(req); return options() },
+    put: async req => { writes.push(req); throw Error('签名失败') }
+  })
+  await h.open('1','目录','BROWSE')
+  await h.toggle('USER','72')
+  await h.review()
+  h.pin.value = 'test-pin'
+  await h.save()
+  assert.ok(reads.length >= 2)
+  assert.ok(reads.every(req => req.url.startsWith('/dcc/qms-folder-browse-grants/1') && !JSON.stringify(req).includes('test-pin')))
+  assert.equal(writes[0].url, '/dcc/qms-folder-browse-grants/1')
+  assert.equal(writes[0].data.signaturePassword, 'test-pin')
+  assert.equal(h.pin.value, '')
+  assert.equal(h.visible.value, true)
+  assert.equal(h.error.value, '签名失败')
 })

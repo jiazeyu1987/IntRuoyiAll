@@ -111,7 +111,7 @@
         </el-col>
         <el-col :span="24">
           <el-form-item label="备注" prop="remark">
-            <el-input type="textarea" v-model="formData.remark" placeholder="请输入备注" />
+            <el-input type="textarea" v-model="remarkInput" placeholder="请输入备注" />
           </el-form-item>
         </el-col>
       </el-row>
@@ -149,7 +149,7 @@
         @click="handleSyncErpBom"
         :loading="erpBomSyncLoading"
       >
-        从ERP同步
+        更新物料清单
       </el-button>
       <!-- 确定 -->
       <el-button v-if="!isDetail" @click="submitForm" type="primary" :disabled="formLoading">
@@ -162,6 +162,7 @@
   <BarcodeDetail ref="barcodeDetailRef" />
 </template>
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { MdItemApi, MdItemProductMasterOptionVO, MdItemVO } from '@/api/mes/md/item'
 import { MdProductBomApi } from '@/api/mes/md/item/productBom'
@@ -210,9 +211,16 @@ const formData = ref({
   maxStock: 0,
   highValue: false,
   batchFlag: true,
-  remark: undefined,
+  remark: undefined as string | undefined,
   itemOrProduct: undefined
 })
+const remarkInput = computed({
+  get: () => businessRecordRemark(formData.value.remark ?? ''),
+  set: (value: string) => {
+    if (value !== businessRecordRemark(formData.value.remark ?? '')) formData.value.remark = value
+  }
+})
+
 const formRules = reactive({
   code: [{ required: true, message: '物料编码不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '物料名称不能为空', trigger: 'blur' }],
@@ -334,12 +342,12 @@ const handleSyncErpBom = async () => {
   if (!formData.value.id) {
     return
   }
-  await message.confirm('确认从 ERP 同步并覆盖当前产品 BOM 组成吗？当前 BOM组成 将被替换。')
+  await message.confirm('确认更新并覆盖当前产品物料清单吗？当前物料清单将被替换。')
   erpBomSyncLoading.value = true
   try {
     const result = await MdProductBomApi.syncErpBom(formData.value.id)
     await productBomFormRef.value?.reload?.()
-    message.success(`ERP BOM同步成功：版本 ${result.erpBomVersion}，共 ${result.syncedBomCount} 条`)
+    message.success(`物料清单更新成功：版本 ${result.erpBomVersion}，共 ${result.syncedBomCount} 条`)
   } finally {
     erpBomSyncLoading.value = false
   }

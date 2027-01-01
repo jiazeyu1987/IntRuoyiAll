@@ -1728,7 +1728,7 @@
             </el-table-column>
             <el-table-column v-if="column.key === 'productName'" :width="column.width" label="产品名称" prop="productName" sortable="custom" min-width="200" />
             <el-table-column v-if="column.key === 'routeName'" :width="column.width" label="路线名称" prop="routeName" sortable="custom" min-width="200" />
-            <el-table-column v-if="column.key === 'erpFixedQuantitySnapshot'" prop="erpFixedQuantitySnapshot" :width="column.width" label="ERP生产数量" min-width="130">
+            <el-table-column v-if="column.key === 'erpFixedQuantitySnapshot'" prop="erpFixedQuantitySnapshot" :width="column.width" label="订单数量" min-width="130">
               <template #default="{ row }">
                 {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot, true) }}
               </template>
@@ -2133,11 +2133,11 @@
             <el-option v-for="(label, id) in group.options" :key="id" :label="label" :value="String(id)" />
           </el-select>
         </el-form-item>
-        <el-form-item label="ERP订单号">
+        <el-form-item label="生产订单号">
           <el-input
             v-model="activeOrderErpCode"
             data-team-leader-active-order-erp-code
-            placeholder="本地未找到时，请输入完整ERP生产订单号"
+            placeholder="本地未找到时，请输入完整生产订单号"
             maxlength="100"
             :disabled="activeOrderErpSyncing || maintenanceSubmitting"
             @keyup.enter="syncActiveOrderFromErp"
@@ -2150,9 +2150,9 @@
             :disabled="maintenanceSubmitting || !activeOrderErpCode.trim()"
             @click="syncActiveOrderFromErp"
           >
-            从 ERP 同步
+            获取订单
           </el-button>
-          <Tooltip message="同步后，请在本地生产订单列表核对工艺路线，再从上方下拉框选择订单并加入活跃订单。" />
+          <Tooltip message="获取后，请在生产订单列表核对工艺路线，再从上方下拉框选择订单并加入活跃订单。" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -4731,7 +4731,7 @@ const activeOrderColumnDefaults: UserTableColumnDefinition[] = [
   { key: 'batchCode', label: '批次号', visible: true },
   { key: 'productName', label: '产品名称', visible: true },
   { key: 'routeName', label: '路线名称', visible: true },
-  { key: 'erpFixedQuantitySnapshot', label: 'ERP生产数量', visible: true },
+  { key: 'erpFixedQuantitySnapshot', label: '订单数量', visible: true },
   { key: 'productionProgressPercent', label: '生产进度', visible: true },
   { key: 'inspectionProgressPercent', label: '检验进度', visible: true },
   { key: 'releaseApplicationStatus', label: '放行申请', visible: true },
@@ -5951,7 +5951,7 @@ const isActiveOrderNcrClosed = (row: TeamLeaderActiveOrderRespVO) =>
 const isActiveOrderReleaseApplicationLocked = (activeOrderId: number | string) =>
   releaseApplicationLocks.has(activeOrderId)
 
-const missingProductionBatchHint = '缺少正式生产批号，请到「数据同步 → 生产订单」补录批号后刷新。'
+const missingProductionBatchHint = '缺少正式生产批号，请到「业务数据 → 生产订单」补录批号后刷新。'
 
 const canWithdrawActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
   const percent = row.inspectionProgressPercent
@@ -10015,21 +10015,21 @@ const syncActiveOrderFromErp = async () => {
     activeOrderCandidateOptions.value = await searchTeamLeaderActiveOrderCandidates(result.code)
     activeOrderSyncedCandidates.value = activeOrderCandidateOptions.value
     if (activeOrderCandidateOptions.value.length === 0) {
-      resultMessage = `订单 ${result.code} 已同步到本地生产订单列表，但不在当前账号负责的产品范围内。请联系工艺路线维护人检查该产品的路线绑定、路线是否已生效，以及路线中的生产组长配置；完成后重新搜索订单号。`
+      resultMessage = `订单 ${result.code} 已加入生产订单列表，但不在当前账号负责的产品范围内。请联系工艺路线维护人检查该产品的路线绑定、路线是否已生效，以及路线中的生产组长配置；完成后重新搜索订单号。`
       activeOrderCandidateError.value = resultMessage
     } else {
-      resultMessage = `订单 ${result.code} 已同步到本地生产订单列表。请确认工艺路线正确，再从上方下拉框选择并加入活跃订单。`
+      resultMessage = `订单 ${result.code} 已加入生产订单列表。请确认工艺路线正确，再从上方下拉框选择并加入活跃订单。`
     }
   } catch (error) {
     const reason = resolveErrorMessage(error, '请求失败，请检查服务状态后重试')
     resultMessage = synced
-      ? `订单 ${code} 已同步到本地生产订单列表，但下拉候选刷新失败：${reason}。请重新搜索该订单。`
-      : `订单 ${code} 同步失败：${reason}`
+      ? `订单 ${code} 已加入生产订单列表，但下拉候选刷新失败：${reason}。请重新搜索该订单。`
+      : `订单 ${code} 获取失败：${reason}`
     if (synced) activeOrderCandidateError.value = resultMessage
   } finally {
     activeOrderErpSyncing.value = false
   }
-  await ElMessageBox.alert(resultMessage, synced ? 'ERP订单同步结果' : 'ERP订单同步失败', {
+  await ElMessageBox.alert(resultMessage, synced ? '订单获取结果' : '订单获取失败', {
     type: synced && !activeOrderCandidateError.value ? 'success' : 'warning',
     confirmButtonText: '知道了',
     showClose: false,
@@ -11489,7 +11489,7 @@ const listColumnFilterDefinitions3 = computed<ListColumnFilterDefinition[]>(() =
 const listColumnFilterDefinitions5 = computed<ListColumnFilterDefinition[]>(() => [
   {
     key: 'erpFixedQuantitySnapshot',
-    label: 'ERP生产数量',
+    label: '订单数量',
     type: 'text',
     getValue: (row) => [formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot)].join(' ')
   },

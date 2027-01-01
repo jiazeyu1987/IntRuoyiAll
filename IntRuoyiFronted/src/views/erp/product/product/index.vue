@@ -77,6 +77,7 @@
             label="分类"
             align="center"
             prop="categoryName"
+            :formatter="(_row, _column, value) => businessCategoryName(value)"
             :min-width="getColumnWidthString('categoryName', 140)"
           />
           <el-table-column
@@ -138,7 +139,7 @@
               <DataSyncDelete
                 permission="erp:product:delete"
                 :label="`物料 ${row.barCode} ${row.name}`"
-                description="只在本系统删除，金蝶数据不变。后续同步会跳过这个物料编号。"
+                description="仅在本系统删除，原始数据不变。后续更新会跳过这个物料编号。"
                 :remove="() => ProductApi.deleteProduct(row.id)"
                 @success="handleDeleted"
               />
@@ -152,6 +153,7 @@
   <ProductForm ref="formRef" @success="handleFormSuccess" />
 </template>
 <script setup lang="ts">
+import { businessCategoryName } from '@/utils/errorMessage'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import DataSyncEditHistory from '@/views/erp/components/DataSyncEditHistory.vue'
 import DataSyncDelete from '@/views/erp/components/DataSyncDelete.vue'
@@ -247,7 +249,7 @@ const filterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
     label: '分类',
     type: 'select',
     queryParamKey: 'categoryId',
-    options: categoryList.value.map((item) => ({ label: item.name, value: item.id }))
+    options: categoryList.value.map((item) => ({ label: businessCategoryName(item.name), value: item.id }))
   }
 ])
 
@@ -347,7 +349,7 @@ const loadListFromRoute = async () => {
 watch(
   () => [route.path, route.query.barCode, route.query.codeLinkVisit],
   async () => {
-    if (route.path === '/mes/md/erp-product') await loadListFromRoute()
+    if (route.path === '/mes/business-data/product') await loadListFromRoute()
     else listRequest.invalidate()
   }
 )

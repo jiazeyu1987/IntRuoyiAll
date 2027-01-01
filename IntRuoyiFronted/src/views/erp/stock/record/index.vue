@@ -99,7 +99,7 @@
   <ContentWrap>
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="产品名称" align="center" prop="productName" />
-      <el-table-column label="产品分类" align="center" prop="categoryName" />
+      <el-table-column label="产品分类" align="center" prop="categoryName" :formatter="(_row, _column, value) => businessCategoryName(value)" />
       <el-table-column label="产品单位" align="center" prop="unitName" />
       <el-table-column label="仓库编号" align="center" prop="warehouseName" />
       <el-table-column label="类型" align="center" prop="bizType" min-width="100">
@@ -140,6 +140,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessCategoryName } from '@/utils/errorMessage'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'

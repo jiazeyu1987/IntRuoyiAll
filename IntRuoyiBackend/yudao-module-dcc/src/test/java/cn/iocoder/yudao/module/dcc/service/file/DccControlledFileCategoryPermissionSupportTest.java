@@ -24,6 +24,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 class DccControlledFileCategoryPermissionSupportTest extends BaseMockitoUnitTest {
+    @Mock private cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService qmsAccess;
     @Mock private cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper projectMapper;
     @Mock private cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService projectAccessService;
     @org.junit.jupiter.api.BeforeEach void tenant() {
@@ -94,14 +95,16 @@ class DccControlledFileCategoryPermissionSupportTest extends BaseMockitoUnitTest
 
     private cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO libraryFile() {
         var library=new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
-        library.setId(7L);library.setTenantId(1L);library.setLibraryScope("QMS");
+        library.setId(7L);library.setTenantId(1L);library.setLibraryScope("QMS");library.setStatus("ENABLE");
         when(projectMapper.selectById(7L)).thenReturn(library);
         var file=cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO.builder()
                 .id(10L).dccProjectCodeId(7L).categoryId(100L).build();file.setTenantId(1L);return file;
     }
 
-    @Test void libraryViewAllowsBodyButDoesNotGrantOriginalDownloadOrEditing() {
+    @Test void libraryViewRequiresFolderBrowseAndDoesNotGrantOriginalDownloadOrEditing() {
         var file=libraryFile();when(projectAccessService.listReadableProjectIds(99L)).thenReturn(List.of(7L));
+        assertFalse(permissionSupport.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.VIEW));
+        when(qmsAccess.canBrowse(99L,file)).thenReturn(true);
         assertTrue(permissionSupport.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.VIEW));
         assertFalse(permissionSupport.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.DOWNLOAD));
         assertFalse(permissionSupport.hasEditableProjectCategory(99L,7L,100L));

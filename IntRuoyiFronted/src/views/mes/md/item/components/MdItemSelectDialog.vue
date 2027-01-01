@@ -95,7 +95,7 @@
                 />
               </template>
             </el-table-column>
-            <el-table-column label="所属分类" align="center" prop="itemTypeName" width="120" />
+            <el-table-column label="所属分类" align="center" prop="itemTypeName" width="120"><template #default="{ row }">{{ businessCategoryName(row.itemTypeName || '') }}</template></el-table-column>
             <el-table-column
               label="创建时间"
               align="center"
@@ -122,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessCategoryName } from '@/utils/errorMessage'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { DICT_TYPE } from '@/utils/dict'
 import { CommonStatusEnum } from '@/utils/constants'

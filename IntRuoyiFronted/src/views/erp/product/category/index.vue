@@ -72,8 +72,8 @@
       :default-expand-all="isExpandAll"
       v-if="refreshTable"
     >
-      <el-table-column label="编码" align="center" prop="code" />
-      <el-table-column label="名称" align="center" prop="name" />
+      <el-table-column label="编码" align="center" prop="code" :formatter="(_row, _column, value) => businessCategoryCode(value)" />
+      <el-table-column label="名称" align="center" prop="name" :formatter="(_row, _column, value) => businessCategoryName(value)" />
       <el-table-column label="排序" align="center" prop="sort" />
       <el-table-column label="状态" align="center" prop="status">
         <template #default="scope">
@@ -116,6 +116,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessCategoryName, businessCategoryCode } from '@/utils/errorMessage'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'

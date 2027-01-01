@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import { businessRecordRemark } from '@/utils/errorMessage'
 import {
   editPermissions,
   getEditHistoryPage,
@@ -114,7 +115,7 @@ const displayValue = (field: string, value?: string | null) => {
   if (value === '') return '（空字符串）'
   if (field === 'status' && value === '0') return '开启'
   if (field === 'status' && value === '1') return '关闭'
-  return value
+  return field === 'remark' ? businessRecordRemark(value) : value
 }
 
 const fieldNames: Record<string, string> = {

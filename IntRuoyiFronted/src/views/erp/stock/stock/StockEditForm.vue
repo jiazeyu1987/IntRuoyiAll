@@ -8,7 +8,7 @@
     :show-close="!saving"
   >
     <el-alert
-      title="修改数量会生成库存调整流水并保留修改记录。金蝶来源仓库的数量仍会在后续同步时按 ERP 数据更新。"
+      title="修改数量会生成库存调整流水并保留修改记录。导入的仓库库存下次更新时仍以原始数量为准。"
       type="info"
       :closable="false"
       class="mb-16px"

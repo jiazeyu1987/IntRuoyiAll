@@ -102,7 +102,7 @@ assert.match(
   /:data="resolveRows\(activeOrderOptions\)"[\s\S]*data-team-leader-active-order-list/,
   'The standard list must render all active-order rows through client-side pagination.'
 )
-for (const label of ['生产订单号', '批次号', '产品名称', '路线名称', 'ERP生产数量', '生产进度', '加入时间', '操作']) {
+for (const label of ['生产订单号', '批次号', '产品名称', '路线名称', '订单数量', '生产进度', '加入时间', '操作']) {
   assert.match(activeOrderBlock, new RegExp(`label="${label}"`), `The active-order list must show ${label}.`)
 }
 assert.doesNotMatch(

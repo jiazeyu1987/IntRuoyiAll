@@ -16,6 +16,13 @@ import static java.util.Collections.singleton;
  */
 public interface PermissionService {
 
+    String DOCUMENT_DASHBOARD = "dcc:controlled-file:dashboard";
+
+    /** 当前租户集团管理层已获文控看板授权，限该看板读取统计和明细。 */
+    boolean hasExecutiveDocumentDashboard(Long userId);
+
+    String REGISTRATION_DASHBOARD = "dcc:registration-certificate:dashboard";
+
     /** Returns enabled users in the current tenant who have every requested permission. */
     Set<Long> getUserIdsWithAllPermissions(Collection<Long> userIds, String... permissions);
 
@@ -145,6 +152,19 @@ public interface PermissionService {
 
     java.util.Map<Long, Set<String>> getRegistrationScopes();
 
+    record RoleTargets(Set<Long> deptIds, Set<Long> userIds, Set<Long> excludedUserIds, boolean allowDepartments) {}
+
+    RoleTargets getRoleTargets(Long roleId);
+
+    void assignRoleDepartments(Long roleId, Set<Long> expectedDeptIds, Set<Long> deptIds,
+                               Set<Long> expectedExcludedUserIds, Set<Long> excludedUserIds,
+                               String reason, String idempotencyKey);
+
+    /** Only direct assignments can be edited or exported as personal grants. */
+    Set<Long> getDirectRoleIds(Long userId);
+
+    Set<Long> getDirectUserIds(Collection<Long> roleIds);
+
     /**
      * 处理用户删除时，删除关联授权数据
      *
@@ -169,7 +189,7 @@ public interface PermissionService {
     Set<Long> getUserRoleIdListByUserId(Long userId);
 
     /**
-     * 获得用户拥有的角色编号集合，从缓存中获取
+     * 获得用户拥有的角色编号集合，部门授权随组织调整实时计算
      *
      * @param userId 用户编号
      * @return 角色编号集合

@@ -40,7 +40,7 @@ for (const token of [
   'handleOpenProductionMaterialList',
   'productionMaterialListSummary',
   'productionMaterialListCount',
-  "/erp/production/material-list",
+  "/mes/business-data/material-list",
   "query: { productionOrderNo: row.code }"
 ]) {
   assert(

@@ -1925,7 +1925,7 @@ async function verifyScheduleOrderErpCandidateAdmission(page, config) {
       response.url().includes('/mes/pro/schedule-order/admission-diff')
         && response.request().method() === 'GET'
     , { timeout: 30000 }).catch((error) => ({ admissionResponseError: error }))
-    const admissionTab = page.getByRole('tab', { name: '同步工单' }).first()
+    const admissionTab = page.getByRole('tab', { name: '来源工单' }).first()
     await admissionTab.waitFor({ state: 'visible', timeout: 60000 })
     await admissionTab.click()
     await page.locator('.schedule-order-pool__admission-table').first().waitFor({

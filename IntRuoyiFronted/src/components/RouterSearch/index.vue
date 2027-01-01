@@ -223,10 +223,19 @@ function findRouteBySearchPath(path: string) {
   return getSearchRoutes().find((route: any) => routePathMatches(route.path, path))
 }
 
+function isBusinessDataRoute(route: any) {
+  return normalizeSearchPath(route?.path).startsWith('/mes/business-data/')
+}
+
+function isBusinessDataAlias(route: any) {
+  return route?.aliasOf && isBusinessDataRoute(route.aliasOf) && route.path !== route.aliasOf.path
+}
+
 function isSearchableRoute(route: any) {
   return Boolean(
     route?.path &&
       route?.meta?.title &&
+      !isBusinessDataAlias(route) &&
       !route.meta?.hidden &&
       !directoryPaths.value.has(normalizeSearchPath(route.path))
   )
@@ -250,7 +259,7 @@ function createSearchRecord(route: any, query: string): SearchHistoryRecord {
   return {
     label: route.meta.title,
     value: route.path,
-    query
+    query: isBusinessDataRoute(route) && /erp|金蝶|kingdee|同步/i.test(query) ? '' : query
   }
 }
 
@@ -258,7 +267,12 @@ function resolveSearchablePath(path: string) {
   if (directoryPaths.value.has(normalizeSearchPath(path))) {
     return ''
   }
-  const route = findRouteBySearchPath(path)
+  const matchedRoute = findRouteBySearchPath(path)
+  const route = isBusinessDataAlias(matchedRoute)
+    ? getSearchRoutes().find(
+        (item: any) => !item.aliasOf && item.path === matchedRoute.aliasOf.path
+      )
+    : matchedRoute
   if (!route) {
     return ''
   }
