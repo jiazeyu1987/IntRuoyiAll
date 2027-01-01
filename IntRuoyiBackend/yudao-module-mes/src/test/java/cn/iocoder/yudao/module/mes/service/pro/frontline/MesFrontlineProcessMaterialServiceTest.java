@@ -372,6 +372,29 @@ class MesFrontlineProcessMaterialServiceTest {
     }
 
     @Test
+    void mappedInputStaysOnTheOriginalMaterialAndDoesNotAskTheOperatorForBatches() {
+        configureFrozenProcess("""
+                {"inputMaterialIds":[503],"outputMaterialIds":[501],"outputMaterialQuantityFactors":{"501":2},
+                 "inputReplacements":[{"productCode":"P","inputIds":["503"],"materialCode":"B"}]}
+                """);
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
+                {"routeId":101,"configSnapshots":{"batchUseConfigs":[
+                 {"routeProcessId":1001,"inputMaterialIds":[503],"outputMaterialIds":[501]}]}}
+                """));
+        when(itemMapper.selectListByIds(anyCollection())).thenReturn(List.of(
+                item(503L, "A003", "输入原料"), item(501L, "A001", "产出物料")));
+        var materials = service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        var input = materials.get(0);
+        assertEquals("A003", input.materialCode());
+        assertEquals(List.of("B"), input.replacements().resolve(503L, java.util.Set.of("B")).codes());
+        assertTrue(input.batchCodes().isEmpty());
+        assertNull(input.sourceSnapshotHash());
+        assertNull(materials.get(1).replacements());
+        assertEquals(new BigDecimal("2000"), materials.get(1).plannedQuantity());
+        verifyNoInteractions(batchQueryService);
+    }
+
+    @Test
     void openingProductionDoesNotRequireOrQueryPickListBatches() {
         configureFrozenProcess("{\"inputMaterialIds\":[503],\"outputMaterialIds\":[501],"
                 + "\"outputMaterialQuantityFactors\":{\"501\":1}}");

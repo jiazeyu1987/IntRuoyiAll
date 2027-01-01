@@ -46,6 +46,30 @@ class OrderPickMaterialCatalogTest {
         for (long id : List.of(11L,12L)) when(items.selectById(id)).thenReturn(MesMdItemDO.builder().id(id).code("M"+id).name("物料"+id).unitMeasureId(30L).build());
         when(units.selectById(30L)).thenReturn(MesMdUnitMeasureDO.builder().id(30L).name("件").build());
     }
+    @Test void sameOriginalInDifferentProcessesOnlyChecksTheGroupedProcess() {
+        var direct = process(1, "[11]", "[]");
+        String grouped = """
+                {"routeProcessId":1,"processId":101,"inputMaterialIds":[11],"outputMaterialIds":[],
+                 "inputMaterialGroups":[{"mode":"ANY","materialIds":[11,12]}],
+                 "inputGroupMaterialCodes":{"11":"M11","12":"M12"},
+                 "materialGroupWorkOrderId":9,"materialGroupVersionId":20,
+                 "materialGroupSelections":{"20:1:inputMaterialGroups:0":{"materialId":11}}}
+                """;
+        String mapping = """
+                "inputReplacements":[{"productCode":"P","inputIds":["11"],"materialCode":"B"}],
+                """;
+        direct.setProductionConfigSnapshotJson(grouped).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(grouped));
+        var mapped = process(2, "[11]", "[]");
+        String json = "{" + mapping + mapped.getProductionConfigSnapshotJson().substring(1);
+        mapped.setProductionConfigSnapshotJson(json).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(json));
+        when(processes.selectListByActiveOrderId(7L)).thenReturn(List.of(direct, mapped));
+        assertThrows(ServiceException.class, () -> catalog.validateGroupedIssues(order, () -> Set.of("B")));
+        assertDoesNotThrow(() -> catalog.validateGroupedIssues(order, () -> Set.of("M11")));
+        String groupedMapped = "{" + mapping + grouped.substring(1);
+        direct.setProductionConfigSnapshotJson(groupedMapped).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(groupedMapped));
+        assertDoesNotThrow(() -> catalog.validateGroupedIssues(order, () -> Set.of("B")));
+        assertThrows(ServiceException.class, () -> catalog.validateGroupedIssues(order, () -> Set.of("M11")));
+    }
     @Test void nonSelectedInputCannotBeAddedBackByTheOrderList() {
         var snapshot = process(1, "[11]", "[]");
         String json = """

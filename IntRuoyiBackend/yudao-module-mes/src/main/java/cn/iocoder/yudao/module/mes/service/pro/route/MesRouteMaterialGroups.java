@@ -187,7 +187,8 @@ public final class MesRouteMaterialGroups {
                     case "ORDER_LIST" -> {
                         if (orderRows == null) orderRows = rows.get();
                         var members = masters.stream().filter(item -> ids.contains(item.getId())).toList();
-                        var match = MesOutputCompletionRule.matchOrderList(ids, members, orderRows, order, name);
+                        var match = MesOutputCompletionRule.matchOrderList(ids, members, orderRows, order, name,
+                                INPUT.equals(side) ? InputReplacements.read(snapshot) : List.of());
                         selected = match.id();
                         decision.put("code", match.code());
                         decision.put("bills", JSON.toJSON(match.bills()));

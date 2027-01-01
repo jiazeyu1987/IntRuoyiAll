@@ -114,6 +114,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
 
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesProcessPoolActiveOrderDetailReadMapper detailReadMapper;
+    @jakarta.annotation.Resource private MesActiveOrderReplenishmentQueryService replacementSupplements;
+    @jakarta.annotation.Resource private ReplacementLotRegistry lotRegistry;
     private final MesFrontlineProcessMaterialService processMaterialService;
     @jakarta.annotation.Resource private MesPqcConcessionProgressResolver concessionProgressResolver;
     private final MesPqcInspectionTaskMapper pqcTaskMapper;
@@ -334,7 +336,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
         FormalInputSourceSnapshot inputSourceSnapshot = resolveInputSourceSnapshot(activeOrder, activeOrderId);
         var usagesByCode = resolveInputMaterialUsages(inputSourceSnapshot);
-        attachInputMaterials(activeOrder, activeOrderId, accumulators, inputSourceSnapshot, archivedFormalSource);
+        var inspectedPicks = attachInputMaterials(activeOrder, activeOrderId, accumulators, inputSourceSnapshot,
+                archivedFormalSource, signatureId == null && revisionEventId == null && !archivedFormalSource
+                        && "ACTIVE".equals(activeOrder.getActiveStatus()) && "ACTIVE".equals(activeOrder.getBusinessStatus()));
         Map<Long, List<MesPqcResubmissionEvidence.Resubmission>> pqcResubmissions = new LinkedHashMap<>();
         var pqcSubmissions = readPqcSubmissions(activeOrder, activeOrderId, signatureId, revisionEventId, pqcResubmissions);
         MesProcessPoolActiveOrderReleaseApplicationDO application =
@@ -361,7 +365,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setOperationFacts(resolveOperationFacts(activeOrderId))
                 .setReworkSource(resolveReworkSource(activeOrder));
         if (signatureId == null) attachFormalLossSummary(detail, activeOrder, rows);
-        detail.setMaterialLossUnitSource(resolveMaterialLossUnitSource(activeOrder, detail, archivedFormalSource));
+        detail.setMaterialLossUnitSource(resolveMaterialLossUnitSource(activeOrder, detail, archivedFormalSource, inspectedPicks));
         attachPickListMetadata(detail, OrderPickSelection.read(activeOrder.getPickSelectionJson()),
                 usagesByCode, inputSourceSnapshot != null);
         attachPqcProductionRelease(detail, application, signaturePurpose);
@@ -874,12 +878,14 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     }
 
     private MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource resolveMaterialLossUnitSource(
-            MesProcessPoolActiveOrderDO order, MesTeamLeaderActiveOrderDetail detail, boolean archivedFormalSource) {
+            MesProcessPoolActiveOrderDO order, MesTeamLeaderActiveOrderDetail detail, boolean archivedFormalSource,
+            MesFormalProductionPickListSourceResolver.CompletionSources inspectedPicks) {
         Set<String> codes = displayedLossMaterialCodes(detail);
         if (codes.isEmpty()) return null;
         if (detail.isCompletionPickSnapshotPresent()) {
             var units = codes.stream().map(code -> {
-                var item = detail.getInputMaterialUsages().stream().filter(usage -> code.equals(usage.getMaterialCode())).findFirst();
+                var actual = lossSourceCode(detail, code);
+                var item = detail.getInputMaterialUsages().stream().filter(usage -> usage.getMaterialCode().equals(actual)).findFirst();
                 return new MesTeamLeaderActiveOrderDetail.MaterialLossUnit(code, item.map(usage -> usage.getUnitName()).orElse(null),
                         item.map(usage -> Boolean.TRUE.equals(usage.getUnitConflict())).orElse(false));
             }).toList();
@@ -893,7 +899,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
         // This existing inspection is local and read-only. No completion prerequisite or ERP sync is requested.
         // Identity, tenant and technical failures propagate. Only returned business exceptions are displayed here.
-        var inspected = lossUnitPickSources.inspectForCompletion(order, false);
+        var inspected = inspectedPicks != null ? inspectedPicks : lossUnitPickSources.inspectForCompletion(order, false);
         if (!inspected.exceptions().isEmpty()) {
             String message = inspected.exceptions().stream().map(item -> switch (item.code()) {
                 case "PICK_LIST_UNAPPROVED" -> "当前领料存在未审核单据，物料损耗单位未能核对";
@@ -902,14 +908,30 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             }).distinct().collect(Collectors.joining("；"));
             return new MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource("CURRENT_PICK", "UNVERIFIED", message, List.of());
         }
-        return currentPickLossUnits(codes, inspected.sources());
+        return currentPickLossUnits(detail, codes, inspected.sources());
     }
 
-    private static MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource currentPickLossUnits(Set<String> codes,
+    private static String lossSourceCode(MesTeamLeaderActiveOrderDetail detail, String code) {
+        String actual = null;
+        for (var process : detail.getProcesses()) {
+            for (var input : process.getInputMaterials()) {
+                if (!code.equals(input.getMaterialCode())) continue;
+                var parts = input.getReplacements();
+                if (parts != null && (parts.size() != 1 || parts.get(0).shared())) return null;
+                var source = parts == null ? code : parts.get(0).materialCode();
+                if (actual != null && !actual.equals(source)) return null;
+                actual = source;
+            }
+        }
+        return actual == null ? code : actual;
+    }
+
+    private static MesTeamLeaderActiveOrderDetail.MaterialLossUnitSource currentPickLossUnits(MesTeamLeaderActiveOrderDetail detail, Set<String> codes,
             List<MesFormalProductionPickListSourceResolver.Source> sources) {
         List<MesTeamLeaderActiveOrderDetail.MaterialLossUnit> units = codes.stream().map(code -> {
+            var actual = lossSourceCode(detail, code);
             var items = sources.stream().flatMap(source -> source.items().stream())
-                    .filter(item -> code.equals(trimToNull(item.getMaterialNumber()))).toList();
+                    .filter(item -> actual != null && actual.equals(trimToNull(item.getMaterialNumber()))).toList();
             var names = items.stream().map(item -> trimToNull(item.getUnitName()))
                     .filter(Objects::nonNull).distinct().toList();
             boolean missing = items.isEmpty() || items.stream().anyMatch(item -> trimToNull(item.getUnitName()) == null);
@@ -968,10 +990,11 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         return readCompletedSources(activeOrder, backfill);
     }
 
-    private void attachInputMaterials(MesProcessPoolActiveOrderDO activeOrder, Long activeOrderId,
+    private MesFormalProductionPickListSourceResolver.CompletionSources attachInputMaterials(
+            MesProcessPoolActiveOrderDO activeOrder, Long activeOrderId,
                                        Map<ProcessIdentity, ProcessAccumulator> accumulators,
                                        FormalInputSourceSnapshot inputSourceSnapshot,
-                                       boolean archivedFormalSource) {
+                                       boolean archivedFormalSource, boolean preview) {
         // Route configuration and formal warehouse issues are separate evidence.
         // A same-code issue remains visible even when the route also produces that material.
         Map<ProcessIdentity, List<MesFrontlineProcessMaterial>> materialsByProcess = new LinkedHashMap<>();
@@ -991,11 +1014,41 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                             .computeIfAbsent(material.materialId(), ignored -> new LinkedHashSet<>())
                             .add(process.getProcessName()));
         }
+        boolean mapped = !OrderPickSelection.manual(OrderPickSelection.read(activeOrder.getPickSelectionJson()))
+                && materialsByProcess.values().stream().flatMap(List::stream).anyMatch(m -> m.replacements() != null);
+        MappedMaterialEvidence evidence = null;
+        MesFormalProductionPickListSourceResolver.CompletionSources inspected = null;
+        if (mapped && inputSourceSnapshot != null) {
+            evidence = MappedMaterialEvidence.frozen(inputSourceSnapshot.sources());
+        } else if (mapped && preview) {
+            inspected = lossUnitPickSources.inspectForCompletion(activeOrder, false);
+            evidence = MappedMaterialEvidence.preview(inspected.sources(),
+                    replacementSupplements.readSources(activeOrder.getWorkOrderId()), lotRegistry, false);
+        }
+        Set<String> conflicts = materialsByProcess.values().stream().flatMap(List::stream)
+                .filter(m -> m.replacements() != null).flatMap(m -> m.replacements().conflicts().stream())
+                .collect(Collectors.toSet());
+        final var replacementEvidence = evidence;
+        var mappedSupplements = new ArrayList<MesTeamLeaderActiveOrderDetail.SupplementMaterialDetail>();
         for (var entry : accumulators.entrySet()) {
             List<MesTeamLeaderActiveOrderDetail.InputMaterialDetail> inputMaterials =
                     materialsByProcess.get(entry.getKey()).stream()
                             .filter(material -> MesFrontlineProcessMaterial.ROLE_INPUT.equals(material.materialRole()))
                             .map(material -> {
+                                if (mapped && material.replacements() != null) {
+                                    var input = toInputMaterialDetail(material);
+                                    if (replacementEvidence != null) {
+                                        var result = replacementEvidence.forInput(material.replacements(), material.materialId(),
+                                                inputSourceSnapshot != null);
+                                        MappedMaterialEvidence.apply(input, result,
+                                                inputSourceSnapshot == null ? null : inputSourceSnapshot.sourceSnapshotHash());
+                                    }
+                                    return input;
+                                }
+                                if (mapped && conflicts.contains(material.materialCode())) {
+                                    return toInputMaterialDetail(material).setReplacements(List.of())
+                                            .setSourceMatchWarning("物料 " + material.materialCode() + " 去向待核对");
+                                }
                                 var detail = toCompletedInputMaterialDetail(material, inputSourceSnapshot);
                                 var outputProcesses = routeOutputProcesses.get(material.materialId());
                                 if (outputProcesses != null) {
@@ -1006,7 +1059,22 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                             })
                             .toList();
             entry.getValue().setInputMaterials(inputMaterials);
+            if (mapped) {
+                var supplements = MappedMaterialEvidence.supplementDetails(inputMaterials);
+                entry.getValue().setSupplementMaterials(supplements);
+                mappedSupplements.addAll(supplements);
+            }
         }
+        if (!mappedSupplements.isEmpty()) {
+            var codes = mappedSupplements.stream().map(row -> row.getMaterialCode()).collect(Collectors.toSet());
+            var masters = itemMapper.selectListByCodes(codes).stream()
+                    .collect(Collectors.toMap(MesMdItemDO::getCode, Function.identity()));
+            for (var row : mappedSupplements) {
+                var item = masters.get(row.getMaterialCode());
+                if (item != null) row.setMaterialId(item.getId()).setMaterialSpecification(item.getSpecification());
+            }
+        }
+        return inspected;
     }
 
     private void attachPickListMetadata(MesTeamLeaderActiveOrderDetail detail, OrderPickSelection selection,
@@ -1014,7 +1082,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         Long activeOrderId = detail.getActiveOrderId();
         List<MesTeamLeaderActiveOrderDetail.InputMaterialDetail> materials = new ArrayList<>();
         materials.addAll(detail.getInputMaterialUsages());
-        detail.getProcesses().forEach(process -> materials.addAll(process.getInputMaterials()));
+        // 替换行自带逐行原单证据。仅直接领用的物料可用工艺原码查单据。
+        detail.getProcesses().forEach(process -> process.getInputMaterials().stream()
+                .filter(input -> input.getReplacements() == null).forEach(materials::add));
         List<Long> pickListIds = materials.stream()
                 .flatMap(material -> material.getSourcePickListIds().stream())
                 .filter(Objects::nonNull)
@@ -1144,6 +1214,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
         Map<String, InputMaterialUsageAccumulator> usagesByCode = new LinkedHashMap<>();
         Map<Long, String> ownerByItemId = new LinkedHashMap<>();
+        var mappedItems = FrozenReplacementLots.mappedPickIds(sources);
         for (Object rawHeader : headers) {
             if (!(rawHeader instanceof JSONObject header)) {
                 throw invalidCompletedInput(inputSourceSnapshot.activeOrderId(), "订单级输入物料来源表头结构无效");
@@ -1172,7 +1243,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                             "订单级输入物料来源重复：领料明细 ID " + itemId + "，" + previous + " 与 " + owner);
                 }
                 usagesByCode.computeIfAbsent(materialCode, InputMaterialUsageAccumulator::new)
-                        .add(inputSourceSnapshot.activeOrderId(), header, itemId, item, inputSourceSnapshot.sourceSnapshotHash());
+                        .add(inputSourceSnapshot.activeOrderId(), header, itemId, item, inputSourceSnapshot.sourceSnapshotHash(),
+                                mappedItems.contains(itemId));
             }
         }
         return usagesByCode;
@@ -1870,12 +1942,12 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
 
         private void add(Long activeOrderId, JSONObject header, Long pickListItemId, JSONObject item,
-                         String sourceSnapshotHash) {
+                         String sourceSnapshotHash, boolean mapped) {
             String lotNumber = trimToNull(item.getString("lotNumber"));
             String sourceBillNo = trimToNull(header.getString("sourceBillNo"));
             Long pickListId = header.getLong("pickListId");
             BigDecimal actualQuantity = item.getBigDecimal("actualQuantity");
-            if (lotNumber == null || sourceBillNo == null || pickListId == null || actualQuantity == null) {
+            if ((!mapped && lotNumber == null) || sourceBillNo == null || pickListId == null || actualQuantity == null) {
                 throw invalidCompletedInput(activeOrderId, "订单级输入物料来源缺少批号、来源身份或实发数量：" + materialCode);
             }
             // Actual issues sum distinct frozen lines within one bill. The material-list usage
@@ -1894,10 +1966,10 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 issue.explicitUnit = unit;
             }
             issue.itemIds.add(pickListItemId);
-            issue.batches.add(lotNumber);
+            if (lotNumber != null) issue.batches.add(lotNumber);
             issue.actualQuantity = issue.actualQuantity.add(actualQuantity);
             pickListItemIds.add(pickListItemId);
-            batchCodes.add(lotNumber);
+            if (lotNumber != null) batchCodes.add(lotNumber);
             pickListIds.add(pickListId);
             pickListNos.add(sourceBillNo);
             if (materialName == null) {

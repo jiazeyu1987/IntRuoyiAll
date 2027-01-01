@@ -17,7 +17,8 @@ const js = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget
 const { hasFormalInputMaterialEvidence, inputMaterialEvidenceKey } = require('../helpers/load-source-module.cjs')(
   'src/views/mes/pro/processpool/components/activeOrderMaterialTrace.ts'
 )
-const setup = detail => Function('props', 'computed', 'hasFormalInputMaterialEvidence', 'inputMaterialEvidenceKey', `${js}; return { pickListMaterials, pickListDocuments, productionMaterialListActualUsageByCode }`)({ detail }, computed, hasFormalInputMaterialEvidence, inputMaterialEvidenceKey)
+const { mappedPickTotal, hasMappedMissingLot } = require('../../src/views/mes/pro/processpool/components/replacementTrace.ts')
+const setup = detail => Function('props', 'computed', 'hasFormalInputMaterialEvidence', 'inputMaterialEvidenceKey', 'mappedPickTotal', 'hasMappedMissingLot', `${js}; return { pickListMaterials, pickListDocuments, productionMaterialListActualUsageByCode }`)({ detail }, computed, hasFormalInputMaterialEvidence, inputMaterialEvidenceKey, mappedPickTotal, hasMappedMissingLot)
 const issue = (overrides = {}) => ({
   id: '2118566488787140609', billNo: 'PICK-1', productionOrderNos: ['WO-1'],
   actualQuantity: 10, batchCodes: ['LOT-1'], sourcePickListItemIds: ['31'], ...overrides
@@ -99,4 +100,27 @@ test('empty input stays empty and reactive detail changes discard previous order
   assert.deepEqual(s.pickListDocuments.value, [])
   assert.equal(s.productionMaterialListActualUsageByCode.value.size, 0)
   assert.deepEqual(setup(undefined).pickListMaterials.value, [])
+})
+
+test('替换料的实发量汇总同批不同分录，组合件的多处引用不重复计量', () => {
+  const picks = [60, 10, 30].map((quantity, index) => ({
+    documentId: '1', lineKey: String(index), quantity, unit: '件', lotNumber: index === 2 ? 'L2' : 'L1'
+  }))
+  const inputs = ['A', 'C'].map(materialCode => ({
+    materialCode, replacements: [{ materialCode: 'B', shared: true, picks }]
+  }))
+  const s = setup({ processes: [{ inputMaterials: inputs }], inputMaterialUsages: [material({ materialCode: 'B', actualQuantity: 60 })] })
+  assert.deepEqual([...s.productionMaterialListActualUsageByCode.value], [['B', 100]])
+  assert.equal(s.pickListDocuments.value.length, 1)
+})
+
+test('仅缺批号的映射分录保留真实数量，不给其他单据补批号', () => {
+  const detail = { processes: [{ inputMaterials: [{
+    materialCode: 'A', replacements: [{ materialCode: 'MAT-1', picks: [{ documentId: issue().id, quantity: 10, unit: '件' }] }]
+  }] }], inputMaterialUsages: [material({ sourcePickListDocuments: [issue({ batchCodes: [] })] })] }
+  const doc = setup(detail).pickListDocuments.value[0]
+  assert.deepEqual(doc.rows[0].batchCodes, [])
+  assert.equal(doc.rows[0].actualQuantity, 10)
+  detail.inputMaterialUsages[0].sourcePickListDocuments[0].id = 'different'
+  assert.throws(() => setup(detail).pickListDocuments.value, /缺少本单实发明细/)
 })

@@ -12,7 +12,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/route/RouteFlowGraphDesigner.vue'), 'utf8')
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('designer.ts', script, ts.ScriptTarget.Latest, true)
-const names = ['formatRouteProcessMaterialSummaryLine', 'buildRouteProcessMaterialSummaryValue', 'changeMaterialGroups', 'numericValue', 'positiveNumber', 'resolveOutputMaterialFactors', 'handleOutputMaterialFactorChange', 'normalizeRouteProcessMaterialId', 'normalizeRouteProcessMaterialIds', 'mergeRouteProcessMaterialOptions', 'getSelectedRouteProcessMaterialIds', 'handleRouteProcessMaterialSuggestionSelect', 'handleRouteProcessMaterialIdsChange', 'getSelectedRouteProcessMaterialOptions', 'removeRouteProcessMaterial', 'handleOutputCompletionModeChange', 'buildSelectedProcessRecordBindingConfigSaveRow']
+const names = ['inputClasses', 'copyReplacements', 'changeInputReplacements', 'formatRouteProcessMaterialSummaryLine', 'buildRouteProcessMaterialSummaryValue', 'changeMaterialGroups', 'numericValue', 'positiveNumber', 'resolveOutputMaterialFactors', 'handleOutputMaterialFactorChange', 'normalizeRouteProcessMaterialId', 'normalizeRouteProcessMaterialIds', 'mergeRouteProcessMaterialOptions', 'getSelectedRouteProcessMaterialIds', 'handleRouteProcessMaterialSuggestionSelect', 'handleRouteProcessMaterialIdsChange', 'getSelectedRouteProcessMaterialOptions', 'removeRouteProcessMaterial', 'handleOutputCompletionModeChange', 'buildSelectedProcessRecordBindingConfigSaveRow']
 const declarations = ast.statements.filter(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
 assert.equal(declarations.length, names.length)
 const code = ts.transpileModule(declarations.map(s => s.getText(ast)).join('\n') + `\nexports.actions = { ${names.join(',')} };`, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
@@ -222,4 +222,59 @@ test('只读物料摘要区分必需、任选、按清单和明确型号；取�
   assert.equal(p.buildRouteProcessMaterialSummaryValue('output'), '未配置')
   p.changeMaterialGroups('input', undefined)
   assert.equal(p.buildRouteProcessMaterialSummaryValue('input'), ids.map((_, i) => `M${i} 物料${i}`).join('\n'))
+})
+
+test('工序替换只保存用户指定的输入，保留长编号，删除后不影响其他关系', () => {
+  const pageState = page()
+  const { ctx } = pageState
+  ctx.inputReplacementEnabled = { value: true }
+  Object.assign(ctx, { buildLegacyBatchRecordSaveRows: () => [], buildFormBindingSaveRows: () => [] })
+  const draft = ctx.selectedProcessAttributes
+  draft.routeProcessId = '1001'
+  const ids = ['2118187830180417536', '2118187830180417537']
+  pageState.handleRouteProcessMaterialIdsChange('input', ids)
+  const rules = [
+    { productCode: 'P', inputIds: ids, materialCode: 'X', quantity: 1, unit: '件', plan: '组合' },
+    { productCode: 'Q', inputIds: [ids[0]], materialCode: 'Y' }
+  ]
+  const save = () => JSON.parse(JSON.stringify(pageState.buildSelectedProcessRecordBindingConfigSaveRow(draft)))
+  pageState.changeInputReplacements(rules)
+  assert.deepEqual(save().inputReplacements, rules)
+  pageState.mergeRouteProcessMaterialOptions(ids.map((id, i) => ({ id, code: 'M' + i, name: '原料' + i })))
+  const summary = pageState.buildRouteProcessMaterialSummaryValue('input').split('\n')
+  assert.equal(summary[0], 'M0 原料0 · 产品 P（组合） 用 X（共用） 替换，每套 1 件 · 产品 Q 用 Y 替换')
+  assert.equal(summary[1], 'M1 原料1 · 产品 P（组合） 用 X（共用） 替换，每套 1 件')
+  ctx.inputReplacementEnabled.value = false
+  assert.match(pageState.buildRouteProcessMaterialSummaryValue('input'), /工艺映射已关闭/)
+  ctx.inputReplacementEnabled.value = true
+  pageState.changeInputReplacements([{ ...rules[0], enabled: false }, rules[1]])
+  assert.match(pageState.buildRouteProcessMaterialSummaryValue('input'), /本组已停用/)
+  assert.equal(save().inputReplacements[0].enabled, false)
+  pageState.changeInputReplacements([{ ...rules[0], registrationRequirements: { [ids[0]]: '按钮 ABS' } }, rules[1]])
+  assert.deepEqual(save().inputReplacements[0].registrationRequirements, { [ids[0]]: '按钮 ABS' })
+  assert.match(pageState.buildRouteProcessMaterialSummaryValue('input'), /注册要求 按钮 ABS · 实际物料 X/)
+  pageState.removeRouteProcessMaterial('input', ids[0])
+  assert.deepEqual(save().inputReplacements, [{ ...rules[0], inputIds: [ids[1]] }])
+  assert.equal(rules[0].inputIds.length, 2)
+  pageState.changeInputReplacements([])
+  assert.equal(save().inputReplacements, undefined)
+})
+
+test('同方案中共用输入的配套关系一起启停，不影响其他输入、产品、备选方案', () => {
+  const context = { exports: {} }
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
+    '../../src/views/mes/pro/route/components/replacementGroups.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText, context)
+  const { replacementGroups, updateReplacement } = context.exports
+  const rows = [['1'], ['2'], ['3'], ['1','2'], ['2'], ['2']].map((inputIds, index) => ({
+    productCode: index === 4 ? 'Q' : 'P', inputIds, materialCode: 'X' + index, plan: index === 5 ? '备用' : ''
+  }))
+  assert.deepEqual(Array.from(replacementGroups(rows), group => group.number), [1,1,2,1,3,4])
+  const disabled = updateReplacement(rows, 3, { enabled: false })
+  assert.deepEqual(disabled.map(row => row.enabled !== false), [false,false,true,false,true,true])
+  assert.ok(updateReplacement(disabled, 0, { enabled: true }).every(row => row.enabled !== false))
+  assert.ok(rows.every(row => row.enabled === undefined))
+  const joined = updateReplacement(disabled, 2, { inputIds: ['1','3'] })
+  assert.equal(joined[2].enabled, false)
 })

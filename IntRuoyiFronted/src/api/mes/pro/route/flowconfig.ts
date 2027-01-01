@@ -1,4 +1,5 @@
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
+import type { TeamLeaderActiveOrderInputMaterialDetailRespVO as OrderInput } from '@/api/mes/pro/processpool/teamLeader'
 import request from '@/config/axios'
 import type { MesRouteId } from '@/api/mes/pro/route'
 import type {
@@ -198,6 +199,8 @@ export interface ProRouteFlowProcessConfigVO {
   outputMaterialGroups?: RouteMaterialGroup[]
   outputCompletionMode?: 'ALL' | 'ANY' | 'REPORT_ANY'
   inputBalanceClasses?: Record<string, string>
+  inputReplacementEnabled: boolean
+  inputReplacements?: InputReplacement[]
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingVO[]
@@ -226,6 +229,7 @@ export interface ProRouteFlowProcessConfigSaveVO {
   outputMaterialGroups?: RouteMaterialGroup[]
   outputCompletionMode?: 'ALL' | 'ANY' | 'REPORT_ANY'
   inputBalanceClasses?: Record<string, string>
+  inputReplacements?: InputReplacement[]
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingSaveVO[]
@@ -302,6 +306,7 @@ export interface ProRouteDeviceParameterRuleDeleteVO {
 
 export interface ProRouteFlowConfigSaveVO {
   materialsAndBindingsOnly?: boolean
+  inputReplacementEnabled?: boolean
   routeId: MesRouteId
   routeVersionId: MesRouteId
   useType?: ProRouteFlowConfigType
@@ -310,7 +315,35 @@ export interface ProRouteFlowConfigSaveVO {
   processConfigs: ProRouteFlowProcessConfigSaveVO[]
 }
 
+export interface InputReplacementPreview {
+  warnings: string[]
+  productCode: string
+  inputs: Array<{
+    inputId: string
+    demands: Array<{ code: string; billNo: string; entryId: string; quantity?: number; unit?: string }>
+    evidence: {
+      materials: NonNullable<OrderInput['replacements']>
+      supplements: NonNullable<OrderInput['mappedSupplements']>
+      registrationRequirements: string[]
+      warning?: string
+    }
+  }>
+}
+
 export const ProRouteFlowConfigApi = {
+  previewReplacements: (data: {
+    orderCode: string
+    inputReplacementEnabled: boolean
+    routeVersionId: MesRouteId
+    currentProcessId: MesRouteId
+    processes: Array<{
+      routeProcessId: MesRouteId
+      inputMaterialIds: string[]
+      inputMaterialGroups?: RouteMaterialGroup[]
+      inputReplacements: InputReplacement[]
+    }>
+  }) => request.post<InputReplacementPreview>({ url: '/mes/pro/route/flow-config/input-replacements/preview', data }),
+
   getProcessConfigList: async (
     routeId: MesRouteId,
     useType: ProRouteFlowConfigType,
@@ -420,4 +453,15 @@ export const ProRouteFlowConfigApi = {
       data
     })
   }
+}
+
+export interface InputReplacement {
+  enabled?: boolean
+  productCode: string
+  inputIds: string[]
+  registrationRequirements?: Record<string, string>
+  materialCode: string
+  plan?: string
+  quantity?: number
+  unit?: string
 }

@@ -862,6 +862,88 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
+    void releaseReadsMappedLotsFromTheArchivedOrderAndReportsTheLineWithoutALot() {
+        when(activeOrderMapper.selectByIdIgnoreDeleted(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
+                .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("CLOSED").build());
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        var rules = cn.iocoder.yudao.module.mes.service.pro.route.InputReplacements.frozen(
+                com.alibaba.fastjson.JSON.parseObject("""
+                    {"routeProcessId":21,"inputReplacements":[{"productCode":"P","inputIds":["11"],"materialCode":"B"}]}
+                    """));
+        var original = new MesFrontlineProcessMaterial(11L, "A", "原物料", "S1",
+                MesFrontlineProcessMaterial.ROLE_INPUT, null, List.of(), null, null, null,
+                List.of(), List.of(), List.of(), null, null, null, "A", "件", rules);
+        when(processMaterialService.listArchivedFrozenMaterials(8101L, 9201L, 5001L, 6001L)).thenReturn(List.of(original));
+        String frozen = """
+                {"activeOrderBinding":{"id":8101,"workOrderId":9001},
+                 "mappedInputLots":[{"node":21,"input":11,"pickItemIds":[2201,2202]}],
+                 "pickListBindings":[{"id":11,"pickListId":2101,"sourceBillNo":"L1"}],
+                 "pickListBindingItems":{"11":[
+                   {"pickListItemId":2201,"sourceLineKey":"E1","materialNumber":"B","lotNumber":"LOT-01","actualQuantity":6,"unitName":"件"},
+                   {"pickListItemId":2202,"sourceLineKey":"E2","materialNumber":"B","actualQuantity":4,"unitName":"件"}]}}
+                """;
+        when(backfillMapper.selectByActiveOrderAndType(8101L, "BATCH_RECORD")).thenReturn(
+                MesProcessPoolActiveOrderCompletionBackfillDO.builder().id(71L).activeOrderId(8101L)
+                        .workOrderId(9001L).backfillType("BATCH_RECORD").status("SUCCESS").sourceSnapshotHash("hash")
+                        .payloadJson(JsonUtils.toJsonString(java.util.Map.of("type", "BATCH_RECORD", "status", "SUCCESS",
+                                "sourceSnapshotHash","hash", "formalSourceSnapshot", frozen))).build());
+        var detail = service.getArchivedFormalDetail(8101L);
+        assertEquals(1, detail.getInputMaterialUsages().size());
+        assertEquals("B", detail.getInputMaterialUsages().get(0).getMaterialCode());
+        var input = detail.getProcesses().get(0).getInputMaterials().get(0);
+        assertEquals("A", input.getMaterialCode());
+        assertEquals(List.of("LOT-01"), input.getBatchCodes());
+        assertEquals(BigDecimal.TEN, input.getActualQuantity());
+        assertEquals(2, input.getReplacements().get(0).picks().size());
+        var picks = input.getReplacements().get(0).picks();
+        assertEquals("ML.B.B-LOT-01", picks.get(0).mappedLotNumber());
+        assertNull(picks.get(1).mappedLotNumber());
+        assertEquals("B 领料单缺少批号", input.getSourceMatchWarning());
+    }
+
+    @Test
+    void aDirectAndAReplacementInputCannotBothClaimTheSamePick() {
+        when(activeOrderMapper.selectByIdIgnoreDeleted(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
+                .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("CLOSED").build());
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        var rules = cn.iocoder.yudao.module.mes.service.pro.route.InputReplacements.frozen(
+                com.alibaba.fastjson.JSON.parseObject("""
+                    {"inputReplacements":[{"productCode":"P","inputIds":["11"],"materialCode":"B"}],
+                     "ambiguousReplacementCodes":["B"]}
+                    """));
+        var original = new MesFrontlineProcessMaterial(11L, "A", "原物料", "S1",
+                MesFrontlineProcessMaterial.ROLE_INPUT, null, List.of(), null, null, null,
+                List.of(), List.of(), List.of(), null, null, null, "A", "件", rules);
+        var direct = new MesFrontlineProcessMaterial(12L, "B", "直接领用", "S2",
+                MesFrontlineProcessMaterial.ROLE_INPUT, null, List.of(), null, null, null,
+                List.of(), List.of(), List.of(), null, null, null, "A", "件");
+        when(processMaterialService.listArchivedFrozenMaterials(8101L, 9201L, 5001L, 6001L))
+                .thenReturn(List.of(original, direct));
+        String frozen = """
+                {"activeOrderBinding":{"id":8101,"workOrderId":9001},
+                 "pickListBindings":[{"id":11,"pickListId":2101,"sourceBillNo":"L1"}],
+                 "pickListBindingItems":{"11":[
+                   {"pickListItemId":2201,"sourceLineKey":"E1","materialNumber":"B","lotNumber":"LOT-01","actualQuantity":6,"unitName":"件"}]}}
+                """;
+        when(backfillMapper.selectByActiveOrderAndType(8101L, "BATCH_RECORD")).thenReturn(
+                MesProcessPoolActiveOrderCompletionBackfillDO.builder().id(71L).activeOrderId(8101L)
+                        .workOrderId(9001L).backfillType("BATCH_RECORD").status("SUCCESS").sourceSnapshotHash("hash")
+                        .payloadJson(JsonUtils.toJsonString(java.util.Map.of("type", "BATCH_RECORD", "status", "SUCCESS",
+                                "sourceSnapshotHash","hash", "formalSourceSnapshot", frozen))).build());
+        var detail = service.getArchivedFormalDetail(8101L);
+        assertEquals(List.of("LOT-01"), detail.getInputMaterialUsages().get(0).getBatchCodes());
+        var inputs = detail.getProcesses().get(0).getInputMaterials();
+        assertEquals(2, inputs.size());
+        for (var input : inputs) {
+            assertEquals("物料 B 去向待核对", input.getSourceMatchWarning());
+            assertTrue(input.getBatchCodes().isEmpty());
+            assertTrue(input.getSourcePickListItemIds().isEmpty());
+        }
+    }
+
+    @Test
     void archivedFormalDetailReadsClosedOrArchivedSourceOrder() {
         when(activeOrderMapper.selectByIdIgnoreDeleted(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
                 .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("CLOSED").build());

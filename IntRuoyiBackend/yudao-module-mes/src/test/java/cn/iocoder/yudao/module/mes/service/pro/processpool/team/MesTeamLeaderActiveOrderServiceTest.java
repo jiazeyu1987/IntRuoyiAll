@@ -2126,6 +2126,48 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void joiningOrderFreezesOnlyItsOwnProductAndProcessWithTheOriginalInput() {
+        var work = confirmedWorkOrder();
+        stubWorkOrderExists(work);
+        when(workOrderMapper.selectById(9001L)).thenReturn(work);
+        when(itemMapper.selectById(1001L)).thenReturn(MesMdItemDO.builder().id(1001L).code("P").build());
+        var route = JSON.parseObject(activeRouteSnapshotJson(2));
+        var process = route.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+        process.put("inputMaterialIds", List.of(11L));
+        process.put("inputReplacements", JSON.parseArray("""
+                [{"productCode":"P","inputIds":["11"],"materialCode":"B"},
+                 {"productCode":"Q","inputIds":["11"],"materialCode":"C"}]
+                """));
+        stubFormalRouteQaContext(1001L, 448L,
+                JSON.toJSONString(route, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
+                publishedRegulation(9902L, 928609L, 6001L));
+        stubSuccessfulActiveOrderInsert();
+        when(itemMapper.selectListByIds(List.of(11L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(11L).code("A").build()));
+        when(simulationMaterialListMapper.selectListByWorkOrderId(9001L)).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(9001L).sourceBillNo("BOM-1")
+                        .childMaterialCode("B").requiredQuantity(BigDecimal.TEN).build()));
+        service.addActiveOrder(activeOrderReq());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<MesProcessPoolActiveOrderProcessSnapshotDO>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(processSnapshotMapper).insertBatch(captor.capture());
+        var processes = List.copyOf(captor.getValue());
+        assertEquals(2, processes.size());
+        var frozen = processes.get(0);
+        var config = JSON.parseObject(frozen.getProductionConfigSnapshotJson());
+        assertEquals(List.of(11L), config.getJSONArray("inputMaterialIds").toJavaList(Long.class));
+        assertEquals("A", config.getJSONObject("replacementInputCodes").getString("11"));
+        assertEquals(List.of("B"), config.getJSONArray("plannedReplacementCodes").toJavaList(String.class));
+        var rules = config.getJSONArray("inputReplacements");
+        assertEquals(1, rules.size());
+        assertEquals("P", rules.getJSONObject(0).getString("productCode"));
+        assertEquals("B", rules.getJSONObject(0).getString("materialCode"));
+        assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(frozen.getProductionConfigSnapshotJson()),
+                frozen.getProductionConfigSnapshotSha256());
+        assertFalse(JSON.parseObject(processes.get(1).getProductionConfigSnapshotJson()).containsKey("inputReplacements"));
+    }
+
+    @Test
     void joiningOrderUsesTheDisplayedManualChoiceAndLocksOnlyThisOrdersMaterials() {
         var workOrder = confirmedWorkOrder().setMaterialSpecification("规格B");
         stubWorkOrderExists(workOrder);

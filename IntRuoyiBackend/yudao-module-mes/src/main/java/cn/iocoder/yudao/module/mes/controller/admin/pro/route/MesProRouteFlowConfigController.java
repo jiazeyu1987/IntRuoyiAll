@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesP
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteStartProductionLeaderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteStartProductionLeaderSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowConfigService;
+import cn.iocoder.yudao.module.mes.service.pro.route.InputReplacementPreviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,6 +41,21 @@ public class MesProRouteFlowConfigController {
 
     @Resource
     private MesProRouteFlowConfigService routeFlowConfigService;
+
+    @Resource
+    private InputReplacementPreviewService replacementPreviewService;
+
+    @PostMapping("/input-replacements/preview")
+    @Operation(summary = "按生产工单只读预览本工序的物料替换")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:batch-record-config:query')"
+            + " and @ss.hasPermission('mes:pro-work-order:query')"
+            + " and @ss.hasPermission('erp:production-material-list:query')"
+            + " and @ss.hasPermission('erp:production-pick-list:query')"
+            + " and @ss.hasPermission('erp:production-replenishment-list:query')")
+    public CommonResult<InputReplacementPreviewService.Preview> previewReplacements(
+            @Valid @RequestBody InputReplacementPreviewService.Request request) {
+        return success(replacementPreviewService.preview(request));
+    }
 
     @GetMapping
     @Operation(summary = "获得工艺流程工序配置列表")

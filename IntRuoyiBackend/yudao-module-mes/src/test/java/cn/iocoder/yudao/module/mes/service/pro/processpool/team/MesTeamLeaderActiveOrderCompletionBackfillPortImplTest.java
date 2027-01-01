@@ -561,6 +561,51 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
+    void completionFreezesTheExplicitProcessMappingWithTheActualErpLine() {
+        String config = """
+                {"routeProcessId":101,"inputMaterialIds":[11],"replacementInputCodes":{"11":"A"},
+                 "inputReplacements":[{"productCode":"P","inputIds":["11"],"materialCode":"B"}]}
+                """;
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+                snapshot().setProductionConfigSnapshotJson(config).setProcessNameSnapshot("组装")));
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(
+                MesProcessPoolActiveOrderPickListBindingDO.builder().id(8801L).activeOrderId(10L)
+                        .workOrderId(30L).pickListId(9901L).sourceSnapshotHash("pick-hash").sourceBillNo("L1").build()));
+        when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(
+                pickListItem().setMaterialNumber("B").setSourceLineKey("L1-1").setLotNumber("LOT1")
+                        .setActualQuantity(BigDecimal.TEN).setUnitName("件")));
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var registry = org.mockito.Mockito.mock(ReplacementLotRegistry.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "lotRegistry", registry);
+        when(registry.issue(any(), any())).thenReturn("ZER4");
+        var draft = port.prepare(20L, order(), command());
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        var numbers = source.path(MappedLotNumbers.KEY);
+        assertEquals(1, numbers.size());
+        assertEquals("ZER4", numbers.get(0).path("number").asText());
+        assertEquals("LOT1", numbers.get(0).path("lot").asText());
+        var row = source.path("mappedInputLots").get(0);
+        assertEquals("A", row.path("code").asText());
+        assertEquals("LOT1", row.path("lots").path("B").asText());
+        assertEquals("L1-1", row.path("lines").get(0).asText());
+        assertEquals(9911L, row.path("pickItemIds").get(0).asLong());
+        assertEquals("B", source.path("pickListBindingItems").path("8801").get(0).path("materialNumber").asText());
+        assertEquals(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                draft.getFormalSourceSnapshotJson(), draft.getLossConditionFactsJson()), draft.getSourceSnapshotHash());
+        port.write(draft.setMaterializedBy(20L), 10L);
+        var receipt = MesProcessPoolActiveOrderCompletionReceiptDO.builder().batchRecordId(draft.getBatchRecordId())
+                .formalSourceSnapshotJson(draft.getFormalSourceSnapshotJson()).sourceSnapshotHash(draft.getSourceSnapshotHash())
+                .signatureSnapshotJson(draft.getSignatureSnapshotJson()).lossConditionFactsJson(draft.getLossConditionFactsJson())
+                .build();
+        receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
+        assertTrue(port.matchesReceiptSources(20L, order(), command(), receipt));
+        when(replenishmentQuery.readSources(30L)).thenReturn(List.of(new MesActiveOrderReplenishmentQueryService.Line(
+                "22", "23", "S1", "MO30", "B", "补料", "LOT2", BigDecimal.ONE, "C", "hash")));
+        assertFalse(port.matchesReceiptSources(20L, order(), command(), receipt));
+        verify(registry, org.mockito.Mockito.times(1)).issue(any(), any());
+    }
+
+    @Test
     void approvedErpPickListAllowsPreparationWithoutLocalWarehouseIssue() {
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
         var draft = port.prepare(20L, order(), command());

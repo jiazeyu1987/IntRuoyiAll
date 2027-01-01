@@ -391,6 +391,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                         : Collections.emptyMap();
         Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(
                 collectReadableBatchReportIds(flowConfigType, configMap, dynamicBatchRecords));
+        boolean replacementEnabled = flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
+                && InputReplacements.enabled(configSnapshots);
         List<MesProRouteFlowProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProProcessDO process = processMap.get(routeProcess.getProcessId());
@@ -421,6 +423,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     ? Collections.emptyMap() : config.getOutputMaterialQuantityFactors());
             vo.setInputBalanceClasses(InputBalanceClasses.resolve(vo.getInputMaterialIds(),
                     config == null ? null : config.getInputBalanceClasses()));
+            vo.setInputReplacementEnabled(replacementEnabled);
+            vo.setInputReplacements(config == null ? null : config.getInputReplacements());
             vo.setInputMaterialGroups(config == null ? null : config.getInputMaterialGroups());
             vo.setOutputMaterialGroups(config == null ? null : config.getOutputMaterialGroups());
             vo.setOutputCompletionMode(config == null ? MesOutputCompletionRule.ALL
@@ -540,6 +544,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         copy.setInputMaterialIds(source.getInputMaterialIds());
         copy.setInputBalanceClasses(source.getInputBalanceClasses());
         copy.setOutputMaterialIds(source.getOutputMaterialIds());
+        copy.setInputReplacements(source.getInputReplacements());
         copy.setInputMaterialGroups(source.getInputMaterialGroups());
         copy.setOutputMaterialGroups(source.getOutputMaterialGroups());
         copy.setOutputCompletionMode(source.getOutputCompletionMode());
@@ -792,6 +797,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setOutputMaterialIds(parseCandidateSourceIds(config.get("outputMaterialIds")));
         MesRouteMaterialGroups.validateRoute(config);
         reqVO.setInputBalanceClasses(InputBalanceClasses.read(config, reqVO.getInputMaterialIds()));
+        if (config.containsKey(InputReplacements.KEY)) reqVO.setInputReplacements(InputReplacements.read(config));
         reqVO.setInputMaterialGroups(MesRouteMaterialGroups.read(config, MesRouteMaterialGroups.INPUT));
         reqVO.setOutputMaterialGroups(MesRouteMaterialGroups.read(config, MesRouteMaterialGroups.OUTPUT));
         reqVO.setOutputCompletionMode(MesOutputCompletionRule.mode(config));
@@ -1541,9 +1547,14 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         }
         String configKey = flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
                 ? BATCH_USE_CONFIGS_KEY : SCHEDULE_USE_CONFIGS_KEY;
-        routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), configKey,
-                buildCandidateUseConfigSnapshot(routeVersion, configKey, flowConfigType,
-                        saveReqVO, validRouteProcessIds));
+        var snapshot = buildCandidateUseConfigSnapshot(routeVersion, configKey, flowConfigType,
+                saveReqVO, validRouteProcessIds);
+        if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH && saveReqVO.getInputReplacementEnabled() != null) {
+            routeCandidateConfigService.saveConfigSnapshots(routeVersion.getId(), Map.of(
+                    configKey, snapshot, InputReplacements.ENABLED, saveReqVO.getInputReplacementEnabled()));
+        } else {
+            routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), configKey, snapshot);
+        }
     }
 
     private Set<Long> resolveCandidateSaveRouteProcessIds(
@@ -1680,7 +1691,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             if (original != null && Boolean.TRUE.equals(saveReqVO.getMaterialsAndBindingsOnly())) {
                 if (submitted.contains(id)) {
                     JSONObject changes = JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(saved));
-                    for (String field : List.of("inputMaterialIds", "inputBalanceClasses", "outputMaterialIds", "inputMaterialGroups",
+                    for (String field : List.of("inputMaterialIds", "inputBalanceClasses", InputReplacements.KEY, "outputMaterialIds", "inputMaterialGroups",
                             "outputMaterialGroups", "outputCompletionMode", "outputMaterialQuantityFactors",
                             "batchRecordReports", "batchRecordBindingSnapshotExplicit", "formBindings")) {
                         if (changes.containsKey(field)) original.put(field, changes.get(field));
@@ -1752,6 +1763,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             processConfig.setOutputMaterialIds(Collections.emptyList());
             processConfig.setInputMaterialGroups(null);
             processConfig.setInputBalanceClasses(null);
+            processConfig.setInputReplacements(null);
             processConfig.setOutputMaterialGroups(null);
             processConfig.setOutputCompletionMode(null);
             processConfig.setOutputMaterialQuantityFactors(Collections.emptyMap());
@@ -2206,6 +2218,10 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         List<Long> inputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getInputMaterialIds());
         List<Long> outputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getOutputMaterialIds());
         saveConfig.setInputMaterialIds(inputMaterialIds);
+        InputReplacements.validate(inputMaterialIds, saveConfig.getInputReplacements(), itemService::getItemByCode);
+        if (saveConfig.getInputReplacements() != null && saveConfig.getInputReplacements().isEmpty()) {
+            saveConfig.setInputReplacements(null);
+        }
         saveConfig.setInputBalanceClasses(InputBalanceClasses.resolve(inputMaterialIds, saveConfig.getInputBalanceClasses()));
         saveConfig.setOutputMaterialIds(outputMaterialIds);
         saveConfig.setOutputCompletionMode(MesOutputCompletionRule.mode(

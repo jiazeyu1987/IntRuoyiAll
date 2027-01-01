@@ -1340,6 +1340,9 @@ public class MesProcessPoolTeamLeaderController {
                 .setUnitName(material.getUnitName())
                 .setUnitConflict(material.getUnitConflict())
                 .setSourceMatchWarning(material.getSourceMatchWarning())
+                .setReplacements(material.getReplacements())
+                .setRegistrationRequirements(material.getRegistrationRequirements())
+                .setMappedSupplements(material.getMappedSupplements())
                 .setRouteOutputProcessNames(material.getRouteOutputProcessNames())
                 .setMaterialId(material.getMaterialId())
                 .setMaterialCode(material.getMaterialCode())
@@ -1370,6 +1373,7 @@ public class MesProcessPoolTeamLeaderController {
     toActiveOrderSupplementMaterialDetailRespVO(
             MesTeamLeaderActiveOrderDetail.SupplementMaterialDetail material) {
         return new MesTeamLeaderActiveOrderDetailRespVO.SupplementMaterialDetail()
+                .setDocumentStatus(material.getDocumentStatus())
                 .setMaterialId(material.getMaterialId())
                 .setMaterialCode(material.getMaterialCode())
                 .setMaterialName(material.getMaterialName())

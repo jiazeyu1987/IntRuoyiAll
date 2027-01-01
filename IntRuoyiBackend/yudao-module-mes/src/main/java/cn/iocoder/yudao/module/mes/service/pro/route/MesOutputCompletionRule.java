@@ -64,6 +64,12 @@ public final class MesOutputCompletionRule {
 
     static OrderMatch matchOrderList(List<Long> ids, List<MesMdItemDO> candidates,
                                      List<MesKingdeeProductionMaterialListDO> rows, Long orderId, String processName) {
+        return matchOrderList(ids, candidates, rows, orderId, processName, List.of());
+    }
+
+    static OrderMatch matchOrderList(List<Long> ids, List<MesMdItemDO> candidates,
+            List<MesKingdeeProductionMaterialListDO> rows, Long orderId, String processName,
+            List<cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesInputReplacementVO> mappings) {
         Map<String, Long> byCode = new LinkedHashMap<>();
         for (MesMdItemDO item : candidates) {
             if (item.getCode() == null || item.getCode().isBlank() || !ids.contains(item.getId())
@@ -76,20 +82,40 @@ public final class MesOutputCompletionRule {
         }
         Set<String> matched = new LinkedHashSet<>();
         Set<String> bills = new LinkedHashSet<>();
+        var replaced = new LinkedHashSet<String>();
+        var mapped = new LinkedHashMap<String, Set<String>>();
+        var positive = new LinkedHashSet<String>();
+        for (var rule : mappings) {
+            if (ids.stream().anyMatch(id -> rule.getInputIds().contains(id.toString()))) {
+                replaced.addAll(rule.getInputIds());
+                mapped.put(rule.getMaterialCode(), new LinkedHashSet<>());
+            }
+        }
         for (var row : rows) {
             String code = row.getChildMaterialCode() == null ? null : row.getChildMaterialCode().trim();
             if (row.getChildMaterialId() != null && (ids.contains(row.getChildMaterialId()) || byCode.containsKey(code))
                     && !row.getChildMaterialId().equals(byCode.get(code))) {
                 throw invalidParamException("{}：生产用料清单中的物料编码与主档不一致：{}", processName, code);
             }
-            if (!byCode.containsKey(code)) continue;
+            if (!byCode.containsKey(code) && !mapped.containsKey(code)) continue;
             if (!orderId.equals(row.getWorkOrderId()) || row.getRequiredQuantity() == null
                     || row.getRequiredQuantity().signum() < 0 || row.getSourceBillNo() == null || row.getSourceBillNo().isBlank()) {
                 throw invalidParamException("{}：生产用料清单中的物料 {} 缺少有效订单、单号或应发数量", processName, code);
             }
             if (row.getRequiredQuantity().signum() > 0) {
-                matched.add(code);
-                bills.add(row.getSourceBillNo());
+                positive.add(code);
+                if (mapped.containsKey(code)) mapped.get(code).add(row.getSourceBillNo());
+                if (byCode.containsKey(code) && !replaced.contains(byCode.get(code).toString())) {
+                    matched.add(code);
+                    bills.add(row.getSourceBillNo());
+                }
+            }
+        }
+        for (var candidate : byCode.entrySet()) {
+            var match = InputReplacements.match(mappings, candidate.getValue(), positive, Set.of());
+            if (match.complete(positive)) {
+                matched.add(candidate.getKey());
+                match.codes().forEach(actual -> bills.addAll(mapped.get(actual)));
             }
         }
         if (matched.size() != 1) {

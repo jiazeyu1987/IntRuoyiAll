@@ -1541,6 +1541,17 @@
                         <span class="route-flow-graph-designer__selected-detail-note">
                           当前工序开始前已投入或承接的批记录物料。
                         </span>
+                        <InputReplacementEditor
+                          :key="String(selectedRouteProcessId)"
+                          :enabled="inputReplacementEnabled"
+                          @update:enabled="changeReplacementSwitch"
+                          :preview="previewInputReplacements"
+                          :groups="selectedProcessAttributes.inputMaterialGroups"
+                          :rows="selectedProcessAttributes.inputReplacements ?? []"
+                          :options="materialGroupOptions('input')"
+                          :disabled="recordBindingEditorDisabled"
+                          @change="changeInputReplacements"
+                        />
                         <RouteMaterialGroupEditor
                           label="输入物料"
                           :groups="selectedProcessAttributes.inputMaterialGroups"
@@ -2302,6 +2313,8 @@ import {
 } from '@/api/mes/pro/route/process'
 import { MdWorkstationApi, type MdWorkstationVO } from '@/api/mes/md/workstation'
 import { MdWorkshopApi, type MdWorkshopVO } from '@/api/mes/md/workstation/workshop'
+import InputReplacementEditor from './components/InputReplacementEditor.vue'
+import type { InputReplacement } from '@/api/mes/pro/route/flowconfig'
 import { MdItemApi, type MdItemVO } from '@/api/mes/md/item'
 import { AutoCodeRecordApi } from '@/api/mes/md/autocode/record'
 import {
@@ -2638,6 +2651,7 @@ type SelectedProcessAttributes = {
   outputMaterialGroups?: RouteMaterialGroup[]
   outputCompletionMode?: 'ALL' | 'ANY' | 'REPORT_ANY'
   inputBalanceClasses?: Record<string, string>
+  inputReplacements?: InputReplacement[]
   outputMaterialQuantityFactors?: Record<string, number>
   hourlyCapacity?: number
   shiftHours?: number
@@ -2896,6 +2910,14 @@ const selectedProcessAttributeBaselines = reactive<Record<string, string>>({})
 const productionProcessConfigJsonDrafts = reactive<Record<string, string>>({})
 const productionProcessConfigJsonBaselines = reactive<Record<string, string>>({})
 const selectedProcessRouteConfigCache = ref<SelectedProcessRouteConfigCache>()
+const replacementSwitchDraft = ref<boolean>()
+const savedReplacementSwitch = ref(false)
+const inputReplacementEnabled = computed(() => replacementSwitchDraft.value ?? savedReplacementSwitch.value)
+const changeReplacementSwitch = (enabled: boolean) => {
+  if (recordBindingEditorDisabled.value) return
+  replacementSwitchDraft.value = enabled === savedReplacementSwitch.value ? undefined : enabled
+  markGraphDraftChanged()
+}
 const routeProcessKeyFlagBaselines = reactive<Record<string, boolean>>({})
 const routeProcessCheckFlagBaselines = reactive<Record<string, boolean>>({})
 const routeProcessWorkstationIdBaselines = reactive<Record<string, string | null>>({})
@@ -4359,6 +4381,20 @@ const buildRouteProcessMaterialSummaryValue = (kind: RouteProcessMaterialKind) =
   return materialOptions.map((item) => {
     const id = normalizeRouteProcessMaterialId(item.id)
     let material = formatRouteProcessMaterialSummaryLine(item)
+    if (kind === 'input') {
+      for (const row of selectedProcessAttributes.inputReplacements ?? []) {
+        if (!row.inputIds.includes(id)) continue
+        const plan = row.plan ? '（' + row.plan + '）' : ''
+        const amount = row.quantity == null ? '' : '，每套 ' + row.quantity + ' ' + (row.unit ?? '')
+        const shared = row.inputIds.length > 1 ? '（共用）' : ''
+        const requirement = row.registrationRequirements?.[id]?.trim()
+        if (!inputReplacementEnabled.value) material += ' · 工艺映射已关闭'
+        else if (row.enabled === false) material += ' · 本组已停用'
+        material += ' · 产品 ' + row.productCode + plan + (requirement
+          ? ' · 注册要求 ' + requirement + ' · 实际物料 ' + row.materialCode + shared
+          : ' 用 ' + row.materialCode + shared + ' 替换') + amount
+      }
+    }
     if (showFactors) {
       const factor = factors?.[id]
       material += ` · 输出系数：${positiveNumber(factor) ? factor : '待核实'}`
@@ -4433,6 +4469,44 @@ const handleSelectedBatchRecordReportIdsChange = (
 const inputClasses = (ids: string[], classes?: Record<string, string>) =>
   Object.fromEntries(ids.map(id => [id, classes?.[id] ?? 'A']))
 
+const copyReplacements = (rows?: InputReplacement[]) => rows?.length
+  ? rows.map(row => {
+      const inputIds = row.inputIds.map(String)
+      const entries = Object.entries(row.registrationRequirements ?? {}).filter(([id, value]) =>
+        inputIds.includes(id) && value.trim())
+      return { ...row, inputIds, registrationRequirements: entries.length ? Object.fromEntries(entries) : undefined }
+    })
+  : undefined
+
+const previewInputReplacements = (orderCode: string) => {
+  const currentProcessId = selectedRouteProcessId.value
+  if (currentProcessId == null) throw new Error('请选择预览工序')
+  const routeVersionId = selectedProcessRouteConfigCache.value?.readableRouteVersionId
+  if (routeVersionId == null) throw new Error('无法读取预览工艺版本')
+  return ProRouteFlowConfigApi.previewReplacements({
+    orderCode, routeVersionId, currentProcessId,
+    inputReplacementEnabled: inputReplacementEnabled.value,
+    processes: routeNodes.value.map(({ routeProcessId }) => {
+      const config = selectedProcessAttributeDrafts[routeProcessId] ??
+        findRouteProcessConfig(selectedProcessRouteConfigCache.value?.batchConfigs, routeProcessId)
+      return {
+        routeProcessId,
+        inputMaterialIds: normalizeRouteProcessMaterialIds(config?.inputMaterialIds),
+        inputMaterialGroups: copyMaterialGroups(config?.inputMaterialGroups),
+        inputReplacements: config?.inputReplacements ?? []
+      }
+    })
+  })
+}
+
+const changeInputReplacements = (rows: InputReplacement[]) => {
+  if (recordBindingEditorDisabled.value) return
+  const { draft } = ensureSelectedProcessAttributeDraft()
+  draft.inputReplacements = copyReplacements(rows)
+  selectedProcessAttributes.inputReplacements = draft.inputReplacements
+  markGraphDraftChanged()
+}
+
 const changeInputClass = (id: string | number, level: string) => {
   if (recordBindingEditorDisabled.value) return
   const { draft } = ensureSelectedProcessAttributeDraft()
@@ -4462,6 +4536,12 @@ const handleRouteProcessMaterialIdsChange = (
     draft.inputMaterialIds = materialIds
     draft.inputBalanceClasses = inputClasses(materialIds, draft.inputBalanceClasses)
     selectedProcessAttributes.inputBalanceClasses = draft.inputBalanceClasses
+    if (draft.inputReplacements) {
+      draft.inputReplacements = copyReplacements(draft.inputReplacements
+        .map(row => ({ ...row, inputIds: row.inputIds.filter(id => materialIds.includes(id)) }))
+        .filter(row => row.inputIds.length))
+      selectedProcessAttributes.inputReplacements = draft.inputReplacements
+    }
   } else {
     const retained = { ...draft.outputMaterialQuantityFactors }
     for (const id of normalizeRouteProcessMaterialIds(draft.outputMaterialIds)) {
@@ -6309,6 +6389,7 @@ const resetSelectedProcessAttributes = () => {
   selectedProcessAttributes.capacityMode = undefined
   selectedProcessAttributes.productionQuantityFactor = DEFAULT_PRODUCTION_QUANTITY_FACTOR
   selectedProcessAttributes.inputBalanceClasses = {}
+  selectedProcessAttributes.inputReplacements = undefined
   selectedProcessAttributes.inputMaterialIds = []
   selectedProcessAttributes.inputMaterialGroups = undefined
   selectedProcessAttributes.outputMaterialGroups = undefined
@@ -6447,6 +6528,7 @@ const buildSelectedProcessAttributesDraftSnapshot = (draft: SelectedProcessAttri
   capacityMode: draft.capacityMode ?? null,
   productionQuantityFactor: normalizeProductionQuantityFactor(draft.productionQuantityFactor),
   inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputBalanceClasses),
+  inputReplacements: copyReplacements(draft.inputReplacements),
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
   inputMaterialGroups: copyMaterialGroups(draft.inputMaterialGroups),
@@ -6503,6 +6585,7 @@ const serializeSelectedProcessScheduleDraft = (draft: SelectedProcessAttributesD
     recordBindings: _recordBindings,
     legacyBatchRecords: _legacyBatchRecords,
     inputBalanceClasses: _inputBalanceClasses,
+    inputReplacements: _inputReplacements,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
     inputMaterialGroups: _inputMaterialGroups,
@@ -6518,6 +6601,7 @@ const serializeSelectedProcessRecordBindingDraft = (draft: SelectedProcessAttrib
   const snapshot = buildSelectedProcessAttributesDraftSnapshot(draft)
   return JSON.stringify({
     inputBalanceClasses: snapshot.inputBalanceClasses,
+    inputReplacements: copyReplacements(snapshot.inputReplacements),
     inputMaterialIds: snapshot.inputMaterialIds,
     outputMaterialIds: snapshot.outputMaterialIds,
     inputMaterialGroups: snapshot.inputMaterialGroups,
@@ -6547,6 +6631,7 @@ const hasSelectedProcessScheduleDraftChanged = (draft: SelectedProcessAttributes
     recordBindings: _recordBindings,
     legacyBatchRecords: _legacyBatchRecords,
     inputBalanceClasses: _inputBalanceClasses,
+    inputReplacements: _inputReplacements,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
     inputMaterialGroups: _inputMaterialGroups,
@@ -6567,6 +6652,7 @@ const hasSelectedProcessRecordBindingDraftChanged = (draft: SelectedProcessAttri
   if (!baselineSnapshot) return true
   const baselineRecordBindingSnapshot = {
     inputBalanceClasses: baselineSnapshot.inputBalanceClasses,
+    inputReplacements: copyReplacements(baselineSnapshot.inputReplacements),
     inputMaterialIds: baselineSnapshot.inputMaterialIds || [],
     outputMaterialIds: baselineSnapshot.outputMaterialIds || [],
     inputMaterialGroups: baselineSnapshot.inputMaterialGroups,
@@ -6587,6 +6673,7 @@ const cloneSelectedProcessAttributesDraft = (
 ): SelectedProcessAttributesDraft => ({
   ...draft,
   inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputBalanceClasses),
+  inputReplacements: copyReplacements(draft.inputReplacements),
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
   inputMaterialGroups: copyMaterialGroups(draft.inputMaterialGroups),
@@ -6607,6 +6694,7 @@ const applySelectedProcessAttributesDraft = (draft: SelectedProcessAttributesDra
     draft.productionQuantityFactor
   )
   selectedProcessAttributes.inputBalanceClasses = { ...draft.inputBalanceClasses }
+  selectedProcessAttributes.inputReplacements = copyReplacements(draft.inputReplacements)
   selectedProcessAttributes.inputMaterialIds = normalizeRouteProcessMaterialIds(draft.inputMaterialIds)
   selectedProcessAttributes.outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
   selectedProcessAttributes.inputMaterialGroups = copyMaterialGroups(draft.inputMaterialGroups)
@@ -6643,6 +6731,7 @@ const buildSelectedProcessAttributesDraft = (
   capacityMode: normalizeScheduleCapacityMode(routeScheduleConfig?.capacityMode),
   productionQuantityFactor: normalizeProductionQuantityFactor(scheduleRow?.productionQuantityFactor),
   inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds), batchRow?.inputBalanceClasses),
+  inputReplacements: copyReplacements(batchRow?.inputReplacements),
   inputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds),
   inputMaterialGroups: copyMaterialGroups(batchRow?.inputMaterialGroups),
@@ -6730,7 +6819,10 @@ const loadSelectedProcessRouteConfigCache = async (
   Object.keys(productionProcessConfigJsonBaselines).forEach((draftKey) => {
     delete productionProcessConfigJsonBaselines[draftKey]
   })
-  selectedProcessRouteConfigCache.value = cache
+  if (key === buildSelectedProcessRouteConfigCacheKey()) {
+    savedReplacementSwitch.value = batchConfigs.length > 0 && batchConfigs[0].inputReplacementEnabled
+    selectedProcessRouteConfigCache.value = cache
+  }
   return cache
 }
 
@@ -6888,6 +6980,7 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
     routeProcessId: draft.routeProcessId,
     enabled: true,
     inputBalanceClasses: inputClasses(normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputBalanceClasses),
+    inputReplacements: copyReplacements(draft.inputReplacements),
     inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
     outputMaterialIds,
     inputMaterialGroups: draft.inputMaterialGroups && copyMaterialGroups(draft.inputMaterialGroups),
@@ -7417,7 +7510,7 @@ const getChangedSelectedProcessRecordBindingDrafts = () =>
   Object.values(selectedProcessAttributeDrafts).filter(hasSelectedProcessRecordBindingDraftChanged)
 
 const getSelectedProcessRecordBindingSaveDrafts = () => {
-  if (getChangedSelectedProcessRecordBindingDrafts().length === 0) return []
+  if (replacementSwitchDraft.value == null && getChangedSelectedProcessRecordBindingDrafts().length === 0) return []
   // 全局表单必须整组提交，同时保留各工序已有的本地表单和物料配置。
   return getAllRouteProcessAttributeDrafts().map(({ draft }) => draft)
 }
@@ -7449,12 +7542,14 @@ const saveSelectedProcessAttributeDrafts = async () => {
       )
       await ProRouteFlowConfigApi.saveBatchRecordConfig({
         materialsAndBindingsOnly: true,
+        inputReplacementEnabled: inputReplacementEnabled.value,
         routeId: props.routeId,
         routeVersionId: editingRouteVersionId,
         processConfigs: batchProcessConfigs.map((processConfig) => ({
           routeProcessId: processConfig.routeProcessId,
           enabled: true,
           inputBalanceClasses: processConfig.inputBalanceClasses,
+          inputReplacements: copyReplacements(processConfig.inputReplacements),
           inputMaterialIds: processConfig.inputMaterialIds,
           outputMaterialIds: processConfig.outputMaterialIds,
           inputMaterialGroups: processConfig.inputMaterialGroups,
@@ -7708,6 +7803,7 @@ const availableProcessOptions = computed(() => {
 })
 const loadGraph = async () => {
   loading.value = true
+  replacementSwitchDraft.value = undefined
   clearSelectedProcessRouteConfigCache()
   let shouldAdjustViewport = false
   try {
@@ -8314,6 +8410,8 @@ const applyPersistedRouteProcessIdMap = (routeProcessIdMap?: Record<string, MesR
 }
 
 const markGraphSaveClean = () => {
+  savedReplacementSwitch.value = inputReplacementEnabled.value
+  replacementSwitchDraft.value = undefined
   graphDirty.value = false
   changedProcessOrderIds.value = new Set()
   pendingDeletedRouteProcessIds.value = new Set()
@@ -8476,6 +8574,7 @@ const hasWorkspaceDraftChanges = () =>
   hasProductionProcessConfigJsonDraftChanges()
 
 const discardWorkspaceDraftChanges = () => {
+  replacementSwitchDraft.value = undefined
   productionRecord.value = savedProductionRecord.value
   routeNodes.value.forEach((node) => {
     const key = String(node.routeProcessId)

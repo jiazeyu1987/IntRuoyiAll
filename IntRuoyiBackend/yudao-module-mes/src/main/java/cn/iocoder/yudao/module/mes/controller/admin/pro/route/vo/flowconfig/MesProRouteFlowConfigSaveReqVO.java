@@ -29,6 +29,9 @@ public class MesProRouteFlowConfigSaveReqVO {
     @Schema(description = "流程图编辑器仅提交物料、批记录和表单，不修改工序用途开关及排产属性")
     private Boolean materialsAndBindingsOnly;
 
+    @Schema(description = "工艺版本的物料映射总开关")
+    private Boolean inputReplacementEnabled;
+
     @Schema(description = "备注")
     private String remark;
 

@@ -1131,6 +1131,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())));
         configSnapshots.put(PRODUCTION_PROCESS_CONFIG_SCHEMA_VERSION_KEY, PRODUCTION_PROCESS_CONFIG_SCHEMA_VERSION);
         Object lossCoefficient = resolveExistingConfigSnapshot(routeVersionId, "lossCoefficient");
+        Object replacementEnabled = resolveExistingConfigSnapshot(routeVersionId, InputReplacements.ENABLED);
+        if (replacementEnabled != null) configSnapshots.put(InputReplacements.ENABLED, replacementEnabled);
         configSnapshots.put("lossCoefficient", lossCoefficient == null ? MesRouteLossCoefficient.DEFAULT : lossCoefficient);
         MesRouteLossCoefficient.read(configSnapshots);
         Object productionProcessConfigs =
@@ -1258,7 +1260,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             MesRouteMaterialGroups.validateRoute(config);
             if ((config.containsKey("inputMaterialIds") || config.containsKey("outputMaterialIds"))
                     && result.put(routeProcessId, new RouteProcessMaterialSnapshot(
-                    config.get("inputMaterialIds"), config.get("outputMaterialIds"), config.get("inputBalanceClasses"),
+                    config.get("inputMaterialIds"), config.get("outputMaterialIds"), config.get("inputBalanceClasses"), config.get(InputReplacements.KEY),
                     config.get(MesRouteMaterialGroups.INPUT), config.get(MesRouteMaterialGroups.OUTPUT),
                     MesOutputCompletionRule.mode(config),
                     resolveOutputMaterialQuantityFactors(config, routeVersionId,
@@ -1270,11 +1272,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private record RouteProcessMaterialSnapshot(Object inputMaterialIds, Object outputMaterialIds,
-                                                Object inputBalanceClasses, Object inputGroups, Object outputGroups,
+                                                Object inputBalanceClasses, Object inputReplacements, Object inputGroups, Object outputGroups,
                                                 String outputCompletionMode,
                                                 JSONObject outputMaterialQuantityFactors) {
         void writeGroups(JSONObject config) {
             if (inputBalanceClasses != null) config.put("inputBalanceClasses", inputBalanceClasses);
+            if (inputReplacements != null) config.put(InputReplacements.KEY, inputReplacements);
             if (inputGroups != null) config.put(MesRouteMaterialGroups.INPUT, inputGroups);
             if (outputGroups != null) config.put(MesRouteMaterialGroups.OUTPUT, outputGroups);
         }

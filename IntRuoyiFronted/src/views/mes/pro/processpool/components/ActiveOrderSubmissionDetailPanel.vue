@@ -110,6 +110,42 @@
               </tbody>
             </table>
 
+            <section v-if="lotTraces.length" class="lot-lookup" data-replacement-lookup>
+              <div class="lot-lookup__header">
+                <strong>物料与批号对照{{ detail.completionPickSnapshotPresent ? '' : '（预览）' }}</strong>
+                <el-input
+                  v-model="lotQuery"
+                  clearable
+                  size="small"
+                  aria-label="查询物料编码或批号"
+                  placeholder="输入完整物料编码或批号，双向查询"
+                />
+              </div>
+              <table class="team-leader-workbench__active-order-summary-table">
+                <colgroup>
+                  <col style="width: 12%" /><col style="width: 16%" /><col style="width: 13%" />
+                  <col style="width: 17%" /><col style="width: 26%" /><col style="width: 16%" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>工序</th><th>实际物料编码</th><th>原批号</th>
+                    <th>工艺物料编码</th><th>映射批号（仅对照）</th><th>来源单据</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(line, index) in matchingLots" :key="index">
+                    <td>{{ line.process }}</td>
+                    <td>{{ line.actualCode }}</td>
+                    <td>{{ line.lot?.trim() || (line.itemId == null ? '—' : '缺少批号') }}</td>
+                    <td>{{ line.inputCode }}</td>
+                    <td>{{ line.mappedLot || '—' }}</td>
+                    <td>{{ line.itemId == null ? '未匹配领料' : line.source + ' · ' + line.billNo }}</td>
+                  </tr>
+                  <tr v-if="!matchingLots.length"><td colspan="6">本工单没有匹配的物料编码或批号</td></tr>
+                </tbody>
+              </table>
+            </section>
+
             <table
               class="team-leader-workbench__active-order-summary-table"
               data-active-order-summary-process-personnel-table
@@ -377,7 +413,10 @@
                       </template>
                     </el-table-column>
                     <el-table-column label="输入物料名称" min-width="150">
-                      <template #default="{ row }">{{ row.materialName || '未记录' }}</template>
+                      <template #default="{ row }">
+                        {{ row.materialName || '未记录' }}
+                        <div v-for="requirement in row.registrationRequirements" :key="requirement">注册要求 · {{ requirement }}</div>
+                      </template>
                     </el-table-column>
                     <el-table-column label="规格型号" min-width="135">
                       <template #default="{ row }">{{ row.materialSpecification || '未记录' }}</template>
@@ -385,7 +424,21 @@
                     <el-table-column label="批号" min-width="170">
                       <template #default="{ row }">
                         <span data-active-order-production-record-input-material-batch>
-                          {{ formatActiveOrderBatchCodes(row.batchCodes) }}
+                          <template v-if="row.replacements?.length">
+                            <span v-if="!detail.completionPickSnapshotPresent">预览 · 待完工回填</span>
+                            <div v-for="part in row.replacements" :key="part.materialCode">
+                              <strong>{{ part.materialCode }} {{ part.picks[0]?.materialName }}</strong>
+                              <div v-for="line in part.picks" :key="line.documentId + '/' + line.lineKey">
+                                原批号 {{ line.lotNumber || '缺少批号' }} · {{ line.quantity }} {{ line.unit }} · {{ line.billNo }}
+                                <div v-if="line.mappedLotNumber" class="mapped-lot">映射批号 {{ line.mappedLotNumber }}</div>
+                              </div>
+                            </div>
+                          </template>
+                          <template v-else>{{ formatActiveOrderBatchCodes(row.batchCodes) }}</template>
+                          <div v-for="line in row.mappedSupplements" :key="'supplement-' + line.itemId">
+                            补料 {{ line.materialCode }} · {{ line.billNo }} · {{ supplementStatus(line.documentStatus) }} · 原批号 {{ line.lot || '缺少补料批号' }} · {{ line.quantity }}
+                            <div v-if="line.mappedLotNumber" class="mapped-lot">映射批号 {{ line.mappedLotNumber }}</div>
+                          </div>
                         </span>
                       </template>
                     </el-table-column>
@@ -397,7 +450,7 @@
                       </template>
                     </el-table-column>
                     <el-table-column label="订单实发数量" min-width="105">
-                      <template #default="{ row }">{{ formatTraceQuantity(row.actualQuantity) }}</template>
+                      <template #default="{ row }">{{ row.replacements?.length ? replacementQuantity(row) : formatTraceQuantity(row.actualQuantity) }}</template>
                     </el-table-column>
                     <el-table-column label="来源说明" min-width="220">
                       <template #default="{ row }">{{ formatInputMaterialSource(row) }}。领料数量不代表本工序实际消耗。</template>
@@ -1003,7 +1056,12 @@
               table-layout="fixed"
               class="team-leader-workbench__active-order-submission-table"
             >
-              <el-table-column label="物料编码" prop="materialCode" min-width="140" ><template #default="{ row }"><MaterialCodeLink :code="row.materialCode" /></template></el-table-column>
+              <el-table-column label="物料编码" prop="materialCode" min-width="140">
+                <template #default="{ row }">
+                  <MaterialCodeLink :code="row.materialCode" />
+                  <div v-if="targetLabel(row.materialCode)">对应 {{ targetLabel(row.materialCode) }}</div>
+                </template>
+              </el-table-column>
               <el-table-column label="物料名称" prop="materialName" />
               <el-table-column label="规格型号" min-width="150">
                 <template #default="{ row: material }">
@@ -1013,6 +1071,11 @@
               <el-table-column label="批号" min-width="180">
                 <template #default="{ row: material }">
                   {{ formatActiveOrderBatchCodes(material.batchCodes) }}
+                  <div
+                    v-for="label in sourceLotLabels(lotTraces, '领料', material.materialCode, material.sourcePickListItemIds)"
+                    :key="label"
+                    class="mapped-lot"
+                  >{{ label }}</div>
                 </template>
               </el-table-column>
               <el-table-column label="实发数量" min-width="120">
@@ -1069,7 +1132,13 @@
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column label="物料编码" prop="materialCode" min-width="140" ><template #default="{ row }"><MaterialCodeLink :code="row.materialCode" /></template></el-table-column>
+              <el-table-column label="物料编码" prop="materialCode" min-width="140">
+                <template #default="{ row }">
+                  <MaterialCodeLink :code="row.materialCode" />
+                  <div v-if="targetLabel(row.materialCode, true)">对应 {{ targetLabel(row.materialCode, true) }}</div>
+                    <div v-if="targetLabel(row.materialCode, true)">{{ supplementStatus(row.documentStatus) }}</div>
+                </template>
+              </el-table-column>
               <el-table-column label="物料名称" prop="materialName" />
               <el-table-column label="物料主数据" min-width="140">
                 <template #default="{ row: material }">
@@ -1085,6 +1154,11 @@
               <el-table-column label="批号" min-width="180">
                 <template #default="{ row: material }">
                   {{ formatActiveOrderBatchCodes(material.batchCodes) }}
+                  <div
+                    v-for="label in sourceLotLabels(lotTraces, '补料', material.materialCode, material.sourceReplenishmentListItemIds)"
+                    :key="label"
+                    class="mapped-lot"
+                  >{{ label }}</div>
                 </template>
               </el-table-column>
               <el-table-column label="申请数量" min-width="120">
@@ -1167,7 +1241,10 @@
                 <tbody>
                   <tr v-for="(row, rowIndex) in document.rows" :key="row.id || row.sourceEntryId || rowIndex">
                     <td>{{ rowIndex + 1 }}</td>
-                    <td>{{ row.childMaterialCode || '' }}</td>
+                    <td>
+                      {{ row.childMaterialCode || '' }}
+                      <div v-if="targetLabel(row.childMaterialCode)">对应 {{ targetLabel(row.childMaterialCode) }}</div>
+                    </td>
                     <td>{{ row.childMaterialName || '' }}</td>
                     <td>{{ row.childMaterialSpecification || '' }}</td>
                     <td>{{ row.childUnitName || '' }}</td>
@@ -1812,7 +1889,10 @@
                 </template>
               </el-table-column>
               <el-table-column label="输入物料名称" min-width="150">
-                <template #default="{ row }">{{ row.materialName || '未记录' }}</template>
+                <template #default="{ row }">
+                  {{ row.materialName || '未记录' }}
+                  <div v-for="requirement in row.registrationRequirements" :key="requirement">注册要求 · {{ requirement }}</div>
+                </template>
               </el-table-column>
               <el-table-column label="规格型号" min-width="135">
                 <template #default="{ row }">{{ row.materialSpecification || '未记录' }}</template>
@@ -1820,7 +1900,21 @@
               <el-table-column label="批号" min-width="170">
                 <template #default="{ row }">
                   <span data-active-order-production-record-input-material-batch>
-                    {{ formatActiveOrderBatchCodes(row.batchCodes) }}
+                    <template v-if="row.replacements?.length">
+                      <span v-if="!detail.completionPickSnapshotPresent">预览 · 待完工回填</span>
+                      <div v-for="part in row.replacements" :key="part.materialCode">
+                        <strong>{{ part.materialCode }} {{ part.picks[0]?.materialName }}</strong>
+                        <div v-for="line in part.picks" :key="line.documentId + '/' + line.lineKey">
+                          原批号 {{ line.lotNumber || '缺少批号' }} · {{ line.quantity }} {{ line.unit }} · {{ line.billNo }}
+                          <div v-if="line.mappedLotNumber" class="mapped-lot">映射批号 {{ line.mappedLotNumber }}</div>
+                        </div>
+                      </div>
+                    </template>
+                    <template v-else>{{ formatActiveOrderBatchCodes(row.batchCodes) }}</template>
+                    <div v-for="line in row.mappedSupplements" :key="'supplement-' + line.itemId">
+                      补料 {{ line.materialCode }} · {{ line.billNo }} · {{ supplementStatus(line.documentStatus) }} · 原批号 {{ line.lot || '缺少补料批号' }} · {{ line.quantity }}
+                      <div v-if="line.mappedLotNumber" class="mapped-lot">映射批号 {{ line.mappedLotNumber }}</div>
+                    </div>
                   </span>
                 </template>
               </el-table-column>
@@ -1832,7 +1926,7 @@
                 </template>
               </el-table-column>
               <el-table-column label="订单实发数量" min-width="105">
-                <template #default="{ row }">{{ formatTraceQuantity(row.actualQuantity) }}</template>
+                <template #default="{ row }">{{ row.replacements?.length ? replacementQuantity(row) : formatTraceQuantity(row.actualQuantity) }}</template>
               </el-table-column>
               <el-table-column label="来源说明" min-width="220">
                 <template #default="{ row }">{{ formatInputMaterialSource(row) }}。领料数量不代表本工序实际消耗。</template>
@@ -2360,6 +2454,10 @@ import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrde
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
 import { formatSignatureLinkText, signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { summaryReportReviewLines } from './activeOrderSummaryReportReview'
+import {
+  replacementLabels, replacementQuantity, mappedPickTotal, hasMappedMissingLot, supplementStatus,
+  replacementTraces, lookupReplacement, sourceLotLabels
+} from './replacementTrace'
 import { formatInputMaterialSource, hasFormalInputMaterialEvidence, inputMaterialEvidenceKey } from './activeOrderMaterialTrace'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
 import { createActiveOrderSignatureEvidenceViewer, type SignatureBusinessContext } from './activeOrderSignatureEvidenceViewer'
@@ -3024,11 +3122,21 @@ const parseProductionMaterialListQuantity = (value: number | string | undefined 
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
+const lotQuery = ref('')
+watch(() => props.detail?.workOrderId, () => { lotQuery.value = '' })
+const lotTraces = computed(() => replacementTraces(props.detail))
+const matchingLots = computed(() => lookupReplacement(lotTraces.value, lotQuery.value))
+
+const mappedTargets = computed(() => replacementLabels(props.detail))
+const supplementTargets = computed(() => replacementLabels(props.detail, 'mappedSupplements'))
+const targetLabel = (code?: string, supplement = false) =>
+  Array.from((supplement ? supplementTargets : mappedTargets).value.get(code?.trim() ?? '') ?? []).join('、')
+
 const inputMaterialSources = computed(() => [
   { scopeName: '订单级领料', materials: props.detail?.inputMaterialUsages ?? [] },
   ...(props.detail?.processes ?? []).map((process) => ({
     scopeName: process.processName,
-    materials: process.inputMaterials ?? []
+    materials: (process.inputMaterials ?? []).filter(material => !material.replacements)
   }))
 ])
 
@@ -3048,6 +3156,16 @@ const productionMaterialListActualUsageByCode = computed(() => {
       const existingQuantity = usageByCode.get(materialCode)
       if (existingQuantity === undefined || actualQuantity > existingQuantity) {
         usageByCode.set(materialCode, actualQuantity)
+      }
+    }
+  }
+  for (const stage of props.detail?.processes ?? []) {
+    for (const input of stage.inputMaterials) {
+      for (const replacement of input.replacements ?? []) {
+        const total = mappedPickTotal(input, replacement.materialCode)
+        const key = normalizeProductionMaterialCode(replacement.materialCode)
+        if (total !== undefined) usageByCode.set(key, total)
+        else usageByCode.delete(key)
       }
     }
   }
@@ -4169,7 +4287,8 @@ const pickListDocuments = computed<ActiveOrderPickListDocument[]>(() => {
   for (const source of inputMaterialSources.value) {
     for (const material of source.materials) {
       for (const issue of material.sourcePickListDocuments ?? []) {
-        if (issue.actualQuantity == null || !issue.batchCodes?.length || !issue.sourcePickListItemIds?.length) {
+        if (issue.actualQuantity == null || !issue.sourcePickListItemIds?.length ||
+            (!issue.batchCodes?.length && !hasMappedMissingLot(props.detail, material.materialCode, issue.id))) {
           throw new Error(`领料单 ${issue.billNo} 物料 ${material.materialCode} 缺少本单实发明细`)
         }
         const key = String(issue.id)
@@ -4463,6 +4582,7 @@ const replenishmentMaterials = computed<ActiveOrderDetailReplenishmentMaterialRo
         .sort()
       const rowKey = [
         sourceReplenishmentListNos.join('|'),
+        material.sourceReplenishmentListItemIds?.join('|'),
         material.materialCode,
         batchCodes.join('|'),
         material.actualQuantity ?? '',
@@ -4972,6 +5092,28 @@ span.input-material-code--unmatched {
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
+}
+
+.lot-lookup {
+  min-width: 0;
+}
+
+.lot-lookup__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lot-lookup__header .el-input {
+  width: min(100%, 300px);
+}
+
+.mapped-lot {
+  overflow-wrap: anywhere;
+  color: var(--el-text-color-regular);
 }
 
 .team-leader-workbench__active-order-summary-table {

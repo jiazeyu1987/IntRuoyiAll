@@ -15,6 +15,10 @@ export const inputMaterialEvidenceKey = (
 export const formatInputMaterialSource = (
   material: TeamLeaderActiveOrderInputMaterialDetailRespVO
 ) => {
+  if (material.replacements) {
+    if (material.sourceMatchWarning) return material.sourceMatchWarning
+    return hasFormalInputMaterialEvidence(material) ? '本订单正式领料（工序物料替换）' : '待完工回填'
+  }
   const sources: string[] = []
   if (hasFormalInputMaterialEvidence(material)) sources.push('本订单正式领料（同编码关联）')
   if (material.routeOutputProcessNames?.length) {

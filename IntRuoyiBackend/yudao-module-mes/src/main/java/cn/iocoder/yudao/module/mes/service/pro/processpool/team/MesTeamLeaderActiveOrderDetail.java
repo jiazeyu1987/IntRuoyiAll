@@ -94,6 +94,9 @@ public class MesTeamLeaderActiveOrderDetail {
     @Data
     @Accessors(chain = true)
     public static class InputMaterialDetail {
+        private List<String> registrationRequirements;
+        private List<MappedMaterialEvidence.Replacement> replacements;
+        private List<MappedMaterialEvidence.Supplement> mappedSupplements;
         private String balanceClass;
         private String balanceUnit;
         private BigDecimal bomQuantity;
@@ -134,6 +137,7 @@ public class MesTeamLeaderActiveOrderDetail {
     @Data
     @Accessors(chain = true)
     public static class SupplementMaterialDetail {
+        private String documentStatus;
         private Long materialId;
         private String materialCode;
         private String materialName;

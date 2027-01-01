@@ -667,6 +667,36 @@ export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
 }
 
 export interface TeamLeaderActiveOrderInputMaterialDetailRespVO {
+  registrationRequirements?: string[]
+  replacements?: Array<{
+    registrationRequirement?: string
+    materialCode: string
+    perSet?: string | number
+    unit?: string
+    shared: boolean
+    picks: Array<{
+      materialCode: string
+      materialName?: string
+      lotNumber?: string
+      mappedLotNumber?: string
+      quantity: number | string
+      unit?: string
+      billNo: string
+      lineKey: string
+      documentId: string | number
+      itemId: string | number
+    }>
+  }>
+  mappedSupplements?: Array<{
+    documentStatus?: string
+    materialCode: string
+    billNo: string
+    lot?: string
+    mappedLotNumber?: string
+    quantity?: number | string
+    documentId: string | number
+    itemId: string | number
+  }>
   balanceClass?: string
   balanceUnit?: string
   bomQuantity?: string | number
@@ -716,6 +746,7 @@ export interface TeamLeaderActiveOrderPickListDocumentRespVO {
 }
 
 export interface TeamLeaderActiveOrderSupplementMaterialDetailRespVO {
+  documentStatus?: string
   materialId?: number
   materialCode: string
   materialName: string

@@ -63,6 +63,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
     @jakarta.annotation.Resource private MesPqcConcessionProgressResolver concessionProgressResolver;
     @jakarta.annotation.Resource private MesPackagingLeaderAccess packagingAccess;
     @jakarta.annotation.Resource private MesActiveOrderReplenishmentQueryService replenishmentQuery;
+    @jakarta.annotation.Resource private ReplacementLotRegistry lotRegistry;
 
 
     private final MesProcessPoolActiveOrderProcessSnapshotMapper snapshotMapper;
@@ -113,10 +114,15 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         // Replay the original server decisions, but still re-read and compare the actual sources.
         var frozenExceptions = MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson());
         // 仅核验旧回执时保留已签署的扩展字段，并重新读取对应报工原始数量。
-        var archivedOutput = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
-                .parseExact(receipt.getFormalSourceSnapshotJson()).get("finishedOutput");
-        return MesTeamLeaderActiveOrderCompletionSourceEvidence.matches(receipt,
-                prepare(leaderUserId, activeOrder, command, frozenExceptions, archivedOutput));
+        var archivedSource = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(receipt.getFormalSourceSnapshotJson());
+        try {
+            return MesTeamLeaderActiveOrderCompletionSourceEvidence.matches(receipt,
+                    prepare(leaderUserId, activeOrder, command, frozenExceptions, archivedSource));
+        } catch (MappedLotNumbers.MissingSource changed) {
+            // 重验时新增的领补料批次不属于原回执，交由调用方按原有来源冲突处理。
+            return false;
+        }
     }
 
     @Override
@@ -129,7 +135,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
     private MesTeamLeaderActiveOrderCompletionBackfillDraft prepare(
             Long leaderUserId, MesProcessPoolActiveOrderDO activeOrder,
             MesTeamLeaderActiveOrderCompletionCommand command, List<MesOrderException> orderExceptions,
-            com.fasterxml.jackson.databind.JsonNode archivedOutput) {
+            com.fasterxml.jackson.databind.JsonNode archivedSource) {
         // Also covers matchesReceiptSources -> prepare self invocation (no proxy interception).
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Formal production freeze requires the existing Tx-A transaction");
@@ -195,7 +201,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         List<Long> batchSourceIds = new ArrayList<>(sources.ids());
         var completionRows = MesProductionCompletionRows.split(completions);
         List<Long> inspectionSourceIds = validateInspectionSources(activeOrder, tasks, details, concessions.keySet());
-        var productionFacts = freezeProductionFacts(activeOrder, snapshots, allocations, archivedOutput != null);
+        var productionFacts = freezeProductionFacts(activeOrder, snapshots, allocations, archivedSource != null && archivedSource.has("finishedOutput"));
 
         MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(activeOrder.getWorkOrderId());
         if (workOrder == null || workOrder.getProductId() == null || StrUtil.isBlank(workOrder.getBatchCode())
@@ -296,7 +302,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         }
         String sourceSeed = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
                 canonicalSourceSeed(activeOrder, workOrder, pickListBindings, pickListItems,
-                        snapshots, allocations, completionRows, tasks, details, concessionEvidence, productionFacts, archivedOutput,
+                        snapshots, allocations, completionRows, tasks, details, concessionEvidence, productionFacts, archivedSource,
                         replenishments, List.copyOf(frozenIssues), lossSources.getBlockers(), check.reviewKey(),
                         Boolean.TRUE.equals(command.getConfirmIncompleteProgress()),
                         Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo())));
@@ -1075,7 +1081,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         return node != null && node.isObject();
     }
 
-    private static String canonicalSourceSeed(MesProcessPoolActiveOrderDO order,
+    private String canonicalSourceSeed(MesProcessPoolActiveOrderDO order,
                                                MesProWorkOrderDO workOrder,
                                                List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings,
                                                Map<Long, List<MesProcessPoolActiveOrderPickListBindingItemDO>> pickListItems,
@@ -1085,7 +1091,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                                                List<MesPqcInspectionTaskDO> tasks,
                                                List<MesPqcProcessInspectionAggregateDetailDO> details,
                                                List<ConcessionEvidence> concessions,
-                                               Map<String, Object> productionFacts, com.fasterxml.jackson.databind.JsonNode archivedOutput,
+                                               Map<String, Object> productionFacts, com.fasterxml.jackson.databind.JsonNode archivedSource,
                                                List<MesActiveOrderReplenishmentQueryService.Line> replenishments,
                                                List<MesOrderException> orderExceptions,
                                                List<MesTeamLeaderActiveOrderReleaseBlocker> pendingLossSources,
@@ -1114,10 +1120,27 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         seed.put("pickListBindings", pickListBindings);
         seed.put("pickListBindingItems", pickListItems);
         seed.put("replenishmentDocuments", replenishments);
+        if (!OrderPickSelection.manual(OrderPickSelection.read(order.getPickSelectionJson()))
+                && snapshots.stream().anyMatch(s -> s.getProductionConfigSnapshotJson() != null
+                && s.getProductionConfigSnapshotJson().contains("\"inputReplacements\""))) {
+            // 重新核验旧回执时沿用该回执的编号版本，仅从当前原始分录重建引用，不分配新号码。
+            var numbers = archivedSource == null ? new MappedLotNumbers(lotRegistry::issue)
+                    : MappedLotNumbers.archived(com.alibaba.fastjson.JSON.parseObject(archivedSource.toString()));
+            var evidence = MappedMaterialEvidence.read(com.alibaba.fastjson.JSON.parseObject(JsonUtils.toJsonString(seed)), numbers);
+            var inputs = FrozenReplacementLots.capture(snapshots, evidence);
+            if (!inputs.isEmpty()) {
+                seed.put(FrozenReplacementLots.KEY, inputs);
+                if (archivedSource == null || archivedSource.has(MappedLotNumbers.KEY)) {
+                    seed.put(MappedLotNumbers.KEY, numbers.snapshot());
+                }
+            }
+        }
         seed.put("snapshots", snapshots);
         seed.put("allocations", allocations);
         seed.put("productionFacts", productionFacts);
-        if (archivedOutput != null) seed.put("finishedOutput", archivedOutput);
+        if (archivedSource != null && archivedSource.has("finishedOutput")) {
+            seed.put("finishedOutput", archivedSource.get("finishedOutput"));
+        }
         // Backfill status/id/error and audit timestamps are outputs of write(), not replay source facts.
         completionRows.freezeInto(seed);
         seed.put("pqcTasks", tasks);

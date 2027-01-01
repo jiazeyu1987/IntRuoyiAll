@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/route/RouteFlowGraphDesigner.vue'), 'utf8')
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('designer.ts', script, ts.ScriptTarget.Latest, true)
-const names = ['getSelectedProcessRecordBindingSaveDrafts', 'saveSelectedProcessAttributeDrafts']
+const names = ['getSelectedProcessRecordBindingSaveDrafts', 'saveSelectedProcessAttributeDrafts', 'copyReplacements']
 const declarations = ast.statements.filter(s => ts.isVariableStatement(s) &&
   s.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
 assert.equal(declarations.length, names.length)
@@ -28,6 +28,7 @@ function setup({ changed = true, fail = false } = {}) {
   rows[2].outputMaterialIds = [601, 602]
   rows[2].outputMaterialGroups = [{ mode: 'MODEL', materialIds: [601, 602], modelByMaterialId: { 601: 'A', 602: 'B' } }]
   const ctx = { exports: {}, props: { routeId: '10' },
+    inputReplacementEnabled: { value: true }, replacementSwitchDraft: { value: undefined },
     selectedProcessAttributesSaving: { value: false },
     getChangedSelectedProcessScheduleDrafts: () => [],
     getChangedSelectedProcessRecordBindingDrafts: () => changed ? [rows[2]] : [],
@@ -64,6 +65,17 @@ test('表单无变化不发送多余批记录写入', async () => {
   const h = setup({ changed: false })
   await h.ctx.exports.save()
   assert.deepEqual(h.writes, [])
+})
+
+test('仅关闭工艺总开关也保存，保留已配置的组和原工序绑定', async () => {
+  const h = setup({ changed: false })
+  h.ctx.inputReplacementEnabled.value = h.ctx.replacementSwitchDraft.value = false
+  h.rows[0].inputReplacements = [{ productCode: 'P', inputIds: ['1'], materialCode: 'X', enabled: false }]
+  await h.ctx.exports.save()
+  assert.equal(h.writes.length, 1)
+  assert.equal(h.writes[0].inputReplacementEnabled, false)
+  assert.deepEqual(h.writes[0].processConfigs[0].inputReplacements, h.rows[0].inputReplacements)
+  assert.deepEqual(h.writes[0].processConfigs.map(row => row.formBindings), h.rows.map(row => row.formBindings))
 })
 
 test('批记录保存失败向上传递且释放保存状态', async () => {

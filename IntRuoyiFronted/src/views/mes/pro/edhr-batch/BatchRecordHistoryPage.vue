@@ -25,6 +25,9 @@
         @column-change="saveColumnConfig"
         @pagination="getBatchList"
       >
+        <template #actions>
+          <el-button type="primary" plain @click="statisticsVisible = true">物料映射统计</el-button>
+        </template>
         <template #table="{ resolveRows }">
           <el-table
             v-loading="loading || columnLoading"
@@ -85,6 +88,7 @@
           </el-table>
         </template>
       </UnifiedListTemplate>
+      <ReplacementStatisticsDialog v-if="statisticsVisible" @closed="statisticsVisible = false" />
       <el-alert
         v-if="reverseTraceNotice"
         :title="reverseTraceNotice"
@@ -124,6 +128,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog = useWorkflowInteractionLog('MARKET_RELEASE')
 import BatchReverseTracePanel from './components/BatchReverseTracePanel.vue'
+import ReplacementStatisticsDialog from './components/ReplacementStatisticsDialog.vue'
 import { canReverseTrace, readReverseTraceState } from './reverseTraceState'
 import { hasPermission } from '@/directives/permission/hasPermi'
 import { loadHistoryPage } from './historyPagination'
@@ -136,6 +141,7 @@ const batchList = ref<HistoryRow[]>([])
 const total = ref(0)
 let listRequestSequence = 0
 const reverseTraceVisible = ref(false)
+const statisticsVisible = ref(false)
 const reverseTraceBatchExecutionId = ref('')
 const reverseTraceAllowed = computed(canReverseTrace)
 const reverseTraceRestoreKey = ref<string>()

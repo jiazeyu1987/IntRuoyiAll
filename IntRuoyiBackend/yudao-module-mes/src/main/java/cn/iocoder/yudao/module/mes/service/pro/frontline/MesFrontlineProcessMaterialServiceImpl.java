@@ -126,6 +126,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         }
         List<MesFrontlineProcessMaterial> result = new ArrayList<>();
         var classes = cn.iocoder.yudao.module.mes.service.pro.route.InputBalanceClasses.read(config, effectiveInputs);
+        var replacements = cn.iocoder.yudao.module.mes.service.pro.route.InputReplacements.frozen(config);
         var units = config.getJSONObject("inputUnits");
         var quantities = config.getJSONObject("inputBomQuantities");
         for (var input : toMaterials(effectiveInputs, items, workOrder.getId(), MesFrontlineProcessMaterial.ROLE_INPUT)) {
@@ -133,7 +134,8 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
             result.add(new MesFrontlineProcessMaterial(input.materialId(), input.materialCode(), input.materialName(),
                     input.materialSpecification(), input.materialRole(), quantities == null ? null : quantities.getBigDecimal(key),
                     input.batchCodes(), null, null, null, List.of(), List.of(), List.of(), null, null, null,
-                    classes.get(key), units == null ? null : units.getString(key)));
+                    classes.get(key), units == null ? null : units.getString(key),
+                    replacements.applies(input.materialId()) ? replacements : null));
         }
         result.addAll(toMaterials(effectiveOutputs, items, workOrder.getId(),
                 MesFrontlineProcessMaterial.ROLE_OUTPUT));

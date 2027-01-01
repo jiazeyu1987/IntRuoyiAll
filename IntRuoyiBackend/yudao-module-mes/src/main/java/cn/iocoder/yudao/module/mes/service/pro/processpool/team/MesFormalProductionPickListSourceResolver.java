@@ -67,9 +67,13 @@ public class MesFormalProductionPickListSourceResolver {
         return new Resolution(work, work.getCode(), List.of(source), source.hash());
     }
 
-    record CompletionSources(String productionOrderNo, List<Source> sources, List<MesOrderException> exceptions) {}
+    public record CompletionSources(String productionOrderNo, List<Source> sources, List<MesOrderException> exceptions) {}
 
-    /** 仅活跃订单完工按单诊断。预览不访问远端，手工登记与本地测试仍走原身份校验。 */
+    /** 工艺预览使用与完工相同的逐单核验，不进行同步。 */
+    public CompletionSources inspectForPreview(MesProWorkOrderDO work) {
+        return inspectDocuments(work, false);
+    }
+
     CompletionSources inspectForCompletion(MesProcessPoolActiveOrderDO order, boolean syncMissing) {
         var selected = OrderPickSelection.read(order.getPickSelectionJson());
         var work = workOrderMapper.selectById(order.getWorkOrderId());
@@ -82,6 +86,10 @@ public class MesFormalProductionPickListSourceResolver {
             var manual = manualResolution(work, selected);
             return new CompletionSources(manual.productionOrderNo(), manual.sources(), List.of());
         }
+        return inspectDocuments(work, syncMissing);
+    }
+
+    private CompletionSources inspectDocuments(MesProWorkOrderDO work, boolean syncMissing) {
         boolean localTest = localSources.validate(work, true);
         String number = work.getCode().trim();
         var items = pickListItemMapper.selectListByProductionOrderNo(number);

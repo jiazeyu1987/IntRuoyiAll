@@ -2309,6 +2309,60 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
+    void saveAndReopenExplicitReplacementOnTwoInputsPreservesItsProductAndQuantity() {
+        var version = draftRouteVersion(1002L);
+        when(routeMapper.selectById(10L)).thenReturn(MesProRouteDO.builder().id(10L).code("R").name("工艺").build());
+        when(routeVersionMapper.selectById(1002L)).thenReturn(version);
+        when(itemService.getItemMap(anyCollection())).thenAnswer(invocation -> {
+            java.util.Collection<Long> ids = invocation.getArgument(0);
+            return ids.stream().collect(java.util.stream.Collectors.toMap(id -> id,
+                    id -> cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.builder().id(id).build()));
+        });
+        for (String code : List.of("P", "B")) {
+            when(itemService.getItemByCode(code)).thenReturn(
+                    cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.builder().code(code).build());
+        }
+        var row = JSON.parseObject("""
+                {"routeProcessId":100,"enabled":true,"inputMaterialIds":[11,12],"outputMaterialIds":[21],
+                 "inputReplacements":[{"productCode":"P","inputIds":["11","12"],"materialCode":"B",
+                   "plan":"组合","quantity":2,"unit":"件"}]}
+                """, MesProRouteFlowProcessConfigSaveReqVO.class);
+        var req = new MesProRouteFlowConfigSaveReqVO().setRouteId(10L).setRouteVersionId(1002L)
+                .setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType()).setProcessConfigs(List.of(row));
+        service.saveRouteFlowConfig(req);
+        var saved = ArgumentCaptor.forClass(Object.class);
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"), saved.capture());
+        var root = JSON.parseObject(version.getRouteSnapshotJson());
+        root.getJSONObject("configSnapshots").put("batchUseConfigs", saved.getValue());
+        version.setRouteSnapshotJson(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(root));
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        var reopened = service.getRouteFlowProcessConfigList(10L, req.getUseType(), 1002L).get(0);
+        assertEquals(1, reopened.getInputReplacements().size());
+        var rule = reopened.getInputReplacements().get(0);
+        assertEquals("P", rule.getProductCode());
+        assertEquals("B", rule.getMaterialCode());
+        assertEquals(List.of("11", "12"), rule.getInputIds());
+        assertEquals("组合", rule.getPlan());
+        assertEquals(new BigDecimal("2"), rule.getQuantity());
+        assertEquals("件", rule.getUnit());
+        assertEquals(Boolean.TRUE, reopened.getInputReplacementEnabled());
+
+        req.setInputReplacementEnabled(false);
+        row.getInputReplacements().get(0).setEnabled(false);
+        service.saveRouteFlowConfig(req);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> changes = ArgumentCaptor.forClass(Map.class);
+        verify(routeCandidateConfigService).saveConfigSnapshots(eq(1002L), changes.capture());
+        root.getJSONObject("configSnapshots").putAll(changes.getValue());
+        version.setRouteSnapshotJson(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(root));
+        var disabled = service.getRouteFlowProcessConfigList(10L, req.getUseType(), 1002L).get(0);
+        assertEquals(Boolean.FALSE, disabled.getInputReplacementEnabled());
+        assertEquals(Boolean.FALSE, disabled.getInputReplacements().get(0).getEnabled());
+        assertEquals(List.of("11", "12"), disabled.getInputReplacements().get(0).getInputIds());
+    }
+
+    @Test
     void saveAndReopenMaterialGroupsPreservesBothDirectionsAndExplicitModels() {
         var version = draftRouteVersion(1002L);
         when(routeMapper.selectById(10L)).thenReturn(MesProRouteDO.builder().id(10L).code("R").name("工艺").build());

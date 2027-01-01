@@ -102,6 +102,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.service.pro.route.InputReplacements;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteOutputFactors;
@@ -4823,6 +4824,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .map(process -> toProcessSnapshot(activeOrder, process, erpFixedQuantity, productSpecification, pending))
                 .toList();
         if (!pending.isEmpty()) throw invalidParamException("物料选择与当前工艺版本不符，请重新选择订单和物料");
+        InputReplacements.freezeConflicts(snapshots, itemMapper::selectListByIds);
         return snapshots;
     }
 
@@ -5495,17 +5497,31 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         snapshot.put("routeProcessId", process.getRouteProcessId());
         snapshot.put("routeVersionId", routeVersion.getId());
         snapshot.put("processId", process.getProcessId());
-        snapshot.put("lossCoefficient", cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.read(
-                JSON.parseObject(routeVersion.getRouteSnapshotJson()).getJSONObject("configSnapshots")));
+        var configs = JSON.parseObject(routeVersion.getRouteSnapshotJson()).getJSONObject("configSnapshots");
+        snapshot.put("lossCoefficient", cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.read(configs));
         snapshot.put("overagePercent", routeProductionConfig.getBigDecimal("overagePercent"));
         snapshot.put("inputMaterialIds", JSON.parseArray(inputMaterialIdsJson));
         snapshot.put("outputMaterialIds", JSON.parseArray(outputMaterialIdsJson));
         snapshot.put("outputMaterialQuantityFactors",
                 MesRouteOutputFactors.requireForFreeze(routeMaterials, process.getProcessName()));
+        var replacements = InputReplacements.activeRows(configs, routeMaterials);
+        if (!replacements.isEmpty()
+                && !OrderPickSelection.manual(OrderPickSelection.read(activeOrder.getPickSelectionJson()))) {
+            var work = workOrderMapper.selectById(activeOrder.getWorkOrderId());
+            var product = work == null ? null : itemMapper.selectById(work.getProductId());
+            if (product == null || product.getCode() == null) throw invalidParamException("工单缺少产品编码，无法核对物料替换关系");
+            InputReplacements.freeze(replacements, snapshot, product.getCode());
+        }
+        boolean mapped = snapshot.containsKey(InputReplacements.KEY);
+        var plannedRows = mapped ? simulationMaterialListMapper.selectListByWorkOrderId(activeOrder.getWorkOrderId()) : null;
+        if (mapped) {
+            if (plannedRows == null) throw invalidParamException("无法读取本工单生产用料清单");
+            InputReplacements.freezePlan(snapshot, plannedRows, activeOrder.getWorkOrderId());
+        }
         if (MesRouteMaterialGroups.configured(routeMaterials)) {
             MesRouteMaterialGroups.freeze(routeMaterials, snapshot, routeVersion.getId(), activeOrder.getWorkOrderId(),
                     process.getProcessName(), pending, productSpecification, itemMapper::selectListByIds,
-                    () -> simulationMaterialListMapper.selectListByWorkOrderId(activeOrder.getWorkOrderId()));
+                    () -> mapped ? plannedRows : simulationMaterialListMapper.selectListByWorkOrderId(activeOrder.getWorkOrderId()));
         }
         var inputIds = snapshot.getJSONArray("inputMaterialIds").toJavaList(Long.class);
         snapshot.put("inputBalanceClasses", cn.iocoder.yudao.module.mes.service.pro.route.InputBalanceClasses
@@ -5513,6 +5529,11 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         if (!inputIds.isEmpty()) {
             Map<String, String> units = new LinkedHashMap<>();
             for (var item : itemMapper.selectListByIds(inputIds)) {
+                if (mapped) {
+                    var originals = (JSONObject) snapshot.computeIfAbsent(FrozenReplacementLots.ORIGINAL_CODES,
+                            ignored -> new JSONObject(true));
+                    originals.put(item.getId().toString(), item.getCode());
+                }
                 var unit = item.getUnitMeasureId() == null ? null : balanceUnits.selectById(item.getUnitMeasureId());
                 if (unit != null && unit.getName() != null) units.put(item.getId().toString(), unit.getName());
             }

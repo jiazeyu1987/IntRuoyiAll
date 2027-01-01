@@ -38,6 +38,55 @@ class MesProEdhrBatchArchivePdfAComplianceTest {
                 .collect(Collectors.joining("; ")));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void render_orderArchivePrintsEveryMappedPickAndDoesNotCountSharedLinesTwice(boolean equalLength) throws Exception {
+        var manifest = validManifest();
+        manifest.put("bodyForms", new JSONArray());
+        var frozen = JSONObject.parseObject("""
+                {"mappedInputLots":[
+                    {"node":21,"input":11,"process":"组装","code":"A-11","registrationRequirements":["SUS304"],"pickItemIds":[1,2]},
+                    {"node":21,"input":12,"process":"组装","code":"D-12","pickItemIds":[1,2]}],
+                 "pickListBindings":[{"id":7,"pickListId":77,"sourceBillNo":"LL-7"}],
+                 "pickListBindingItems":{"7":[
+                    {"materialNumber":"B-13","actualQuantity":60,"lotNumber":"BH001","unitName":"件","sourceLineKey":"7-1","pickListItemId":1},
+                    {"materialNumber":"B-13","actualQuantity":40,"lotNumber":"BH002","unitName":"件","sourceLineKey":"7-2","pickListItemId":2}]},
+                 "replenishmentDocuments":[{"materialCode":"B-13","lotNumber":"BL999","actualQuantity":3,"billNo":"BL-9","documentId":9,"itemId":11}]}
+                """);
+        if (equalLength) {
+            frozen.put("mappedLotNumbers", JSONArray.parseArray("""
+                    [{"node":21,"input":11,"code":"B-13","lot":"BH001","number":"ZA173"},
+                     {"node":21,"input":11,"code":"B-13","lot":"BH002","number":"YU247"},
+                     {"node":21,"input":12,"code":"B-13","lot":"BH001","number":"RK220"},
+                     {"node":21,"input":12,"code":"B-13","lot":"BH002","number":"RN718"}]
+                    """));
+        }
+        manifest.put("activeOrderSource", new JSONObject().fluentPut("completionReceiptId", 905)
+                .fluentPut("formalSourceSnapshot", frozen));
+        byte[] bytes = MesProEdhrBatchArchivePrintablePdfRenderer.render(manifest.toJSONString(), FONT_PATH, SYMBOL_FONT_PATH);
+        assertTrue(validatePdfA1b(bytes).isValid());
+        try (PDDocument document = PDDocument.load(bytes)) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
+            assertTrue(text.contains("A-11") && text.contains("D-12") && text.contains("B-13"));
+            assertTrue(text.contains("SUS304"));
+            assertTrue(text.contains("LL-7") && text.contains("BH001") && text.contains("BH002"));
+            assertTrue(text.contains("分录 7-1") && text.contains("分录 7-2"));
+            String compact = text.replaceAll("\\s+", "");
+            if (equalLength) {
+                for (String number : java.util.List.of("ZA173", "YU247", "RK220", "RN718")) {
+                    assertTrue(compact.contains("映射批号" + number));
+                }
+            } else {
+                assertTrue(compact.contains("映射批号ML.B.B%2D13-BH001"));
+                assertTrue(compact.contains("映射批号ML.C.B%2D13-BH002"));
+            }
+            org.junit.jupiter.api.Assertions.assertEquals(1, text.split("实发 60 件", -1).length - 1);
+            org.junit.jupiter.api.Assertions.assertEquals(1, text.split("实发 40 件", -1).length - 1);
+            org.junit.jupiter.api.Assertions.assertEquals(2, text.split("共用同一分录", -1).length - 1);
+            org.junit.jupiter.api.Assertions.assertFalse(text.contains("批号 BL999"));
+        }
+    }
+
     @Test
     void render_activeOrderPrintIncludesFrozenProductionParametersAndInspectionWithoutLegacyForms() throws Exception {
         JSONObject manifest = validManifest();

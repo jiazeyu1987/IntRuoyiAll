@@ -60,6 +60,8 @@ const labels: Record<string, string> = {
   layouts: '工序布局', productionProcessConfigs: '生产工序配置', scheduleConfigs: '排产配置',
   batchUseConfigs: '批记录配置', scheduleUseConfigs: '工序开始配置', routeName: '名称', name: '名称',
   lossCoefficient: '损耗系数', routeStartProductionLeaders: '生产组长配置',
+  inputReplacementEnabled: '工艺物料映射总开关', inputReplacements: '物料映射',
+  productCode: '适用产品', materialCode: '实际物料', inputIds: '原输入物料', plan: '方案名',
   batchRecordAttachmentOwners: '批记录附件责任配置', status: '启用状态', description: '说明',
   code: '流程编码', remark: '备注', executionMode: '执行方式',
   overagePercent: '允许超量比例（%）', productionQuantityFactor: '生产系数',

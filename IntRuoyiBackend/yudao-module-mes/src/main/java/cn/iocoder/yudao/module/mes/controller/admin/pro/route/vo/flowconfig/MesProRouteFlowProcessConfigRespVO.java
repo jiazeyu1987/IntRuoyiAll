@@ -11,6 +11,9 @@ import java.util.Map;
 @Data
 public class MesProRouteFlowProcessConfigRespVO {
 
+    @Schema(description = "工艺版本的物料映射总开关")
+    private Boolean inputReplacementEnabled;
+
     @Schema(description = "工艺路线工序ID", example = "100")
     private Long routeProcessId;
 
@@ -42,6 +45,7 @@ public class MesProRouteFlowProcessConfigRespVO {
     private List<Long> inputMaterialIds;
 
     private Map<String, String> inputBalanceClasses;
+    private List<MesInputReplacementVO> inputReplacements;
 
     @Schema(description = "当前工序输出物料ID列表，一线报工需要填写完成数量、损耗数量和批号")
     private List<Long> outputMaterialIds;

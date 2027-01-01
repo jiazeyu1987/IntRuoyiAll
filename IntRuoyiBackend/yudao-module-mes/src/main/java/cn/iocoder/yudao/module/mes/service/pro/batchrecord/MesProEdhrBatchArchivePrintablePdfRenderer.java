@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MappedMaterialEvidence;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -249,6 +250,34 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
         if ("PENDING".equals(source.getString("lossReportStatus"))) canvas.writeKeyValue("完工损耗", "待核实");
         for (JSONObject issue : jsonArrayObjects(frozen, "orderExceptions")) {
             canvas.writeKeyValue("完工异常", issue.getString("message"));
+        }
+        var mappedInputs = jsonArrayObjects(frozen, "mappedInputLots");
+        if (!mappedInputs.isEmpty()) {
+            var evidence = MappedMaterialEvidence.frozen(frozen);
+            var printed = new HashSet<Long>();
+            for (var mapped : mappedInputs) {
+                canvas.writeSubTitle(joinNonBlank(mapped.getString("process"), "完工领料", mapped.getString("code")));
+                var requirements = mapped.getJSONArray("registrationRequirements");
+                if (requirements != null) {
+                    for (String requirement : requirements.toJavaList(String.class)) {
+                        canvas.writeKeyValue("注册要求", requirement);
+                    }
+                }
+                var ids = new HashSet<>(mapped.getJSONArray("pickItemIds").toJavaList(Long.class));
+                for (var line : evidence.picks()) {
+                    if (!ids.contains(line.itemId())) continue;
+                    String text = "实际物料 " + line.materialCode() + " | 领料单 " + line.billNo()
+                            + " | 分录 " + line.lineKey() + " | "
+                            + (StrUtil.isBlank(line.lotNumber()) ? "缺少批号" : "批号 " + line.lotNumber());
+                    String mappedLot = evidence.numbers().get(mapped.getLong("node"), mapped.getLong("input"),
+                            line.materialCode(), line.lotNumber());
+                    if (mappedLot != null) text += " | 映射批号 " + mappedLot;
+                    canvas.writeParagraph(text + (printed.add(line.itemId())
+                            ? " | 实发 " + line.quantity().toPlainString() + " " + StrUtil.nullToEmpty(line.unit())
+                            : " | 共用同一分录"));
+                }
+                if (mapped.getString("warning") != null) canvas.writeKeyValue("核对提示", mapped.getString("warning"));
+            }
         }
         JSONObject production = frozen.getJSONObject("productionFacts");
         for (JSONObject event : jsonArrayObjects(production, "events")) {

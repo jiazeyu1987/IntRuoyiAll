@@ -10,7 +10,10 @@
       <el-table-column prop="productLoss" label="成品损耗折料" min-width="114" />
       <el-table-column prop="loss" label="配件损耗" min-width="90" />
       <el-table-column label="平衡率" min-width="100">
-        <template #default="{ row }">{{ row.ratio == null ? '—' : row.ratio.toFixed(2) + '%' }}</template>
+        <template #default="{ row }">
+          {{ row.ratio == null ? '—' : row.ratio.toFixed(2) + '%' }}
+          <div v-if="row.mapped && row.note">{{ row.note }}</div>
+        </template>
       </el-table-column>
       <el-table-column prop="difference" label="待核差额" />
     </el-table>
