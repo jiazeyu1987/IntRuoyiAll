@@ -268,7 +268,7 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
     }
 
     private MesProFeedbackDO requireFeedback(Long feedbackId) {
-        MesProFeedbackDO feedback = feedbackMapper.selectById(feedbackId);
+        MesProFeedbackDO feedback = feedbackMapper.selectReportById(feedbackId);
         if (feedback == null) {
             throw new IllegalStateException("MES_FEEDBACK_NOT_FOUND: " + feedbackId);
         }

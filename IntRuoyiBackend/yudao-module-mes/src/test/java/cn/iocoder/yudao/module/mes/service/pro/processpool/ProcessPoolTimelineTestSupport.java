@@ -1,11 +1,15 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO.Option;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO.Summary;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO.PqcProcessSubmission;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelinePageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackMaterialDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineReportAllocationReadDO;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -99,7 +103,26 @@ final class ProcessPoolTimelineTestSupport {
                 .setModificationHistorySummary("原始记录暂无修改");
     }
 
-    static final class InMemoryTimelineReadMapper implements MesProProcessPoolTimelineReadMapper {
+    interface TimelineFixture extends MesProProcessPoolTimelineReadMapper {
+        @Override
+        default IPage<InternalSubmissionRow> selectInternalSubmissionPage(IPage<InternalSubmissionRow> page,
+                Set<Long> processIds, MesTeamLeaderInternalSubmissionPageReqVO query) {
+            throw new UnsupportedOperationException("Internal submissions are outside this timeline fixture");
+        }
+
+        @Override
+        default List<Summary> selectInternalSubmissionStats(IPage<Summary> page, Set<Long> processIds,
+                MesTeamLeaderInternalSubmissionPageReqVO query, MesTeamLeaderInternalSubmissionPageReqVO.View view) {
+            throw new UnsupportedOperationException("Internal submissions are outside this timeline fixture");
+        }
+
+        @Override
+        default List<Option> selectInternalSubmissionOptions(Set<Long> processIds) {
+            throw new UnsupportedOperationException("Internal submissions are outside this timeline fixture");
+        }
+    }
+
+    static final class InMemoryTimelineReadMapper implements TimelineFixture {
 
         private final List<ProcessPoolTimelineEventReadDO> events;
         private final List<MesProFeedbackMaterialDO> feedbackMaterials = new ArrayList<>();

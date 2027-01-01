@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import com.alibaba.fastjson.JSON;
@@ -86,6 +87,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_QA_SO
 @Service
 @Validated
 public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderActiveOrderDetailService {
+    @jakarta.annotation.Resource private MesInternalReportingSettingService internalReporting;
     private static final Logger LOGGER = LoggerFactory.getLogger(MesTeamLeaderActiveOrderDetailServiceImpl.class);
 
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissionApi;
@@ -360,6 +362,10 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setActiveOrderStatus(resolveActiveOrderStatus(application))
                 .setOperationFacts(resolveOperationFacts(activeOrderId))
                 .setReworkSource(resolveReworkSource(activeOrder));
+        if (signatureId == null && signaturePurpose == PqcSignaturePurpose.READ_PROJECTION
+                && internalReporting.isEnabled()) {
+            attachInternalSubmissions(activeOrder, accumulators);
+        }
         if (signatureId == null) attachFormalLossSummary(detail, activeOrder, rows);
         detail.setMaterialLossUnitSource(resolveMaterialLossUnitSource(activeOrder, detail, archivedFormalSource));
         attachPickListMetadata(detail, OrderPickSelection.read(activeOrder.getPickSelectionJson()),
@@ -2137,6 +2143,22 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .filter(Objects::nonNull)
                 .collect(Collectors.joining("、"));
         return joined.isBlank() ? null : joined;
+    }
+
+    private void attachInternalSubmissions(MesProcessPoolActiveOrderDO order,
+                                           Map<ProcessIdentity, ProcessAccumulator> processes) {
+        var events = eventMapper.selectInternalSubmissions(order.getId(), order.getWorkOrderId(), order.getRouteId());
+        var submissions = new LinkedHashMap<ProcessIdentity, List<MesTeamLeaderActiveOrderDetail.InternalSubmission>>();
+        for (var event : events) {
+            var key = new ProcessIdentity(event.getRouteProcessId(), event.getProcessId());
+            if (!processes.containsKey(key)) {
+                throw new IllegalStateException("内部工序报工记录不完整，事件 " + event.getId());
+            }
+            var signature = submissionSignatureIdentityReader.readInternalSource(event, order.getId());
+            submissions.computeIfAbsent(key, ignored -> new ArrayList<>()).add(
+                    MesTeamLeaderActiveOrderDetail.InternalSubmission.from(event, signature));
+        }
+        submissions.forEach((key, rows) -> processes.get(key).process.setInternalSubmissions(rows));
     }
 
     private final class ProcessAccumulator {

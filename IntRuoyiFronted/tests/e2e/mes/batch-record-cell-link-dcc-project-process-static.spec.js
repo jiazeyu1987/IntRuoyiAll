@@ -17,13 +17,13 @@ assert.ok(!processPoolOption.includes(':disabled='), '报工数据 must be selec
 
 for (const token of [
   'DCC_PROJECT_CODE_STATUS_ENABLE',
-  'getProjectCodePage',
+  'getProjectCodeOptions',
   'type DccProjectCodeRespVO',
   'const processPoolDccProjectCodeOptions = ref<DccProjectCodeRespVO[]>([])',
-  'const selectedProcessPoolDccProjectCodeId = ref<number | undefined>(requestedProcessPoolDccProjectCodeId)',
+  'const selectedProcessPoolDccProjectCodeId = ref<number | string | undefined>(requestedProcessPoolDccProjectCodeId)',
   'const requestedProcessPoolDccProjectCodeId = parseNumber(route.query.dccProjectCodeId)',
   'const processPoolRouteProcesses = ref<BatchRecordCellLinkRouteProcessVO[]>([])',
-  'const selectedProcessPoolRouteProcessId = ref<number>()',
+  'const selectedProcessPoolRouteProcessId = ref<number | string>()',
   'data-process-pool-context-selector',
   'data-process-pool-dcc-project-select',
   'data-process-pool-route-process-select',

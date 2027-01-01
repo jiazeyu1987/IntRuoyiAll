@@ -1,6 +1,14 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageReqVO.View;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO.Summary;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionRespVO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper.InternalSubmissionRow;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderSubmissionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineEventRespVO;
@@ -15,6 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.Set;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesPqcReviewOrderRespVO;
@@ -27,6 +37,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 @Service
 @Validated
 public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbenchService {
+    @jakarta.annotation.Resource private MesInternalReportingSettingService internalReporting;
 
     @Resource
     private MesTeamLeaderActiveOrderDetailService orderDetailService;
@@ -64,6 +75,9 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
 
     @Resource
     private MesProProcessPoolTimelineReadMapper timelineReadMapper;
+
+    @Resource
+    private MesSubmissionSignatureIdentityReader submissionSignatureIdentityReader;
 
     public MesTeamLeaderWorkbenchServiceImpl(MesTeamLeaderScopeService scopeService,
                                              MesRouteStartProductionLeaderAuthorizationService routeStartAuthorizationService,
@@ -139,6 +153,58 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
         Long total = timelineReadMapper.selectPqcReviewOrderCount(query, null);
         if (total == 0) return PageResult.empty();
         return new PageResult<>(timelineReadMapper.selectPqcReviewOrderPage(query, null), total);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MesTeamLeaderInternalSubmissionPageRespVO getInternalSubmissionPage(
+            Long leaderUserId, MesTeamLeaderInternalSubmissionPageReqVO page) {
+        validateLeaderContext(leaderUserId, MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION);
+        if (!internalReporting.isEnabled()) throw invalidParamException("内部工序报工已关闭");
+        if (page.getStartDate() != null && page.getEndDate() != null && page.getStartDate().isAfter(page.getEndDate())) {
+            throw invalidParamException("开始日期不能晚于结束日期");
+        }
+        // 沿用生产报工历史的工序权限，不以当前班组人员名单过滤历史报工人。
+        var processIds = listAuthorizedProcessIds(leaderUserId);
+        if (processIds.isEmpty()) {
+            return new MesTeamLeaderInternalSubmissionPageRespVO(List.of(), List.of(), 0, emptySummary(), List.of());
+        }
+        var options = page.isIncludeOptions() ? timelineReadMapper.selectInternalSubmissionOptions(processIds) : null;
+        if (options != null && options.stream().anyMatch(item -> isBlank(item.getSignerName())
+                || isBlank(item.getEmployeeKey()) || isBlank(item.getStepName()))) {
+            throw new IllegalStateException("内部报工的签名人或工序信息不完整");
+        }
+        // 总计和分页使用同一筛选范围，总计不随翻页变化。
+        var summary = timelineReadMapper.selectInternalSubmissionStats(null, processIds, page, View.DETAIL).get(0);
+        if (summary.getReportCount() == 0) {
+            return new MesTeamLeaderInternalSubmissionPageRespVO(List.of(), List.of(), 0, emptySummary(), options);
+        }
+        if (summary.getOutputQuantity() == null || summary.getLossQuantity() == null) {
+            throw new IllegalStateException("内部报工数量不完整");
+        }
+        if (page.getView() != View.DETAIL) {
+            var groupPage = new Page<Summary>(page.getPageNo(), page.getPageSize());
+            var groups = timelineReadMapper.selectInternalSubmissionStats(groupPage, processIds, page, page.getView());
+            return new MesTeamLeaderInternalSubmissionPageRespVO(List.of(), groups, groupPage.getTotal(), summary, options);
+        }
+        var result = timelineReadMapper.selectInternalSubmissionPage(
+                new Page<InternalSubmissionRow>(page.getPageNo(), page.getPageSize(), false), processIds, page);
+        var list = result.getRecords().stream().map(event -> {
+            if (event.getActiveOrderId() == null || isBlank(event.getWorkOrderCode()) || isBlank(event.getProcessName())) {
+                throw new IllegalStateException("内部报工缺少原订单或工序信息，事件 " + event.getId());
+            }
+            var signature = submissionSignatureIdentityReader.readInternalSource(event, event.getActiveOrderId());
+            return new MesTeamLeaderInternalSubmissionRespVO(event.getWorkOrderCode(), event.getBatchCode(),
+                    event.getProcessName(), MesTeamLeaderActiveOrderDetail.InternalSubmission.from(event, signature));
+        }).toList();
+        return new MesTeamLeaderInternalSubmissionPageRespVO(list, List.of(), summary.getReportCount(), summary, options);
+    }
+
+    private static Summary emptySummary() {
+        var summary = new Summary();
+        summary.setOutputQuantity(BigDecimal.ZERO);
+        summary.setLossQuantity(BigDecimal.ZERO);
+        return summary;
     }
 
     private Set<Long> listAuthorizedProcessIds(Long leaderUserId) {

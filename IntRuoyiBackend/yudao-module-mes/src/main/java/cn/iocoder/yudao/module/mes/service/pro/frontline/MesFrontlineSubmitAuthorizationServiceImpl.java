@@ -21,6 +21,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE
 
 @Service
 public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineSubmitAuthorizationService {
+    @jakarta.annotation.Resource private MesInternalReportingSettingService internalReporting;
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess packagingAccess;
 
 
@@ -77,13 +78,22 @@ public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineS
         MesFrontlineExecutionStateGuard.requireExecutableWorkOrder(order, activeOrder.getTenantId());
         var snapshot = requireFrozenActiveOrderProcess(activeOrder, routeProcessId, processId);
         // 组长更新后，未刷新的旧页面不能再按旧工艺签署报工。
-        if (snapshot.getPublishedRouteProcessId() != null && (session == null
+        boolean mapped = (hasPieceMapping(snapshot.getProductionConfigSnapshotJson())
+                || (session != null && hasPieceMapping(session.productionConfigSnapshotJson())))
+                && internalReporting.isEnabled();
+        if ((snapshot.getPublishedRouteProcessId() != null || mapped) && (session == null
                 || !Objects.equals(snapshot.getId(), session.activeOrderProcessSnapshotId())
                 || StrUtil.isBlank(snapshot.getProductionConfigSnapshotSha256())
                 || !Objects.equals(snapshot.getProductionConfigSnapshotSha256(), session.productionConfigSnapshotSha256()))) {
             throw exception(PRO_FRONTLINE_SESSION_SNAPSHOT_INVALID, "订单工艺已更新，请刷新后重新报工");
         }
         sequenceGuard.requireAllowed(activeOrder, routeProcessId);
+    }
+
+    private static boolean hasPieceMapping(String json) {
+        if (json == null || !json.contains("internalProcessMapping")) return false;
+        var mapping = com.alibaba.fastjson.JSON.parseObject(json).getJSONObject("internalProcessMapping");
+        return mapping != null && "PIECE".equals(mapping.getString("mode"));
     }
 
     private void assertActiveOrderOpenForProduction(MesProcessPoolActiveOrderDO activeOrder) {

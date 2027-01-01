@@ -2,6 +2,95 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper">
 
+    <sql id="InternalEmployeeKey">
+        CONCAT(JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.signatureIdentityDomain')), ':', e.actual_employee_id)
+    </sql>
+    <sql id="InternalStepName">
+        JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.internalProcess.name'))
+    </sql>
+
+    <!-- 明细、统计和候选项只取授权计件事件，不连接产量分配表。 -->
+    <sql id="InternalSubmissionScope">
+        e.deleted = 0 AND e.event_type IN ('INTERNAL_SUBMIT', 'PRODUCTION_SUBMIT')
+        AND e.process_id IN
+        <foreach collection="processIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND JSON_EXTRACT(e.raw_payload, '$.internalProcess') IS NOT NULL
+    </sql>
+    <sql id="InternalSubmissionFilters">
+        WHERE <include refid="InternalSubmissionScope"/>
+        <if test="query.startDate != null">AND e.server_submit_time &gt;= #{query.startDate}</if>
+        <if test="query.endDate != null">
+            AND e.server_submit_time &lt; DATE_ADD(#{query.endDate}, INTERVAL 1 DAY)
+        </if>
+        <if test="query.employees != null and !query.employees.isEmpty()">
+            AND <include refid="InternalEmployeeKey"/> IN
+            <foreach collection="query.employees" item="employee" open="(" separator="," close=")">#{employee}</foreach>
+        </if>
+        <if test="query.steps != null and !query.steps.isEmpty()">
+            AND <include refid="InternalStepName"/> IN
+            <foreach collection="query.steps" item="step" open="(" separator="," close=")">#{step}</foreach>
+        </if>
+    </sql>
+
+    <!-- 只使用原报工的签名姓名，员工身份由签名域和员工编号共同区分。 -->
+    <select id="selectInternalSubmissionOptions" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO$Option">
+        SELECT <include refid="InternalEmployeeKey"/> AS employeeKey,
+               <include refid="InternalStepName"/> AS stepName,
+               NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.signatureIdentity.displayName')), 'null') AS signerName
+        FROM mes_pro_process_pool_event e
+        LEFT JOIN system_electronic_signature sig
+          ON sig.tenant_id = e.tenant_id AND sig.deleted = 0 AND sig.id = e.signature_id
+         AND sig.actor_id = e.actual_employee_id AND sig.actor_id = e.signature_user_id
+         AND sig.module_code = 'MES' AND sig.subject_type = 'MES_BATCH_RECORD'
+         AND sig.action_code = 'PRODUCTION_SUBMIT' AND sig.verification_status = 'VALID' AND sig.signed_at IS NOT NULL
+        WHERE <include refid="InternalSubmissionScope"/>
+        GROUP BY employeeKey, stepName, signerName
+        ORDER BY MAX(e.server_submit_time) DESC, MAX(e.id) DESC
+    </select>
+
+    <select id="selectInternalSubmissionStats" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO$Summary">
+        SELECT COUNT(*) AS reportCount,
+               CASE WHEN COUNT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.outputQuantity')), 'null')) = COUNT(*)
+                    THEN SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.outputQuantity')) AS DECIMAL(38, 6))) END AS outputQuantity,
+               CASE WHEN COUNT(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.lossQuantity')), 'null')) = COUNT(*)
+                    THEN SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.lossQuantity')) AS DECIMAL(38, 6))) END AS lossQuantity
+        <if test="view.name() == 'EMPLOYEE' or view.name() == 'EMPLOYEE_STEP'">
+             , <include refid="InternalEmployeeKey"/> AS employeeKey
+        </if>
+        <if test="view.name() == 'STEP' or view.name() == 'EMPLOYEE_STEP'">
+             , <include refid="InternalStepName"/> AS stepName
+        </if>
+        <if test="view.name() == 'DAY'">, DATE_FORMAT(e.server_submit_time, '%Y-%m-%d') AS period</if>
+        <if test="view.name() == 'MONTH'">, DATE_FORMAT(e.server_submit_time, '%Y-%m') AS period</if>
+        FROM mes_pro_process_pool_event e
+        <include refid="InternalSubmissionFilters"/>
+        <choose>
+            <when test="view.name() == 'EMPLOYEE'">GROUP BY employeeKey ORDER BY outputQuantity DESC, employeeKey</when>
+            <when test="view.name() == 'STEP'">GROUP BY stepName ORDER BY outputQuantity DESC, stepName</when>
+            <when test="view.name() == 'EMPLOYEE_STEP'">GROUP BY employeeKey, stepName ORDER BY employeeKey, stepName</when>
+            <when test="view.name() == 'DAY' or view.name() == 'MONTH'">GROUP BY period ORDER BY period DESC</when>
+        </choose>
+    </select>
+
+    <select id="selectInternalSubmissionPage"
+            resultType="cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper$InternalSubmissionRow">
+        SELECT e.id, e.tenant_id, e.event_type, e.event_idempotency_key, e.work_order_id,
+               e.route_id, e.route_process_id, e.process_id, e.actual_employee_id, e.device_account_id,
+               e.feedback_source_type, e.feedback_source_id, e.raw_payload, e.server_submit_time,
+               e.signature_id, e.signature_user_id, e.template_type, e.simulated,
+               s.active_order_id AS activeOrderId, s.process_name_snapshot AS processName,
+               w.code AS workOrderCode, w.batch_code AS batchCode
+        FROM mes_pro_process_pool_event e
+        LEFT JOIN mes_pro_work_order w
+          ON w.id = e.work_order_id AND w.tenant_id = e.tenant_id AND w.deleted = 0
+        LEFT JOIN mes_pro_process_pool_active_order_process_snapshot s
+          ON s.active_order_id = CAST(JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.activeOrderId')) AS UNSIGNED)
+         AND s.tenant_id = e.tenant_id AND s.deleted = 0 AND s.work_order_id = e.work_order_id
+         AND s.route_id = e.route_id AND s.route_process_id = e.route_process_id AND s.process_id = e.process_id
+        <include refid="InternalSubmissionFilters"/>
+        ORDER BY e.server_submit_time DESC, e.id DESC
+    </select>
+
     <!-- Whole work-order/process CURRENT allocations across all cycles; independent of page filters. -->
     <select id="selectProductionOrderQuantitiesByEventIds"
             resultType="cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO">

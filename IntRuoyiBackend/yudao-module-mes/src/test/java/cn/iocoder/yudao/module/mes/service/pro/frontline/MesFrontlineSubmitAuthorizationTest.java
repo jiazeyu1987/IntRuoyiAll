@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
+
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
@@ -167,6 +169,36 @@ class MesFrontlineSubmitAuthorizationTest {
                 9001L, 81L, 41L, 21L, 71L, 31L, session));
         assertDoesNotThrow(() -> submitAuthorizationService.authorizeActiveOrder(
                 9001L, 81L, 41L, 21L, 71L, 31L, session));
+    }
+
+    @Test
+    void mappedStepCannotUseAnotherOrderOrAnOutdatedMappingForTheSameProcess() {
+        var setting = org.mockito.Mockito.mock(MesInternalReportingSettingService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(submitAuthorizationService, "internalReporting", setting);
+        org.mockito.Mockito.lenient().when(setting.isEnabled()).thenReturn(true);
+        when(workOrderMapper.selectByIdForUpdate(41L)).thenReturn(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder().id(41L).status(1).build());
+        when(contextService.resolveResponsibleLeaderUserId(9001L)).thenReturn(3001L);
+        when(activeOrderMapper.selectByIdForUpdate(81L)).thenReturn(MesProcessPoolActiveOrderDO.builder().id(81L)
+                .leaderUserId(3001L).workOrderId(41L).routeId(21L).routeVersionId(61L).activeStatus("ACTIVE").businessStatus("ACTIVE").build());
+        String piece = """
+                {"internalProcessMapping":{"mode":"PIECE","names":["压活塞","点胶"]}}
+                """;
+        var snapshot = activeOrderProcessSnapshot(81L, 41L, 21L, 61L, 71L, 31L)
+                .setProductionConfigSnapshotJson(piece).setProductionConfigSnapshotSha256("current");
+        when(processSnapshotMapper.selectByActiveOrderAndProcess(81L, 71L, 31L)).thenReturn(snapshot);
+        var session = org.mockito.Mockito.mock(MesFrontlineProductionSubmitContext.class);
+        when(session.productionConfigSnapshotJson()).thenReturn(piece);
+        when(session.activeOrderProcessSnapshotId()).thenReturn(7002L, 7001L);
+        when(session.productionConfigSnapshotSha256()).thenReturn("old", "current");
+
+        org.junit.jupiter.api.function.Executable submit = () -> submitAuthorizationService.authorizeActiveOrder(
+                9001L, 81L, 41L, 21L, 71L, 31L, session);
+        assertThrows(ServiceException.class, submit);
+        assertThrows(ServiceException.class, submit);
+        assertDoesNotThrow(submit);
+        snapshot.setProductionConfigSnapshotJson("{}").setProductionConfigSnapshotSha256("removed");
+        assertThrows(ServiceException.class, submit);
     }
 
     @Test

@@ -194,7 +194,10 @@ export interface ProRouteVersionBlockerVO {
   blockers: string[]
 }
 
+export type InternalProcessMapping = { mode: 'TIME' } | { mode: 'PIECE'; names: string[] }
+
 export interface ProRouteProductionProcessConfigVO {
+  internalProcessMapping?: InternalProcessMapping
   craftId?: number
   craftCode?: string
   craftFingerprint?: string

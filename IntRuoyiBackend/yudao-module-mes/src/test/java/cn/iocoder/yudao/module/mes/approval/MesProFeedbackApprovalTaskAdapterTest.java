@@ -92,7 +92,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
             assertTrue(sql.contains("NOT EXISTS"));
             assertTrue(sql.contains("e.tenant_id=f.tenant_id"));
             assertTrue(sql.contains("e.deleted=0"));
-            assertTrue(sql.contains("e.event_type='PRODUCTION_SUBMIT'"));
+            assertTrue(sql.contains("e.event_type IN ('PRODUCTION_SUBMIT','INTERNAL_SUBMIT')"));
             assertTrue(sql.contains("e.feedback_source_type='MES_PRO_FEEDBACK'"));
             assertTrue(sql.contains("f.approve_user_id"));
             assertTrue(query.getParamNameValuePairs().containsValue(42L));
@@ -175,7 +175,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
                 MesProFeedbackStatusEnum.FINISHED.getStatus(), createdAt);
         feedback.setUpdateTime(approvedAt);
-        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+        when(feedbackMapper.selectReportById(9001L)).thenReturn(feedback);
 
         List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
                 100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "9001", "9001", null));
@@ -190,7 +190,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
     void listTimelineFailsFastWhenUserIsNotParticipant() {
         MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
                 MesProFeedbackStatusEnum.APPROVING.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
-        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+        when(feedbackMapper.selectReportById(9001L)).thenReturn(feedback);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
@@ -217,7 +217,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
     void listTimelineAllowsGlobalViewForNonParticipant() {
         MesProFeedbackDO feedback = buildFeedback(9003L, "FB-9003",
                 MesProFeedbackStatusEnum.FINISHED.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
-        when(feedbackMapper.selectById(9003L)).thenReturn(feedback);
+        when(feedbackMapper.selectReportById(9003L)).thenReturn(feedback);
 
         List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
                 999L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "9003", "9003", null, true));
@@ -230,7 +230,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
     void reviewApproveDelegatesToFormalFeedbackService() {
         MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
                 MesProFeedbackStatusEnum.APPROVING.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
-        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+        when(feedbackMapper.selectReportById(9001L)).thenReturn(feedback);
 
         adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
                 "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, "secret", false));
@@ -242,7 +242,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
     void reviewRejectDelegatesToFormalFeedbackService() {
         MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
                 MesProFeedbackStatusEnum.APPROVING.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
-        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+        when(feedbackMapper.selectReportById(9001L)).thenReturn(feedback);
 
         adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
                 "9001", "9001", null, ApprovalTaskReviewResult.REJECT, "数量不一致", "secret", false));
@@ -279,7 +279,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
     void reviewFailsFastWhenCurrentUserIsNotApprover() {
         MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
                 MesProFeedbackStatusEnum.APPROVING.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
-        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+        when(feedbackMapper.selectReportById(9001L)).thenReturn(feedback);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> adapter.review(ApprovalTaskReviewContext.of(999L, ApprovalModuleCode.MES_FEEDBACK,
@@ -308,7 +308,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         var feedback = buildFeedback(350L, "FB-000156", MesProFeedbackStatusEnum.PREPARE.getStatus(), LocalDateTime.now().minusDays(1));
         feedback.setRemark("导入来源.xlsx");
         feedback.setUpdateTime(LocalDateTime.now());
-        when(feedbackMapper.selectById(350L)).thenReturn(feedback);
+        when(feedbackMapper.selectReportById(350L)).thenReturn(feedback);
         var entries = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
                 100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "350", "350", null));
         assertEquals(1, entries.size());
@@ -320,7 +320,7 @@ class MesProFeedbackApprovalTaskAdapterTest {
         when(approvalQueries.query(any())).thenAnswer(call->new cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX<Long>());
         when(approvalQueries.count(any())).thenReturn((long)rows.size());
         when(approvalQueries.window(any())).thenReturn(rows.stream().map(MesProFeedbackDO::getId).toList());
-        for(var row:rows) when(feedbackMapper.selectById(row.getId())).thenReturn(row);
+        for(var row:rows) when(feedbackMapper.selectReportById(row.getId())).thenReturn(row);
     }
 
 }

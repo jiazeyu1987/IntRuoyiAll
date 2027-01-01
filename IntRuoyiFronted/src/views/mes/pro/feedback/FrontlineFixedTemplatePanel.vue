@@ -967,6 +967,7 @@
         <main
           v-else
           class="frontline-operator-main frontline-production-main frontline-production-layout main"
+          :class="{ 'internal-reporting': internalReporting, 'has-no-devices': internalReporting && !visibleDeviceCards.length }"
           :inert="productionProcessLoading || undefined"
           :aria-busy="productionProcessLoading"
         >
@@ -980,6 +981,7 @@
                 <span>产品报工</span>
               </h2>
               <div
+                v-if="!internalReporting"
                 class="frontline-production-panel-total"
                 :aria-label="configuredProductionMaterials.length > 0 ? '按输出物料折算的工序进度' : '本次报工数量'"
               >
@@ -987,10 +989,34 @@
                 <strong>{{ displayDecimal(displayedProductionProgressQuantity ?? '—') }}</strong>
                 <span>支</span>
               </div>
+              <div
+                v-else-if="showProductionConvertedQuantity"
+                class="frontline-production-panel-total"
+                aria-label="本次报工折算数量"
+              >
+                <span>本次折算量</span>
+                <strong>{{ displayDecimal(displayedProductionProgressQuantity ?? '—') }}</strong>
+                <span>支</span>
+              </div>
             </header>
+            <label v-if="internalProcessNames" class="frontline-internal-process">
+              内部工序
+              <select
+                v-model="internalProcessSequence"
+                aria-label="内部工序"
+                :disabled="productionActionInProgress || productionSubmitReadPending || productionReceiptUncertain"
+              >
+                <option :value="undefined" disabled>
+                  {{ internalProcessNames.length ? '请选择内部工序' : '未配置内部计件工序' }}
+                </option>
+                <option v-for="(name, index) in internalProcessNames" :key="index" :value="index + 1">
+                  {{ index + 1 }}. {{ name }}
+                </option>
+              </select>
+            </label>
             <div class="frontline-production-material-list" aria-label="报工数量明细" role="group">
               <div v-if="reportAnyOutput" class="frontline-production-output-choice">
-                每次只填一种，任一种累计达标即可。换填请先清空数量。
+                {{ internalReporting ? '每次限报一种物料，任一物料累计达标即可。更换前请清空数量。' : '每次只填一种，任一种累计达标即可。换填请先清空数量。' }}
               </div>
               <div class="frontline-production-material-heading">
                 <span>{{ configuredProductionMaterials.length ? '物料名称' : '报工项目' }}</span>
@@ -1087,8 +1113,8 @@
                 <Icon class="frontline-production-loss-icon" icon="ep:warning-filled" :size="34" aria-hidden="true" />
                 <span>损耗登记</span>
               </h2>
-              <span v-if="editingInputs">输入损耗 {{ inputLossRows.length }} 项</span>
-              <div v-else class="frontline-production-loss-total">
+              <span v-if="!internalReporting && editingInputs">输入损耗 {{ inputLossRows.length }} 项</span>
+              <div v-if="!editingInputs" class="frontline-production-loss-total">
                 <label for="frontlineProductionScrapQuantity">合计</label>
                 <input
                   class="value-box"
@@ -1097,7 +1123,7 @@
                   :value="productionScrapQuantity"
                   inputmode="numeric"
                   aria-label="本次提交损耗"
-                  title="本次提交数量经正式批准且当前生效后计入正式生产损耗；补料数量单独记录。"
+                  :title="internalReporting ? '报工获批并生效后计入生产损耗。补料数量单独记录。' : '本次提交数量经正式批准且当前生效后计入正式生产损耗；补料数量单独记录。'"
                   readonly
                 />
                 <span>支</span>
@@ -1108,7 +1134,7 @@
                 <el-button :type="editingInputs ? 'primary' : 'default'" @click="showOutputLoss = false">配件损耗</el-button>
                 <el-button :type="showOutputLoss ? 'primary' : 'default'" @click="showOutputLoss = true">成品损耗</el-button>
               </div>
-              <InputLossEditor v-if="lossInputs?.length" v-show="editingInputs" ref="inputLossEditor"
+              <InputLossEditor v-if="lossInputs?.length" v-show="editingInputs" ref="inputLossEditor" :internal-reporting="internalReporting"
                 :key="deviceState.runtimeConfig?.frontlineSessionSnapshotId" :materials="lossInputs"
                 v-model:rows="inputLossRows" v-model:reason-ids="inputLossReasonIds" :reasons="configuredDefectReasons" />
               <label v-if="!editingInputs && configuredProductionMaterials.length" class="frontline-production-material-scope">
@@ -1124,7 +1150,8 @@
                     {{ formatProductionMaterialName(material) }} / {{ material.materialSpecification }}
                   </option>
                 </select>
-                <span>以下损耗和设备参数保存到所选物料。填写产出数量不会改变归属。</span>
+                <span v-if="!internalReporting">以下损耗和设备参数保存到所选物料。填写产出数量不会改变归属。</span>
+                <span v-else-if="configuredProductionMaterials.length > 1">填写报工数量不改变损耗和设备参数的归属。</span>
               </label>
               <div v-if="!editingInputs" class="frontline-production-operation-fields">
                 <section class="frontline-production-defect-section defect-section" aria-label="损耗原因明细">
@@ -1175,6 +1202,7 @@
             </div>
           </section>
           <section
+            v-if="!internalReporting || visibleDeviceCards.length"
             class="frontline-work-panel panel device-panel frontline-production-device-panel"
             aria-label="设备选择与工艺参数"
           >
@@ -1200,7 +1228,7 @@
                     参数 · {{ device.label }}
                   </option>
                 </select>
-                <p>已选 <strong>{{ selectedProductionDeviceKeys.length }}</strong> 台</p>
+                <p v-if="!internalReporting || selectedProductionDeviceKeys.length">已选 <strong>{{ selectedProductionDeviceKeys.length }}</strong> 台</p>
               </header>
               <div
                 v-if="visibleDeviceCards.length > 0"
@@ -1476,7 +1504,7 @@
                       :aria-label="`${confirmation.label}是否确认`"
                     />
                     <span aria-hidden="true">{{ productionClearanceConfirmationDraft[confirmation.key] ? '✓' : '—' }}</span>
-                    <em>{{ productionClearanceConfirmationDraft[confirmation.key] ? '已选' : '未选' }}</em>
+                    <em v-if="!internalReporting">{{ productionClearanceConfirmationDraft[confirmation.key] ? '已选' : '未选' }}</em>
                   </label>
                 </div>
               </div>
@@ -1598,14 +1626,15 @@
     </div>
 
     <ElectronicSignatureDialog
-      v-if="submitConfirmationOpen && !isPqcMode" :model-value="true" title="确认正式提交"
+      v-if="submitConfirmationOpen && !isPqcMode" :model-value="true" :title="internalReporting ? '报工确认' : '确认正式提交'"
+      :width="internalReporting ? 'min(580px, 94vw)' : undefined"
       data-production-submit-confirmation-dialog :append-to-body="!isProductionFullscreen"
       v-model:credential="productionSignaturePassword" :signature="productionFields"
       :confirm-action="confirmProductionFormalSubmitConfirmation" :loading="payloadLoading"
       :input-attrs="{ id: 'frontlineProductionSignaturePassword', collapseCompletionTime: true, autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
       auto-confirm-pin @update:model-value="cancelProductionFormalSubmitConfirmation()"
     >
-        <p class="frontline-production-submit-confirmation-employee">{{ selectedEmployeeLabel }}</p>
+        <p class="frontline-production-submit-confirmation-employee" :class="{ 'internal-reporting': internalReporting }">{{ selectedEmployeeLabel }}</p>
         <div v-if="manualPickMaterials.length" class="frontline-manual-pick">
           <label v-for="m in manualPickMaterials" :key="m.materialId">{{ m.materialName }} · 手工领料批号
             <el-select v-model="manualPickLots[String(m.materialId)]" multiple :teleported="false" placeholder="选择本次使用的批号">
@@ -1613,7 +1642,7 @@
             </el-select>
           </label>
         </div>
-        <p data-production-submit-confirmation-message>
+        <p data-production-submit-confirmation-message :class="{ 'internal-reporting': internalReporting }">
           {{ productionFormalSubmitConfirmationText }}
         </p>
       <template #footer="{ confirm, pending }">
@@ -1960,6 +1989,8 @@ import { MES_OUTPUT_RULES_RECALCULATED } from '../shared/scheduleEvents'
 import EmployeeSignaturePasswordDialog from './EmployeeSignaturePasswordDialog.vue'
 import { listOwnReturns } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
 import { submitReturnedPqcInspection } from '@/api/mes/pro/feedback/pqcReturnedSubmission'
+import { useInternalReporting } from '@/hooks/web/useInternalReporting'
+import type { InternalProcessMapping } from '@/api/mes/pro/route'
 import { getPqcProcessFillStatus, getPqcProcessProgress } from './frontlinePqcProgress'
 import { getProductionQuantityStatus, type ProductionQuantityStatus } from './frontlineProductionProgress'
 import type { PqcProcessFillStatus } from './frontlinePqcProgress'
@@ -3449,6 +3480,30 @@ const templateBindingMissing = computed(() =>
   Boolean(deviceState.selectedEmployee && !employeeTemplateCode.value)
 )
 
+const internalReporting = useInternalReporting(
+  () => !isPqcMode.value,
+  () => deviceState.latestInternalReportingSetting
+)
+const internalProcessSequence = ref<number>()
+watch(internalReporting, () => { internalProcessSequence.value = undefined }, { flush: 'sync' })
+const internalProcessNames = computed(() => {
+  const json = deviceState.runtimeConfig?.productionSubmitContext?.productionConfigSnapshotJson
+  if (!internalReporting.value || isPqcMode.value || !json) return
+  const { internalProcessMapping }: { internalProcessMapping?: InternalProcessMapping } = JSON.parse(json)
+  if (internalProcessMapping?.mode === 'PIECE') return internalProcessMapping.names
+})
+watch(
+  () => [
+    deviceState.selectedActiveOrder?.activeOrderId,
+    deviceState.runtimeConfig?.productionSubmitContext?.activeOrderProcessSnapshotId,
+    deviceState.runtimeConfig?.productionSubmitContext?.productionConfigSnapshotSha256
+  ] as const,
+  (next, previous) => {
+    if (next.some((value, index) => value !== previous[index])) internalProcessSequence.value = undefined
+  },
+  { flush: 'sync' }
+)
+
 const productionSubmitContextKey = () => JSON.stringify([
   approvalInvalidation.syncSession().key,
   deviceState.selectedActiveOrder?.activeOrderId,
@@ -3456,7 +3511,10 @@ const productionSubmitContextKey = () => JSON.stringify([
   isFrontlineProductionProcess(deviceState.selectedProcess) ? deviceState.selectedProcess.processId : undefined,
   deviceState.selectedEmployee?.userId, Boolean(deviceState.selectedEmployee?.systemUserId)
 ])
-const productionActionContextKey = () => JSON.stringify([productionSubmitContextKey(), route.fullPath])
+const productionActionContextKey = () =>
+  internalReporting.value
+    ? JSON.stringify([productionSubmitContextKey(), true, internalProcessSequence.value, route.fullPath])
+    : JSON.stringify([productionSubmitContextKey(), route.fullPath])
 const productionSubmitGuard = createFormalActionGuard(productionActionContextKey)
 const productionActionInProgress = ref(false)
 const productionSubmitReceipts = createFormalWriteReceiptState<{ finish: () => void }>()
@@ -6270,7 +6328,9 @@ const editPqcEquipmentCell = (row: PqcRouteInspectionRow, action: 'select' | 'in
   // 修改前固定本次操作的两条任务，避免第一条草稿变化后重新分组而漏写第二条。
   const pair = pqcInspectionPairs.value.get(row.rowKey)
   for (const entry of pair?.equipment ? [pair.first, pair.patrol] : [row]) {
-    if (action === 'select') updatePqcItemSelectedEquipment(entry.item.key, event, entry.taskOption)
+    if (action === 'select') updatePqcItemSelectedEquipment(
+      entry.item.key, event, entry.taskOption, entry.process.internalReportingEnabled
+    )
     else if (action === 'input') updatePqcCustomEquipmentText(entry.item.key, event, entry.taskOption)
     else returnToPqcEquipmentOptions(entry.item.key, entry.taskOption)
   }
@@ -6279,7 +6339,8 @@ const editPqcEquipmentCell = (row: PqcRouteInspectionRow, action: 'select' | 'in
 const updatePqcItemSelectedEquipment = (
   itemKey: PqcInspectionItemKey,
   event: Event,
-  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value,
+  exactId = false
 ) => {
   if (!taskOption || ['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(taskOption.taskStatus) ||
       payloadLoading.value || pqcSubmitResultUncertain.value) return
@@ -6297,13 +6358,15 @@ const updatePqcItemSelectedEquipment = (
     selection.selectedEquipmentNumber = FRONTLINE_OTHER_OPTION_VALUE
     return
   }
-  const selectedEquipmentId = value ? Number(value) : undefined
   const item = taskOption?.inspectionItems.map(mapPqcInspectionItem).find((candidate) => candidate.key === itemKey)
-  const selectedOption = item?.equipmentOptions.find((option) => option.equipmentId === selectedEquipmentId)
-  if (selectedEquipmentId && !selectedOption) {
+  const selectedEquipmentId = !exactId && value ? Number(value) : undefined
+  const selectedOption = item?.equipmentOptions.find((option) =>
+    exactId ? String(option.equipmentId) === value : option.equipmentId === selectedEquipmentId
+  )
+  if ((exactId ? value : selectedEquipmentId) && !selectedOption) {
     throw new Error('所选检验设备不存在于当前检验规程中，请刷新后重新选择。')
   }
-  selection.selectedEquipmentId = selectedEquipmentId
+  selection.selectedEquipmentId = exactId ? selectedOption?.equipmentId : selectedEquipmentId
   selection.selectedEquipmentNumber = selectedOption?.equipmentNumber
 }
 
@@ -8387,6 +8450,11 @@ const tryResolveProductionProgressQuantity = (
   return resolveProductionProgressQuantity(materialDetails)
 }
 
+const showProductionConvertedQuantity = computed(() => {
+  const materials = configuredProductionMaterials.value
+  return materials.length > 1 || (materials.length === 1 && materials[0].quantityFactor !== 1)
+})
+
 const displayedProductionProgressQuantity = computed(() => {
   const details = configuredProductionMaterials.value.map(material => ({
     materialId: material.materialId,
@@ -8409,15 +8477,22 @@ const buildProductionFormalSubmitConfirmation = (materialDetails: ProFrontlineFe
     lossDetails: buildProductionLossDetailsForSubmitScope(materialDetails)
   }
   const outputs = materialDetails.filter(material => material.outputQuantity > 0)
+  const internal = internalReporting.value
   const outputText = outputs.length > 1
-    ? outputs.map(material => `${material.materialName} ${material.outputQuantity}支`).join('\n')
-    : `完成数量：${outputs.length === 1 ? outputs[0].outputQuantity : quantities.outputQuantity}支`
+    ? outputs.map(material => internal
+        ? `报工数量：${material.outputQuantity} 支 · ${material.materialName}`
+        : `${material.materialName} ${material.outputQuantity}支`).join('\n')
+    : internal
+      ? `报工数量：${outputs.length === 1 ? outputs[0].outputQuantity : quantities.outputQuantity} 支`
+      : `完成数量：${outputs.length === 1 ? outputs[0].outputQuantity : quantities.outputQuantity}支`
   const lossText = materialDetails.length
     ? materialDetails.filter(material => material.lossQuantity > 0)
-        .map(material => `${[material.materialName, material.materialCode].filter(Boolean).join(' / ')} 损耗 ${material.lossQuantity}支`)
+        .map(material => internal
+          ? `成品损耗：${material.lossQuantity} 支 · ${[material.materialName, material.materialCode].filter(Boolean).join(' / ')}`
+          : `${[material.materialName, material.materialCode].filter(Boolean).join(' / ')} 损耗 ${material.lossQuantity}支`)
         .join('\n')
     : quantities.lossDetails.map(item =>
-        [`成品损耗 ${item.quantity}支`, item.reasonName].filter(Boolean).join(' · ')
+        [internal ? `成品损耗：${item.quantity} 支` : `成品损耗 ${item.quantity}支`, item.reasonName].filter(Boolean).join(' · ')
       ).join('\n')
   const inputLosses = captureInputLosses(inputLossRows.value)
   const inputReasons = inputLosses.length ? configuredDefectReasons.value.filter(reason =>
@@ -8425,13 +8500,22 @@ const buildProductionFormalSubmitConfirmation = (materialDetails: ProFrontlineFe
   if (inputLosses.length && (!inputReasons.length || inputReasons.length !== inputLossReasonIds.value.length)) {
     throw new Error('请重新选择本次配件损耗原因')
   }
-  const inputText = inputLossRows.value.map(row =>
-    `配件损耗 ${row.materialName} / ${row.materialCode} · ${row.quantity}${row.unitName}`
+  const inputText = inputLossRows.value.map(row => internal
+    ? `配件损耗：${row.quantity} ${row.unitName} · ${row.materialName} / ${row.materialCode}`
+    : `配件损耗 ${row.materialName} / ${row.materialCode} · ${row.quantity}${row.unitName}`
   ).join('\n')
-  const reasonText = inputReasons.length ? '本次配件损耗原因：' + inputReasons.map(r => r.label).join('、') : ''
-  const text = [outputText, lossText, inputText, reasonText].filter(Boolean).join('\n')
+  const reasonText = inputReasons.length
+    ? (internal ? '配件损耗原因：' : '本次配件损耗原因：') + inputReasons.map(r => r.label).join('、') : ''
+  const sequence = internal ? internalProcessSequence.value : undefined
+  const names = internal ? internalProcessNames.value : undefined
+  if (names && (!sequence || !names[sequence - 1])) {
+    throw new Error(names.length ? '请选择内部工序' : '未配置内部计件工序')
+  }
+  const stepText = names && sequence ? `内部工序：${sequence}. ${names[sequence - 1]}` : ''
+  const text = [stepText, outputText, lossText, inputText, reasonText].filter(Boolean).join('\n')
   return {
     text,
+    internalProcessSequence: sequence,
     inputLosses,
     inputLossReasonIds: inputReasons.map(r => String(r.reasonId)),
     quantities,
@@ -9647,6 +9731,7 @@ const buildFrontlineFormalSubmitPayload = (
     : undefined
   const runtimeConfig = deviceState.runtimeConfig!
   return {
+    ...(pending.internalProcessSequence == null ? {} : { internalProcessSequence: pending.internalProcessSequence }),
     materialDetails,
     feedbackPayload: {
       workstationId: formalContext.workstationId!,
@@ -11133,6 +11218,26 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 @use "./frontlineFixedTemplate.scss";
+
+.frontline-internal-process {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+  font-weight: 600;
+
+  select {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+    font: inherit;
+    color: var(--frontline-ink);
+    background: white;
+    border: 1px solid #88aca9;
+    border-radius: 8px;
+  }
+}
 
 .frontline-production-material-scope {
   display: grid;

@@ -55,6 +55,7 @@ export interface FrontlineDeviceEmployeeState {
   selectedProcess?: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO
   selectedEmployee?: FrontlineEmployeeCandidateVO
   runtimeConfig?: FrontlineRuntimeConfigVO
+  latestInternalReportingSetting?: { enabled: boolean }
   template?: FrontlineTemplateVO | FrontlinePqcTemplateVO
   loadingActiveOrders: boolean
   loadingProcesses: boolean
@@ -832,6 +833,8 @@ export const ensureFrontlineRuntimeConfig = async (
   }).then(config => {
     if (state.productionActiveOrderSelectionRequestToken === orderToken) {
       cacheFrontlineRuntimeConfig(state, process, config)
+      // 只有本次订单的新响应能更新租户设置，切回缓存工序时保留最新状态。
+      state.latestInternalReportingSetting = { enabled: config.internalReportingEnabled === true }
     }
     return config
   })

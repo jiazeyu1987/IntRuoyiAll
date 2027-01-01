@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProductionSubmitContext;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineSessionSnapshot;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineSessionSnapshotContent;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineSubmitAuthorizationService;
@@ -95,6 +96,11 @@ final class MesProFrontlineFeedbackSubmitSnapshotTestSupport {
 
     static void stubAuthorization(MesFrontlineSubmitAuthorizationService authorizationService,
                                   List<MesFrontlineProcessMaterial> materials) {
+        stubAuthorization(authorizationService, materials, "{}");
+    }
+
+    static void stubAuthorization(MesFrontlineSubmitAuthorizationService authorizationService,
+                                  List<MesFrontlineProcessMaterial> materials, String productionConfig) {
         Mockito.lenient().doAnswer(invocation -> {
             MesFrontlineSubmitIdentityCommand command = invocation.getArgument(0);
             MesFrontlineSessionSnapshotContent content = new MesFrontlineSessionSnapshotContent(
@@ -109,7 +115,10 @@ final class MesProFrontlineFeedbackSubmitSnapshotTestSupport {
                             new MesFrontlineDefectReasonOption(8302L, "LOSS", "LOSS-002", "划伤"),
                             MesFrontlineDefectReasonOption.OTHER_LOSS),
                     materials,
-                    null);
+                    new MesFrontlineProductionSubmitContext(null, null, null, null, command.routeId(),
+                            command.routeProcessId(), command.processId(), command.workstationId(), null, null,
+                            null, null, null, 501L, null, "FROZEN", null, null, productionConfig,
+                            cn.hutool.crypto.digest.DigestUtil.sha256Hex(productionConfig)));
             MesFrontlineSessionSnapshot snapshot = new MesFrontlineSessionSnapshot(
                     command.frontlineSessionSnapshotId(), command.frontlineSessionSnapshotHash(), content);
             return new MesFrontlineSubmitIdentityTrace(command.loginUserId(), command.actualEmployeeId(),

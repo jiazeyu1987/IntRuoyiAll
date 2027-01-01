@@ -130,3 +130,19 @@ test('旧订单的预读不会回填缓存；当前工序读取失败时明确�
   assert.equal(state.loadingEmployees, false)
   assert.equal(state.runtimeConfig, undefined)
 })
+
+test('切回缓存工序不覆盖最近一次请求返回的租户开关', async () => {
+  const { state, calls, select } = fixture()
+  const first = select(processRow(1))
+  calls[0].resolve({ ...config(1), internalReportingEnabled: true })
+  await first
+  assert.equal(state.latestInternalReportingSetting.enabled, true)
+  const second = select(processRow(2))
+  calls[1].resolve(config(2))
+  await second
+  assert.equal(state.latestInternalReportingSetting.enabled, false)
+  await select(processRow(1))
+  assert.equal(state.runtimeConfig.routeProcessId, 1)
+  assert.equal(calls.length, 2)
+  assert.equal(state.latestInternalReportingSetting.enabled, false)
+})

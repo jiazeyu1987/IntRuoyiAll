@@ -23,9 +23,19 @@ public class MesProductionSubmissionReadBinding {
     private final MesProcessPoolReportAllocationMapper allocations;
 
     public MesProductionSubmitSignatureContext require(MesProProcessPoolEventDO event, Long targetId) {
+        return requireBinding(event, targetId, false);
+    }
+
+    MesProductionSubmitSignatureContext requireInternalSource(MesProProcessPoolEventDO event, Long sourceId) {
+        return requireBinding(event, sourceId, true);
+    }
+
+    private MesProductionSubmitSignatureContext requireBinding(MesProProcessPoolEventDO event, Long targetId,
+                                                                boolean internalSource) {
         Long tenant = TenantContextHolder.getRequiredTenantId();
         require(event != null && positive(event.getId()) && Objects.equals(event.getTenantId(), tenant)
-                && "PRODUCTION_SUBMIT".equals(event.getEventType()) && positive(targetId)
+                && (internalSource ? MesProProcessPoolEventDO.isProductionSubmission(event.getEventType())
+                    : "PRODUCTION_SUBMIT".equals(event.getEventType())) && positive(targetId)
                 && positive(event.getWorkOrderId()) && positive(event.getRouteId())
                 && positive(event.getRouteProcessId()) && positive(event.getProcessId())
                 && event.getEventIdempotencyKey() != null && !event.getEventIdempotencyKey().isBlank());
@@ -49,6 +59,12 @@ public class MesProductionSubmissionReadBinding {
                 && Objects.equals(originalSnapshot.getRouteId(), event.getRouteId())
                 && Objects.equals(originalSnapshot.getRouteProcessId(), event.getRouteProcessId())
                 && Objects.equals(originalSnapshot.getProcessId(), event.getProcessId()));
+        // 内部追溯只允许从签名所属的原订单读取，不依赖或授予产量分配。
+        if (internalSource) {
+            require(sourceId.equals(targetId) && payload.getJSONObject("internalProcess") != null);
+            return new MesProductionSubmitSignatureContext(sourceId, event.getRouteProcessId(),
+                    event.getProcessId(), event.getEventIdempotencyKey());
+        }
         boolean bound = false;
         for (var allocation : allocations.selectListByEventId(event.getId())) {
             if (!Objects.equals(allocation.getActiveOrderId(), targetId)) continue;

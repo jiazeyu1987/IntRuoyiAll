@@ -1,7 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
+
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.MesProRouteVersionController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteDeviceParameterRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamDeviceDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
@@ -398,6 +401,82 @@ class MesProRouteCandidateConfigServiceTest {
                 .getJSONObject("configSnapshots");
         assertEquals(1, configSnapshots.getIntValue("productionProcessConfigSchemaVersion"));
         assertEquals(1, configSnapshots.getJSONArray("productionProcessConfigs").size());
+    }
+
+    @Test
+    void internalProcessMappingRoundTripsWithItsOwnRouteNode() {
+        var setting = org.mockito.Mockito.mock(MesInternalReportingSettingService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "internalReporting", setting);
+        org.mockito.Mockito.lenient().when(setting.isEnabled()).thenReturn(true);
+        MesProRouteVersionDO candidate = productionCandidate();
+        candidate.setRouteSnapshotJson("""
+                {"routeId":9001,"configSnapshots":{"flowGraph":{"nodes":[
+                  {"routeProcessId":10,"processId":20,"sopFileUrl":null},
+                  {"routeProcessId":11,"processId":21,"sopFileUrl":null},
+                  {"routeProcessId":12,"processId":22,"sopFileUrl":null}
+                ]}}}
+                """);
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(activeSource());
+        List<String> names = List.of("压活塞", "套外套", "目测二代异物", "点胶二代压力泵");
+        List<Map<String, Object>> configs = new java.util.ArrayList<>();
+        for (long id = 10; id <= 12; id++) {
+            configs.add(new java.util.HashMap<>(Map.of("routeProcessId", id, "processId", id + 10,
+                    "overagePercent", 0, "lossReasons", List.of(), "deviceSelectionGroups", List.of(),
+                    "parameterRules", List.of())));
+        }
+        configs.get(0).put("internalProcessMapping", Map.of("mode", "PIECE", "names", names));
+        configs.get(1).put("internalProcessMapping", Map.of("mode", "TIME"));
+        service.saveConfigSnapshots(candidate.getId(), candidate.getRouteSnapshotSha256(), Map.of(
+                "productionProcessConfigSchemaVersion", 1, "productionProcessConfigs", configs));
+
+        ArgumentCaptor<MesProRouteVersionDO> update = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).update(update.capture(), any());
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(update.getValue());
+        MesProRouteVersionController controller = new MesProRouteVersionController();
+        ReflectionTestUtils.setField(controller, "routeVersionMapper", routeVersionMapper);
+        var reopened = new JSONObject(controller.getProductionProcessConfig(candidate.getId()).getData())
+                .getJSONArray("productionProcessConfigs");
+        assertEquals(configs.get(0).get("internalProcessMapping"), reopened.getJSONObject(0).get("internalProcessMapping"));
+        assertEquals(Map.of("mode", "TIME"), reopened.getJSONObject(1).get("internalProcessMapping"));
+        assertFalse(reopened.getJSONObject(2).containsKey("internalProcessMapping"));
+    }
+
+    @Test
+    void disabledReportingPreservesMappingOnOrdinaryEditAndRejectsMappingChanges() {
+        var setting = org.mockito.Mockito.mock(MesInternalReportingSettingService.class);
+        ReflectionTestUtils.setField(service, "internalReporting", setting);
+        when(setting.isEnabled()).thenReturn(false);
+        MesProRouteVersionDO candidate = productionCandidate();
+        var mapping = Map.of("mode", "PIECE", "names", List.of("压活塞", "套外套"));
+        var row = new java.util.HashMap<String, Object>(Map.of("routeProcessId", 10L, "processId", 20L,
+                "overagePercent", 0, "lossReasons", List.of(), "deviceSelectionGroups", List.of(),
+                "parameterRules", List.of(), "internalProcessMapping", mapping));
+        JSONObject snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        JSONObject configs = snapshot.getJSONObject("configSnapshots");
+        configs.put("productionProcessConfigSchemaVersion", 1);
+        configs.put("productionProcessConfigs", List.of(row));
+        candidate.setRouteSnapshotJson(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(snapshot));
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(activeSource());
+
+        row.remove("internalProcessMapping");
+        row.put("overagePercent", 1);
+        service.saveConfigSnapshots(candidate.getId(), candidate.getRouteSnapshotSha256(), Map.of(
+                "productionProcessConfigSchemaVersion", 1, "productionProcessConfigs", List.of(row)));
+        ArgumentCaptor<MesProRouteVersionDO> update = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).update(update.capture(), any());
+        var saved = JSON.parseObject(update.getValue().getRouteSnapshotJson()).getJSONObject("configSnapshots")
+                .getJSONArray("productionProcessConfigs").getJSONObject(0);
+        assertEquals(1, saved.getIntValue("overagePercent"));
+        assertEquals(mapping, saved.get("internalProcessMapping"));
+
+        row.put("internalProcessMapping", Map.of("mode", "TIME"));
+        var error = assertThrows(ServiceException.class, () -> service.saveConfigSnapshots(candidate.getId(),
+                candidate.getRouteSnapshotSha256(), Map.of("productionProcessConfigSchemaVersion", 1,
+                        "productionProcessConfigs", List.of(row))));
+        assertTrue(error.getMessage().contains("内部工序报工已关闭"));
+        verify(routeVersionMapper, times(1)).update(any(MesProRouteVersionDO.class), any());
     }
 
     @Test

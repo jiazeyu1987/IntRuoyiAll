@@ -85,7 +85,7 @@ test('the entire card toggles selection except the metering box, and parameter s
   const script = compileScript(descriptor, { id: 'production-device-switch-test' })
   const template = compileTemplate({ source: descriptor.template.content, filename, id: 'production-device-switch-test', compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
-  const card = between('class="frontline-production-device-card device-tab-card"', 'class="frontline-production-device-empty')
+  const card = between('class="frontline-production-device-card device-tab-card"', '</section>')
   assert.match(card, /^[^>]*@click="toggleProductionDeviceSelection\(device\)"/)
   assert.equal(card.match(/@click/g).length, 2)
   assert.match(card, /<label @click.stop>\s*<input[^>]*data-frontline-device-metering-validity[^>]*\/>\s*<span[^>]*>✓<\/span>\s*<\/label>\s*<em>在计量效期内<\/em>/)

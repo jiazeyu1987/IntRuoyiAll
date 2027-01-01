@@ -5498,6 +5498,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         snapshot.put("lossCoefficient", cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.read(
                 JSON.parseObject(routeVersion.getRouteSnapshotJson()).getJSONObject("configSnapshots")));
         snapshot.put("overagePercent", routeProductionConfig.getBigDecimal("overagePercent"));
+        // 按订单锁定工艺版本。租户开关只控制报工时是否使用映射，不改变工艺事实。
+        if (routeProductionConfig.containsKey("internalProcessMapping")) {
+            snapshot.put("internalProcessMapping", routeProductionConfig.getJSONObject("internalProcessMapping"));
+        }
         snapshot.put("inputMaterialIds", JSON.parseArray(inputMaterialIdsJson));
         snapshot.put("outputMaterialIds", JSON.parseArray(outputMaterialIdsJson));
         snapshot.put("outputMaterialQuantityFactors",

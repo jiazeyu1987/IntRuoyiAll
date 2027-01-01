@@ -1852,6 +1852,15 @@
                       @change="handleCheckFlagToggle"
                     />
                   </div>
+            <RouteInternalProcessMapping
+              v-if="internalReporting && selectedProcessDetailField.key === 'productionProcessConfig' && selectedNode &&
+                selectedProcessRouteConfigCache && !selectedProcessDetailField.loading &&
+                (isProcessDetailFieldEditable('productionProcessConfig') || !publishedProductionProcessConfigError)"
+              :key="`${selectedProcessRouteConfigCache.readableRouteVersionId}:${selectedNode.routeProcessId}`"
+              v-model="selectedInternalProcessMapping"
+              :read-only="!isProcessDetailFieldEditable('productionProcessConfig')"
+              :disabled="recordBindingEditorDisabled"
+            />
             </template>
           </template>
         </div>
@@ -2243,6 +2252,8 @@ import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import RouteLossReasonBinding from './components/RouteLossReasonBinding.vue'
 import RouteDeviceGroups from './components/RouteDeviceGroups.vue'
 import RouteOverageEditor from './components/RouteOverageEditor.vue'
+import { useInternalReporting } from '@/hooks/web/useInternalReporting'
+import RouteInternalProcessMapping from './components/RouteInternalProcessMapping.vue'
 import ParameterRangesEditor from '../shared/ParameterRangesEditor.vue'
 import { formatParameterRanges, validateParameterRanges } from '../shared/parameterRanges'
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
@@ -2274,6 +2285,7 @@ import {
   ProRouteApi,
   type RouteFullFlowReadinessVO,
   type MesRouteId,
+  type InternalProcessMapping,
   type ProRouteProductionProcessConfigVO,
   type ProRouteProductionProcessConfigSnapshotVO,
   type ProRouteVO,
@@ -3913,6 +3925,26 @@ const updateProductionProcessConfigJsonDraft = (
   productionProcessConfigJsonDrafts[routeProcessIdKey(node.routeProcessId)] = value
 }
 
+const internalReporting = useInternalReporting()
+const selectedInternalProcessMapping = computed<InternalProcessMapping | undefined>({
+  get() {
+    const node = selectedNode.value
+    if (!node || !selectedProcessRouteConfigCache.value) return
+    const draft = productionProcessConfigJsonDrafts[routeProcessIdKey(node.routeProcessId)]
+    if (isProcessDetailFieldEditable('productionProcessConfig') && draft !== undefined) {
+      return JSON.parse(draft).internalProcessMapping
+    }
+    return findProductionProcessConfig(node.routeProcessId)?.internalProcessMapping
+  },
+  set(mapping) {
+    const node = selectedNode.value
+    if (!node || !selectedProcessRouteConfigCache.value || recordBindingEditorDisabled.value) return
+    const config: ProRouteProductionProcessConfigVO = JSON.parse(ensureProductionProcessConfigJsonDraft(node))
+    config.internalProcessMapping = mapping
+    updateProductionProcessConfigJsonDraft(node, JSON.stringify(config, null, 2))
+  }
+})
+
 const hasProductionProcessConfigJsonDraftChanges = (routeProcessId?: MesRouteId) => {
   const routeProcessIds = routeProcessId === undefined
     ? Object.keys(productionProcessConfigJsonDrafts)
@@ -3956,6 +3988,11 @@ const parseProductionProcessConfigDraft = (
     throw new Error('生产配置的路线工序身份与当前工序不一致。')
   }
   const config = normalizeProductionProcessConfig(parsed)
+  if (internalReporting.value && config.internalProcessMapping?.mode === 'PIECE') {
+    config.internalProcessMapping.names = config.internalProcessMapping.names
+      .map((name) => name.trim())
+      .filter(Boolean)
+  }
   if (
     config.overagePercent === undefined ||
     config.overagePercent === null ||

@@ -13,6 +13,7 @@ import java.util.Map;
 public class MesProcessPoolSubmitEventCreateReqBO {
 
     private Long feedbackId;
+    private boolean internalOnly;
     private String processPoolSubmissionIdempotencyKey;
     private Long recordbookEntryId;
     private Long recordbookEventId;

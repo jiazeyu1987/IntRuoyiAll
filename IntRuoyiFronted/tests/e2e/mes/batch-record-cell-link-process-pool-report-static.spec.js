@@ -36,7 +36,7 @@ for (const token of [
   'const isProcessPoolReportSelected = computed(() => sourceReportId.value === PROCESS_POOL_REPORT_SOURCE_REPORT_ID)',
   'sourceType.value === SOURCE_TYPE_PROCESS_POOL_REPORT',
   'filteredProcessPoolReportSourceFields.value',
-  'field.routeProcessId === targetRouteProcessId',
+  'String(field.routeProcessId) === String(targetRouteProcessId)',
   'buildSourceFieldCells(filteredProcessPoolReportSourceFields.value, PROCESS_POOL_REPORT_SOURCE_REPORT_ID',
   'PROCESS_POOL_REPORT_AGGREGATION_OPTIONS',
   "type ProcessPoolSourceValueType = 'NUMBER' | 'STRING' | 'BOOLEAN'",
@@ -177,7 +177,7 @@ for (const token of [
   '请选择工序后查看一线PQC字段',
   'const targetQaProcessId = selectedPqcQaProcessId.value',
   'return pqcAggregateSourceFields.value.filter((field) =>',
-  'Number(field.qaProcessId) === Number(targetQaProcessId)',
+  'String(field.qaProcessId) === String(targetQaProcessId)',
   'currentPqcAggregateSourceTitle.value'
 ]) {
   assert.ok(page.includes(token), `PQC aggregate source panel must refresh by selected target process: ${token}`)
@@ -309,7 +309,7 @@ for (const token of [
   'forms.value.find((form) => form.reportId !== requestedTargetReportId)?.reportId',
   'const defaultSourceReportId = resolveDefaultSourceReportId(data.defaultSourceReportId || forms.value[0]?.reportId || \'\', requestedTargetForm?.reportId)',
   ':disabled="!hasFormalRouteProcessContext"',
-  'Number(form.routeProcessId) === Number(routeProcessIdForContext)',
+  'String(form.routeProcessId) === String(routeProcessIdForContext)',
   'form.reportId === requestedTargetReportId'
 ]) {
   assert.ok(page.includes(token), `cell-link page must select the requested formal process target: ${token}`)

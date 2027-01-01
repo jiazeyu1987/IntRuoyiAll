@@ -18,6 +18,10 @@ public class MesProFrontlineFeedbackSubmitReqVO {
     @Schema(description = "恢复历史超限草稿的编号；仅关联原填写，不作为数量拦截条件")
     private Long quantityDraftId;
 
+    @Schema(description = "订单冻结的内部计件工序序号，从 1 开始")
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Integer internalProcessSequence;
+
     @Schema(description = "报工载荷", requiredMode = Schema.RequiredMode.REQUIRED)
     @Valid
     @NotNull(message = "报工载荷不能为空")

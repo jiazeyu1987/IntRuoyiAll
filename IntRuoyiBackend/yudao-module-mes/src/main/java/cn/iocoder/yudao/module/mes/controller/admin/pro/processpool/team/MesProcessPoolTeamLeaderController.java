@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderInternalSubmissionPageRespVO;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.system.controller.admin.gxpaudit.vo.GxpAuditEventPageReqVO;
@@ -254,6 +256,14 @@ public class MesProcessPoolTeamLeaderController {
             @Valid MesTeamLeaderSubmissionPageReqVO pageReqVO) {
         return success(workbenchService.getSubmissionPage(SecurityFrameworkUtils.getLoginUserId(),
                 pageReqVO.getLeaderType(), pageReqVO));
+    }
+
+    @GetMapping("/submission/internal-page")
+    @Operation(summary = "分页查询生产班长授权工序内所有员工的内部计件报工")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:query')")
+    public CommonResult<MesTeamLeaderInternalSubmissionPageRespVO> getInternalSubmissionPage(
+            @Valid MesTeamLeaderInternalSubmissionPageReqVO page) {
+        return success(workbenchService.getInternalSubmissionPage(SecurityFrameworkUtils.getLoginUserId(), page));
     }
 
     @GetMapping("/submission/pqc-order-page")
@@ -1323,6 +1333,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setSupplementMaterials(process.getSupplementMaterials().stream()
                         .map(MesProcessPoolTeamLeaderController::toActiveOrderSupplementMaterialDetailRespVO)
                         .toList())
+                .setInternalSubmissions(process.getInternalSubmissions())
                 .setSubmissions(process.getSubmissions().stream()
                         .map(MesProcessPoolTeamLeaderController::toActiveOrderSubmissionDetailRespVO)
                         .toList())

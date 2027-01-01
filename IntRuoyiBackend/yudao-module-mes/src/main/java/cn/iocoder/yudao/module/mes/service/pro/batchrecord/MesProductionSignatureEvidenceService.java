@@ -70,12 +70,21 @@ public class MesProductionSignatureEvidenceService {
 
     /** All release readers use this same primary contract, including events with no cached snapshot. */
     public boolean isValidForEvent(MesProProcessPoolEventDO event) {
+        return verifySubmission(event, MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT);
+    }
+
+    // 仅用于核对内部报工重试回执，不能供正式批记录或放行取证。
+    public boolean isValidForInternalReceipt(MesProProcessPoolEventDO event) {
+        return verifySubmission(event, MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT);
+    }
+
+    private boolean verifySubmission(MesProProcessPoolEventDO event, String eventType) {
         if (event == null || !positive(event.getId())
                 || !positive(event.getWorkOrderId()) || !positive(event.getRouteId())
                 || !positive(event.getRouteProcessId()) || !positive(event.getProcessId())
                 || !positive(event.getActualEmployeeId()) || !positive(event.getSignatureId())
                 || !Objects.equals(event.getActualEmployeeId(), event.getSignatureUserId())
-                || !MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())
+                || !eventType.equals(event.getEventType())
                 || !"MES_PRO_FEEDBACK".equals(event.getFeedbackSourceType())
                 || !positive(event.getFeedbackSourceId()) || event.getServerSubmitTime() == null
                 || StrUtil.hasBlank(event.getEventIdempotencyKey(), event.getRawPayload())) return false;
@@ -105,7 +114,7 @@ public class MesProductionSignatureEvidenceService {
         // Production events are append-only. A signature must identify exactly this event, never a
         // nearest-time or same-process event. This also fixes the formal submission-key association.
         var events = eventMapper.selectList(new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
-                .eq(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+                .eq(MesProProcessPoolEventDO::getEventType, eventType)
                 .eq(MesProProcessPoolEventDO::getSignatureId, event.getSignatureId())
                 .eq(MesProProcessPoolEventDO::getSignatureUserId, event.getSignatureUserId()));
         require(events != null && events.size() == 1 && sameEvent(events.get(0), event));

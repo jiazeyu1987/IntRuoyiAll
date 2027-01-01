@@ -7,7 +7,7 @@ export interface BatchRecordCellLinkFormVO {
   formSlotType?: string
   batchRecordDefinitionId?: number
   batchRecordVersionId?: number
-  routeProcessId?: number
+  routeProcessId?: number | string
   sourceTableIndex?: number
   tableTitle?: string
   reportId: string
@@ -36,8 +36,8 @@ export interface BatchRecordCellLinkRuleVO {
   id?: number
   scopeType?: string
   scopeId?: number
-  routeId?: number
-  routeProcessId?: number
+  routeId?: number | string
+  routeProcessId?: number | string
   batchRecordDefinitionId?: number
   batchRecordVersionId?: number
   sourceType?: string
@@ -89,10 +89,10 @@ export interface BatchRecordRepeatRowGroupVO {
   id?: number
   scopeType?: string
   scopeId?: number
-  routeId?: number
+  routeId?: number | string
   batchRecordDefinitionId?: number
   batchRecordVersionId?: number
-  routeProcessId: number
+  routeProcessId: number | string
   targetReportId: string
   targetReportName?: string
   templateStartRowIndex: number
@@ -111,10 +111,10 @@ export interface BatchRecordRepeatRowGroupVO {
 export interface BatchRecordRepeatRowGroupSaveReqVO {
   scopeType?: string
   scopeId?: number
-  routeId?: number
+  routeId?: number | string
   batchRecordDefinitionId?: number
   batchRecordVersionId?: number
-  routeProcessId: number
+  routeProcessId: number | string
   targetReportId: string
   templateStartRowIndex: number
   templateEndRowIndex: number
@@ -130,8 +130,8 @@ export type BatchRecordRepeatRowGroupSaveRespVO = BatchRecordRepeatRowGroupVO
 export interface BatchRecordCellLinkWorkbenchContextVO {
   scopeType: string
   scopeId: number
-  routeId?: number
-  dccProjectCodeId?: number
+  routeId?: number | string
+  dccProjectCodeId?: number | string
   batchRecordDefinitionId?: number
   batchRecordVersionId?: number
   forms: BatchRecordCellLinkFormVO[]
@@ -166,7 +166,7 @@ export interface BatchRecordCellLinkSourceFieldVO {
   fieldName: string
   valueType?: string
   sourceCellKey?: string
-  routeProcessId?: number
+  routeProcessId?: number | string
   qaProcessId?: number
   deviceId?: number
   deviceCode?: string
@@ -186,8 +186,8 @@ export interface BatchRecordCellLinkFormCellsVO {
 export interface BatchRecordCellLinkRulesSaveReqVO {
   scopeType?: string
   scopeId?: number
-  routeId?: number
-  routeProcessId?: number
+  routeId?: number | string
+  routeProcessId?: number | string
   batchRecordDefinitionId?: number
   batchRecordVersionId?: number
   rules: BatchRecordCellLinkRuleVO[]
@@ -228,15 +228,15 @@ export interface BatchRecordCellLinkPrefillRespVO {
 
 export const BatchRecordCellLinkApi = {
   getWorkbenchContext: async (params: {
-    routeId?: number
-    definitionId?: number
-    versionId?: number
+    routeId?: number | string
+    definitionId?: number | string
+    versionId?: number | string
     sourceReportId?: string
-    templateId?: number
+    templateId?: number | string
     versionNo?: string
-    routeProcessId?: number
+    routeProcessId?: number | string
     qaProcessId?: number
-    dccProjectCodeId?: number
+    dccProjectCodeId?: number | string
   }) => {
     return await request.get<BatchRecordCellLinkWorkbenchContextVO>({
       url: '/mes/pro/batch-record-cell-link/workbench-context',

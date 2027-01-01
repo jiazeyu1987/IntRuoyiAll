@@ -72,6 +72,17 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
 
 
 
+    // 中间工序只在内部报工中追溯，不能进入正式列表、详情和审批时间线。
+    String REPORT_SOURCE = "NOT EXISTS (SELECT 1 FROM mes_pro_process_pool_event e "
+            + "WHERE e.tenant_id=mes_pro_feedback.tenant_id AND e.deleted=0 "
+            + "AND e.feedback_source_type='MES_PRO_FEEDBACK' AND e.feedback_source_id=mes_pro_feedback.id "
+            + "AND e.event_type='INTERNAL_SUBMIT')";
+
+    default MesProFeedbackDO selectReportById(Long id) {
+        return selectOne(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .eq(MesProFeedbackDO::getId, id).apply(REPORT_SOURCE));
+    }
+
     default PageResult<MesProFeedbackDO> selectPage(MesProFeedbackPageReqVO reqVO) {
         return selectPage(reqVO, ListFilterQueryUtils.apply(reqVO, new LambdaQueryWrapperX<MesProFeedbackDO>()
                 .eqIfPresent(MesProFeedbackDO::getId, reqVO.getId())
@@ -83,6 +94,7 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
                 .eqIfPresent(MesProFeedbackDO::getItemId, reqVO.getItemId())
                 .eqIfPresent(MesProFeedbackDO::getFeedbackUserId, reqVO.getFeedbackUserId())
                 .eqIfPresent(MesProFeedbackDO::getCreator, reqVO.getCreator())
+                .apply(REPORT_SOURCE)
                 .orderByDesc(MesProFeedbackDO::getId), LIST_FILTER_FIELDS));
     }
 

@@ -2476,7 +2476,7 @@ interface QaRegulationItem extends QaItemInspectionState {
   sourceOriginalExcerpt?: string
   sourceOriginalMethod?: string
   equipmentOptions: (Omit<QaInspectionRegulationItemEquipmentVO, 'equipmentId'> & {
-    equipmentId?: number
+    equipmentId?: number | string
   })[]
 }
 
@@ -3334,6 +3334,9 @@ const resolvePositiveId = (value: unknown, label: string) => {
   return id
 }
 
+const resolveEquipmentId = (value: number | string | undefined, label: string) =>
+  typeof value === 'string' ? requireExactJavaLong(value, label) : resolvePositiveId(value, label)
+
 const resolveRequiredText = (value: unknown, label: string) => {
   const text = String(value ?? '').trim()
   if (!text) {
@@ -3615,8 +3618,8 @@ const loadDccProjectCodeOptions = async (keyword = '') => {
 }
 
 const mergeQaMachineryOptions = (machinery: DvMachineryVO[]) => {
-  const machineryById = new Map<number, DvMachineryVO>()
-  machinery.forEach((row) => machineryById.set(Number(row.id), row))
+  const machineryById = new Map<string, DvMachineryVO>()
+  machinery.forEach((row) => machineryById.set(String(row.id), row))
   return Array.from(machineryById.values())
 }
 
@@ -3661,12 +3664,11 @@ const getAvailableQaMachinery = (row: QaRegulationItem, equipmentIndex: number) 
   const selectedIds = new Set(
     row.equipmentOptions
       .filter((_equipment, index) => index !== equipmentIndex)
-      .map((equipment) => Number(equipment.equipmentId))
-      .filter((equipmentId) => equipmentId > 0)
+      .map((equipment) => String(equipment.equipmentId))
   )
-  const currentId = Number(row.equipmentOptions[equipmentIndex]?.equipmentId)
+  const currentId = String(row.equipmentOptions[equipmentIndex]?.equipmentId)
   return qaMachineryOptions.value.filter(
-    (machinery) => Number(machinery.id) === currentId || !selectedIds.has(Number(machinery.id))
+    (machinery) => String(machinery.id) === currentId || !selectedIds.has(String(machinery.id))
   )
 }
 
@@ -3677,10 +3679,10 @@ const addQaItemEquipment = (row: QaRegulationItem) => {
     throw new Error('设备台账为空，不能添加检验设备')
   }
   const selectedIds = new Set(
-    row.equipmentOptions.map((equipment) => Number(equipment.equipmentId))
+    row.equipmentOptions.map((equipment) => String(equipment.equipmentId))
   )
   const firstAvailable = qaMachineryOptions.value.find(
-    (machinery) => !selectedIds.has(Number(machinery.id))
+    (machinery) => !selectedIds.has(String(machinery.id))
   )
   if (!firstAvailable) {
     ElMessage.warning('该检验项目已绑定全部设备台账设备')
@@ -3713,12 +3715,12 @@ const removeQaItemEquipment = (row: QaRegulationItem, equipmentIndex: number) =>
 const handleQaItemEquipmentChange = (
   row: QaRegulationItem,
   equipmentIndex: number,
-  equipmentId: number
+  equipmentId: number | string
 ) => {
   if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   rememberQaEquipmentBaseline(row)
   const machinery = qaMachineryOptions.value.find(
-    (candidate) => Number(candidate.id) === Number(equipmentId)
+    (candidate) => String(candidate.id) === String(equipmentId)
   )
   if (!machinery) {
     throw new Error('所选设备台账记录不存在')
@@ -3729,7 +3731,7 @@ const handleQaItemEquipmentChange = (
   }
   const duplicate = row.equipmentOptions.some(
     (candidate, index) =>
-      index !== equipmentIndex && Number(candidate.equipmentId) === Number(machinery.id)
+      index !== equipmentIndex && String(candidate.equipmentId) === String(machinery.id)
   )
   if (duplicate) {
     throw new Error('同一检验项目不能重复绑定同一台设备')
@@ -3750,10 +3752,10 @@ const addCommonRegulationItemEquipment = (row: CommonRegulationItem) => {
     throw new Error('设备台账为空，不能添加检验设备')
   }
   const selectedIds = new Set(
-    row.equipmentOptions.map((equipment) => Number(equipment.equipmentId))
+    row.equipmentOptions.map((equipment) => String(equipment.equipmentId))
   )
   const firstAvailable = qaMachineryOptions.value.find(
-    (machinery) => !selectedIds.has(Number(machinery.id))
+    (machinery) => !selectedIds.has(String(machinery.id))
   )
   if (!firstAvailable) {
     ElMessage.warning('该检验项目已绑定全部设备台账设备')
@@ -3782,18 +3784,18 @@ const removeCommonRegulationItemEquipment = (row: CommonRegulationItem, equipmen
 const handleCommonRegulationItemEquipmentChange = (
   row: CommonRegulationItem,
   equipmentIndex: number,
-  equipmentId: number
+  equipmentId: number | string
 ) => {
   if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   const machinery = qaMachineryOptions.value.find(
-    (candidate) => Number(candidate.id) === Number(equipmentId)
+    (candidate) => String(candidate.id) === String(equipmentId)
   )
   if (!machinery) {
     throw new Error('所选设备台账记录不存在')
   }
   const duplicate = row.equipmentOptions.some(
     (candidate, index) =>
-      index !== equipmentIndex && Number(candidate.equipmentId) === Number(machinery.id)
+      index !== equipmentIndex && String(candidate.equipmentId) === String(machinery.id)
   )
   if (duplicate) {
     throw new Error('同一检验项目不能重复绑定同一台设备')
@@ -3830,9 +3832,9 @@ const saveQaItemEquipment = async (row: QaRegulationItem) => {
       throw new Error('检验项目编号不能为空')
     }
     const ids = row.equipmentOptions.map((equipment) =>
-      resolvePositiveId(equipment.equipmentId, '检验设备')
+      resolveEquipmentId(equipment.equipmentId, '检验设备')
     )
-    if (new Set(ids).size !== ids.length) throw new Error('同一检验项目不能重复绑定同一台设备')
+    if (new Set(ids.map(String)).size !== ids.length) throw new Error('同一检验项目不能重复绑定同一台设备')
     const saved = await QcTemplateApi.savePqcItemEquipmentConfigBatch({
       dccProjectCodeId,
       regulationVersionId: resolvePositiveId(loadedQaVersionId.value, '检验规程版本 ID'),
@@ -3840,7 +3842,7 @@ const saveQaItemEquipment = async (row: QaRegulationItem) => {
       itemCodes,
       itemNameSnapshot: row.itemName.trim(),
       equipmentGroups: row.equipmentOptions.map((equipment, index) => ({
-        equipmentId: resolvePositiveId(equipment.equipmentId, row.itemName + '检验设备'),
+        equipmentId: ids[index],
         enabled: true,
         defaultFlag: equipment.defaultFlag === true || index === 0,
         sort: index + 1,
@@ -4856,7 +4858,7 @@ const buildCommonRegulationItemEquipmentOptions = (
   itemName: string
 ): QaInspectionRegulationItemEquipmentVO[] =>
   item.equipmentOptions.map((equipment, index) => ({
-    equipmentId: resolvePositiveId(equipment.equipmentId, itemName + '检验设备'),
+    equipmentId: resolveEquipmentId(equipment.equipmentId, itemName + '检验设备'),
     equipmentCode: equipment.equipmentCode?.trim() || '',
     equipmentName: equipment.equipmentName?.trim() || '',
     equipmentNumber: resolveRequiredText(equipment.equipmentNumber, itemName + '设备编号'),

@@ -179,7 +179,7 @@ type DraftNumber = {
 type DraftGroup = {
   localKey: string
   id?: number
-  equipmentId?: number
+  equipmentId?: number | string
   equipmentCode?: string
   equipmentName?: string
   enabled: boolean

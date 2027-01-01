@@ -305,6 +305,7 @@
 
 <script setup lang="ts">
 import { computed, defineComponent, h, onMounted, ref, watch, type PropType } from 'vue'
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import {
   BatchRecordCellLinkApi,
   type BatchRecordCellLinkCellVO,
@@ -504,9 +505,9 @@ const forms = ref<BatchRecordCellLinkFormVO[]>([])
 const processPoolDccProjectCodeLoading = ref(false)
 const processPoolDccProjectCodeOptions = ref<DccProjectCodeRespVO[]>([])
 const processPoolDccProjectCodeInitialOptionsLoaded = ref(false)
-const selectedProcessPoolDccProjectCodeId = ref<number | undefined>(requestedProcessPoolDccProjectCodeId)
+const selectedProcessPoolDccProjectCodeId = ref<number | string | undefined>(requestedProcessPoolDccProjectCodeId)
 const processPoolRouteProcesses = ref<BatchRecordCellLinkRouteProcessVO[]>([])
-const selectedProcessPoolRouteProcessId = ref<number>()
+const selectedProcessPoolRouteProcessId = ref<number | string>()
 const pqcProcesses = ref<BatchRecordCellLinkPqcProcessVO[]>([])
 const selectedPqcQaProcessId = ref<number>()
 const productionWorkOrderSourceFields = ref<BatchRecordCellLinkSourceFieldVO[]>([])
@@ -604,11 +605,11 @@ const sourceForm = computed(() =>
 const targetForm = computed(() => forms.value.find((form) => form.reportId === targetReportId.value))
 const selectedProcessPoolRouteProcess = computed(() =>
   processPoolRouteProcesses.value.find((process) =>
-    Number(process.id) === Number(selectedProcessPoolRouteProcessId.value)
+    String(process.id) === String(selectedProcessPoolRouteProcessId.value)
   )
 )
 const selectedPqcQaProcess = computed(() =>
-  pqcProcesses.value.find((process) => Number(process.id) === Number(selectedPqcQaProcessId.value))
+  pqcProcesses.value.find((process) => String(process.id) === String(selectedPqcQaProcessId.value))
 )
 const activeTargetRouteProcessId = computed(() => {
   if (isProcessPoolReportSelected.value) {
@@ -630,7 +631,7 @@ const filteredProcessPoolReportSourceFields = computed(() => {
   return processPoolReportSourceFields.value.filter((field) =>
     field.routeProcessId === undefined ||
     field.routeProcessId === null ||
-    field.routeProcessId === targetRouteProcessId
+    String(field.routeProcessId) === String(targetRouteProcessId)
   ).filter((field) =>
     !isProcessPoolDeviceParameterMetadataSourceField(field)
   ).filter((field) =>
@@ -642,7 +643,7 @@ const filteredProcessPoolReportSourceFields = computed(() => {
 })
 const filteredProductionPickListSourceFields = computed(() => {
   const targetRouteProcessId = activeTargetRouteProcessId.value
-  return productionPickListSourceFields.value.filter((field) => field.routeProcessId === targetRouteProcessId)
+  return productionPickListSourceFields.value.filter((field) => String(field.routeProcessId) === String(targetRouteProcessId))
 })
 const filteredPqcAggregateSourceFields = computed(() => {
   const targetQaProcessId = selectedPqcQaProcessId.value
@@ -650,7 +651,7 @@ const filteredPqcAggregateSourceFields = computed(() => {
     targetQaProcessId !== undefined &&
     field.qaProcessId !== undefined &&
     field.qaProcessId !== null &&
-    Number(field.qaProcessId) === Number(targetQaProcessId)
+    String(field.qaProcessId) === String(targetQaProcessId)
   )
 })
 const targetForms = computed(() => {
@@ -662,7 +663,7 @@ const targetForms = computed(() => {
         : forms.value.filter((form) =>
             form.routeProcessId === undefined ||
             form.routeProcessId === null ||
-            Number(form.routeProcessId) === Number(targetRouteProcessId)
+            String(form.routeProcessId) === String(targetRouteProcessId)
           )
     }
     return forms.value
@@ -913,7 +914,7 @@ async function loadWorkbenchContext() {
       (left.sort ?? Number.MAX_SAFE_INTEGER) - (right.sort ?? Number.MAX_SAFE_INTEGER)
     )
     if (requestedTargetRouteProcessId !== undefined &&
-      processPoolRouteProcesses.value.some((process) => Number(process.id) === Number(requestedTargetRouteProcessId))) {
+      processPoolRouteProcesses.value.some((process) => String(process.id) === String(requestedTargetRouteProcessId))) {
       selectedProcessPoolRouteProcessId.value = requestedTargetRouteProcessId
     }
     pqcProcesses.value = (data.pqcProcesses || []).slice().sort((left, right) =>
@@ -935,7 +936,7 @@ async function loadWorkbenchContext() {
     const requestedTargetForm = forms.value.find((form) =>
       (!requestedTargetReportId || form.reportId === requestedTargetReportId) &&
       (routeProcessIdForContext === undefined || form.routeProcessId === undefined ||
-        form.routeProcessId === null || Number(form.routeProcessId) === Number(routeProcessIdForContext))
+        form.routeProcessId === null || String(form.routeProcessId) === String(routeProcessIdForContext))
     )
     if ((requestedTargetReportId || routeProcessIdForContext !== undefined) && !requestedTargetForm) {
       throw new Error(
@@ -1055,7 +1056,7 @@ const handleSourceSelectionChange = async () => {
   const requestedTargetForm = targetForms.value.find((form) =>
     (!requestedTargetReportId || form.reportId === requestedTargetReportId) &&
     (activeTargetRouteProcessId.value === undefined || form.routeProcessId === undefined ||
-      form.routeProcessId === null || form.routeProcessId === activeTargetRouteProcessId.value)
+      form.routeProcessId === null || String(form.routeProcessId) === String(activeTargetRouteProcessId.value))
   )
   if (requestedTargetForm) {
     targetReportId.value = requestedTargetForm.reportId
@@ -1596,10 +1597,12 @@ function isRenderedSectionTitle(text: string, merge: { rowSpan: number; colSpan:
   return Boolean(text.trim()) && merge.colSpan >= Math.max(3, Math.floor(columnCount / 2))
 }
 
-function parseNumber(value: unknown): number | undefined {
+function parseNumber(value: unknown): number | string | undefined {
   const text = Array.isArray(value) ? value[0] : value
-  const parsed = Number(text)
-  return Number.isFinite(parsed) ? parsed : undefined
+  if (text === undefined || text === null || text === '') return undefined
+  const exact = requireExactJavaLong(text, '批记录链接编号')
+  const parsed = Number(exact)
+  return Number.isSafeInteger(parsed) ? parsed : exact
 }
 
 function resolveSourceTypeByReportId(reportId: string) {

@@ -27,7 +27,8 @@ public interface MesFeedbackApprovalQueryMapper {
     default QueryWrapperX<Long> query(ApprovalTaskQueryContext context) {
         var q=new QueryWrapperX<Long>();
         q.eq("f.tenant_id",TenantContextHolder.getRequiredTenantId()).eq("f.deleted",false);
-        q.apply("NOT EXISTS (SELECT 1 FROM mes_pro_process_pool_event e WHERE e.tenant_id=f.tenant_id AND e.deleted=0 AND e.feedback_source_type='MES_PRO_FEEDBACK' AND e.feedback_source_id=f.id AND e.event_type='PRODUCTION_SUBMIT')");
+        // 两类一线记录均不走旧审批。此处仅排除来源，不将中间工序投影为正式事件。
+        q.apply("NOT EXISTS (SELECT 1 FROM mes_pro_process_pool_event e WHERE e.tenant_id=f.tenant_id AND e.deleted=0 AND e.feedback_source_type='MES_PRO_FEEDBACK' AND e.feedback_source_id=f.id AND e.event_type IN ('PRODUCTION_SUBMIT','INTERNAL_SUBMIT'))");
         Long actor=Objects.requireNonNull(context.getLoginUserId(),"APPROVAL_LOGIN_USER_REQUIRED");
         switch(context.getViewType()) {
             case TODO -> { q.eq("f.status",2); if(!context.isGlobalView()) q.eq("f.approve_user_id",actor); }

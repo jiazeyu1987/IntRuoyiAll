@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolDeviceParameterRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamDeviceDO;
@@ -40,6 +41,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VER
 @Service
 @Validated
 public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandidateConfigService {
+    @jakarta.annotation.Resource private MesInternalReportingSettingService internalReporting;
 
     private static final String SNAPSHOT_CONFIGS_KEY = "configSnapshots";
     private static final String DEVICE_STATUS_ENABLED = "ENABLED";
@@ -192,6 +194,9 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
         craftService.validateBindingTransitions(previousConfigs, configSnapshots);
         craftService.validateBindings(configSnapshots);
         validateProductionProcessConfigs(candidate.getId(), configSnapshots);
+        if (incomingConfigSnapshots.containsKey("productionProcessConfigs")) {
+            checkInternalMappings(previousConfigs, configSnapshots);
+        }
         validateProductionDevicesExist(candidate.getId(), configSnapshots);
 
         RouteNameSaveReceipt receipt = persistDraftSnapshot(candidate, snapshot);
@@ -224,6 +229,35 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
             throw exception(PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT, candidate.getId());
         }
         return new RouteNameSaveReceipt(candidate.getRouteSnapshotSha256(), update.getRouteSnapshotSha256());
+    }
+
+    private void checkInternalMappings(JSONObject previous, JSONObject current) {
+        var configs = current.getJSONArray("productionProcessConfigs");
+        var original = previous.getJSONArray("productionProcessConfigs");
+        if (configs == null || (configs.stream().noneMatch(row -> ((JSONObject) row).containsKey("internalProcessMapping"))
+                && (original == null || original.stream().noneMatch(row -> ((JSONObject) row).containsKey("internalProcessMapping"))))) {
+            return;
+        }
+        if (internalReporting.isEnabled()) return;
+        Map<Long, JSONObject> byNode = new java.util.HashMap<>();
+        if (original != null) {
+            for (int i = 0; i < original.size(); i++) {
+                var row = original.getJSONObject(i);
+                byNode.put(row.getLong("routeProcessId"), row);
+            }
+        }
+        for (int i = 0; i < configs.size(); i++) {
+            JSONObject row = configs.getJSONObject(i);
+            JSONObject before = byNode.get(row.getLong("routeProcessId"));
+            Object mapping = before != null && Objects.equals(before.getLong("processId"), row.getLong("processId"))
+                    ? before.get("internalProcessMapping") : null;
+            if (!row.containsKey("internalProcessMapping") && mapping != null) {
+                row.put("internalProcessMapping", mapping);
+            } else if (!Objects.equals(mapping, row.get("internalProcessMapping"))) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                        "内部工序报工已关闭，请刷新工艺流程");
+            }
+        }
     }
 
     public static void validateProductionProcessConfigs(Long routeVersionId, JSONObject configSnapshots) {

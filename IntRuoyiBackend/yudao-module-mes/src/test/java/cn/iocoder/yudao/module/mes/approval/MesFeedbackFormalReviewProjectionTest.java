@@ -171,6 +171,16 @@ class MesFeedbackFormalReviewProjectionTest {
         verifyNoInteractions(reviewMapper);
     }
 
+    @Test void internalReportCannotBecomeAFormalReviewOrUseLegacyApproval() {
+        when(eventMapper.existsInternalFeedback(1L, 5660L)).thenReturn(true);
+        ServiceException error = assertThrows(ServiceException.class, () -> projection.assertLegacyOperationAllowed(5660L));
+        assertEquals(MesFeedbackApprovalErrorCodeConstants.FORMAL_FEEDBACK_LEGACY_REVIEW_FORBIDDEN.getCode(), error.getCode());
+        when(eventMapper.selectFormalProductionByFeedbackIds(1L, java.util.Set.of(5660L)))
+                .thenReturn(List.of(event(282240L, 5660L).setEventType("INTERNAL_SUBMIT")));
+        assertInvalid(() -> projection.read(List.of(feedback(5660L))));
+        verifyNoInteractions(reviewMapper);
+    }
+
     @Test void legacyGuardAllowsUnlinkedFeedbackAndRequiresTenant() {
         projection.assertLegacyOperationAllowed(5660L);
         TenantContextHolder.clear();

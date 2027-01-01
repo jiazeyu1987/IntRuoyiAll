@@ -126,3 +126,15 @@ test('an equipment outside the current project options cannot replace the origin
   h.selection.selectedEquipmentNumber = 'not-configured'
   assert.throws(() => h.buildPqcItemResultsPayload(h.task), /设备编号不属于所选检验设备/)
 })
+
+test('equipment uses original numeric matching unless internal reporting is enabled', () => {
+  const h = harness()
+  h.updatePqcItemSelectedEquipment('A', { target: { value: '025' } }, h.task, false)
+  assert.equal(h.selection.selectedEquipmentId, 25)
+  assert.equal(h.selection.selectedEquipmentNumber, 'FM-E-25')
+  const exact = '2121333283602424030'
+  h.item.equipmentOptions.push({ equipmentId: exact, equipmentNumber: 'E30' })
+  h.updatePqcItemSelectedEquipment('A', { target: { value: exact } }, h.task, true)
+  assert.equal(h.selection.selectedEquipmentId, exact)
+  assert.equal(h.selection.selectedEquipmentNumber, 'E30')
+})

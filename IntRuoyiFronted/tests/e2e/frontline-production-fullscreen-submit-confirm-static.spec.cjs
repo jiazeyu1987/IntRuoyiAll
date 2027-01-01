@@ -22,7 +22,7 @@ assert.ok(root.includes(source), 'Confirmation must be inside the fullscreen pan
 assert.doesNotMatch(root, /<Teleport[^>]*>\s*<div\s+v-if="submitConfirmationOpen/)
 assert.match(
   source,
-  /title="确认正式提交"[\s\S]*data-production-submit-confirmation-dialog[\s\S]*:append-to-body="!isProductionFullscreen"/,
+  /:title="internalReporting \? '报工确认' : '确认正式提交'"[\s\S]*data-production-submit-confirmation-dialog[\s\S]*:append-to-body="!isProductionFullscreen"/,
   'production submit confirmation must be an accessible in-component dialog.'
 )
 assert.match(
@@ -71,6 +71,10 @@ assertStyle('.frontline-production-submit-confirmation-dialog', {
 })
 
 assertStyle('.frontline-production-submit-confirmation-dialog [data-production-submit-confirmation-message]', {
+  'white-space': 'pre-line',
+  'overflow-wrap': 'anywhere'
+})
+assertStyle('[data-production-submit-confirmation-message].internal-reporting', {
   'white-space': 'pre-line',
   'overflow-wrap': 'anywhere'
 })

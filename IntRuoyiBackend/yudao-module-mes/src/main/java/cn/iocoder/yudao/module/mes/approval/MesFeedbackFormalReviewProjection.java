@@ -121,7 +121,8 @@ public class MesFeedbackFormalReviewProjection {
     /** Used by both the adapter and all direct legacy service entry points, before side effects. */
     public void assertLegacyOperationAllowed(Long feedbackId) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
-        if (!eventMapper.selectFormalProductionByFeedbackIds(tenantId, List.of(feedbackId)).isEmpty()) {
+        if (!eventMapper.selectFormalProductionByFeedbackIds(tenantId, List.of(feedbackId)).isEmpty()
+                || eventMapper.existsInternalFeedback(tenantId, feedbackId)) {
             throw exception(FORMAL_FEEDBACK_LEGACY_REVIEW_FORBIDDEN, feedbackId);
         }
     }

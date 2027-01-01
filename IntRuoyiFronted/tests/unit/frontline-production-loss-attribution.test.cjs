@@ -78,7 +78,7 @@ test('multiple materials require a visible selection before native loss controls
   const context = () => ({
     ...f,
     configuredProductionMaterials: state.configuredProductionMaterials.value,
-    editingInputs: false, lossInputs: [],
+    internalReporting: true, editingInputs: false, lossInputs: [],
     configuredDefectReasons: state.configuredDefectReasons.value,
     productionMaterialScopeConfirmed: state.productionMaterialScopeConfirmed.value,
     selectedProductionMaterialKey: state.selectedProductionMaterialKey.value,
@@ -103,6 +103,8 @@ test('multiple materials require a visible selection before native loss controls
 test('the device panel uses the loss panel material selection without a duplicate selector', async () => {
   const { state, functions: f } = harness()
   const render = compile(element('frontline-production-device-panel').replace(/ as HTMLSelectElement/g, ''))
+  const visibleDeviceCards = []
+  let internalReporting = false
   const html = () => renderToString(createSSRApp({ render: () => render({
     ...f,
     configuredProductionMaterials: state.configuredProductionMaterials.value,
@@ -110,18 +112,25 @@ test('the device panel uses the loss panel material selection without a duplicat
     selectedProductionMaterialKey: state.selectedProductionMaterialKey.value,
     payloadLoading: false,
     formatProductionMaterialName: material => `${material.materialName} / ${material.materialCode}`,
-    selectedProductionDeviceCards: [], selectedProductionDeviceKeys: [], visibleDeviceCards: [],
+    selectedProductionDeviceCards: [], selectedProductionDeviceKeys: [], visibleDeviceCards, internalReporting,
+    isProductionDeviceMeteringValid: () => false,
     activeProductionDevice: undefined
   }, []) })
     .component('Icon', { render: () => null })
     .component('el-option', { render: () => null })
     .component('el-select', { render: () => null })
     .directive('decimal-display', {}))
+  assert.match(await html(), /已选[\s\S]*无设备/)
+  internalReporting = true
+  assert.doesNotMatch(await html(), /设备选择|已选|无设备/)
+  visibleDeviceCards.push({ key: '9', label: '设备09' })
   const before = await html()
-  assert.doesNotMatch(before, /所属物料/)
+  assert.match(before, /设备09/)
+  assert.doesNotMatch(before, /所属物料|已选/)
   assert.match(before, /aria-label="设备选择" inert/)
   f.switchProductionMaterial('40')
   const after = await html()
+  assert.match(after, /设备09/)
   assert.doesNotMatch(after, /所属物料/)
   assert.doesNotMatch(after, /\sinert(?:[ >])/)
 })

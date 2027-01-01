@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict')
-const { element, assertStyle } = require('./frontline-production-panel.cjs')
+const { element } = require('./frontline-production-panel.cjs')
 
 const devicePanel = element('frontline-production-device-panel')
 
@@ -10,17 +10,18 @@ assert.doesNotMatch(
 )
 assert.match(
   devicePanel,
-  /<div\s+v-if="visibleDeviceCards\.length > 0"\s+class="frontline-production-device-tabs device-tabs"/,
-  'device tabs must render only when formal visibleDeviceCards is non-empty.'
+  /^<section\s+v-if="!internalReporting \|\| visibleDeviceCards\.length"[^>]*>[\s\S]*class="frontline-production-device-tabs device-tabs"/,
+  '关闭内部报工时保留原有设备栏，开启时仅展示有设备的工序。'
+)
+assert.match(devicePanel, /v-else\s+class="frontline-production-device-empty device-empty"\s+data-frontline-production-no-device-empty[\s\S]*无设备/)
+assert.match(
+  devicePanel,
+  /<p v-if="!internalReporting \|\| selectedProductionDeviceKeys\.length">已选/,
+  '未选择设备时隐藏已选台数。'
 )
 assert.match(
   devicePanel,
-  /<div\s+v-else\s+class="frontline-production-device-empty device-empty"\s+data-frontline-production-no-device-empty[\s\S]*?>[\s\S]*无设备[\s\S]*<\/div>/,
-  'device panel must show 无设备 empty state when there is no formal device.'
-)
-assert.match(
-  devicePanel,
-  /<div\s+v-if="activeProductionDevice && visibleDeviceCards\.length > 0"\s+class="frontline-production-device-current device-current"\s*>/,
+  /<div\s+v-if="activeProductionDevice && visibleDeviceCards\.length > 0"\s+class="frontline-production-device-current device-current"/,
   'device parameter inputs must stay behind the active device and non-empty list guard.'
 )
 assert.doesNotMatch(
@@ -34,12 +35,3 @@ assert.ok(
     element('frontline-production-device-param')
   )
 )
-assertStyle('.frontline-production-device-empty', {
-  display: 'grid',
-  'place-items': 'center',
-  'font-size': '28px'
-})
-assertStyle('.frontline-production-stage .frontline-production-device-empty', {
-  'grid-row': 'auto',
-  'min-height': '88px'
-})

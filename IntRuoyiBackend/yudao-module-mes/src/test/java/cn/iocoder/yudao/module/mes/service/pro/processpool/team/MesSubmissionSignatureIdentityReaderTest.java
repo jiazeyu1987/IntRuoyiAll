@@ -5,6 +5,11 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSubmitSignatureContext;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
@@ -38,6 +43,39 @@ class MesSubmissionSignatureIdentityReaderTest {
                 new MesProductionSubmitSignatureContext(100L,40L,30L,"submission"));
     }
     @AfterEach void clear() { TenantContextHolder.clear(); }
+
+    @Test void internalSignatureIsReadableOnlyOnItsOriginalOrderWithoutAnAllocation() {
+        var orders = mock(MesProcessPoolActiveOrderMapper.class);
+        var snapshots = mock(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
+        var allocations = mock(MesProcessPoolReportAllocationMapper.class);
+        var binding = new MesProductionSubmissionReadBinding(orders, snapshots, allocations);
+        var internalReader = new MesSubmissionSignatureIdentityReader(signatures, events, simulations, binding);
+        cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(internalReader, signatures, 1L);
+        for (long orderId : new long[]{100L, 101L}) {
+            var order = MesProcessPoolActiveOrderDO.builder().id(orderId).workOrderId(20L).routeId(50L).build();
+            order.setTenantId(1L);
+            when(orders.selectByIdIgnoreDeleted(orderId)).thenReturn(order);
+        }
+        var snapshot = MesProcessPoolActiveOrderProcessSnapshotDO.builder().activeOrderId(100L)
+                .workOrderId(20L).routeId(50L).routeProcessId(40L).processId(30L).build();
+        snapshot.setTenantId(1L);
+        when(snapshots.selectByActiveOrderAndProcess(100L, 40L, 30L)).thenReturn(snapshot);
+        var event = event("PRODUCTION_SUBMIT").setEventType(MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT)
+                .setWorkOrderId(20L).setRouteId(50L).setFeedbackSourceType("MES_PRO_FEEDBACK")
+                .setRawPayload("""
+                        {"signatureIdentityDomain":"MES_EMPLOYEE_PROFILE","activeOrderId":100,
+                         "internalProcess":{"sequence":1,"name":"压活塞","count":4}}
+                        """);
+        when(signatures.getById(70L)).thenReturn(evidence("PRODUCTION_SUBMIT", "MES_EMPLOYEE_PROFILE", 1L, 7L, 99L, "Frozen B"));
+        valid();
+
+        var signature = internalReader.readInternalSource(event, 100L);
+        assertEquals("Frozen B", signature.getSignerName());
+        assertEquals(70L, signature.getSignatureId());
+        assertThrows(IllegalStateException.class, () -> internalReader.readInternalSource(event, 101L));
+        assertThrows(IllegalStateException.class, () -> binding.require(event, 100L));
+        verifyNoInteractions(allocations);
+    }
 
     @Test void allocatedTargetDoesNotReplaceOriginalSignedOrder() {
         var event = event("PRODUCTION_SUBMIT").setRawPayload(
