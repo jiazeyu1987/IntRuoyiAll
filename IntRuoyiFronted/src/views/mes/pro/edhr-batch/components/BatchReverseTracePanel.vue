@@ -149,7 +149,7 @@
       </div>
 
       <el-alert
-        v-if="dirty && conditions.length"
+        v-if="dirty && conditions.length && !querying && !blockedReason"
         title="条件已修改，请重新查询。"
         type="info"
         :closable="false"
@@ -159,7 +159,7 @@
       <div class="batch-reverse-trace-panel__actions">
         <el-button data-edhr-reverse-trace-reset @click="resetConditions">重置</el-button>
         <el-button type="primary" :disabled="!conditions.length || querying || !catalog?.catalogVersion || !!catalogError || conditionErrors.some(Boolean) || !authorized" data-edhr-reverse-trace-query @click="runQuery()">
-          查询
+          {{ querying ? '正在核对批次…' : '查询' }}
         </el-button>
       </div>
 

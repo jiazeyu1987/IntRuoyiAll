@@ -17,17 +17,37 @@ function harness() {
     loading: { value: false }, loadError: { value: '' }, list: { value: [] }, total: { value: 0 },
     releaseLoading: { value: false }, selectedReleaseBatch: { value: null }, releaseDialogVisible: { value: false },
     releaseForm: { password: '' }, message: { warning() {} }, document: { hidden: false },
-    route: { fullPath: '/batch' }, approvalInvalidation: { syncSession: () => ({ key: 'actor-1' }) },
+    marketReleaseRouteGeneration: 0, releaseCompletedReadOnly: { value: false }, releaseAccessError: { value: '' },
+    route: { fullPath: '/batch' },
+    approvalInvalidation: { syncSession: () => ({ key: 'actor-1' }), isCurrent: key => key === 'actor-1' },
+    getMarketReleaseAccess: ({ batchExecutionId }) =>
+      new Promise((resolve, reject) => pending.push({ resolve, reject, batchExecutionId })),
     buildQuery: () => ({ pageNo: 1 }), isVisibleBatchExecutionRow: () => true,
     resolveErrorMessage: error => error.message,
     getEdhrBatchExecutionPage: () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
     setInterval(callback, ms) { assert.equal(ms, 5000); timer = callback; return 1 }, clearInterval() {},
-    onMounted() {}, onActivated() {}, onDeactivated() {}, onBeforeUnmount() {}
+    onMounted() {}, onActivated(fn) { context.activate = fn },
+    onDeactivated(fn) { context.deactivate = fn }, onBeforeUnmount() {}
   }
   vm.createContext(context)
   vm.runInContext(`${code}\nthis.api = { loadBatchList, startHandoverRefresh, stopHandoverRefresh }`, context)
-  return { context, pending, api: context.api, tick: () => timer() }
+  return { context, pending, api: context.api, tick: async () => { timer(); await new Promise(resolve => setImmediate(resolve)) } }
 }
+
+test('returning from PQC refreshes the cached list immediately without a second initial request', async () => {
+  const h = harness()
+  h.context.activate()
+  assert.equal(h.pending.length, 0)
+  h.context.list.value = [{ id: 1, status: 'pending' }]
+  h.context.deactivate()
+  const returned = h.context.activate()
+  assert.equal(h.context.loading.value, true)
+  assert.equal(h.pending.length, 1)
+  h.pending[0].resolve({ list: [{ id: 1, status: 'ready' }], total: 1 })
+  await returned
+  assert.equal(h.context.list.value[0].status, 'ready')
+  assert.equal(h.context.loading.value, false)
+})
 
 test('quiet polling never overlaps a slow request and resumes after completion', async () => {
   const h = harness()
@@ -39,6 +59,8 @@ test('quiet polling never overlaps a slow request and resumes after completion',
   assert.equal(h.pending.length, 1)
   h.pending[0].resolve({ list: [{ id: 1 }], total: 1 })
   await first
+  // The interval fires without returning its promise. Flush the resolved request before the next tick.
+  await new Promise(resolve => setImmediate(resolve))
   const next = h.tick()
   assert.equal(h.pending.length, 2)
   h.pending[1].resolve({ list: [], total: 0 })
@@ -61,16 +83,18 @@ test('hidden and deactivated pages do not poll; old activation cannot replace da
   assert.equal(h.context.list.value.length, 0)
 })
 
-test('revoked selection closes promptly after the next successful poll', async () => {
+test('revocation on the selected batch blocks signing and keeps the draft in the dialog', async () => {
   const h = harness()
   h.context.selectedReleaseBatch.value = { id: 1 }
   h.context.releaseDialogVisible.value = true
   h.context.releaseForm.password = 'test-only'
   h.api.startHandoverRefresh()
   const pending = h.tick()
-  h.pending[0].resolve({ list: [{ id: 1, marketReleaseAccess: { writable: false } }], total: 1 })
+  assert.equal(h.pending[0].batchExecutionId, 1)
+  h.pending[0].resolve({ visible: true, writable: false })
   await pending
-  assert.equal(h.context.releaseDialogVisible.value, false)
+  assert.equal(h.context.releaseDialogVisible.value, true)
+  assert.match(h.context.releaseAccessError.value, /不可办理/)
   assert.equal(h.context.releaseForm.password, '')
 })
 

@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.frontline;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcPatrolItemQuantityDraftSaveReqVO.ReturnSource;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.MesFrontlineReturnCorrectionService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderActionLog;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
@@ -1041,6 +1044,66 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals("FM-001", taskItem.getLastSelectedEquipmentNumber());
         verify(pieceDetailMapper).selectLatestSelectedEquipmentByActualEmployeeAndItemCode(actualEmployeeId,
                 "ID-001");
+    }
+
+    private MesPqcInspectionTaskDO prepareReturnedPatrol() {
+        var order = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, LocalDateTime.now());
+        order.setTenantId(1L);
+        when(activeOrderMapper.selectByIdForUpdate(ACTIVE_ORDER_ID)).thenReturn(order);
+        when(adminUserApi.getUserList(any())).thenReturn(List.of(enabledUser(3001L), enabledUser(3002L)));
+        var returns = mock(MesFrontlineReturnCorrectionService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "ownReturnService", returns);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "actionLog", mock(MesActiveOrderActionLog.class));
+        var item = new MesFrontlineReturnCorrectionService.PqcItem("ID-001", "外观", "QUALITATIVE", null,
+                null, null, null, null, null, null, java.util.Collections.nCopies(35, "合格"));
+        var fields = new MesFrontlineReturnCorrectionService.PqcFields(35, 0, List.of(item));
+        when(returns.getOwnReturned(9401L, ACTIVE_ORDER_ID, 15L, 2L, 3001L, "PQC"))
+                .thenReturn(new MesFrontlineReturnCorrectionService.ReturnDetail(null, null, fields, null, Map.of(), null, List.of()));
+        var task = pendingTask(9101L, "PATROL", "PATROL", "AM").setTaskStatus("SUBMITTED")
+                .setSubmittedEventId(9401L).setActualInspectionQuantity(35);
+        when(pqcTaskMapper.selectInitialByIdForUpdate(9101L)).thenReturn(task);
+        return task;
+    }
+
+    @Test
+    void ownReturnedPatrolCanChangeSignedQuantityAndRestoreMinimumWithoutChangingSignedRecord() {
+        var task = prepareReturnedPatrol();
+        var source = new ReturnSource(9401L, 15L, 2L);
+        when(pqcTaskMapper.updateReturnedPatrolItemQuantities(eq(9101L), eq(ACTIVE_ORDER_ID), eq(9401L), anyString()))
+                .thenAnswer(invocation -> {
+                    task.setDraftInspectionItemQuantityJson(invocation.getArgument(3));
+                    return 1;
+                });
+        for (int count : List.of(37, 1, 1)) {
+            assertEquals(Map.of("ID-001", count), service.savePatrolInspectionItemQuantityDraft(
+                    3001L, ACTIVE_ORDER_ID, 9101L, "ID-001", count, source));
+            assertEquals("{\"ID-001\":" + count + "}", task.getDraftInspectionItemQuantityJson());
+            assertEquals(35, task.getActualInspectionQuantity());
+            assertEquals("SUBMITTED", task.getTaskStatus());
+        }
+        verify(pqcTaskMapper, never()).updateDraftPatrolItemQuantities(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void returnedPatrolRejectsWrongActorRoundRevisionTaskAndClosedOrder() {
+        var task = prepareReturnedPatrol();
+        var source = new ReturnSource(9401L, 15L, 2L);
+        for (var candidate : Arrays.asList(null, new ReturnSource(9401L, 14L, 2L), new ReturnSource(9401L, 15L, 1L))) {
+            assertThrows(ServiceException.class, () -> service.savePatrolInspectionItemQuantityDraft(
+                    3001L, ACTIVE_ORDER_ID, 9101L, "ID-001", 37, candidate));
+        }
+        assertThrows(ServiceException.class, () -> service.savePatrolInspectionItemQuantityDraft(
+                3002L, ACTIVE_ORDER_ID, 9101L, "ID-001", 37, source));
+        assertThrows(ServiceException.class, () -> service.savePatrolInspectionItemQuantityDraft(
+                3001L, ACTIVE_ORDER_ID, 9101L, "ID-001", 0, source));
+        task.setSubmittedEventId(9402L);
+        assertThrows(ServiceException.class, () -> service.savePatrolInspectionItemQuantityDraft(
+                3001L, ACTIVE_ORDER_ID, 9101L, "ID-001", 37, source));
+        task.setSubmittedEventId(9401L);
+        activeOrderMapper.selectByIdForUpdate(ACTIVE_ORDER_ID).setBusinessStatus("COMPLETED");
+        assertThrows(ServiceException.class, () -> service.savePatrolInspectionItemQuantityDraft(
+                3001L, ACTIVE_ORDER_ID, 9101L, "ID-001", 37, source));
+        verify(pqcTaskMapper, never()).updateReturnedPatrolItemQuantities(anyLong(), anyLong(), anyLong(), any());
     }
 
     private MesFrontlinePqcSubmitCommand preparePqcSubmit(String inspectionType, String ruleKey, String shiftCode) {

@@ -116,15 +116,49 @@ public class MesReleaseAffectedStateCollector {
                             + "revision_root_execution_id,revision_no,revision_parent_hash,active_revision_flag,"
                             + "submitted_by,submitted_at,approved_by,approved_at",
                     "batch_execution_id = ? AND instance_scope = 'BATCH_SHARED'", batchId));
-            state.put("operationAudits", rows("mes_pro_edhr_operation_audit_event",
+            state.put("operationAudits", operationAudits(batchId,
                     "id,request_id,object_type,object_id,batch_execution_id,execution_id,work_task_id,route_id,"
                             + "route_process_id,report_id,record_category,operation_type,action_name,actor_user_id,actor_username,"
                             + "permission_code,permission_decision,matched_rule_ids,result_status,failure_code,failure_message,"
-                            + "before_summary_hash,after_summary_hash,metadata_json,occurred_at,previous_audit_hash,audit_hash",
-                    "batch_execution_id = ?", batchId));
+                            + "before_summary_hash,after_summary_hash,metadata_json,occurred_at,previous_audit_hash,audit_hash"));
             // AFTER_COMMIT Tx-C changes are not part of this parent transaction's snapshot.
         }
         return state;
+    }
+
+    private List<Map<String, Object>> operationAudits(Long batchId, String columns) {
+        if (batchId == null) return List.of();
+        String table = "mes_pro_edhr_operation_audit_event";
+        String scope = "batch_execution_id = ?";
+        // 仅 READ_COMMITTED 的放行事务能用普通读获取此刻已提交及本事务新增的审计编号。
+        // 其他隔离级别仍需当前读，避免使用较早的事务快照。
+        if (!Integer.valueOf(java.sql.Connection.TRANSACTION_READ_COMMITTED)
+                .equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
+            return rows(table, columns, scope, batchId);
+        }
+        // 无批次索引时直接 FOR UPDATE 会扫描并等待其他并发申请刚写入的审计行。
+        // 已持有本批次锁，先按租户和批次列出编号，再按主键顺序锁定并核对原范围。
+        var ids = jdbc.queryForList("SELECT id FROM mes_pro_edhr_operation_audit_event"
+                        + " WHERE tenant_id = ? AND deleted = FALSE AND batch_execution_id = ? ORDER BY id",
+                Long.class, TenantContextHolder.getRequiredTenantId(), batchId);
+        if (ids.isEmpty()) return List.of();
+        var args = new ArrayList<Object>();
+        args.add(batchId);
+        args.addAll(ids);
+        String parameters = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        try {
+            var matched = rows(table, columns, scope + " AND id IN (" + parameters + ")", args.toArray());
+            if (!ids.equals(matched.stream().map(row -> ((Number) row.get("id")).longValue()).toList())) {
+                throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409,
+                        "批次审计记录已变化，本次申请未提交。请刷新订单核对后重试。");
+            }
+            return matched;
+        } catch (org.springframework.dao.PessimisticLockingFailureException failure) {
+            var conflict = new cn.iocoder.yudao.framework.common.exception.ServiceException(409,
+                    "批次审计记录正在被其他操作使用，本次申请未提交。请刷新订单核对后重试。");
+            conflict.initCause(failure);
+            throw conflict;
+        }
     }
 
     private List<Map<String, Object>> workTasks(Long batchId, Long applicationId, Long transactionId) {

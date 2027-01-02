@@ -31,6 +31,7 @@ public class MesTeamLeaderActiveOrderDetailReadDO {
     private BigDecimal requiredQuantity;
     private Long eventId;
     private BigDecimal submittedQuantity;
+    private String allocationMode;
     private String submitterName;
     private String reviewerName;
     private LocalDateTime submittedAt;

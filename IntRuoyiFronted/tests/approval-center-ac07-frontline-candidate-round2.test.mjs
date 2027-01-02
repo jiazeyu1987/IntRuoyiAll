@@ -34,7 +34,7 @@ const receipt = task => ({ pqcTaskId: task, pqcEventId: task + 100, signatureId:
 const frontlineFixture = () => {
   let sessionKey = 'tenant-1:user-1:1'
   const route = { fullPath: '/frontline/pqc?activeOrderId=11' }
-  const taskOptions = [1, 2].map(pqcTaskId => ({ pqcTaskId, regulationVersionId: 31, qaProcessId: 21,
+  const taskOptions = [1, 2].map(pqcTaskId => ({ pqcTaskId, regulationVersionId: 31, qaProcessId: 20 + pqcTaskId, taskStatus: 'PENDING',
     inspectionRuleKey: 'FIRST', inspectionType: 'FIRST', businessDate: '2026-10-07', shiftCode: 'DAY',
     roundNo: 1, inspectionItems: [{ itemCode: `METHOD-${pqcTaskId}` }] }))
   const deviceState = { selectedActiveOrder: { activeOrderId: 11, workOrderId: 12 },
@@ -56,10 +56,14 @@ const frontlineFixture = () => {
       ref: value => ({ value }), createFormalActionGuard, cloneDeep,
       pqcFields: { capture: () => ({ signatureBusinessOccurredAt: '2026-10-07T12:13:14' }) },
       pqcRouteContextFullPath: { get value() { return route.fullPath } },
+      window: { clearInterval() {} }, pqcLockTimer: 1, pqcLockReadVersion: 0, pqcPostSubmitSyncVersion: 0,
       pqcRowSignatureTaskId: {}, pqcBatchSignatureTaskIds: { value: [] }, pqcBatchSignedCount: { value: 0 },
       pqcBatchSignatureValidating: {}, pqcBatchSelectedTaskIds: {}, pqcBatchSelectedProcessCount: {},
       pqcBatchSelectionMode: {}, pqcInspectionTableRef: {}, nextPqcProcess: {}, isUncertainWrite, batchInterruption,
       allSwitchablePqcProcessOptions: { value: [deviceState.selectedProcess] },
+      verifyPendingPqcSubmission: async (payloads, current) => current() && payloads.every(payload =>
+        taskOptions.some(task => task.pqcTaskId === payload.pqcTaskId && task.qaProcessId === payload.qaProcessId &&
+          task.taskStatus === 'PENDING')),
       savePendingInspectionDrafts: inputs => inputs.map(() => []),
       resetPqcBatchSignatureState() {}, syncPqcSubmissionReceipts() {}, syncPqcSubmittedInspectionInBackground() {},
       cleanupPqcReturnQueryAfterSubmit() {}, describePqcSubmissionIdentity: payload => payload.pqcTaskId,
@@ -93,7 +97,10 @@ const frontlineFixture = () => {
         runtime.frontlineErrorMessage.value = String(error.message || error)
         notices.push(runtime.frontlineErrorMessage.value)
       },
-      clearFrontlineError: () => notices.push('clear'),
+      clearFrontlineError: () => {
+        if (runtime.frontlineErrorMessage.value) notices.push('clear')
+        runtime.frontlineErrorMessage.value = ''
+      },
       resetPqcSubmissionDrafts: ids => resets.push(Array.from(ids)),
       message: { success: text => notices.push(text) }, resolveErrorMessage: error => error.message,
       isAxiosError: error => error.isAxiosError === true
@@ -125,6 +132,7 @@ for (const [name, switchContext] of [
     const f = frontlineFixture(), first = deferred()
     f.setWriter(() => first.promise)
     const pending = f.handleConfirmPqcSubmit()
+    await tick()
     assert.equal(f.writes.length, 1)
     switchContext(f)
     f.seedNewUi()
@@ -158,6 +166,7 @@ test('actual PQC registered context watcher revokes an attempt even after return
   const f = frontlineFixture(), first = deferred()
   f.setWriter(() => first.promise)
   const pending = f.handleConfirmPqcSubmit()
+  await tick()
   assert.equal(f.hooks.watch.options.flush, 'sync')
   f.route.fullPath += '&away=1'
   f.hooks.watch.invalidate()
@@ -223,6 +232,7 @@ test('actual PQC structured timeout while stale records uncertainty without a GE
   f.setWriter(() => write.promise)
   f.setReader(async () => { reads++; return receipt(1) })
   const pending = f.handleConfirmPqcSubmit()
+  await tick()
   f.setSession('new-session')
   f.seedNewUi()
   write.reject(timeout())
@@ -251,6 +261,7 @@ test('actual PQC late explicit failure cannot change a new context or continue m
   f.setWriter(() => write.promise)
   f.setReader(async () => { reads++; return receipt(1) })
   const pending = f.handleConfirmPqcSubmit()
+  await tick()
   f.route.fullPath += '&changed=1'
   f.seedNewUi()
   write.reject({ ...timeout(), response: { status: 403 } })
@@ -271,7 +282,7 @@ test('actual PQC receipt read cannot prove the attempt even in the same original
   await f.handleConfirmPqcSubmit()
   assert.equal(f.events.length, 0)
   assert.equal(f.runtime.pqcSubmitResultUncertain.value, true)
-  assert.match(f.notices[0], /无法确认其对应本次提交内容/)
+  assert.match(f.notices[0], /查到以前的检验记录，但无法确认本次是否提交成功/)
   await f.handleConfirmPqcSubmit()
   assert.equal(f.writes.length, 1)
 })

@@ -23,6 +23,27 @@ public class MesSa06IdentityMapperTest {
     private static final String TIMELINE = "cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper";
     private static final String REVISION = "cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper";
 
+    @Test void currentLossOnlyLinkKeepsItsModeAndZeroQuantityInTheDetailProjection() throws Exception {
+        try (var db = database(); var setup = db.createStatement()) {
+            setup.executeUpdate("UPDATE mes_pro_process_pool_report_allocation SET allocation_mode='FRONTLINE_LOSS',allocated_quantity=0 WHERE id=1");
+            var config = config("MesProcessPoolActiveOrderDetailReadMapper.xml", "");
+            String sql = config.getMappedStatement(DETAIL + ".selectByActiveOrderId")
+                    .getBoundSql(Map.of("activeOrderId", 100L)).getSql();
+            try (var query = db.prepareStatement(sql)) {
+                query.setLong(1, 100);
+                try (var rows = query.executeQuery()) {
+                    assertTrue(rows.next());
+                    assertEquals(1L, rows.getLong("eventId"));
+                    assertEquals("FRONTLINE_LOSS", rows.getString("allocationMode"));
+                    assertEquals(0, rows.getBigDecimal("submittedQuantity").signum());
+                    assertTrue(rows.next());
+                    assertEquals(1, rows.getBigDecimal("submittedQuantity").signum());
+                    assertFalse(rows.next());
+                }
+            }
+        }
+    }
+
     @Test void actualDetailsAndPqcPartiesResolveSameIdOnlyWithinPersistedDomain() throws Exception {
         try (var db = database()) {
             var config = config("MesProcessPoolActiveOrderDetailReadMapper.xml", "");
@@ -165,7 +186,7 @@ public class MesSa06IdentityMapperTest {
             s.execute("CREATE ALIAS JSON_UNQUOTE FOR '" + aliases + ".jsonUnquote'");
             s.execute("CREATE ALIAS JSON_TYPE FOR '" + aliases + ".jsonType'");
             s.execute("CREATE TABLE mes_kingdee_production_order_sync_record(work_order_id BIGINT,tenant_id BIGINT,source_create_time TIMESTAMP,deleted INT DEFAULT 0)");
-            s.execute("CREATE TABLE system_electronic_signature(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,module_code VARCHAR,action_code VARCHAR,subject_type VARCHAR,actor_id BIGINT,verification_status VARCHAR,signed_at TIMESTAMP,canonical_content_json VARCHAR)");
+            s.execute("CREATE TABLE system_electronic_signature(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,module_code VARCHAR,action_code VARCHAR,subject_type VARCHAR,actor_id BIGINT,verification_status VARCHAR,signed_at TIMESTAMP,business_occurred_at TIMESTAMP,canonical_content_json VARCHAR)");
             s.execute("CREATE TABLE mes_active_order_handoff_task(tenant_id BIGINT,deleted INT DEFAULT 0,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,task_type VARCHAR,source_type VARCHAR,source_id BIGINT,round_id BIGINT,candidate_user_snapshot VARCHAR,responsibility_snapshot_json VARCHAR,initiated_by BIGINT,status VARCHAR)");
             s.execute("CREATE TABLE system_users(id BIGINT,tenant_id BIGINT,nickname VARCHAR,username VARCHAR,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_team_employee_profile(id BIGINT,tenant_id BIGINT,display_name VARCHAR,employee_name VARCHAR,deleted INT DEFAULT 0,system_user_id BIGINT,enabled BOOLEAN DEFAULT TRUE)");
@@ -177,9 +198,10 @@ public class MesSa06IdentityMapperTest {
             s.execute("CREATE TABLE mes_pro_route(id BIGINT,name VARCHAR,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process(id BIGINT,tenant_id BIGINT,code VARCHAR,name VARCHAR,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_route_process(id BIGINT,route_id BIGINT,process_id BIGINT,key_flag BOOLEAN,deleted INT DEFAULT 0)");
-            s.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,active_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,event_id BIGINT,allocated_quantity DECIMAL,tenant_id BIGINT,lifecycle_status VARCHAR,deleted INT DEFAULT 0)");
+            s.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,active_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,event_id BIGINT,allocated_quantity DECIMAL,allocation_mode VARCHAR,tenant_id BIGINT,lifecycle_status VARCHAR,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_team_device(id BIGINT,tenant_id BIGINT,device_code VARCHAR,device_name VARCHAR,deleted INT DEFAULT 0)");
-            s.execute("CREATE TABLE mes_pro_process_pool_submission_review(id BIGINT,tenant_id BIGINT,event_id BIGINT,leader_user_id BIGINT,leader_type VARCHAR,review_status VARCHAR,review_signature_id BIGINT,reviewed_at TIMESTAMP,deleted INT DEFAULT 0)");
+            s.execute("CREATE TABLE mes_pro_process_pool_submission_review(id BIGINT,tenant_id BIGINT,event_id BIGINT,leader_user_id BIGINT,leader_type VARCHAR,review_status VARCHAR,review_signature_id BIGINT,reviewed_at TIMESTAMP,simulated INT DEFAULT 0,review_signature_snapshot_json VARCHAR,deleted INT DEFAULT 0)");
+            s.execute("CREATE TABLE mes_batch_record_activity(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,signature_mode VARCHAR,password_verified INT,action_type VARCHAR,review_source_type VARCHAR,review_source_id BIGINT,actor_id BIGINT,actor_name VARCHAR,signed_at TIMESTAMP)");
             s.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_event_revision(id BIGINT,event_id BIGINT,tenant_id BIGINT,modified_by_user_id BIGINT,revision_status VARCHAR,revision_signature_id BIGINT,revision_signature_user_id BIGINT,revision_signature_snapshot VARCHAR,before_payload VARCHAR,after_payload VARCHAR,server_revision_time TIMESTAMP,deleted INT DEFAULT 0)");
             s.execute("INSERT INTO system_users VALUES(7,1,'System S','system-s',0),(8,1,'Reviewer S','reviewer',0),(9,2,'Other tenant','other',0)");

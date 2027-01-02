@@ -116,6 +116,45 @@ test('original form hydrates every returned sample and quantity without replacin
   assert.deepEqual(selections.A, { selectedEquipmentId: 24, selectedEquipmentNumber: 'FM-E-24' })
   assert.deepEqual(detail.pqc.items[0].sampleValues, ['2', '3'])
 })
+test('returned patrol reload truncates or pads original samples without confirming new slots', () => {
+  const items = [
+    { itemCode: 'A', sampleValues: ['1', '2', '3', '4', '5'] },
+    { itemCode: 'B', sampleValues: ['6'] },
+    { itemCode: 'C', sampleValues: ['合格'] },
+    { itemCode: 'D', sampleValues: ['8', '9'] }
+  ]
+  const option = {
+    inspectionType: 'PATROL', plannedInspectionQuantity: 1, inspectionItems: items,
+    returnedSubmission: { pqc: { actualInspectionQuantity: 5, scrapQuantity: 1, items } },
+    draftInspectionItemQuantities: { A: 1, B: 3, C: 2 }
+  }
+  const values = {}, confirmed = {}
+  const deps = {
+    mapPqcInspectionItem: item => ({ key: item.itemCode, type: item.itemCode === 'C' ? 'choice' : 'number' }),
+    getPqcTaskDraft: task => task.draft,
+    getPqcPieceStateKeyForTask: key => key,
+    getPqcItemQuantity: (key, task) => task.draft.itemQuantities[key],
+    getPqcDisplayedPieceValues: item => values[item.key],
+    isPqcNumericValue: value => Number.isFinite(Number(value)),
+    pqcNumericEntryConfirmed: confirmed, pqcPieceValues: values
+  }
+  const methods = new Function(...Object.keys(deps), extract([
+    'createPqcTaskDraftState', 'getPqcInspectionQuantityForItem', 'hydrateReturnedPqcTask', 'getPqcUniformChoiceResult'
+  ]))(...Object.values(deps))
+  option.draft = methods.createPqcTaskDraftState(option)
+  assert.deepEqual(option.draft, { inspectionQuantity: 3, scrapQuantity: 1, itemQuantities: { A: 1, B: 3, C: 2, D: 2 } })
+  methods.hydrateReturnedPqcTask(option)
+  assert.deepEqual(values, { A: ['1'], B: ['6', '', ''], C: ['合格', ''], D: ['8', '9'] })
+  assert.deepEqual(confirmed, { A: true, B: false, D: true })
+  assert.equal(methods.getPqcUniformChoiceResult({ key: 'C', type: 'choice' }, option), undefined)
+  values.B[1] = '7'
+  methods.hydrateReturnedPqcTask(option)
+  assert.deepEqual(values.B, ['6', '7', ''])
+  assert.deepEqual(items[1].sampleValues, ['6'])
+  assert.deepEqual(methods.createPqcTaskDraftState({ ...option, inspectionType: 'FIRST' }),
+    { inspectionQuantity: 5, scrapQuantity: 1, itemQuantities: { A: 5, B: 1, C: 1, D: 2 } })
+})
+
 test('PQC uses its original editable screen while the separate return dialog remains production-only', () => {
   assert.match(panel, /FrontlineReturnCorrectionPanel v-if="!isPqcMode"/)
   assert.match(script, /submitReturnedPqcInspection\(returned, first, options\)/)

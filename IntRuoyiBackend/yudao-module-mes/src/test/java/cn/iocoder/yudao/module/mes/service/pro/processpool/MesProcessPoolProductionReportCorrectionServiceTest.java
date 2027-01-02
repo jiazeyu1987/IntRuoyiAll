@@ -96,6 +96,51 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
     }
 
     @Test
+    void ownReturnedLossCanCorrectTheLossWithoutManufacturingOutput() {
+        var original = eventWithZeroLossMaterialFacts().setReportOutputQuantity(BigDecimal.ZERO);
+        var raw = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(original.getRawPayload());
+        raw.put("outputQuantity", 0).put("lossQuantity", 1).put("hasActualLoss", true);
+        raw.putObject("activeOrderProcess").put("activeOrderId", 413).put("routeProcessId", 928611)
+                .put("processId", 922987).put("activeOrderProcessSnapshotId", 414);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) raw.get("fieldValues"))
+                .put("OUTPUT_QUANTITY", 0).put("SCRAP_QUANTITY", 1);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) raw.path("materialDetails").get(0))
+                .put("outputQuantity", 0).put("lossQuantity", 1);
+        original.setRawPayload(raw.toString());
+        var rejected = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO
+                .builder().id(91L).eventId(176L).leaderType("PRODUCTION").reviewStatus("REJECTED").build();
+        var context = new MesFrontlineReturnCorrectionService.ReturnContext(original,rejected,413L,0L,"1900000000000000001");
+        var own = org.mockito.Mockito.mock(MesFrontlineReturnCorrectionService.class);
+        ReflectionTestUtils.setField(service,"ownReturnService",own);
+        when(own.requireOwnReturned(176L,413L,91L,0L,3001L,"PRODUCTION")).thenReturn(context);
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(original);
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        when(lossReasonValidator.requireEnabledLossReason(928611L,8301L,BigDecimal.valueOf(2)))
+                .thenReturn(new cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesFrontlineLossReasonSnapshot(
+                        8301L, "LOSS-01", "正常损耗"));
+        when(signatureService.recordFieldChangeSignature(any())).thenReturn(newSignature());
+        when(revisionService.updateProductionReportRecord(any())).thenReturn(701L);
+        var details = List.of(new MesProcessPoolProductionReportCorrectionCommand.LossDetailCommand()
+                .setReasonId(8301L).setQuantity(BigDecimal.valueOf(2)));
+        var correction = command().setOutputQuantity(BigDecimal.ZERO).setLossDetails(details)
+                .setMaterialDetails(List.of(new MesProcessPoolProductionReportCorrectionCommand.MaterialDetailCommand()
+                        .setMaterialId(3401L).setOutputQuantity(BigDecimal.ZERO)
+                        .setLossQuantity(BigDecimal.valueOf(2)).setLossDetails(details)));
+        service.correctOwnReturned(correction,413L,91L,0L);
+        verify(own).complete(context,701L,3001L);
+        verify(feedbackMapper).updateCorrectedProductionReport(5101L,BigDecimal.valueOf(2),BigDecimal.ZERO,
+                BigDecimal.valueOf(2),8301L,"LOSS-01","正常损耗");
+    }
+
+    @Test
+    void ordinaryCorrectionCannotTurnOutputIntoZero() {
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(event());
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.correct(command().setOutputQuantity(BigDecimal.ZERO)));
+        verify(signatureService, org.mockito.Mockito.never()).recordFieldChangeSignature(any());
+    }
+
+    @Test
     void ownReturnReusesSignedBusinessCorrectionAndSchedulesASeparateLeaderReview() {
         var original=event().setRouteProcessId(2121333283992751767L);
         var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(original.getRawPayload());

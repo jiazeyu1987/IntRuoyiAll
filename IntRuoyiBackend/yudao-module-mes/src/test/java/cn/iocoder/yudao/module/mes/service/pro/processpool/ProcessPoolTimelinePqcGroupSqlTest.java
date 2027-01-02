@@ -187,6 +187,31 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void zeroOutputIsVisibleOnlyForSignedLossLinkedToTheSameOrderAndProcess() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            for (long id : List.of(101L, 102L, 103L, 104L, 105L)) event(db, 1L, id, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET event_type='PRODUCTION_SUBMIT',work_order_id=20,route_process_id=30,process_id=40,signature_id=77,report_management_status='UNALLOCATED',report_output_quantity=0");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET signature_id=NULL WHERE id=103");
+                st.executeUpdate("""
+                        INSERT INTO mes_pro_process_pool_report_allocation(id,tenant_id,event_id,active_order_id,work_order_id,route_process_id,process_id,allocated_quantity,allocation_mode,lifecycle_status) VALUES
+                        (1,1,101,10,20,30,40,0,'FRONTLINE_LOSS','CURRENT'),
+                        (2,2,102,10,20,30,40,0,'FRONTLINE_LOSS','CURRENT'),
+                        (3,1,103,10,20,30,40,0,'FRONTLINE_LOSS','CURRENT'),
+                        (4,1,104,10,20,31,40,0,'FRONTLINE_LOSS','CURRENT')
+                        """);
+            }
+            var params = productionRequest("PENDING");
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setRequirePositiveOutputQuantity(true);
+            req.setAllocationView("WORKBENCH");
+            assertEquals(1, productionCount(db, params));
+            assertEquals(List.of("101:0:原始记录暂无修改"), productionPageRows(db, params));
+        }
+    }
+
+    @Test
     void productionPageKeepsFilteringBeforePaginationAndTenantIsolation() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
@@ -575,6 +600,56 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void approvedHistoryRequiresEveryOriginalCycleToRemainOpenEvenWhenTheWorkOrderIsReused() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            for (long id = 101; id <= 110; id++) {
+                event(db, 1, id, null);
+                review(db, 1, id + 100, id, "APPROVED");
+            }
+            try (var st = db.createStatement()) {
+                st.executeUpdate("ALTER TABLE mes_pro_process_pool_active_order ADD work_order_id BIGINT");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET event_type='PRODUCTION_SUBMIT',work_order_id=20,report_output_quantity=1");
+                st.executeUpdate("""
+                        INSERT INTO mes_pro_process_pool_active_order
+                            (id,tenant_id,work_order_id,active_status,business_status,deleted) VALUES
+                            (10,1,20,'CLOSED','ACTIVE',0), (11,1,20,'ACTIVE','VOIDED',0),
+                            (12,1,20,'ACTIVE','ACTIVE',1), (13,2,20,'ACTIVE','ACTIVE',0),
+                            (14,1,20,'ACTIVE','ACTIVE',0), (15,1,20,'ACTIVE','ACTIVE',0)
+                        """);
+                st.executeUpdate("""
+                        INSERT INTO mes_pro_process_pool_report_allocation
+                            (id,tenant_id,event_id,active_order_id,lifecycle_status,deleted) VALUES
+                            (1,1,101,10,'CURRENT',0), (2,1,102,11,'CURRENT',0),
+                            (3,1,103,12,'CURRENT',0), (4,1,104,13,'CURRENT',0),
+                            (5,1,105,14,'CURRENT',0), (6,1,106,14,'CURRENT',0),
+                            (7,1,106,10,'CURRENT',0), (8,1,107,15,'CURRENT',0)
+                        """);
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_completion_receipt(tenant_id,active_order_id) VALUES(1,15)");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET raw_payload='{\"activeOrderId\":10}' WHERE id=108");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET raw_payload='{\"activeOrderId\":14}' WHERE id=109");
+            }
+            var params = productionRequest("APPROVED");
+            ((ProcessPoolTimelinePageReqVO) params.get("reqVO")).setAllocationView("HISTORY");
+            var sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
+            var locks = new java.util.HashMap<Long, Boolean>();
+            try (var query = db.prepareStatement(tenantSql(sql))) {
+                bind(query, sql, params);
+                try (var result = query.executeQuery()) {
+                    while (result.next()) {
+                        long id = result.getLong("id");
+                        assertFalse(locks.containsKey(id));
+                        locks.put(id, result.getBoolean("productionReportLocked"));
+                        assertFalse(result.wasNull());
+                    }
+                }
+            }
+            assertEquals(Map.of(101L, true, 102L, true, 103L, true, 104L, true, 105L, false,
+                    106L, true, 107L, true, 108L, true, 109L, false, 110L, true), locks);
+        }
+    }
+
+    @Test
     void productionReportLockUsesCurrentCyclesWithoutChangingHistoryOrRelease() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
@@ -734,7 +809,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             st.execute("CREATE TABLE mes_qa_inspection_regulation(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,owner_module VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_pqc_record(event_id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,inspection_result VARCHAR(40),process_inspection_aggregation_status VARCHAR(40),process_inspection_review_id BIGINT,process_inspection_aggregated_at TIMESTAMP)");
             st.execute("CREATE TABLE mes_pro_edhr_batch_execution(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,work_order_id BIGINT,route_id BIGINT,batch_code VARCHAR(40),status INT,attempt_no INT)");
-            st.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,tenant_id BIGINT,event_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,allocated_quantity DECIMAL,lifecycle_status VARCHAR(40),deleted INT DEFAULT 0)");
+            st.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,tenant_id BIGINT,event_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,allocated_quantity DECIMAL,allocation_mode VARCHAR(32),lifecycle_status VARCHAR(40),deleted INT DEFAULT 0)");
             st.execute("CREATE TABLE mes_pro_process_pool_active_order_completion_receipt(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0,withdrawn_application_id BIGINT DEFAULT 0)");
             st.execute("CREATE TABLE mes_pro_process_pool_active_order_release_application(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0,release_transaction_id BIGINT,application_status VARCHAR(32) DEFAULT 'PQC_RELEASE_PENDING')");
             st.execute("CREATE TABLE mes_pro_edhr_release_transaction(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,release_status VARCHAR(40))");

@@ -24,7 +24,7 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
         String syncType = command.getSyncType().getType();
         org.redisson.api.RLock source = sourceLock.acquireForSync(command);
         try {
-        cancellation.lock(syncType);
+        cancellation.lockForSync(command);
         ErpKingdeeSyncExecution execution = null;
         try {
             transactionService.recoverInterruptedAfterLock(syncType);

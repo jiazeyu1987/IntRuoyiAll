@@ -796,6 +796,7 @@ export interface TeamLeaderActiveOrderPqcSubmissionDetailRespVO {
   roundNo?: number
   reviewStatuses?: string[]
   qaConcessionClosed?: boolean
+  qaClosedDisposition?: 'concession_release' | 'rework' | 'void'
   inspectionGroupNo?: number
   actualInspectionQuantity?: number
   scrapQuantity?: number
@@ -830,9 +831,14 @@ export interface TeamLeaderActiveOrderProcessDetailRespVO {
     lastStep: boolean
     outputQuantity: number | string
     lossQuantity: number | string
+    lossDetails?: Array<{ reasonName: string; quantity: number | string }>
     inputLosses: NonNullable<TeamLeaderActiveOrderSubmissionDetailRespVO['inputLosses']>
     inputLossReasons: NonNullable<TeamLeaderActiveOrderSubmissionDetailRespVO['inputLossReasons']>
     submittedAt: string
+    signedAt?: string | number
+    reviewStatus?: 'PENDING' | 'APPROVED'
+    reviewId?: number | string
+    reviewSignatureId?: number | string
     employeeId: number | string
     signerName: string
     signatureId: number | string
@@ -885,6 +891,11 @@ export interface FormalLossMaterialUnitSource {
 }
 
 export interface TeamLeaderActiveOrderDetailRespVO {
+  previousLossCycles?: Array<{
+    activeOrderId: number
+    processes: TeamLeaderActiveOrderDetailRespVO['processes']
+    formalLossSummary: TeamLeaderActiveOrderDetailRespVO['formalLossSummary']
+  }>
   materialLossUnitSource?: FormalLossMaterialUnitSource
   formalLossSummary?: FormalProductionLossSummary
   activeOrderId: number

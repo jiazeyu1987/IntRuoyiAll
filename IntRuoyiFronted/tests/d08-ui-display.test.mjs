@@ -14,6 +14,27 @@ test('signed QA concession is shown without inventing a leader approval', () => 
   assert.equal(runtime.status({ reviewStatuses: ['REJECTED'], qaConcessionClosed: true }), '已退回、QA 已批准让步')
 })
 test('mixed review statuses remain explicit',()=>assert.equal(runtime.status({reviewStatuses:['APPROVED','PENDING']}),'已批准、待复核'))
+test('closed dispositions do not imply a reviewer signature or change a separate submission', () => {
+  const pending = { reviewStatuses: ['PENDING'] }
+  assert.equal(runtime.status({ ...pending, qaClosedDisposition: 'void' }), '未复核、QA 已判定作废（本批已作废）')
+  assert.equal(runtime.status({ ...pending, qaClosedDisposition: 'rework' }), '未复核、QA 已判定返工（原周期结束）')
+  assert.equal(runtime.status({ reviewStatuses: ['APPROVED'], qaClosedDisposition: 'concession_release' }), '已批准、QA 已批准让步')
+  assert.equal(runtime.status({ reviewStatuses: ['REJECTED'], qaClosedDisposition: 'rework' }), '已退回、QA 已判定返工（原周期结束）')
+  assert.equal(runtime.status(pending), '待复核')
+})
+test('summary counts only outstanding reviews and retains concessions after a separate review', () => {
+  const pending = { reviewStatuses: ['PENDING'] }
+  const submissions = [pending, { ...pending, qaClosedDisposition: 'rework' },
+    { ...pending, qaClosedDisposition: 'void' }, { ...pending, qaClosedDisposition: 'concession_release', qaConcessionClosed: true },
+    { reviewStatuses: ['APPROVED'], qaClosedDisposition: 'concession_release' }]
+  const ctx = { computed: fn => fn(), props: {}, pqcProcessGroups: { value: [{ submissions }] },
+    pqcInspectionRecordRows: { value: [] }, formatTraceQuantity: String, summarizePqcInspectionJudgements: () => '不合格' }
+  runInNewContext(stripTypeScriptTypes(take('const pqcInspectionRecordSummary =', 'const activeOrderDetailProcessTabName =')
+    + ';globalThis.summary = pqcInspectionRecordSummary'), ctx)
+  assert.equal(ctx.summary.submissionCount, 5)
+  assert.equal(ctx.summary.pendingCount, 1)
+  assert.equal(ctx.summary.concessionCount, 2)
+})
 test('inspection tabs retain FIRST PATROL FINAL order and missing group is explicit',()=>{const tabs=runtime.tabs([{inspectionType:'FINAL'},{inspectionType:'PATROL',inspectionGroupNo:2,roundNo:1},{inspectionType:'FIRST',inspectionGroupNo:1}]);assert.match(tabs[0].label,/首检/);assert.match(tabs[1].label,/巡检/);assert.match(tabs[2].label,/末检.*组号未记录/)})
 
 const frontline=readFileSync(new URL('../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue',import.meta.url),'utf8')

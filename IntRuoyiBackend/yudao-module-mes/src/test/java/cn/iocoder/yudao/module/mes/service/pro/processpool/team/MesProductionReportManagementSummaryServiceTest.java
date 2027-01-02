@@ -63,6 +63,24 @@ class MesProductionReportManagementSummaryServiceTest {
     }
 
     @Test
+    void shouldArchiveOnlyLinkedLossWithoutCreatingOutput() {
+        var event = productionEvent();
+        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(BigDecimal.ZERO);
+        when(allocationMapper.selectListByEventId(1L)).thenReturn(List.of(allocation(101L, "0")
+                .setAllocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_LOSS)));
+        when(releaseStateService.findReleasedActiveOrderIds(Set.of(101L))).thenReturn(Set.of(), Set.of(101L));
+        when(eventMapper.updateById(any(MesProProcessPoolEventDO.class))).thenReturn(1);
+
+        service.refreshProductionEvent(event);
+        assertEquals(MesProProcessPoolEventDO.REPORT_MANAGEMENT_STATUS_PENDING_RELEASE,
+                event.getReportManagementStatus());
+        service.refreshProductionEvent(event);
+        assertEquals(MesProProcessPoolEventDO.REPORT_MANAGEMENT_STATUS_ARCHIVED, event.getReportManagementStatus());
+        assertEquals(BigDecimal.ZERO, event.getReportAllocatedQuantity());
+        assertEquals(BigDecimal.ZERO, event.getReportUnallocatedQuantity());
+    }
+
+    @Test
     void shouldArchiveFullyAllocatedAndReleasedProductionReport() {
         MesProProcessPoolEventDO event = productionEvent();
         List<MesProcessPoolReportAllocationDO> allocations = List.of(

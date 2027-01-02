@@ -528,7 +528,23 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         if (result == null) {
             throw sourceMissing(order, "REPORT_ALLOCATION");
         }
-        return result;
+        // 正式回填必须在锁内重新检查，不能依赖此前的预览结果。
+        for (var row : result) {
+            if (pendingLossOnly(row)) {
+                throw sourceMissing(order, "单独报损尚未复核，请班长先复核报工记录 " + row.getEventId());
+            }
+        }
+        return productionAllocations(result);
+    }
+
+    private static boolean pendingLossOnly(MesProcessPoolReportAllocationDO row) {
+        return MesProcessPoolReportAllocationDO.isLossOnly(row) && row.getReviewId() == null;
+    }
+
+    private static List<MesProcessPoolReportAllocationDO> productionAllocations(
+            List<MesProcessPoolReportAllocationDO> result) {
+        // 单独报损不计入产量，签名由损耗来源读取器核验。
+        return result.stream().filter(row -> !MesProcessPoolReportAllocationDO.isLossOnly(row)).toList();
     }
 
     private boolean coversEveryProcessSnapshot(
@@ -565,9 +581,17 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         // 预演按当前进度确认后的结果；零数量须匹配服务端原记录异常，不按百分比推断。
         boolean confirmed = !progress.isDoubleComplete() || progress.getOrderExceptions().stream()
                 .anyMatch(issue -> MesOrderException.PRODUCTION_ZERO_CONFIRMED.equals(issue.code()));
-        var sources = inspectProductionSources(order, snapshots, allocations, completions, confirmed,
+        var sources = inspectProductionSources(order, snapshots, productionAllocations(allocations), completions, confirmed,
                 confirmed && progress.isProductionIncomplete(), progress.getOrderExceptions());
         List<MesOrderException> blockers = new ArrayList<>();
+        for (var row : allocations) {
+            if (!pendingLossOnly(row)) continue;
+            var process = snapshots.stream().filter(s -> Objects.equals(s.getRouteProcessId(), row.getRouteProcessId())
+                    && Objects.equals(s.getProcessId(), row.getProcessId())).findFirst()
+                    .orElseThrow(() -> sourceMissing(order, "PRODUCTION_ALLOCATION_BINDING"));
+            blockers.add(new MesOrderException("LOSS_ONLY_REVIEW_REQUIRED",
+                    processDescription(process) + "：单独报损尚未复核，请班长先复核该报工记录。"));
+        }
         for (var blocker : sources.blockers()) {
             blockers.add(new MesOrderException(blocker.getFieldCode(), blocker.getReason()));
         }

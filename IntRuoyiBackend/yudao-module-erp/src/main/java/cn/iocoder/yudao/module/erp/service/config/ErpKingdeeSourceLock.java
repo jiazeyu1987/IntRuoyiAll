@@ -30,10 +30,7 @@ public class ErpKingdeeSourceLock {
     public RLock acquireForSync(ErpKingdeeSyncCommand command) {
         boolean autoMaterials = command.getSyncType() == ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST
                 && command.getTriggerType() == ErpKingdeeSyncTriggerTypeEnum.AUTO && command.getTargetCode() == null;
-        boolean manualOrder = command.getSyncType() == ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER
-                && command.getTriggerType() == ErpKingdeeSyncTriggerTypeEnum.MANUAL
-                && command.getTargetCode() != null && !command.getTargetCode().isBlank();
-        return acquire(command.isPageTransactions() && (autoMaterials || manualOrder));
+        return acquire((command.isPageTransactions() && autoMaterials) || command.manualProductionOrderByCode());
     }
 
     private RLock acquire(boolean shared) {

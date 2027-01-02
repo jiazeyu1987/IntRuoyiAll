@@ -88,6 +88,8 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
         stubSingleOutputProgress(8101L, 9001L, 5001L, 6001L, event, sourceAllocations);
 
         service.applyConfirmedAllocations(event, List.of(confirmedLine));
+        verify(eventMapper).selectProductionSubmitsByIdsForUpdate(List.of(1000L, 1001L));
+        org.mockito.Mockito.verifyNoMoreInteractions(eventMapper);
 
         ArgumentCaptor<MesProcessPoolOrderProcessCompletionDO> completionCaptor =
                 ArgumentCaptor.forClass(MesProcessPoolOrderProcessCompletionDO.class);
@@ -524,9 +526,13 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
                         .plannedQuantitySnapshot(frozenTarget.plannedQuantity())
                         .productionConfigSnapshotJson("{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}")
                         .build());
-        when(eventMapper.selectProductionSubmitsByWorkOrderAndRouteForUpdate(workOrderId, triggerEvent.getRouteId()))
-                .thenReturn(productionEventsForSingleOutput(workOrderId, routeProcessId, processId,
-                        triggerEvent, sourceAllocations == null ? List.of() : sourceAllocations));
+        if (sourceAllocations != null && !sourceAllocations.isEmpty()) {
+            var ids = sourceAllocations.stream().map(MesProcessPoolReportAllocationDO::getEventId)
+                    .distinct().sorted().toList();
+            when(eventMapper.selectProductionSubmitsByIdsForUpdate(ids))
+                    .thenReturn(productionEventsForSingleOutput(workOrderId, routeProcessId, processId,
+                            triggerEvent, sourceAllocations));
+        }
     }
 
     private static List<MesProProcessPoolEventDO> productionEventsForSingleOutput(Long workOrderId,
@@ -649,8 +655,10 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
                                      String plannedQuantity, List<MesProProcessPoolEventDO> productionEvents) {
         when(processSnapshotMapper.selectByActiveOrderAndProcess(activeOrderId, routeProcessId, 6001L))
                 .thenReturn(snapshot(activeOrderId, workOrderId, routeProcessId, plannedQuantity));
-        when(eventMapper.selectProductionSubmitsByWorkOrderAndRouteForUpdate(workOrderId, 7001L))
-                .thenReturn(productionEvents);
+        if (!productionEvents.isEmpty()) {
+            when(eventMapper.selectProductionSubmitsByIdsForUpdate(productionEvents.stream()
+                    .map(MesProProcessPoolEventDO::getId).distinct().sorted().toList())).thenReturn(productionEvents);
+        }
     }
 
     private static MesProcessPoolActiveOrderProcessSnapshotDO snapshot(Long activeOrderId, Long workOrderId,

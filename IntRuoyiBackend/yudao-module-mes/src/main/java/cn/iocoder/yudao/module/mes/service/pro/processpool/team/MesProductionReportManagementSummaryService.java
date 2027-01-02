@@ -115,7 +115,9 @@ public class MesProductionReportManagementSummaryService {
         BigDecimal unallocated = output.subtract(allocated).max(BigDecimal.ZERO);
         Set<Long> activeOrderIds = activeOrderIds(allocations);
         String releaseStatus = resolveReleaseStatus(activeOrderIds, releasedActiveOrderIds);
-        String managementStatus = resolveManagementStatus(output, allocated, releaseStatus);
+        boolean lossOnly = output.signum() == 0 && allocations.size() == 1
+                && MesProcessPoolReportAllocationDO.isLossOnly(allocations.get(0));
+        String managementStatus = resolveManagementStatus(output, allocated, releaseStatus, lossOnly);
         event.setReportOutputQuantity(output)
                 .setReportAllocatedQuantity(allocated)
                 .setReportUnallocatedQuantity(unallocated)
@@ -157,8 +159,8 @@ public class MesProductionReportManagementSummaryService {
         return MesProProcessPoolEventDO.REPORT_RELEASE_STATUS_RELEASED;
     }
 
-    private static String resolveManagementStatus(BigDecimal output, BigDecimal allocated, String releaseStatus) {
-        if (allocated.compareTo(BigDecimal.ZERO) == 0) {
+    private static String resolveManagementStatus(BigDecimal output, BigDecimal allocated, String releaseStatus, boolean lossOnly) {
+        if (!lossOnly && allocated.compareTo(BigDecimal.ZERO) == 0) {
             return MesProProcessPoolEventDO.REPORT_MANAGEMENT_STATUS_UNALLOCATED;
         }
         if (allocated.compareTo(output) < 0) {

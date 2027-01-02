@@ -48,7 +48,7 @@ assert.equal(productionParameterValue({ parameterCode: 'TEMP' }), '未记录')
 assert.deepEqual(productionParameters({ submissions: [] }), [])
 assert.equal(records[0].deviceParameters.length, 1)
 
-for (const filename of ['PqcReviewProductionOverview.vue', 'MaterialBalance.vue']) {
+for (const filename of ['PqcReviewProductionOverview.vue', 'MaterialBalance.vue', 'InputLossDetails.vue']) {
   const { descriptor, errors } = parse(fs.readFileSync(path.join(componentDirectory, filename), 'utf8'), { filename })
   assert.deepEqual(errors, [])
   const script = compileScript(descriptor, { id: filename })
@@ -59,6 +59,6 @@ for (const filename of ['PqcReviewProductionOverview.vue', 'MaterialBalance.vue'
     compilerOptions: { bindingMetadata: script.bindings }
   })
   assert.deepEqual(template.errors, [])
-  if (filename === 'PqcReviewProductionOverview.vue') assert.ok(!script.content.includes('request.get'))
+  if (filename !== 'MaterialBalance.vue') assert.ok(!script.content.includes('request.get'))
 }
 console.log('PQC生产全况参数来源、零值、精确编号、缺失值、空记录及生产全况/物料平衡Vue编译检查通过')

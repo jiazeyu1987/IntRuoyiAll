@@ -27,7 +27,8 @@ const harness = () => {
     pqcSamplingPreviewPending: ref(false), loadFrontlinePqcActiveOrders: async () => {}, payloadLoading: ref(false), pqcSignatureDialogVisible: ref(false), pqcSubmitResultUncertain: ref(false), pqcPatrolRoundCreating: ref(false),
     deviceState: { loadingActiveOrders: false, loadingProcesses: false, loadingEmployees: false, loadingTemplate: false },
     activePicker: ref(undefined), activeOrderKeyword: ref('previous'), activeOrderSearchInputRef: ref({ focus: () => opened.push('focus') }),
-    nextTick: fn => fn(), document: { addEventListener() {} }, window: { addEventListener() {} },
+    pqcCheckingProcess: ref(undefined), pollPqcTaskLocks() {}, pqcLockTimer: undefined,
+    nextTick: fn => fn(), document: { addEventListener() {} }, window: { addEventListener() {}, setInterval: () => 1 },
     syncPqcFullscreenState() {}, handlePqcBeforeUnload() {}, handlePqcForegroundRefresh() {}, scheduleProductionViewportScaleUpdate() {},
     ResizeObserver: class { observe() {} }, resolveErrorMessage: error => error.message,
     initialHandoffPageMounted: false, hasInitialHandoffQuery: ref(false), hasReturnNotification: ref(false),
@@ -39,7 +40,7 @@ const harness = () => {
   const script = between('const isPqcInteractionPending =', 'const isPqcProcessPreviousDisabled =') +
     between('const openPicker =', 'const closePicker =') +
     between('onMounted(async () => {', 'onUnmounted(() => {') +
-    '\nObject.assign(globalThis, { isPqcProcessNavigationBlocked, openPicker })'
+    '\nObject.assign(globalThis, { isPqcProcessNavigationBlocked, isPqcInteractionPending, openPicker })'
   runInNewContext(stripTypeScriptTypes(script), runtime)
   return { runtime, catalog, refresh, errors, opened }
 }
@@ -78,15 +79,20 @@ for (const phase of ['catalog', 'active-orders']) {
   })
 }
 
+const blockedExpression = between('data-pqc-signature-dialog', '</ElectronicSignatureDialog>').match(/:blocked="([^"]+)"/)[1]
+const signatureBlocked = new Function('pqcSubmitResultUncertain', 'isPqcInteractionPending', 'return ' + blockedExpression)
 for (const field of ['loadingActiveOrders', 'loadingProcesses', 'loadingEmployees', 'loadingTemplate']) {
   test(`PQC pickers remain blocked while ${field} is true`, () => {
     const { runtime: r } = harness()
     r.frontlineInitializing.value = false
     r.deviceState[field] = true
+    assert.equal(signatureBlocked(false, r.isPqcInteractionPending.value), true)
     assert.equal(r.isPqcProcessNavigationBlocked.value, true)
     r.openPicker('order')
     assert.equal(r.activePicker.value, undefined)
     r.deviceState[field] = false
+    assert.equal(signatureBlocked(false, r.isPqcInteractionPending.value), false)
+    assert.equal(signatureBlocked(true, r.isPqcInteractionPending.value), true)
     assert.equal(r.isPqcProcessNavigationBlocked.value, false)
   })
 }

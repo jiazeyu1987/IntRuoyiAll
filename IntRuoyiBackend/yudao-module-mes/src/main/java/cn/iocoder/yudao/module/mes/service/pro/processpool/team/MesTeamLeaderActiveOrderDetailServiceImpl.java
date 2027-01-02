@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
-import cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import com.alibaba.fastjson.JSON;
@@ -22,6 +21,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcProcessInspectionAggregateDetailDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO;
@@ -87,7 +87,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_QA_SO
 @Service
 @Validated
 public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderActiveOrderDetailService {
-    @jakarta.annotation.Resource private MesInternalReportingSettingService internalReporting;
+    @jakarta.annotation.Resource private MesInternalProductionReview internalReview;
     private static final Logger LOGGER = LoggerFactory.getLogger(MesTeamLeaderActiveOrderDetailServiceImpl.class);
 
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissionApi;
@@ -296,7 +296,28 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
 
     private MesTeamLeaderActiveOrderDetail buildDetail(MesProcessPoolActiveOrderDO activeOrder, Long activeOrderId,
                                                         boolean archivedFormalSource, PqcSignaturePurpose signaturePurpose) {
-        return buildDetail(activeOrder, activeOrderId, archivedFormalSource, signaturePurpose, null);
+        var detail = buildDetail(activeOrder, activeOrderId, archivedFormalSource, signaturePurpose, null);
+        if (signaturePurpose != PqcSignaturePurpose.READ_PROJECTION || detail.getReworkSource() == null) return detail;
+        // 每一跳均从已签署返工处置中取原周期，不按工单号合并，不改动完工凭证及当前周期产量。
+        var seen = new java.util.HashSet<Long>();
+        seen.add(activeOrderId);
+        var previous = new ArrayList<MesTeamLeaderActiveOrderDetail.PreviousLossCycle>();
+        var source = detail.getReworkSource();
+        while (source != null) {
+            Long sourceId = source.getSourceActiveOrderId();
+            if (!seen.add(sourceId)) throw new IllegalStateException("返工周期关联重复");
+            var original = activeOrderMapper.selectByIdIgnoreDeleted(sourceId);
+            if (original == null || !Objects.equals(original.getTenantId(), activeOrder.getTenantId())
+                    || !Objects.equals(original.getWorkOrderId(), activeOrder.getWorkOrderId())
+                    || !Objects.equals(original.getId(), sourceId) || !"REWORKED".equals(original.getBusinessStatus())) {
+                throw new IllegalStateException("原生产周期信息不一致，无法核对损耗");
+            }
+            var archived = buildDetail(original, sourceId, true, PqcSignaturePurpose.READ_PROJECTION, null);
+            previous.add(new MesTeamLeaderActiveOrderDetail.PreviousLossCycle(
+                    sourceId, archived.getProcesses(), archived.getFormalLossSummary()));
+            source = archived.getReworkSource();
+        }
+        return detail.setPreviousLossCycles(List.copyOf(previous));
     }
 
     private MesTeamLeaderActiveOrderDetail buildDetail(MesProcessPoolActiveOrderDO activeOrder, Long activeOrderId,
@@ -366,8 +387,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setActiveOrderStatus(resolveActiveOrderStatus(application))
                 .setOperationFacts(resolveOperationFacts(activeOrderId))
                 .setReworkSource(resolveReworkSource(activeOrder));
-        if (signatureId == null && signaturePurpose == PqcSignaturePurpose.READ_PROJECTION
-                && internalReporting.isEnabled()) {
+        if (signatureId == null && signaturePurpose == PqcSignaturePurpose.READ_PROJECTION) {
             attachInternalSubmissions(activeOrder, accumulators);
         }
         if (signatureId == null) attachFormalLossSummary(detail, activeOrder, rows);
@@ -1440,9 +1460,18 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         List<PqcSubmissionAccumulator> orderedPqcSubmissions = arrangePqcSubmissionDisplayOrder(
                 activeOrder, activeOrderId, pqcSubmissionAccumulators.values());
         // A disposition is separate from the original PQC result and reviewer signatures.
-        var conceded = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
-        return orderedPqcSubmissions.stream().map(submission -> submission.toDetail(Map.of())
-                .setQaConcessionClosed(conceded.containsAll(submission.pqcTaskIds))).toList();
+        var dispositions = concessionProgressResolver.closedDispositionsByTaskId(activeOrder, tasks);
+        var submitted = tasks.stream().filter(task -> MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus()))
+                .map(MesPqcInspectionTaskDO::getId).collect(Collectors.toSet());
+        return orderedPqcSubmissions.stream().map(submission -> {
+            String disposition = dispositions.get(submission.firstTask.getId());
+            if (disposition != null && !submission.pqcTaskIds.stream().map(dispositions::get).allMatch(disposition::equals)) {
+                disposition = null;
+            }
+            return submission.toDetail(Map.of()).setQaClosedDisposition(disposition)
+                    .setQaConcessionClosed("concession_release".equals(disposition)
+                            && submitted.containsAll(submission.pqcTaskIds));
+        }).toList();
     }
 
     private static List<PqcSubmissionAccumulator> arrangePqcSubmissionDisplayOrder(
@@ -2220,6 +2249,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     private void attachInternalSubmissions(MesProcessPoolActiveOrderDO order,
                                            Map<ProcessIdentity, ProcessAccumulator> processes) {
         var events = eventMapper.selectInternalSubmissions(order.getId(), order.getWorkOrderId(), order.getRouteId());
+        if (events.isEmpty()) return;
+        var approved = internalReview.approved(events, false);
         var submissions = new LinkedHashMap<ProcessIdentity, List<MesTeamLeaderActiveOrderDetail.InternalSubmission>>();
         for (var event : events) {
             var key = new ProcessIdentity(event.getRouteProcessId(), event.getProcessId());
@@ -2228,7 +2259,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             }
             var signature = submissionSignatureIdentityReader.readInternalSource(event, order.getId());
             submissions.computeIfAbsent(key, ignored -> new ArrayList<>()).add(
-                    MesTeamLeaderActiveOrderDetail.InternalSubmission.from(event, signature));
+                    MesTeamLeaderActiveOrderDetail.InternalSubmission.from(event, signature, approved.get(event.getId())));
         }
         submissions.forEach((key, rows) -> processes.get(key).process.setInternalSubmissions(rows));
     }
@@ -2268,7 +2299,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         // PQC needs the production facts, without signature evidence or business identity snapshots.
         private MesTeamLeaderActiveOrderDetail.SubmissionDetail addProductionRecord(
                 MesTeamLeaderActiveOrderDetailReadDO row, Long activeOrderId) {
-            if (row.getSubmittedQuantity() == null || row.getSubmittedQuantity().compareTo(BigDecimal.ZERO) <= 0) {
+            if (row.getSubmittedQuantity() == null || row.getSubmittedQuantity().signum() < 0) {
                 throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
             }
             requireText(row.getSubmitterName(), activeOrderId);
@@ -2279,6 +2310,26 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             if (originalPayload == null || originalPayload.get("outputQuantity") == null
                     || originalPayload.get("lossQuantity") == null) {
                 throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
+            }
+            BigDecimal output = bigDecimalValue(originalPayload.get("outputQuantity"), activeOrderId);
+            BigDecimal loss = bigDecimalValue(originalPayload.get("lossQuantity"), activeOrderId);
+            boolean lossOnly = MesProcessPoolReportAllocationDO.MODE_FRONTLINE_LOSS.equals(row.getAllocationMode());
+            if (lossOnly != (row.getSubmittedQuantity().signum() == 0)) {
+                throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
+            }
+            if (lossOnly) {
+                // 报损关联只在签名所属原单、原工序计入明细，不贡献产量。
+                if (row.getSubmitterSignatureId() == null || row.getSubmitterSignatureId() <= 0
+                        || output.signum() != 0 || loss.signum() <= 0
+                        || !Boolean.TRUE.equals(originalPayload.get("hasActualLoss"))
+                        || !sameSignedId(originalPayload.get("activeOrderId"), activeOrderId)
+                        || !(originalPayload.get("activeOrderProcess") instanceof Map<?, ?> source)
+                        || !sameSignedId(source.get("activeOrderId"), activeOrderId)
+                        || !sameSignedId(source.get("activeOrderProcessSnapshotId"), row.getSnapshotId())
+                        || !sameSignedId(source.get("routeProcessId"), row.getRouteProcessId())
+                        || !sameSignedId(source.get("processId"), row.getProcessId())) {
+                    throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
+                }
             }
             var inputLosses = originalPayload.get("inputLosses");
             var inputLossReasons = originalPayload.get("inputLossReasons");
@@ -2293,8 +2344,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setEventId(row.getEventId())
                     .setSubmittedQuantity(row.getSubmittedQuantity())
                     .setReviewStatus(row.getReviewStatus())
-                    .setOriginalOutputQuantity(bigDecimalValue(originalPayload.get("outputQuantity"), activeOrderId))
-                    .setOriginalLossQuantity(bigDecimalValue(originalPayload.get("lossQuantity"), activeOrderId))
+                    .setOriginalOutputQuantity(output)
+                    .setOriginalLossQuantity(loss)
                     .setProductLossQuantityUnit(resolveProductLossQuantityUnit(originalPayload, row, activeOrderId))
                     .setSubmitterName(row.getSubmitterName())
                     .setReviewerName(row.getReviewerName())

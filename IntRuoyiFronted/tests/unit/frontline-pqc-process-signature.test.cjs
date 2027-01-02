@@ -177,7 +177,16 @@ test('the inspector cell displays only the selected Beijing time of the latest s
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText)(helpers)
   const template = panel.match(/<div v-for="\[id, signer\] in pqcSignatureGroups[^]*?<\/div>/)[0]
+  const link = require('node:fs').readFileSync('src/views/signature-governance/components/SignatureTimeLink.vue', 'utf8')
+  const { descriptor } = require('vue/compiler-sfc').parse(link)
   const render = () => require('vue/server-renderer').renderToString(require('vue').createSSRApp({
+    components: {
+      SignatureTimeLink: {
+        props: ['signer', 'signedAt', 'completedAt'],
+        template: descriptor.template.content,
+        setup: () => ({ visible: false })
+      }
+    },
     template, setup: () => ({ row: rows[4], pqcSignatureGroups: api.pqcSignatureGroups,
       signatureRecordSignedAt: helpers.signatureRecordSignedAt })
   }))
@@ -185,7 +194,9 @@ test('the inspector cell displays only the selected Beijing time of the latest s
   assert.match(html, /data-pqc-row-signed[^>]*>A<\/span>/)
   assert.deepEqual(html.match(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g), ['2026-12-28 23:59:58'])
   rows[4].taskOption.businessOccurredAt = null
-  assert.doesNotMatch(await render(), /<small|2026-/)
+  const noBusinessTime = await render()
+  assert.match(noBusinessTime, /<small[^>]*>未记录<\/small>/)
+  assert.doesNotMatch(noBusinessTime, /\d{4}-\d\d-\d\d|\d\d:\d\d:\d\d/)
 })
 
 test('a missing result on the last task blocks the whole process and targets that cell', async () => {

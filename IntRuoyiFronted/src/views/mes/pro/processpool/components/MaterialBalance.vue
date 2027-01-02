@@ -5,53 +5,30 @@
     <el-table v-else-if="result.data" :data="result.data.rows" border empty-text="范围内没有输入物料">
       <el-table-column prop="code" label="物料编码" min-width="130" />
       <el-table-column prop="name" label="输入物料" min-width="130" />
-      <el-table-column prop="issued" label="实领量" />
-      <el-table-column prop="used" label="合格品用料" min-width="100" />
+      <el-table-column prop="issued" label="实际领料量" min-width="100" />
+      <el-table-column prop="used" label="合格品理论用料" min-width="130" />
       <el-table-column prop="productLoss" label="成品损耗折料" min-width="114" />
       <el-table-column prop="loss" label="配件损耗" min-width="90" />
       <el-table-column label="平衡率" min-width="100">
         <template #default="{ row }">
           {{ row.ratio == null ? '—' : row.ratio.toFixed(2) + '%' }}
-          <div v-if="row.mapped && row.note">{{ row.note }}</div>
+          <div v-if="row.note">{{ row.note }}</div>
         </template>
       </el-table-column>
       <el-table-column prop="difference" label="待核差额" />
     </el-table>
-    <h3>全批配件损耗明细</h3>
-    <el-table :data="details" :span-method="spanReasons" border empty-text="暂无输入损耗记录">
-      <el-table-column prop="process" label="工序" />
-      <el-table-column label="报工记录" min-width="210">
-        <template #default="{ row }">
-          <SignatureTimeLink v-if="row.submitterSignature?.signatureId != null && row.submitterSignature.signedAt != null" show-signer
-            :signature-id="row.submitterSignature.signatureId" :signer="row.submitterSignature.signerName"
-            :signed-at="row.submitterSignature.signedAt" :completed-at="row.submitterSignature.completedAt" />
-          <span v-else>—</span>
-        </template>
-      </el-table-column>
-      <el-table-column prop="materialCode" label="物料编码" />
-      <el-table-column prop="materialName" label="输入物料" />
-      <el-table-column prop="pickLots" label="领料批号" />
-      <el-table-column prop="quantity" label="损耗量" />
-      <el-table-column prop="unitName" label="单位" />
-      <el-table-column prop="submissionReasons" label="损耗原因" min-width="155">
-        <template #default="{ row }">
-          <span v-if="row.submissionReasons">本次报工：{{ row.submissionReasons }}</span>
-          <span v-if="row.reasonName">{{ row.reasonName }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="审批">
-        <template #default="{ row }">{{ row.status === 'APPROVED' ? '已批准' : row.status === 'REJECTED' ? '已拒绝' : '未批准' }}</template>
-      </el-table-column>
-    </el-table>
+    <p>合格品理论用料按已批准包装数量和单件用量计算。待核差额为实际领料量减去理论用料、成品损耗折料和已批准的配件损耗。</p>
+    <p v-if="order.previousLossCycles?.length">损耗包含返工前各周期的有效批准记录。包装数量和领料量只取本周期。</p>
+    <InputLossDetails :order="order" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
+import InputLossDetails from './InputLossDetails.vue'
 import request from '@/config/axios'
 import type { TeamLeaderActiveOrderDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
-import { inputLossDetails, materialBalance, type PickLine } from './materialBalance'
+import { materialBalance, type PickLine } from './materialBalance'
 
 const props = defineProps<{ order: TeamLeaderActiveOrderDetailRespVO; useOrderPick: boolean }>()
 const picks = ref<PickLine[]>()
@@ -81,11 +58,6 @@ watch([() => props.order, previewPick], async ([order, current], _, onCleanup) =
     if (!obsolete) loading.value = false
   }
 }, { immediate: true })
-const details = computed(() => inputLossDetails(props.order))
-const spanReasons = ({ row, column }: { row: { reasonSpan: number }; column: { property: string } }) => {
-  if (column.property === 'submissionReasons') return { rowspan: row.reasonSpan, colspan: row.reasonSpan ? 1 : 0 }
-  return { rowspan: 1, colspan: 1 }
-}
 const result = computed(() => {
   if (previewPick.value && !picks.value) return { error: pickError.value }
   try { return { data: materialBalance(props.order, picks.value) } }

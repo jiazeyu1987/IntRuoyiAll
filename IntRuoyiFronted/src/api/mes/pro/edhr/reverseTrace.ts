@@ -157,6 +157,9 @@ export interface ReverseTraceChainContext {
 
 const REVERSE_TRACE_BASE_URL = '/mes/pro/edhr-batch-execution/reverse-trace'
 
+// 反查及命中证据都要核对整个候选范围的正式签署链，实测 137 批需约 49 秒。
+const REVERSE_TRACE_SCAN_TIMEOUT_MS = 120_000
+
 export const getReverseTraceCatalog = async (params: ReverseTraceCatalogRequest) => {
   return await request.get<ReverseTraceCatalogResponse>({
     url: REVERSE_TRACE_BASE_URL + '/catalog',
@@ -167,6 +170,7 @@ export const getReverseTraceCatalog = async (params: ReverseTraceCatalogRequest)
 export const queryReverseTrace = async (data: ReverseTraceQueryRequest) => {
   return await request.post<ReverseTraceQueryResponse>({
     url: REVERSE_TRACE_BASE_URL + '/query',
+    timeout: REVERSE_TRACE_SCAN_TIMEOUT_MS,
     data
   })
 }
@@ -181,6 +185,7 @@ export const getReverseTraceSearchCatalog = async (params: Pick<ReverseTraceCata
 export const getReverseTraceEvidence = async (data: ReverseTraceEvidenceRequest) => {
   return await request.post<ReverseTraceEvidenceResponse>({
     url: REVERSE_TRACE_BASE_URL + '/evidence',
+    timeout: REVERSE_TRACE_SCAN_TIMEOUT_MS,
     data
   })
 }

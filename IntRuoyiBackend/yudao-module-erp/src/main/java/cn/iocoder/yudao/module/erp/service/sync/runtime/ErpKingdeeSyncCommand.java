@@ -21,4 +21,10 @@ public class ErpKingdeeSyncCommand {
     private LocalDateTime initialWindowStart;
     private LocalDateTime windowEnd;
 
+    public boolean manualProductionOrderByCode() {
+        return pageTransactions && syncType == ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER
+                && triggerType == ErpKingdeeSyncTriggerTypeEnum.MANUAL
+                && targetCode != null && !targetCode.isBlank();
+    }
+
 }

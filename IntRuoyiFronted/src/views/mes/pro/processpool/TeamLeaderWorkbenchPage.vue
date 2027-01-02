@@ -1386,6 +1386,9 @@
                 >
                   {{ showPqcModuleTabs ? '工序详情' : '详情' }}
                 </el-button>
+                <el-tag v-if="!isProductionLeader && row.nonconformanceReviewPending" type="warning" size="small">
+                  不合格评审中
+                </el-tag>
                 <el-button
                   v-if="!isProductionLeader && canReviewSubmission(row)"
                   link
@@ -1534,7 +1537,7 @@
           <PqcInspectionReviewTable
             :detail="detail"
             v-if="isPqcSubmissionRow(detail)"
-            :readonly="isPqcFormHistoryTab || handoffReadOnly"
+            :readonly="isPqcFormHistoryTab || handoffReadOnly || detail.nonconformanceReviewPending === true"
             :disabled="reviewSubmitting"
             @reviewed="pqcDetailFullyReviewed = $event"
           >
@@ -3647,6 +3650,10 @@
       <span>本次报工数量</span>
       <strong>{{ formatSubmissionQuantity(reviewEvent?.outputQuantity) }}</strong>
     </div>
+    <InternalReviewItems
+      v-if="isProductionLeader && reviewDialogMode === 'APPROVAL' && reviewEvent"
+      :rows="[reviewEvent]"
+    />
     <template #footer="{ confirm, pending }">
       <el-checkbox
         v-if="reviewDialogMode === 'APPROVAL'"
@@ -3731,7 +3738,7 @@
           <el-form-item label="完成数量" prop="outputQuantity">
             <el-input-number
               v-model="correctionForm.outputQuantity"
-              :min="1"
+              :min="isReturnedLossOnly(correctionEvent) ? 0 : 1"
               :precision="0"
               :controls="false"
               class="team-leader-workbench__full-control"
@@ -4137,6 +4144,8 @@ import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/Ele
 import SignatureTimeLink from '@/views/signature-governance/components/SignatureTimeLink.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
+import InternalReviewItems from './components/InternalReviewItems.vue'
+import { internalReviewProblem } from './components/internalReview'
 import PqcReviewOrderContext from './components/PqcReviewOrderContext.vue'
 import PqcProjectNotificationsDialog from './components/PqcProjectNotificationsDialog.vue'
 import PqcReviewProductionOverview from './components/PqcReviewProductionOverview.vue'
@@ -4606,6 +4615,8 @@ const detail = ref<ProcessPoolTimelineDetailVO>()
 const inspectionViewer = ref<InstanceType<typeof RouteSopPreviewDialog>>()
 const reviewEvent = ref<ProcessPoolTimelineEventVO>()
 const correctionEvent = ref<ProcessPoolTimelineEventVO>()
+const isReturnedLossOnly = (event?: ProcessPoolTimelineEventVO) =>
+  event?.submissionReviewStatus === 'REJECTED' && event.outputQuantity === 0 && Number(event.lossQuantity) > 0
 const correctionCredentialType = ref<'PIN' | 'PASSWORD'>()
 const correctionGuard = createFormalActionGuard(() => JSON.stringify([
   approvalInvalidation.syncSession().key, route.fullPath
@@ -5078,6 +5089,7 @@ const canReviewSubmission = (row: ProcessPoolTimelineEventVO) =>
   !(isProductionReportHistoryTab.value || isPqcFormHistoryTab.value) &&
   !isProductionLeader.value &&
   !row.released &&
+  !row.nonconformanceReviewPending &&
   row.submissionReviewStatus !== 'APPROVED' &&
   row.processInspectionAggregationStatus !== 'AGGREGATED' &&
   Boolean(row.id)
@@ -5145,6 +5157,9 @@ const openBatchReview = (status: BatchReviewAction) => {
     }
   } else if (isProductionLeader.value && !selected.every(canApproveProductionSubmission)) {
     ElMessage.warning('所选报工已不可批准，请刷新后重新选择')
+    return
+  } else if (!isProductionLeader.value && !selected.every(canReviewSubmission)) {
+    ElMessage.warning('所选检验记录已不可复核，请刷新后重新选择')
     return
   } else if (!selected.length || !selected.every(inApprovalRange)) {
     ElMessage.warning('请重新勾选当前检验范围内的提交')
@@ -9283,6 +9298,10 @@ const requireProductionDisplayedReview = () => {
       !context.reviewStatus || context.allocationVersion == null) {
     throw new Error('生产记录缺少复核信息，请刷新后重新复核')
   }
+  if (reviewDialogMode.value === 'APPROVAL') {
+    const problem = internalReviewProblem(reviewEvent.value)
+    if (problem) throw new Error(problem)
+  }
   return structuredClone(toRaw(context))
 }
 
@@ -9452,7 +9471,7 @@ const openProductionCorrection = async (
   isCurrent: () => boolean
 ) => {
   const outputQuantity = Number(event.outputQuantity)
-  if (!Number.isFinite(outputQuantity) || outputQuantity <= 0) {
+  if (!Number.isFinite(outputQuantity) || outputQuantity < 0 || (outputQuantity === 0 && !isReturnedLossOnly(event))) {
     throw new Error('报工记录缺少有效的完成数量，不能修改')
   }
   const routeProcessId = requirePositiveNumber(event.routeProcessId, '报工记录缺少路线工序快照')
@@ -9653,7 +9672,8 @@ const buildProductionCorrectionRequest = () => {
     expectedRejectedReviewId = requireExactJavaLong(reviews[0].reviewId, '原退回轮次')
   }
   const outputQuantity = Number(correctionForm.outputQuantity)
-  if (!Number.isFinite(outputQuantity) || outputQuantity <= 0) {
+  if (!Number.isFinite(outputQuantity) || outputQuantity < 0 ||
+      (outputQuantity === 0 && !isReturnedLossOnly(correctionEvent.value))) {
     throw new Error('完成数量必须大于 0')
   }
   const auditFields = requireCorrectionAuditFields()
@@ -9662,6 +9682,10 @@ const buildProductionCorrectionRequest = () => {
     const reason = requireLossReasonId(row.reasonId, '损耗原因不能为空')
     if (!Number.isFinite(row.quantity) || row.quantity < 0) throw new Error(`${row.reasonName}的损耗数量不能留空或小于 0`)
     if (row.quantity > 0) lossByReason.set(reason, Number(((lossByReason.get(reason) ?? 0) + row.quantity).toFixed(3)))
+  }
+  if (outputQuantity === 0 && (!lossByReason.size || !correctionForm.materialDetails.length ||
+      correctionForm.materialDetails.some(item => Number(item.outputQuantity) !== 0))) {
+    throw new Error('请核对单独报损的产量和损耗数量')
   }
   return {
     eventId: requirePositiveNumber(correctionForm.eventId, '工序池提交事件编号不能为空'),

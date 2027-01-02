@@ -24,6 +24,8 @@ final class MesProFrontlineFeedbackSubmitSnapshotTestSupport {
                 new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityCapacityService.Capacity(
                         null, java.math.BigDecimal.ZERO, java.math.BigDecimal.ONE, java.math.BigDecimal.ONE, new java.math.BigDecimal("1000000")));
         org.springframework.test.util.ReflectionTestUtils.setField(service,"quantityCapacityService",capacity);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "sqlSessionTemplate",
+                Mockito.mock(org.mybatis.spring.SqlSessionTemplate.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service,"quantityDrafts",Mockito.mock(
                 cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityDraftService.class));
         var system = Mockito.mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);

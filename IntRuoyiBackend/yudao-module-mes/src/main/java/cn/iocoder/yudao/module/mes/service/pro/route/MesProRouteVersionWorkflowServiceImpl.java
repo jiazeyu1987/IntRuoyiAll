@@ -432,7 +432,9 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         update.setSubmittedBy(submitterUserId);
         update.setSubmittedTime(submittedTime);
         update.setApprovalProcessInstanceId(null);
-        routeVersionMapper.updateById(update);
+        if (routeVersionMapper.updateById(update) != 1) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409, "工艺版本状态更新失败，请刷新后重试");
+        }
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
         candidate.setApprovalProcessInstanceId(null);
         platformAdapter.recordApproved(candidate, submitterUserId,
@@ -488,7 +490,9 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
-        routeVersionMapper.updateById(update);
+        if (routeVersionMapper.updateById(update) != 1) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409, "工艺版本状态更新失败，请刷新后重试");
+        }
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
         return candidate;
     }
@@ -516,7 +520,9 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED);
-        routeVersionMapper.updateById(update);
+        if (routeVersionMapper.updateById(update) != 1) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409, "工艺版本状态更新失败，请刷新后重试");
+        }
         platformAdapter.recordCancelled(candidate, operatorUserId);
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED);
         return candidate;

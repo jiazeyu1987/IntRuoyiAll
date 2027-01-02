@@ -75,7 +75,9 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         MesProRouteVersionDO update = new MesProRouteVersionDO();
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
-        routeVersionMapper.updateById(update);
+        if (routeVersionMapper.updateById(update) != 1) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409, "工艺版本状态更新失败，请刷新后重试");
+        }
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH);
         platformAdapter.recordApproved(candidate, actorUserId, approvalEventId);
         MesProRouteVersionDO published = lifecycleService.publishCandidate(candidate.getId(), publisherUserId);
@@ -95,7 +97,9 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         update.setId(candidate.getId());
         update.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED);
         update.setRemark(StrUtil.trimToNull(rejectReason));
-        routeVersionMapper.updateById(update);
+        if (routeVersionMapper.updateById(update) != 1) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409, "工艺版本状态更新失败，请刷新后重试");
+        }
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED);
         candidate.setRemark(update.getRemark());
         platformAdapter.recordRejected(candidate, actorUserId, update.getRemark(), approvalEventId);
@@ -108,14 +112,14 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
                                                              String approvalResult,
                                                              Long actorUserId) {
         if (MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidate.getLifecycleStatus())) {
-            routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId());
+            clearApproval(candidate);
             candidate.setSubmittedBy(null);
             candidate.setSubmittedTime(null);
             candidate.setApprovalProcessInstanceId(null);
             return result(candidate, approvalEventId, approvalResult, DUPLICATE);
         }
         requirePendingApproval(candidate);
-        routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId());
+        clearApproval(candidate);
         platformAdapter.recordWithdrawn(candidate, actorUserId);
         craftService.abortRoute(candidate, actorUserId);
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
@@ -123,6 +127,12 @@ public class MesProRouteVersionApprovalServiceImpl implements MesProRouteVersion
         candidate.setSubmittedTime(null);
         candidate.setApprovalProcessInstanceId(null);
         return result(candidate, approvalEventId, approvalResult, PROCESSED);
+    }
+
+    private void clearApproval(MesProRouteVersionDO candidate) {
+        if (routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId()) != 1) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409, "工艺版本撤回失败，请刷新后重试");
+        }
     }
 
     private void requirePendingApproval(MesProRouteVersionDO candidate) {

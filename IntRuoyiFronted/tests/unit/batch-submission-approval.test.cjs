@@ -36,6 +36,13 @@ function loadModule(file, deps = {}) {
   return exports
 }
 const { submissionReviewProblem } = loadModule(path.join(path.dirname(filename), 'submissionReviewProblem.ts'))
+const { internalReviewProblem } = loadModule(path.join(path.dirname(filename), 'internalReview.ts'))
+const internalItem = {
+  eventId: 44, feedbackId: 45, name: '杠杆架装配', sequence: 1, lastStep: false, signerName: '李明',
+  outputQuantity: 1020, lossQuantity: 2, lossDetails: [{ reasonName: '外观损伤', quantity: 2 }],
+  inputLosses: [{ materialId: 1, materialCode: 'A-1', materialName: '杠杆架', unitName: '支', quantity: 1 }],
+  inputLossReasons: [{ reasonName: '划伤' }], signatureId: '9007199254741032', signedAt: '2027-01-02 15:54:44'
+}
 const { buildPqcReviewItems, pqcReviewContextKey } = loadModule(path.join(path.dirname(filename), 'pqcInspectionReview.ts'), {
   '@/utils/exactIntegerJson': loadModule('src/utils/exactIntegerJson.ts')
 })
@@ -54,7 +61,7 @@ function harness(options = {}) {
   const session = vue.reactive({ key: 'tenant1:user1' })
   const emit = (name, value) => { events.push([name, value]); if (name === 'update:modelValue') props.modelValue = value }
   const dependencies = {
-    submissionReviewProblem, buildPqcReviewItems, pqcReviewContextKey,
+    submissionReviewProblem, internalReviewProblem, buildPqcReviewItems, pqcReviewContextKey,
     computed: vue.computed, ref: vue.ref, watch: (...args) => { const stop = vue.watch(...args); stops.push(stop) },
     defineProps: () => props, defineEmits: () => emit, useRoute: () => route,
     onBeforeUnmount: callback => lifecycle.push(callback), onDeactivated: callback => lifecycle.push(callback),
@@ -507,6 +514,74 @@ test('a missing displayed production version blocks the whole selection before a
   h.dispose()
 })
 
+test('签名前按末道报工展示内部人员、实际产量、成品与配件损耗、原因及本人签名', async () => {
+  const { compileScript } = require('vue/compiler-sfc')
+  const { renderToString } = require('vue/server-renderer')
+  const file = path.resolve(path.dirname(filename), 'InternalReviewItems.vue')
+  const { descriptor } = parse(fs.readFileSync(file, 'utf8'), { filename: file })
+  const script = compileScript(descriptor, { id: 'internal-review', inlineTemplate: true })
+  const code = ts.transpileModule(script.content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const exports = {}
+  const deps = { vue, '@/utils/formatTime': loadModule('src/utils/formatTime.ts', { dayjs: require('dayjs') }) }
+  new Function('require', 'exports', code)(name => deps[name], exports)
+  const render = rows => renderToString(vue.createSSRApp(exports.default, { rows }))
+  const html = await render([row(1), { ...row(2), internalReviewItems: [internalItem] }])
+  for (const value of ['WO-2', '杠杆架装配', '李明', '1020', '成品损耗 2', '外观损伤', 'A-1', '1 支',
+    '划伤', '9007199254741032', '2027-01-02 15:54:44']) assert.ok(html.includes(value), value)
+  assert.doesNotMatch(html, /WO-1/)
+  assert.doesNotMatch(await render([row(1)]), /内部报工/)
+})
+
+test('复核摘要和非末道明细须成对存在，末行异常也阻止整批第一笔写入', async () => {
+  for (const [hash, items] of [['digest', undefined], ['digest', []], [undefined, [internalItem]],
+    ['  ', [internalItem]], ['digest', [{ ...internalItem, lastStep: true }]],
+    ['digest', [{ ...internalItem, signatureId: null }]]]) {
+    const bad = row(2)
+    bad.expectedReviews[0].internalReviewHash = hash
+    bad.internalReviewItems = items
+    const h = harness({ leaderType: 'PRODUCTION', rows: [row(1), bad] })
+    assert.equal(h.blocked.value, true)
+    await h.submitDirect()
+    assert.deepEqual(h.calls, [])
+    h.dispose()
+  }
+})
+
+test('单条生产批准只打开完整的内部签名范围，打开后不随列表变更，无内部工序仍可签署', () => {
+  const page = fs.readFileSync(path.resolve(path.dirname(filename), '../TeamLeaderWorkbenchPage.vue'), 'utf8')
+  const source = ts.createSourceFile('leader.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const names = ['openProductionApproval', 'requireProductionDisplayedReview', 'resetReviewReportState', 'resetLeaderReviewContext']
+  const declarations = source.statements.filter(s => ts.isVariableStatement(s) &&
+    names.includes(s.declarationList.declarations[0].name.getText(source)))
+  const code = ts.transpileModule(declarations.map(s => s.getText(source)).join('\n') + '\nreturn openProductionApproval', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const errors = []
+  const deps = {
+    internalReviewProblem, reviewSubmitting: vue.ref(false), reviewVisible: vue.ref(false),
+    reviewForm: {}, reviewEvent: vue.ref(), reviewDialogMode: vue.ref(), productionReportApproveIdempotencyState: vue.ref(),
+    canApproveProductionSubmission: () => true, requireWritableHandoff: () => true, leaderReviewGuard: { invalidate() {} },
+    toRaw: vue.toRaw, ElMessage: { error: text => errors.push(text) }, resolveErrorMessage: error => error.message
+  }
+  const open = new Function(...Object.keys(deps), code)(...Object.values(deps))
+  const selected = row(24)
+  open(selected)
+  assert.equal(deps.reviewVisible.value, true)
+  selected.internalReviewItems = [{ ...internalItem }]
+  open(selected)
+  assert.equal(deps.reviewVisible.value, false)
+  assert.match(errors[0], /内部工序复核信息不完整/)
+  selected.expectedReviews[0].internalReviewHash = 'displayed'
+  open(selected)
+  assert.equal(deps.reviewVisible.value, true)
+  selected.internalReviewItems[0].outputQuantity = 99
+  selected.expectedReviews[0].internalReviewHash = 'changed'
+  assert.equal(deps.reviewEvent.value.internalReviewItems[0].outputQuantity, 1020)
+  assert.equal(deps.reviewEvent.value.expectedReviews[0].internalReviewHash, 'displayed')
+})
+
 test('production approval retries the same row identity after a committed response is lost, then continues the batch', async () => {
   const committed = new Map()
   const writes = []
@@ -671,8 +746,9 @@ test('PQC specific range rejects cross-range and cross-order approvals before th
 test('corrected production reapproval carries the displayed review and no allocation list in both dialogs', async () => {
   const displayed = {
     ...row(14), submissionReviewStatus: 'PENDING',
+    internalReviewItems: [internalItem],
     expectedReviews: [{ eventId: 14, reviewId: 401, revisionId: 22, reviewRound: 2,
-      reviewStatus: 'APPROVED', allocationVersion: 4, payloadHash: 'increased-quantity' }]
+      reviewStatus: 'APPROVED', allocationVersion: 4, payloadHash: 'increased-quantity', internalReviewHash: 'source-digest' }]
   }
   const fields = { signatureBusinessOccurredAt: '2026-12-23T12:35:42' }
   const h = harness({ leaderType: 'PRODUCTION', rows: [displayed], signatureFields: fields })
@@ -692,7 +768,7 @@ test('corrected production reapproval carries the displayed review and no alloca
   const calls = [], successes = [], errors = [], published = []
   let receipt = false
   const deps = {
-    submissionReviewProblem, activeLeaderTab: vue.ref('PRODUCTION'), reviewBlocked: vue.ref(false),
+    submissionReviewProblem, internalReviewProblem, activeLeaderTab: vue.ref('PRODUCTION'), reviewBlocked: vue.ref(false),
     ...teamApi(({ data }) => { calls.push(data); return receipt }),
     requireWritableHandoff: () => true, leaderReviewGuard: { capture: () => () => true },
     reviewDialogMode: vue.ref('APPROVAL'), reviewSubmitting: vue.ref(false), reviewVisible: vue.ref(true),
@@ -706,6 +782,15 @@ test('corrected production reapproval carries the displayed review and no alloca
     ElMessage: { success: text => successes.push(text), error: text => errors.push(text) }
   }
   const submit = new Function(...Object.keys(deps), code)(...Object.values(deps))
+  deps.reviewEvent.value = { ...displayed, internalReviewItems: [] }
+  await submit()
+  deps.reviewEvent.value = { ...displayed, expectedReviews: [{ ...displayed.expectedReviews[0], internalReviewHash: undefined }] }
+  await submit()
+  assert.equal(calls.length, 0)
+  assert.equal(errors.length, 2)
+  assert.ok(errors.every(text => text.includes('内部工序复核信息不完整')))
+  errors.length = 0
+  deps.reviewEvent.value = displayed
   await submit()
   assert.equal(errors.length, 0)
   assert.match(deps.reviewForm.problem.message, /WO-14.*包装.*批准结果未确认.*核对原请求/)
@@ -722,6 +807,9 @@ test('corrected production reapproval carries the displayed review and no alloca
   assert.equal(calls[0].idempotencyKey, calls[1].idempotencyKey)
   for (const payload of [calls[1], h.calls[0][1]]) {
     assert.deepEqual(payload.expectedReview, displayed.expectedReviews[0])
+    assert.equal(payload.expectedReview.internalReviewHash, 'source-digest')
+    assert.equal(Object.hasOwn(payload, 'internalReviewItems'), false)
+    assert.equal(Object.hasOwn(payload.expectedReview, 'internalReviewItems'), false)
     assert.equal(payload.expectedVersion, 4)
     assert.equal(payload.signaturePassword, '  exact input  ')
     assert.equal(payload.signatureBusinessOccurredAt, fields.signatureBusinessOccurredAt)
@@ -778,6 +866,20 @@ test('PQC 批量批准和驳回在全部数据核验通过后自动勾选，无�
     await h.submit()
     assert.equal(h.calls.length, 2)
     assert.equal(h.allPqcReviewed.value, false)
+    h.dispose()
+  }
+})
+
+test('PQC 勾选后才进入不合格评审时按最新详情阻止批量签名', async () => {
+  for (const reviewStatus of ['APPROVED', 'REJECTED']) {
+    const h = harness({ rows: [row(1), row(2)], reviewStatus,
+      detail: id => ({ ...pqcDetail(row(id)), nonconformanceReviewPending: id === 2 }) })
+    await h.ready()
+    assert.match(h.pqcDetailsError.value, /正在不合格评审中/)
+    assert.equal(h.allPqcReviewed.value, false)
+    assert.equal(h.blocked.value, true)
+    await h.submit()
+    assert.deepEqual(h.calls, [])
     h.dispose()
   }
 })

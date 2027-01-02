@@ -1436,6 +1436,7 @@ export const ProFeedbackApi = {
     }),
   saveFrontlinePqcPatrolItemQuantityDraft: (data: {
     activeOrderId: number; pqcTaskId: number; itemCode: string; quantity: number
+    returnSource?: { eventId: number; rejectedReviewId: number; expectedRevisionId: number }
   }) => request.post<Record<string, number>>({
     url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-item-quantity/draft', data, ignoreErrorMessage: true
   }),

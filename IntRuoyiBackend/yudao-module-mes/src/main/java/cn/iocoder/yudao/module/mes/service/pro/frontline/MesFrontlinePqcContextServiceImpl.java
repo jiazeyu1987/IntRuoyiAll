@@ -13,6 +13,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcQaSources;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcPatrolItemQuantityDraftSaveReqVO.ReturnSource;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationPublishedVersionRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -349,7 +350,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     @MesWorkflowOperation("PQC_SAVE_PATROL_ITEM_QUANTITY_DRAFT")
     public Map<String, Integer> savePatrolInspectionItemQuantityDraft(Long loginUserId, Long activeOrderId,
                                                                        Long pqcTaskId, String itemCode,
-                                                                       Integer quantity) {
+                                                                       Integer quantity, ReturnSource returnSource) {
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
         MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
@@ -363,6 +364,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
         MesProcessPoolActiveOrderDO activeOrder = lockEditableInspectionOrder(loginUserId, activeOrderId,
                 "修改巡检数量草稿");
+        // 与重新签署使用同一退回轮次、本人身份和修订校验。按账本、订单、事件、任务的顺序加锁。
+        var returned = returnSource == null ? null : ownReturnService.getOwnReturned(returnSource.eventId(),
+                activeOrderId, returnSource.rejectedReviewId(), returnSource.expectedRevisionId(), loginUserId, "PQC");
         MesPqcInspectionTaskDO task = pqcTaskMapper.selectInitialByIdForUpdate(pqcTaskId);
         if (task == null || !Objects.equals(task.getActiveOrderId(), activeOrderId)
                 || !Objects.equals(task.getWorkOrderId(), activeOrder.getWorkOrderId())
@@ -371,7 +375,10 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 || !"PATROL".equals(task.getInspectionType())) {
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
-        if (!PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
+        boolean editable = returnSource == null ? PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())
+                : returned != null && returned.pqc() != null && PQC_TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
+                && Objects.equals(task.getSubmittedEventId(), returnSource.eventId());
+        if (!editable) {
             throw exception(PRO_FRONTLINE_PQC_TASK_STATUS_INVALID, task.getId(), task.getTaskStatus());
         }
 
@@ -385,19 +392,39 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                     "巡检数量不能小于规程要求的抽样数量");
         }
         Map<String, Integer> currentDraft = MesPqcInspectionItemPlan.requireDraftQuantities(task, frozenPlan);
+        if (returned != null) {
+            // 退回时原签署数量可能大于最低量，首次编辑从原样本恢复所有项目，改回最低量也要显式保存。
+            Map<String, Integer> signed = new LinkedHashMap<>();
+            for (var item : returned.pqc().items()) {
+                if (signed.put(item.itemCode(), item.sampleValues().size()) != null) {
+                    throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+                }
+            }
+            if (!MesPqcInspectionItemPlan.matchesActualQuantities(task, signed,
+                    returned.pqc().actualInspectionQuantity(), frozenPlan)) {
+                throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+            }
+            signed.putAll(currentDraft);
+            currentDraft = signed;
+        }
         Map<String, Integer> nextDraft = new LinkedHashMap<>(currentDraft);
-        if (quantity.equals(minimum)) nextDraft.remove(itemCode);
+        if (returned == null && quantity.equals(minimum)) nextDraft.remove(itemCode);
         else nextDraft.put(itemCode, quantity);
         if (currentDraft.equals(nextDraft)) return Map.copyOf(currentDraft);
 
         String draftJson = nextDraft.isEmpty() ? null : JsonUtils.toJsonString(nextDraft);
-        if (pqcTaskMapper.updateDraftPatrolItemQuantities(task.getId(), activeOrderId, draftJson) != 1) {
+        int updated = returnSource == null
+                ? pqcTaskMapper.updateDraftPatrolItemQuantities(task.getId(), activeOrderId, draftJson)
+                : pqcTaskMapper.updateReturnedPatrolItemQuantities(task.getId(), activeOrderId,
+                        returnSource.eventId(), draftJson);
+        if (updated != 1) {
             throw exception(PRO_FRONTLINE_PQC_TASK_STATUS_INVALID, task.getId(), task.getTaskStatus());
         }
         int previousQuantity = currentDraft.getOrDefault(itemCode, minimum);
-        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_ITEM_QUANTITY_DRAFT_SAVE",
-                Map.of("pqcTaskId", pqcTaskId, "itemCode", itemCode,
-                        "previousQuantity", previousQuantity, "quantity", quantity));
+        var audit = new LinkedHashMap<String, Object>(Map.of("pqcTaskId", pqcTaskId, "itemCode", itemCode,
+                "previousQuantity", previousQuantity, "quantity", quantity));
+        if (returnSource != null) audit.put("returnSource", returnSource);
+        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_ITEM_QUANTITY_DRAFT_SAVE", audit);
         return Map.copyOf(nextDraft);
     }
 

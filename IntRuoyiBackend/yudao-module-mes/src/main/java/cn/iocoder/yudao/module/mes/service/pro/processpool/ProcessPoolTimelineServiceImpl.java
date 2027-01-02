@@ -59,6 +59,8 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
 
     @jakarta.annotation.Resource
     private TimelineReviewEvidenceReader reviewEvidenceReader;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesInternalProductionReview internalReview;
 
     private final MesProProcessPoolTimelineReadMapper timelineReadMapper;
 
@@ -339,6 +341,14 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())
                 || MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
             var displayedContext = MesSubmissionReviewExpectedContext.fromDisplayedEvent(event);
+            if (MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())
+                    && !"APPROVED".equals(event.getDisplayedReviewStatus())
+                    && cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesInternalProductionReview
+                        .isLastStep(event.getOriginalPayloadJson())) {
+                var scope = internalReview.displayed(event.getId(), event.getOriginalPayloadJson());
+                displayedContext.setInternalReviewHash(scope.hash(event.getId()));
+                respVO.setInternalReviewItems(scope.items());
+            }
             respVO.setDisplayedPayloadHash(MesCorrectionBaselineGuard.payloadHash(event.getOriginalPayloadJson()));
             respVO.setExpectedReviews(List.of(displayedContext));
             respVO.setDisplayedReviewEvidence("REJECTED".equals(event.getDisplayedReviewStatus()) ? reviewEvidenceReader.read(event) : List.of());

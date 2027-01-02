@@ -75,7 +75,11 @@ public class MesProductionSubmissionReadBinding {
                     && Objects.equals(allocation.getProcessId(), event.getProcessId())
                     && MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT.equals(allocation.getLifecycleStatus())
                     && allocation.getAllocatedQuantity() != null
-                    && allocation.getAllocatedQuantity().compareTo(BigDecimal.ZERO) > 0);
+                    && (allocation.getAllocatedQuantity().compareTo(BigDecimal.ZERO) > 0
+                        || (MesProcessPoolReportAllocationDO.isLossOnly(allocation)
+                            && sourceId.equals(targetId)
+                            && Objects.equals(allocation.getRouteProcessId(), event.getRouteProcessId())
+                            && MesReportAllocationCommandService.isSignedLossOnly(event, sourceId))));
             var snapshot = snapshots.selectByActiveOrderAndProcess(targetId,
                     allocation.getRouteProcessId(), allocation.getProcessId());
             require(snapshot != null && Objects.equals(snapshot.getTenantId(), tenant)

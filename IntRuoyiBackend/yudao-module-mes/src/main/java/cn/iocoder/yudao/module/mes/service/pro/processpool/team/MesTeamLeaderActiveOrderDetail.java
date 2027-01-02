@@ -21,8 +21,14 @@ public class MesTeamLeaderActiveOrderDetail {
                                      BigDecimal outputQuantity, BigDecimal lossQuantity,
                                      List<InputMaterialLoss> inputLosses, List<InputMaterialLoss.Reason> inputLossReasons,
                                      LocalDateTime submittedAt,
-                                     Long employeeId, String signerName, Long signatureId) {
+                                     Long employeeId, String signerName, Long signatureId, LocalDateTime signedAt,
+                                     List<LossDetail> lossDetails, String reviewStatus, Long reviewId, Long reviewSignatureId) {
         static InternalSubmission from(MesProProcessPoolEventDO event, SignatureDetail signature) {
+            return from(event, signature, null);
+        }
+
+        static InternalSubmission from(MesProProcessPoolEventDO event, SignatureDetail signature,
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO approved) {
             var payload = JSON.parseObject(event.getRawPayload());
             var step = payload.getJSONObject("internalProcess");
             boolean last = MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType());
@@ -40,7 +46,11 @@ public class MesTeamLeaderActiveOrderDetail {
                     JsonUtils.parseArray(payload.getString("inputLosses"), InputMaterialLoss.class),
                     JsonUtils.parseArray(payload.getString("inputLossReasons"), InputMaterialLoss.Reason.class),
                     event.getServerSubmitTime(), event.getActualEmployeeId(), signature.getSignerName(),
-                    signature.getSignatureId());
+                    signature.getSignatureId(), signature.getSignedAt(),
+                    JsonUtils.parseArray(payload.getString("lossDetails"), LossDetail.class),
+                    approved == null ? "PENDING" : "APPROVED",
+                    approved == null ? null : approved.getId(),
+                    approved == null ? null : approved.getReviewSignatureId());
         }
     }
 
@@ -83,6 +93,10 @@ public class MesTeamLeaderActiveOrderDetail {
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private List<PreviousLossCycle> previousLossCycles = List.of();
+    public record PreviousLossCycle(Long activeOrderId, List<ProcessDetail> processes,
+                                    MesFormalProductionLossSummary formalLossSummary) { }
     private List<OperationFact> operationFacts = List.of();
 
 
@@ -299,6 +313,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private Integer inspectionGroupNo;
         private java.util.List<String> reviewStatuses;
         private Boolean qaConcessionClosed;
+        private String qaClosedDisposition;
         private Integer actualInspectionQuantity;
         private Integer scrapQuantity;
         private Integer submittedInspectionQuantity;

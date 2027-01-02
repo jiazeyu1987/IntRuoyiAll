@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.summary;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
@@ -153,7 +154,7 @@ public class ActiveOrderSummaryWriter {
         previous.forEach((id, revision) -> {
             if (jdbc.getJdbcTemplate().update("DELETE FROM mes_pro_active_order_summary "
                     + "WHERE tenant_id=? AND active_order_id=? AND revision=?", tenant, id, revision) != 1) {
-                throw new IllegalStateException("活跃订单已并发变更，请重新提交：" + id);
+                throw new ServiceException(409, "活跃订单已被其他操作更新。请刷新并核对最新记录，确认未提交后再重试。");
             }
         });
         for (var order : active) {

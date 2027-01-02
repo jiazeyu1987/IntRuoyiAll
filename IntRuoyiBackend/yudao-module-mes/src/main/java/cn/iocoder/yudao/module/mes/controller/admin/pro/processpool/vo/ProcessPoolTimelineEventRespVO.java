@@ -219,6 +219,7 @@ public class ProcessPoolTimelineEventRespVO {
     private Long displayedReviewId;
     private Integer displayedReviewRound;
     private java.util.List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSubmissionReviewExpectedContext> expectedReviews;
+    private java.util.List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.InternalSubmission> internalReviewItems;
 
     @Schema(description = "PQC 结果", example = "PASS")
     private String pqcResult;

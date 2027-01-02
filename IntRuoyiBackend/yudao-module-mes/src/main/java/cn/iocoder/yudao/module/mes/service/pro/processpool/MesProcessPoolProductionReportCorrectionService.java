@@ -280,6 +280,16 @@ public class MesProcessPoolProductionReportCorrectionService {
         ObjectNode fieldValues = requireObject(afterPayload.get("fieldValues"), "rawPayload.fieldValues");
         BigDecimal beforeOutput = requireDecimal(afterPayload.get("outputQuantity"), "rawPayload.outputQuantity");
         BigDecimal beforeLoss = requireDecimal(afterPayload.get("lossQuantity"), "rawPayload.lossQuantity");
+        if (command.getOutputQuantity().signum() == 0) {
+            boolean returned = ownReturn != null || employeeRejectedReviewId != null || profileRejectedReviewId != null;
+            if (!returned || !cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationCommandService
+                    .isSignedLossOnly(event, MesProductionPayloadId.positive(afterPayload.path("activeOrderId")))
+                    || command.getLossDetails().isEmpty() || command.getMaterialDetails() == null
+                    || command.getMaterialDetails().isEmpty()
+                    || command.getMaterialDetails().stream().anyMatch(m -> m.getOutputQuantity().signum() != 0)) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "仅原单独报损退回可按零产量更正，请保留实际损耗");
+            }
+        }
         MesProProcessPoolQuantityFragmentDO outputFragment = requireOutputFragment(event.getId());
         List<MesProcessPoolEventRevisionFieldChangeBO> changes = new ArrayList<>();
 
@@ -541,7 +551,9 @@ public class MesProcessPoolProductionReportCorrectionService {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "actorUserId");
         }
         if (command.getOutputQuantity() == null
-                || command.getOutputQuantity().compareTo(BigDecimal.ZERO) <= 0) {
+                || command.getOutputQuantity().signum() < 0
+                || (command.getOutputQuantity().signum() > 0
+                    && command.getOutputQuantity().compareTo(new BigDecimal("0.001")) < 0)) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "outputQuantity");
         }
         if (command.getLossDetails() == null) {

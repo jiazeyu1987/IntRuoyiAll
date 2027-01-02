@@ -17,6 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -94,6 +96,7 @@ class MesProRouteControlledContentAdapterTest {
         ControlledContentKey key = routeKey(active.getRouteId());
         when(lifecycleCoreService.getActiveRef(key)).thenReturn(ControlledContentVersionRefDO.builder()
                 .id(7001L)
+                .nativeVersionId(active.getId())
                 .build());
 
         adapter.recordCandidateCreated(active, candidate, 501L, "平台状态机接入");
@@ -101,6 +104,22 @@ class MesProRouteControlledContentAdapterTest {
         verify(lifecycleCoreService).createCandidateRef(key, active.getRouteId(), candidate.getId(),
                 candidate.getVersionNo(), MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT,
                 7001L, active.getId(), 501L, "平台状态机接入");
+    }
+
+    @Test
+    void recordCandidateCreated_shouldExplainDriftAndLeaveBothVersionsUntouched() {
+        MesProRouteVersionDO active = activeVersion();
+        ControlledContentKey key = routeKey(active.getRouteId());
+        when(lifecycleCoreService.getActiveRef(key)).thenReturn(ControlledContentVersionRefDO.builder()
+                .id(7001L).nativeVersionId(9999L).versionNo("V0").build());
+
+        var failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> adapter.recordCandidateCreated(active, draftCandidate(active), 501L, "修改工艺"));
+
+        assertEquals("工艺 9001 的生效版本 V1（编号 1001）与受控登记版本 V0（编号 9999）不一致，未创建草稿。请联系管理员核对版本发布记录。",
+                failure.getMessage());
+        verify(lifecycleCoreService).getActiveRef(key);
+        verifyNoMoreInteractions(lifecycleCoreService);
     }
 
     @Test

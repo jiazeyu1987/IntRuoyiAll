@@ -26,6 +26,8 @@ export function summaryReportReviewLines({
   let sum = 0n
   for (const submission of submissions) {
     const units = allocationUnits(submission.submittedQuantity)
+    if (units === 0n && allocationUnits(submission.originalOutputQuantity) === 0n
+      && allocationUnits(submission.originalLossQuantity)) continue
     if (!units) return ['报工分配量无效']
     sum += units
     const status = submission.reviewStatus

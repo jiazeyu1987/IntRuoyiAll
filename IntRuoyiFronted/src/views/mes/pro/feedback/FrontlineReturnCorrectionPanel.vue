@@ -315,7 +315,8 @@ const contextForDraft = computed(() => {
 })
 const materialProgress = computed(() => {
   const details = draft.value?.production?.materialDetails
-  return details?.length ? props.resolveProgress(details, draft.value?.outputMaterialFactors) : undefined
+  return details?.length ? props.resolveProgress(details, draft.value?.outputMaterialFactors,
+    draft.value?.production?.outputQuantity === 0 && productionLossTotal.value > 0) : undefined
 })
 const outputQuantityRejected = computed(() =>
   props.mode === 'production' && /报工数量|完成数量|产量/.test(draft.value?.row.rejectionReason ?? '')

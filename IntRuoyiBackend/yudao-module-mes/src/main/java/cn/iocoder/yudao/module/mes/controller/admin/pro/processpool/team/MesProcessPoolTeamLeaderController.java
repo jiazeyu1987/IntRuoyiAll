@@ -1291,6 +1291,10 @@ public class MesProcessPoolTeamLeaderController {
                 .setPqcProductionRelease(toActiveOrderPqcProductionReleaseSummaryRespVO(
                         detail.getPqcProductionRelease()))
                 .setReworkSource(toActiveOrderReworkSourceRespVO(detail.getReworkSource()))
+                .setPreviousLossCycles(detail.getPreviousLossCycles().stream()
+                        .map(cycle -> new MesTeamLeaderActiveOrderDetailRespVO.PreviousLossCycle(cycle.activeOrderId(),
+                                cycle.processes().stream().map(MesProcessPoolTeamLeaderController::toActiveOrderProcessDetailRespVO)
+                                        .map(p -> p.setPqcSubmissions(List.of())).toList(), cycle.formalLossSummary())).toList())
                 .setOperationFacts(detail.getOperationFacts().stream()
                         .map(MesProcessPoolTeamLeaderController::toActiveOrderOperationFactRespVO)
                         .toList());
@@ -1526,6 +1530,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setInspectionGroupNo(submission.getInspectionGroupNo())
                 .setReviewStatuses(submission.getReviewStatuses())
                 .setQaConcessionClosed(submission.getQaConcessionClosed())
+                .setQaClosedDisposition(submission.getQaClosedDisposition())
                 .setActualInspectionQuantity(submission.getActualInspectionQuantity())
                 .setScrapQuantity(submission.getScrapQuantity())
                 .setSubmittedInspectionQuantity(submission.getSubmittedInspectionQuantity())

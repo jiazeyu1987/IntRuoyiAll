@@ -509,6 +509,39 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
+    void completionPreviewAndLockedBackfillUseOnlyProductionForAllocationMatching() {
+        var loss = allocation(202L, 101L).setEventId(402L).setReviewId(602L)
+                .setAllocatedQuantity(BigDecimal.ZERO).setAllocationMode("FRONTLINE_LOSS");
+        var rows = List.of(loss, allocation());
+        var progress = new MesTeamLeaderActiveOrderCompletionProgress()
+                .setProductionProgressPercent(BigDecimal.valueOf(100)).setInspectionProgressPercent(BigDecimal.valueOf(100));
+        var process = snapshot().setProcessNameSnapshot("粗洗");
+        assertTrue(port.previewProductionBlockers(order(), List.of(process), rows,
+                List.of(completion()), progress, lossSources(BigDecimal.ONE)).isEmpty());
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(rows);
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ONE));
+        assertEquals(BigDecimal.ONE, port.prepare(20L, order(), command()).getLossQuantity());
+        loss.setReviewId(null);
+        var blockers = port.previewProductionBlockers(order(), List.of(process), rows,
+                List.of(completion()), progress, lossSources(BigDecimal.ONE));
+        assertEquals(1, blockers.size());
+        assertEquals("LOSS_ONLY_REVIEW_REQUIRED", blockers.get(0).code());
+        assertTrue(blockers.get(0).message().contains("粗洗"));
+        assertTrue(blockers.get(0).message().contains("单独报损尚未复核"));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () ->
+                port.prepare(20L, order(), command()));
+
+        // 待审报损不能遮掉另一项来源不一致的阻断。
+        blockers = port.previewProductionBlockers(order(), List.of(snapshot().setProcessNameSnapshot("精洗")),
+                List.of(allocation(), loss), List.of(completion().setSourceAllocationIdsJson("[201,202]")),
+                progress, lossSources(BigDecimal.ZERO));
+        assertEquals(2, blockers.size());
+        assertTrue(blockers.stream().anyMatch(b -> "LOSS_ONLY_REVIEW_REQUIRED".equals(b.code())
+                && b.message().contains("精洗")));
+        assertTrue(blockers.stream().anyMatch(b -> "PRODUCTION_COMPLETION_SOURCE_ALLOCATIONS".equals(b.code())));
+    }
+
+    @Test
     void approvedProductionLossWithoutReplenishmentMaterializesLossRecord() {
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ONE));
 

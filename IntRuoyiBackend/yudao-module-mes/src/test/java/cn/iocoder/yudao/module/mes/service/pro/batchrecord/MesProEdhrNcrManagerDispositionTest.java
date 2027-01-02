@@ -280,11 +280,14 @@ class MesProEdhrNcrManagerDispositionTest {
                             .subjectType("MES_BATCH_RECORD").subjectId(subject).subjectVersion(snapshot.subjectVersion())
                             .reason("QA disposition").canonicalContentJson(snapshot.canonicalContentJson())
                             .contentHash(hash).evidenceHash("manager-disposition-evidence").verificationStatus("VALID").build();
+                    signature.setSignedAt(LocalDateTime.of(2026, 10, 7, 8, 59));
                     signature.setTenantId(122L);
                     when(signatureRecordMapper.selectById(9000L)).thenReturn(signature);
                     // Supply a verified fact to isolate disposition from the signature kernel.
                     var fact = org.mockito.Mockito.mock(cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);
                     when(verifiedSignatureFacts.requireVerifiedFact(9000L)).thenReturn(fact);
+                    when(fact.id()).thenReturn(signature.getId());
+                    when(fact.signedAt()).thenReturn(signature.getSignedAt());
                     when(fact.tenantId()).thenReturn(122L);
                     when(fact.actorId()).thenReturn(900L);
                     when(fact.moduleCode()).thenReturn("MES");
@@ -371,6 +374,10 @@ class MesProEdhrNcrManagerDispositionTest {
                 ArgumentCaptor.forClass(MesProEdhrNonconformanceReviewDO.class);
         verify(reviewMapper).updateById(reviewUpdate.capture());
         assertEquals("电子签名#9000", reviewUpdate.getValue().getQaSignature());
+        var signedAt = com.alibaba.fastjson.JSON.parseObject(reviewUpdate.getValue().getTraceSnapshotJson())
+                .getJSONObject("qaSignatureSnapshotJson").getObject("signedAt", LocalDateTime.class);
+        assertEquals(LocalDateTime.of(2026, 10, 7, 8, 59), signedAt);
+        assertTrue(!reviewUpdate.getValue().getClosedAt().isBefore(signedAt));
         assertEquals(disposition, reviewUpdate.getValue().getDisposition());
         assertEquals(MesProEdhrNonconformanceReviewService.STATUS_CLOSED, review.getReviewStatus());
         assertEquals(decision, application.getApplicationStatus());

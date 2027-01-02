@@ -255,6 +255,14 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         Map<String, MesPqcItemEquipmentOption> changedEquipment = ownReturn == null ? Map.of()
                 : resolveOwnReturnedEquipmentChanges(command, task, existingDetails);
         List<MesPqcInspectionPieceDetailDO> updatedDetails = buildUpdatedDetails(command, task, existingDetails);
+        if (ownReturn != null && originalTask.getDraftInspectionItemQuantityJson() != null) {
+            var saved = MesPqcInspectionItemPlan.requireDraftQuantities(originalTask, MesPqcInspectionItemPlan.require(originalTask));
+            var requested = updatedDetails.stream().collect(Collectors.groupingBy(
+                    MesPqcInspectionPieceDetailDO::getItemCode, Collectors.summingInt(piece -> 1)));
+            if (!saved.equals(requested)) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "巡检数量与已保存草稿不一致，请刷新后重新核对");
+            }
+        }
         for (var detail : updatedDetails) {
             var equipment = changedEquipment.get(detail.getItemCode());
             if (equipment != null) {
@@ -1051,7 +1059,9 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                 .setInspectionSamplingPlanJson(task.getInspectionSamplingPlanJson())
                 .setPlannedInspectionQuantity(task.getPlannedInspectionQuantity())
                 .setActualInspectionQuantity(command.getActualInspectionQuantity()));
-        if (taskUpdated <= 0) {
+        if (taskUpdated <= 0 || (task.getDraftInspectionItemQuantityJson() != null
+                && pqcTaskMapper.updateReturnedPatrolItemQuantities(task.getId(), task.getActiveOrderId(),
+                        task.getSubmittedEventId(), null) != 1)) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcInspectionTask.update");
         }
         pieceDetailMapper.deleteByTaskId(task.getId());

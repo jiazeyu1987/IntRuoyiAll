@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.Collection;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1161,12 +1162,33 @@ class MesReportAllocationCommandServiceTest {
 
     @Test
     void shouldCreateInitialAllocationForSelectedOrderWithFullSubmittedQuantity() {
-        MesProProcessPoolEventDO event = event();
+        verifyInitialLink(event(), "80", MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED);
+    }
+
+    private static MesProProcessPoolEventDO lossEvent() {
+        return event().setReportOutputQuantity(BigDecimal.ZERO).setRawPayload("""
+                {"activeOrderId":8101,"workOrderId":9001,"routeProcessId":5001,"processId":6001,
+                 "activeOrderProcess":{"activeOrderId":8101,"activeOrderProcessSnapshotId":11,"routeProcessId":5001,"processId":6001},
+                 "outputQuantity":0,"lossQuantity":1,"hasActualLoss":true,
+                 "materialDetails":[],"deviceParameterReadings":[],"lossDetails":[],
+                 "fieldValues":{"OUTPUT_QUANTITY":0,"SCRAP_QUANTITY":1}}
+                """);
+    }
+
+    @Test
+    void lossOnlyLinkHasNoAllocatableOutputAndRequiresOriginalOrderAndSignedLoss() {
+        assertFalse(MesReportAllocationCommandService.isSignedLossOnly(lossEvent(), 8102L));
+        assertFalse(MesReportAllocationCommandService.isSignedLossOnly(lossEvent().setSignatureId(null), 8101L));
+        assertFalse(MesReportAllocationCommandService.isSignedLossOnly(event().setReportOutputQuantity(BigDecimal.ZERO), 8101L));
+        verifyInitialLink(lossEvent(), "0", MesProcessPoolReportAllocationDO.MODE_FRONTLINE_LOSS);
+    }
+
+    private void verifyInitialLink(MesProProcessPoolEventDO event, String quantity, String mode) {
         MesProcessPoolReportAllocationStateDO state = MesProcessPoolReportAllocationStateDO.builder()
                 .id(7201L).eventId(1001L).currentVersion(0).build();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(8101L, 9001L);
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
-        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("80"));
+        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal(quantity));
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(activeOrder);
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
@@ -1174,15 +1196,15 @@ class MesReportAllocationCommandServiceTest {
         when(auditMapper.insertBatch(anyCollection())).thenReturn(true);
         when(stateMapper.updateById(state)).thenReturn(1);
 
-        service.createInitialAllocation(1001L, 8101L, new BigDecimal("80"));
+        service.createInitialAllocation(1001L, 8101L, new BigDecimal(quantity));
 
         ArgumentCaptor<Collection<MesProcessPoolReportAllocationDO>> allocationCaptor =
                 ArgumentCaptor.forClass(Collection.class);
         verify(allocationMapper).insertBatch(allocationCaptor.capture());
         MesProcessPoolReportAllocationDO allocation = allocationCaptor.getValue().iterator().next();
         assertEquals(8101L, allocation.getActiveOrderId());
-        assertAmount("80", allocation.getAllocatedQuantity());
-        assertEquals(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED, allocation.getAllocationMode());
+        assertAmount(quantity, allocation.getAllocatedQuantity());
+        assertEquals(mode, allocation.getAllocationMode());
         assertEquals(1, allocation.getCreatedVersion());
         assertEquals(null, allocation.getReviewId());
 
@@ -1192,9 +1214,10 @@ class MesReportAllocationCommandServiceTest {
         MesProcessPoolReportAllocationAdjustmentAuditDO audit = auditCaptor.getValue().iterator().next();
         assertEquals(MesProcessPoolReportAllocationAdjustmentAuditDO.SOURCE_INITIAL_BASELINE,
                 audit.getChangeSource());
-        assertAmount("80", audit.getAfterQuantity());
+        assertAmount(quantity, audit.getAfterQuantity());
         assertEquals(null, state.getLastIdempotencyKey());
-        verify(quantityFragmentService).rebuildForVersion(event, 1, List.of(allocation));
+        if ("0".equals(quantity)) verify(quantityFragmentService, never()).rebuildForVersion(any(), any(), anyCollection());
+        else verify(quantityFragmentService).rebuildForVersion(event, 1, List.of(allocation));
         verify(completionService, never()).reconcileAffectedAllocations(any(), anyCollection());
         verify(reportManagementSummaryService).refreshProductionEvent(event);
     }
@@ -1238,21 +1261,27 @@ class MesReportAllocationCommandServiceTest {
         verify(quantityFragmentService, never()).rebuildForVersion(any(), any(), anyCollection());
     }
 
-    @Test
-    void unchangedInitialAllocationWithoutReviewMustCreateFormalReviewAndAttachCurrentRows() {
-        MesProProcessPoolEventDO event = event().setReportOutputQuantity(new BigDecimal("6000"));
-        event.setRawPayload(event.getRawPayload().replace(":300", ":6000").replace("\"lossQuantity\":0", "\"lossQuantity\":1"));
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void unchangedInitialAllocationWithoutReviewMustCreateFormalReviewAndAttachCurrentRows(boolean lossOnly) {
+        String quantity = lossOnly ? "0" : "6000";
+        MesProProcessPoolEventDO event = lossOnly ? lossEvent() : event().setReportOutputQuantity(new BigDecimal(quantity));
+        if (!lossOnly) event.setRawPayload(event.getRawPayload().replace(":300", ":6000").replace("\"lossQuantity\":0", "\"lossQuantity\":1"));
         MesProcessPoolReportAllocationDO currentWithoutReview =
-                allocation(7101L, 8101L, 9001L, 5001L, "6000").setReviewId(null);
+                allocation(7101L, 8101L, 9001L, 5001L, quantity).setReviewId(null);
         MesProcessPoolReportAllocationDO currentWithReview =
-                allocation(7101L, 8101L, 9001L, 5001L, "6000").setReviewId(7301L);
+                allocation(7101L, 8101L, 9001L, 5001L, quantity).setReviewId(7301L);
+        if (lossOnly) {
+            currentWithoutReview.setAllocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_LOSS);
+            currentWithReview.setAllocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_LOSS);
+        }
         MesProcessPoolReportAllocationStateDO state = MesProcessPoolReportAllocationStateDO.builder()
                 .id(7201L).eventId(1001L).currentVersion(1).build();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(8101L, 9001L);
         MesProWorkOrderDO workOrder = workOrder(9001L, "A");
         MesProcessPoolSubmissionReviewDO[] insertedReview = new MesProcessPoolSubmissionReviewDO[1];
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
-        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("6000"));
+        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal(quantity));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L))
                 .thenReturn(List.of(currentWithoutReview), List.of(currentWithoutReview), List.of(currentWithReview));
@@ -1280,13 +1309,14 @@ class MesReportAllocationCommandServiceTest {
 
         MesReportAllocationSnapshot snapshot = MesProductionDisplayedContextFixture.save(service, MesReportAllocationSaveCommand.builder()
                 .eventId(1001L).leaderUserId(3001L).leaderType("PRODUCTION").expectedVersion(1)
-                .idempotencyKey("confirm-initial-unchanged").allocationMode(MesProcessPoolReportAllocationDO.MODE_MANUAL)
+                .idempotencyKey("confirm-initial-unchanged").directOrderApproval(lossOnly)
+                .allocationMode(lossOnly ? MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED : MesProcessPoolReportAllocationDO.MODE_MANUAL)
                 .reason("确认初始分配无误").signaturePassword("review-pass")
-                .allocations(List.of(MesReportAllocationSaveLine.builder().activeOrderId(8101L)
+                .allocations(lossOnly ? List.of() : List.of(MesReportAllocationSaveLine.builder().activeOrderId(8101L)
                         .allocatedQuantity(new BigDecimal("6000")).build())).build());
 
         assertEquals(1, snapshot.getVersion());
-        assertAmount("6000", snapshot.getTotalAllocatedQuantity());
+        assertAmount(quantity, snapshot.getTotalAllocatedQuantity());
         ArgumentCaptor<MesProcessPoolSubmissionReviewDO> reviewCaptor =
                 ArgumentCaptor.forClass(MesProcessPoolSubmissionReviewDO.class);
         verify(reviewMapper).insert(reviewCaptor.capture());
@@ -1297,7 +1327,8 @@ class MesReportAllocationCommandServiceTest {
         verify(allocationMapper).attachReviewToCurrentRowsByEventId(
                 org.mockito.ArgumentMatchers.eq(1001L), org.mockito.ArgumentMatchers.eq(7301L),
                 org.mockito.ArgumentMatchers.eq(3001L), any());
-        verify(completionService).reconcileAffectedAllocations(event, List.of(currentWithReview));
+        if (lossOnly) verify(completionService, never()).reconcileAffectedAllocations(any(), anyCollection());
+        else verify(completionService).reconcileAffectedAllocations(event, List.of(currentWithReview));
         verify(reportManagementSummaryService).refreshProductionEvent(event);
         verify(allocationMapper, never()).insertBatch(anyCollection());
         verify(allocationMapper, never()).supersedeCurrentRows(anyCollection(), any());

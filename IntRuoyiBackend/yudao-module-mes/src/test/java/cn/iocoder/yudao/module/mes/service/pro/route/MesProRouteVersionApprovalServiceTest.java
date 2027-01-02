@@ -19,6 +19,11 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MesProRouteVersionApprovalServiceTest {
+    @org.junit.jupiter.api.BeforeEach
+    void beforeRouteStateUpdate() {
+        org.mockito.Mockito.lenient().when(routeVersionMapper.updateById(
+                org.mockito.ArgumentMatchers.any(MesProRouteVersionDO.class))).thenReturn(1);
+    }
 
     @Mock
     private cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService craftService;
@@ -99,6 +104,7 @@ class MesProRouteVersionApprovalServiceTest {
         MesProRouteVersionDO pending = pendingCandidate();
         when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
                 .thenReturn(pending);
+        when(routeVersionMapper.updateApprovalFieldsToDraft(pending.getId())).thenReturn(1);
 
         MesProRouteVersionApprovalResult result = approvalService.handleApprovalCallback(
                 "fbede791-8138-11f1-80b5-00155d3585b8",
@@ -118,6 +124,7 @@ class MesProRouteVersionApprovalServiceTest {
         draft.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
         when(routeVersionMapper.selectByApprovalProcessInstanceId("fbede791-8138-11f1-80b5-00155d3585b8"))
                 .thenReturn(draft);
+        when(routeVersionMapper.updateApprovalFieldsToDraft(draft.getId())).thenReturn(1);
 
         MesProRouteVersionApprovalResult result = approvalService.handleApprovalCallback(
                 "fbede791-8138-11f1-80b5-00155d3585b8",

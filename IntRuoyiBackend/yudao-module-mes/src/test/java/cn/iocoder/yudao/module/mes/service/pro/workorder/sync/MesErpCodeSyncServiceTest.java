@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import cn.iocoder.yudao.module.erp.service.product.sync.ErpKingdeeProductSyncResult;
 import cn.iocoder.yudao.module.erp.service.product.sync.ErpKingdeeProductSyncService;
 import cn.iocoder.yudao.module.erp.service.sale.sync.ErpKingdeeSaleOrderSyncService;
@@ -52,6 +53,16 @@ class MesErpCodeSyncServiceTest {
             assertNull(result.getWatermarkTime());
             return result;
         });
+    }
+
+    @Test
+    void productionOrderBusyMessageIsVisibleWithoutExposingUnexpectedExceptions() {
+        var busy = new ErpOperationRejectedException("生产订单正在同步，请稍后重试");
+        when(orders.syncByCode("MO1")).thenThrow(busy).thenThrow(new IllegalStateException("internal"));
+        var error = assertThrows(ServiceException.class, () -> service.sync("PRODUCTION_ORDER", "MO1"));
+        assertEquals(busy.getMessage(), error.getMessage());
+        assertSame(busy, error.getCause());
+        assertThrows(IllegalStateException.class, () -> service.sync("PRODUCTION_ORDER", "MO1"));
     }
 
     @Test

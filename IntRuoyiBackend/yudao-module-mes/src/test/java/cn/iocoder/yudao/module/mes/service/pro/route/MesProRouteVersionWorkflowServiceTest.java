@@ -46,6 +46,11 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MesProRouteVersionWorkflowServiceTest {
+    @org.junit.jupiter.api.BeforeEach
+    void beforeRouteStateUpdate() {
+        org.mockito.Mockito.lenient().when(routeVersionMapper.updateById(
+                org.mockito.ArgumentMatchers.any(MesProRouteVersionDO.class))).thenReturn(1);
+    }
     @org.mockito.Mock
     private MesProRouteDeviceIdentitySnapshotService deviceIdentitySnapshots;
 

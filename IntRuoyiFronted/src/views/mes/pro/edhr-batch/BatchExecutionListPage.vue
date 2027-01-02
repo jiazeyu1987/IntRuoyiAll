@@ -1540,9 +1540,19 @@ const refreshHandover = async (isActive: () => boolean) => {
     handoverRefreshInFlight = false
   }
 }
+let refreshListOnReturn = false
 onMounted(startHandoverRefresh)
-onActivated(startHandoverRefresh)
-onDeactivated(stopHandoverRefresh)
+onActivated(() => {
+  startHandoverRefresh()
+  if (!refreshListOnReturn) return
+  refreshListOnReturn = false
+  // 从 PQC 放行返回时，先更新原筛选结果，避免用缓存行中的旧任务打开签署。
+  return getList()
+})
+onDeactivated(() => {
+  refreshListOnReturn = true
+  stopHandoverRefresh()
+})
 onBeforeUnmount(stopHandoverRefresh)
 
 const edhrBatchQuickFilter = useTableQuickFilter(

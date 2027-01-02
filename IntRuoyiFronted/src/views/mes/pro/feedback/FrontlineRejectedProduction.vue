@@ -178,7 +178,8 @@ const approval = useApprovalCenterInvalidationStore()
 const original = createReturnDraft(props.record, props.reasons)
 const draft = ref(createReturnDraft(props.record, props.reasons))
 const materialProgress = computed(() => draft.value.materials.length
-  ? props.resolveProgress(draft.value.materials, props.materialFactors)
+  ? props.resolveProgress(draft.value.materials, props.materialFactors,
+      original.outputQuantity === 0 && Number(props.record.event.lossQuantity) > 0)
   : undefined)
 const employeeSigns = props.scope.identityDomain === 'SYSTEM_USER'
 const { activeOrderId, routeId, routeProcessId, processId, actualEmployeeId, identityDomain } = props.scope

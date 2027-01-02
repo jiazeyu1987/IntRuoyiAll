@@ -85,6 +85,7 @@ export interface ProcessPoolTimelineReportAllocationVO {
 export interface SubmissionReviewExpectedContext {
   eventId: number
   payloadHash: string
+  internalReviewHash?: string
   revisionId: number
   reviewId: number
   reviewRound: number
@@ -107,6 +108,7 @@ export interface ProcessPoolTimelineSignatureVO {
 }
 
 export interface ProcessPoolTimelineEventVO {
+  internalReviewItems?: NonNullable<import('./teamLeader').TeamLeaderActiveOrderProcessDetailRespVO['internalSubmissions']>
   submissionSignatures?: ProcessPoolTimelineSignatureVO[]
   reviewSignatures?: ProcessPoolTimelineSignatureVO[]
   batchRangeName?: string

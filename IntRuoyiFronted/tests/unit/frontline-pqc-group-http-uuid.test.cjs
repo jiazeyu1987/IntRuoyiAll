@@ -174,6 +174,59 @@ test('each production day of one process is signed in a separate request', async
   assert.equal(h.context.pqcBatchSignedCount.value, 2)
 })
 
+test('PQC dialog shows the first failed group and clears its message before a fresh signature', async () => {
+  const dialog = source.match(/<ElectronicSignatureDialog\s+v-if="pqcSignatureDialogVisible"[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
+  assert.match(dialog, /:field-error="frontlineErrorMessage"/)
+  assert.match(dialog, /:blocked="pqcSubmitResultUncertain \|\| isPqcInteractionPending"/)
+  assert.match(dialog, /:disabled="pqcSubmitResultUncertain \|\| isPqcInteractionPending" data-pqc-submit-confirm-accept/)
+  for (const ids of [[11], [11, 12]]) {
+    const h = setup(), c = h.context
+    h.batchIds.value = ids
+    h.payloads[1].qaProcessId = 4
+    c.resolveErrorMessage = e => e.message
+    c.recoverPqcSubmitReceiptAfterUncertainError = async () => false
+    c.frontlineErrorMessage = { value: '旧提示' }
+    c.clearFrontlineError = () => { c.frontlineErrorMessage.value = '' }
+    c.showFrontlineError = error => { c.frontlineErrorMessage.value = String(error) }
+    const write = c.ProFeedbackApi.submitFrontlinePqcInspection
+    const messages = []
+    c.ProFeedbackApi.submitFrontlinePqcInspection = payload => {
+      messages.push(c.frontlineErrorMessage.value)
+      if (messages.length === 1) throw Error('签名校验失败')
+      return write(payload)
+    }
+    await h.handleConfirmPqcSubmit()
+    assert.equal(c.pqcSignatureDialogVisible.value, true)
+    assert.ok(c.frontlineErrorMessage.value.includes(`已确认提交 0 项，提交失败 1 项，尚未提交 ${ids.length - 1} 项`))
+    assert.match(c.frontlineErrorMessage.value, /签名校验失败/)
+    c.pqcSignaturePassword.value = 'new-signature'
+    await h.handleConfirmPqcSubmit()
+    assert.deepEqual(messages, Array(ids.length + 1).fill(''))
+    assert.deepEqual(h.writes.map(p => p.pqcTaskId), ids)
+  }
+})
+
+test('uncertain first group keeps its warning and blocks retries', async () => {
+  const h = setup(), c = h.context
+  h.batchIds.value = [11, 12]
+  c.resolveErrorMessage = e => e.message
+  c.frontlineErrorMessage = { value: '' }
+  c.clearFrontlineError = () => { c.frontlineErrorMessage.value = '' }
+  c.showFrontlineError = error => { c.frontlineErrorMessage.value = String(error) }
+  c.recoverPqcSubmitReceiptAfterUncertainError = async () => {
+    c.pqcSubmitResultUncertain.value = true
+    c.showFrontlineError('回执待核对')
+    return true
+  }
+  let attempts = 0
+  c.ProFeedbackApi.submitFrontlinePqcProcess = () => { attempts++; throw Error('超时') }
+  await h.handleConfirmPqcSubmit()
+  await h.handleConfirmPqcSubmit()
+  assert.equal(attempts, 1)
+  assert.match(c.frontlineErrorMessage.value, /已确认提交 0 项，结果待核实 2 项，尚未提交 0 项.*回执待核对/)
+  assert.equal(c.pqcUncertainMethods.size, 2)
+})
+
 test('batch progress counts confirmed tasks only and reuses their receipts on retry', async () => {
   const h = setup()
   const c = h.context

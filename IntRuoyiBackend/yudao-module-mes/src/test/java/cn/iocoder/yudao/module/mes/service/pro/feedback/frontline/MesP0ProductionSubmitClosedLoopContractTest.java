@@ -129,9 +129,9 @@ class MesP0ProductionSubmitClosedLoopContractTest {
             return true;
         }));
         inOrder.verify(feedbackService).createFrontlineFeedback(argThat(payload -> {
-            assertEquals(new BigDecimal("103.000"), payload.getFeedbackQuantity());
-            assertEquals(new BigDecimal("100.500"), payload.getQualifiedQuantity());
-            assertEquals(new BigDecimal("2.500"), payload.getUnqualifiedQuantity());
+            assertEquals(0, new BigDecimal("102.500").compareTo(payload.getFeedbackQuantity()));
+            assertEquals(0, new BigDecimal("100").compareTo(payload.getQualifiedQuantity()));
+            assertEquals(0, new BigDecimal("2.500").compareTo(payload.getUnqualifiedQuantity()));
             assertEquals(9001L, payload.getFeedbackUserId());
             return true;
         }));

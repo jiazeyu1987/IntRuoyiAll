@@ -296,6 +296,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT = new ErrorCode(1_040_271_059, "候选版本内容或状态已变化，请刷新后重试，candidateRouteVersionId={}");
     ErrorCode PRO_ROUTE_CANDIDATE_STATE_BLOCKED = new ErrorCode(1_040_271_060, "已有候选版本处于不可编辑状态，请先处理该候选版本，routeId={}，candidateRouteVersionId={}，status={}");
     ErrorCode PRO_ROUTE_CANDIDATE_OPEN_COUNT_CONFLICT = new ErrorCode(1_040_271_061, "工艺路线存在其他未结束的候选版本，请先处理，routeId={}，candidateRouteVersionId={}，openCandidateCount={}");
+    ErrorCode PRO_ROUTE_ACTIVE_REF_CONFLICT = new ErrorCode(1_040_271_062, "工艺 {} 的生效版本 {}（编号 {}）与受控登记版本 {}（编号 {}）不一致，未创建草稿。请联系管理员核对版本发布记录。");
     ErrorCode PRO_ROUTE_VERSION_CONFLICT = new ErrorCode(1_040_271_032, "工艺路线当前生效版本已变化，routeId={}，expectedActiveVersionId={}，actualActiveVersionId={}");
     ErrorCode PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE = new ErrorCode(1_040_271_033, "工艺路线候选版本未满足发布条件，routeVersionId={}，status={}");
     ErrorCode PRO_ROUTE_VERSION_PRODUCTION_REFERENCE_FORBIDDEN = new ErrorCode(1_040_271_034, "未发布的工艺路线版本不能用于生产引用，routeVersionId={}，status={}");

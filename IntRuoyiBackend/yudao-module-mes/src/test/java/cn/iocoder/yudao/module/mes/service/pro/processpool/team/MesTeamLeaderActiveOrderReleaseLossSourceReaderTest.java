@@ -214,6 +214,48 @@ class MesTeamLeaderActiveOrderReleaseLossSourceReaderTest {
         assertTrue(result.getBlockers().stream().anyMatch(b -> "LOSS_SOURCE_NOT_FORMED".equals(b.getBlockerType())));
     }
 
+    @Test void separatesWorkOrderLocksFromOtherAllocatedEventIds() {
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), "loss-events"),
+                MesProProcessPoolEventDO.class);
+        var sql = new java.util.ArrayList<String>();
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenAnswer(invocation -> {
+                    com.baomidou.mybatisplus.core.conditions.Wrapper<?> wrapper = invocation.getArgument(0);
+                    sql.add(wrapper.getSqlSegment());
+                    return sql.size() % 2 == 1 ? List.of() : List.of(event(lossPayload(ACTIVE_ORDER_ID)));
+                });
+        assertEquals(1, reader.read(command()).getProcessSources().size());
+        assertEquals(1, reader.readOnly(command()).getProcessSources().size());
+        assertEquals(4, sql.size());
+        for (int i = 0; i < sql.size(); i++) {
+            String statement = sql.get(i);
+            assertTrue(!statement.contains(" OR "), statement);
+            assertEquals(i % 2 == 0, statement.contains("work_order_id"), statement);
+            assertEquals(i % 2 == 1, statement.contains("id IN"), statement);
+            assertEquals(i < 2, statement.contains("FOR UPDATE NOWAIT"), statement);
+            if (i >= 2) assertTrue(!statement.contains("FOR UPDATE"), statement);
+            assertTrue(statement.contains("tenant_id") && statement.contains("event_type"), statement);
+        }
+    }
+
+    @Test void concurrentReleaseAbortsOnceWithoutRetryOrFalseSuccess() {
+        var locked = new org.springframework.dao.CannotAcquireLockException("lock");
+        var busy = new org.springframework.jdbc.UncategorizedSQLException("query", "select",
+                new java.sql.SQLException("NOWAIT", "HY000", 3572));
+        var broken = new org.springframework.dao.DataIntegrityViolationException("other");
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenThrow(locked, busy, broken);
+        for (var cause : List.of(locked, busy)) {
+            var error = org.junit.jupiter.api.Assertions.assertThrows(
+                    cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> reader.read(command()));
+            assertEquals(409, error.getCode());
+            assertEquals(cause, error.getCause());
+        }
+        assertEquals(broken, org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.dao.DataIntegrityViolationException.class, () -> reader.read(command())));
+    }
+
     @Test void readOnlyDoesNotRequireCompletionBatch() {
         var result = reader.readOnly(command().setBatchCode(null).setProductId(null).setSourceSnapshotHash(null));
         assertTrue(result.getBlockers().isEmpty());

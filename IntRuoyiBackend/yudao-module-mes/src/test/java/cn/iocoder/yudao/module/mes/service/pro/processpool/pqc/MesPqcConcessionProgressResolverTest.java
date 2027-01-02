@@ -119,6 +119,41 @@ class MesPqcConcessionProgressResolverTest {
         assertThrows(RuntimeException.class, () -> resolver.completedTaskIds(order(), List.of(task())));
     }
 
+    @Test
+    void historyShowsSignedDispositionOnlyForItsOwnSubmissionEvenAfterReview() {
+        var other = task().setId(17L).setSubmittedEventId(101L);
+        for (String disposition : List.of("rework", "void", "concession_release")) {
+            var review = review().setDisposition(disposition).setReviewMaterialUrl("")
+                    .setReviewMaterialsJson("{\"activeMaterials\":[],\"reviewMaterialEvents\":[]}");
+            String hash = MesEdhrQaDispositionAggregateHash.build(review, disposition, "", null,
+                    review.getReviewMaterialsJson(), review.getReviewOpinion(), review.getQaUserId());
+            review.setTraceSnapshotJson(review.getTraceSnapshotJson().replace("concession_release", disposition)
+                    .replace("signed-content-hash", hash));
+            if ("void".equals(disposition)) review.setUnfrozenAt(null).setVoidedAt(LocalDateTime.now());
+            when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L, 101L), 186L))
+                    .thenReturn(List.of(review));
+            var tasks = List.of(task().setTaskStatus("CONFIRMED"), other);
+            assertEquals(java.util.Map.of(16L, disposition), resolver.closedDispositionsByTaskId(order(), tasks));
+            assertTrue(resolver.completedTaskIds(order(), tasks).isEmpty());
+            var original = List.of(task(), other);
+            assertEquals(java.util.Map.of(16L, disposition), resolver.closedDispositionsByTaskId(order(), original));
+            assertEquals("concession_release".equals(disposition) ? Set.of(16L) : Set.of(),
+                    resolver.completedTaskIds(order(), original));
+            review.setReviewStatus("pending_review");
+            assertTrue(resolver.closedDispositionsByTaskId(order(), tasks).isEmpty());
+        }
+    }
+
+    @Test
+    void historyRejectsWrongCycleOrSourceAndMismatchedSignature() {
+        for (var invalid : List.of(review().setActiveOrderId(11L), review().setSourceType("PQC_RELEASE"),
+                review().setQaSignature(null), review().setDisposition("rework"),
+                review().setDisposition("void").setVoidedAt(LocalDateTime.now()))) {
+            when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L), 186L)).thenReturn(List.of(invalid));
+            assertTrue(resolver.closedDispositionsByTaskId(order(), List.of(task())).isEmpty());
+        }
+    }
+
     private void assertInvalid(List<Consumer<MesProEdhrNonconformanceReviewDO>> changes) {
         for (var change : changes) {
             var review = review(); change.accept(review);

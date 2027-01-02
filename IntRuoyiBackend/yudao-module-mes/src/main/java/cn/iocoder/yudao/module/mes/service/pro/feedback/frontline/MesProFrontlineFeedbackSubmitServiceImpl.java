@@ -38,6 +38,7 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditEvidence;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditRelation;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditStateEnvelope;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
@@ -76,6 +77,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
             "cn.iocoder.yudao.module.mes.service.pro.feedback.frontline."
                     + "MesProFrontlineFeedbackSubmitServiceImpl#submitAuthenticated";
 
+    @jakarta.annotation.Resource
+    private org.mybatis.spring.SqlSessionTemplate sqlSessionTemplate;
     private final MesProFeedbackService feedbackService;
     private final MesProFeedbackMaterialService feedbackMaterialService;
     private final MesProcessPoolSubmitEventService processPoolSubmitEventService;
@@ -118,7 +121,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         this.gxpAuditService = gxpAuditService;
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    // 回执查询先于订单锁。锁等待期间检验可能已签署，后续校验和汇总必须读取其已提交版本。
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     @MesWorkflowOperation("PRODUCTION_SUBMIT")
     public MesProFrontlineFeedbackSubmitRespVO submitAuthenticated(MesProFrontlineFeedbackSubmitReqVO reqVO,cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner signer) {
         MesWorkflowDiagnostics.transaction();
@@ -172,9 +176,6 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
                 !inputLosses.isEmpty(), identityTrace.sessionSnapshot().content().defectReasons());
         raw.put("inputLosses", inputLosses);
         raw.put("inputLossReasons", inputLossReasons);
-        if (inputMaterials.stream().anyMatch(m -> m.sourceSnapshotHash() != null)) {
-            activeOrderSnapshotResolver.markPickReferenced(reqVO.getProcessPoolContext().getActiveOrderId());
-        }
         MesProFrontlineFeedbackMaterialSubmission materialSubmission = outputMaterials.isEmpty() ? null
                 : materialSubmissionValidator.validate(outputMaterials,
                         identityTrace.sessionSnapshot().content().defectReasons(), reqVO.getMaterialDetails());
@@ -193,16 +194,24 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         if (materialSubmission != null) {
             applyFormalFeedbackAggregate(splitPayload, materialSubmission);
         }
+        // 订单锁前的同键空结果可能仍在当前 MyBatis 会话中。锁后须重新查询已提交回执。
+        sqlSessionTemplate.clearCache();
         Optional<cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolSubmitEventResult> existing =
                 processPoolSubmitEventService.findExistingSubmitEvent(splitPayload.getProcessPoolEventPayload());
         if (existing.isPresent()) {
             if (!Objects.equals(reqVO.getSignatureIdentityDomain(), existing.get().getSignatureIdentityDomain())) {
                 throw exception(PRO_FRONTLINE_FEEDBACK_SUBMIT_CONTEXT_REQUIRED, "signatureIdentityDomain replay mismatch");
             }
-            throw new IllegalStateException("PRODUCTION_REPLAY_APPEARED_AFTER_LEDGER_LOCK");
+            // 另一笔同键提交可能在等待订单锁时完成。使用补齐物料快照前的原始摘要核验。
+            return verifiedReceipt(existing.get(), reqVO.getSignatureIdentityDomain(),
+                    evidence -> MesProductionSubmitRequestIdentity.requireMatches(originalRequestHash,
+                            evidence.get(MesProductionSubmitRequestIdentity.RAW_KEY)));
         }
 
         submitAuthorizationService.authorizeNewSubmission(reqVO.getSignatureEmployeeId(), reqVO.getSignatureIdentityDomain());
+        if (inputMaterials.stream().anyMatch(m -> m.sourceSnapshotHash() != null)) {
+            activeOrderSnapshotResolver.markPickReferenced(reqVO.getProcessPoolContext().getActiveOrderId());
+        }
         authorizeSelectedActiveOrder(reqVO, loginUserId, identityTrace);
         ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrderSnapshot =
                 requireActiveOrderSnapshot(reqVO);
@@ -278,7 +287,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         MesProFrontlineProcessPoolContextReqVO context = reqVO.getProcessPoolContext();
         BigDecimal allocationQuantity = materialSubmission == null
                 ? reqVO.getFeedbackPayload().getOutputQuantity() : materialSubmission.productionQuantity();
-        if (!internalOnly && allocationQuantity.compareTo(BigDecimal.ZERO) > 0) {
+        if (!internalOnly && (allocationQuantity.signum() > 0 ||
+                (materialSubmission != null && materialSubmission.totalLossQuantity().signum() > 0))) {
             processPoolSubmitEventService.createInitialAllocation(processPoolEventId,
                     context.getActiveOrderId(), allocationQuantity);
         }

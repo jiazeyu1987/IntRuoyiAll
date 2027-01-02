@@ -69,6 +69,7 @@ assert(historyPage.includes("label: '加入活跃订单时间'") && historySourc
 assert(historyPage.includes('releaseApprovedTime'), '历史追溯页必须发送放行时间过滤参数')
 assert(historyPage.includes('data-edhr-history-detail-action'), '历史追溯列表必须提供行内详情按钮')
 assert(historyPage.includes('暂无追溯记录'), '合并列表必须显示追溯记录空态')
+assert.match(historyPage, /<template #empty>\s*<span v-if="loading \|\| columnLoading" aria-hidden="true"><\/span>\s*<el-empty v-else/, '加载时要有可渲染节点，避免表格显示默认空文案')
 assert(historyPage.includes("key: 'statusLabel', label: '状态'"), '合并列表必须展示放行或作废状态')
 assert(!historyPage.includes('<EdhrBatchRecordTabs'), '合并列表不得再展示五个页签')
 

@@ -71,6 +71,45 @@ class MesReleaseAffectedStateLockTest {
         verify(connection, never()).prepareStatement(contains(" FROM mes_pro_edhr_work_task "));
     }
 
+    @Test void releaseDoesNotScanOtherBatchAuditRowsForUpdate() throws SQLException {
+        tx.setIsolationLevel(Connection.TRANSACTION_READ_COMMITTED);
+        var before = tx.execute(status -> collector.capture(null, null, null, null, true));
+        assertEquals(List.of(), before.get("operationAudits"));
+        verify(connection, never()).prepareStatement(contains(" FROM mes_pro_edhr_operation_audit_event "));
+        var after = tx.execute(status -> collector.capture(94L, 433L, null, null, true));
+        assertEquals(List.of(), after.get("operationAudits"));
+        verify(connection).prepareStatement("SELECT id FROM mes_pro_edhr_operation_audit_event"
+                + " WHERE tenant_id = ? AND deleted = FALSE AND batch_execution_id = ? ORDER BY id");
+        verify(connection, never()).prepareStatement(contains(" FROM mes_pro_edhr_operation_audit_event"
+                + " WHERE tenant_id = ? AND deleted = FALSE AND batch_execution_id = ? ORDER BY id FOR UPDATE"));
+    }
+
+    @Test void auditLockFailureIsReportedAsConflictAndRollsBack() throws SQLException {
+        tx.setIsolationLevel(Connection.TRANSACTION_READ_COMMITTED);
+        var idStatement = mock(PreparedStatement.class);
+        var idRows = mock(ResultSet.class);
+        when(connection.prepareStatement(startsWith("SELECT id FROM mes_pro_edhr_operation_audit_event ")))
+                .thenReturn(idStatement);
+        when(idStatement.executeQuery()).thenReturn(idRows);
+        var meta = mock(java.sql.ResultSetMetaData.class);
+        when(idRows.getMetaData()).thenReturn(meta);
+        when(meta.getColumnCount()).thenReturn(1);
+        when(idRows.next()).thenReturn(true, false);
+        when(idRows.getLong(1)).thenReturn(1234L);
+        var failedLock = mock(PreparedStatement.class);
+        when(connection.prepareStatement(contains(" FROM mes_pro_edhr_operation_audit_event"
+                + " WHERE tenant_id = ? AND deleted = FALSE AND batch_execution_id = ? AND id IN (?) ORDER BY id FOR UPDATE")))
+                .thenReturn(failedLock);
+        var deadlock = new SQLTransactionRollbackException("Deadlock", "40001", 1213);
+        when(failedLock.executeQuery()).thenThrow(deadlock);
+        var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> tx.executeWithoutResult(status -> collector.capture(94L, 433L, null, null, true)));
+        assertEquals(409, error.getCode());
+        assertSame(deadlock, error.getCause().getCause());
+        verify(connection).rollback();
+        verify(connection, never()).commit();
+    }
+
     @Test void taskLockFailureRollsBackWithoutRetryOrPartialAudit() throws SQLException {
         var failedLock = mock(PreparedStatement.class);
         when(connection.prepareStatement(contains(" FROM mes_pro_edhr_work_task "))).thenReturn(failedLock);

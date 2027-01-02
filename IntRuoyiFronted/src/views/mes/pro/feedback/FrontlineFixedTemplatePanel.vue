@@ -440,14 +440,24 @@
                     type="number"
                     min="1"
                     step="1"
-                    :value="getPqcInspectionRowQuantity(row)"
+                    :value="pqcPatrolQuantityInputs.get(getPqcInspectionRowQuantityKey(row)) ?? getPqcInspectionRowQuantity(row)"
                     :disabled="(row.ruleKey === 'PATROL' ? isPqcPatrolQuantitySaving(row) : !isPqcActiveInspectionRow(row) || pqcSelectedTaskReadonly) || pqcSubmitResultUncertain"
                     :aria-busy="row.ruleKey === 'PATROL' && isPqcPatrolQuantitySaving(row)"
                     :title="row.ruleKey === 'PATROL' ? (isPqcPatrolQuantitySaving(row) ? '巡检数量保存中' : '修改后自动保存') : undefined"
                     :aria-label="PQC_INSPECTION_RULE_LABELS[row.ruleKey] + '检验数量'"
                     data-pqc-row-inspection-quantity
+                    :aria-invalid="pqcEmptyInspectionQuantities.has(getPqcInspectionRowQuantityKey(row))"
+                    @input="trackPqcPatrolQuantityInput(row, $event)"
                     @change="updatePqcRouteRowInspectionQuantity(row, $event)"
+                    @blur="finishPqcPatrolQuantityInput(row)"
                   />
+                  <small
+                    v-if="row.ruleKey === 'PATROL' && row.taskOption?.taskStatus === 'PENDING'"
+                    class="frontline-pqc-minimum"
+                    :class="{ 'is-invalid': pqcEmptyInspectionQuantities.has(getPqcInspectionRowQuantityKey(row)) }"
+                  >
+                    {{ pqcEmptyInspectionQuantities.has(getPqcInspectionRowQuantityKey(row)) ? '请重填，' : '' }}最少检验 {{ getPqcPlannedQuantityForItem(row.taskOption, row.item.key) }} 支
+                  </small>
                 </div>
               </template>
             </el-table-column>
@@ -709,7 +719,8 @@
         data-pqc-signature-dialog :append-to-body="!isPqcFullscreen"
         v-model:credential="pqcSignaturePassword" :signature="pqcFields"
         :confirm-action="handleConfirmPqcSubmit" :loading="payloadLoading"
-        :blocked="pqcSubmitResultUncertain" auto-confirm-pin
+        :field-error="frontlineErrorMessage"
+        :blocked="pqcSubmitResultUncertain || isPqcInteractionPending" auto-confirm-pin
         :input-attrs="{ id: 'frontlinePqcSignaturePassword', autofocus: true, 'data-pqc-signature-password': true }"
         @update:model-value="closePqcSignatureDialog()"
       >
@@ -730,9 +741,15 @@
             本次签名将提交{{ pqcBatchSelectionMode ? '所选工序' : '本工序' }}的 {{ pqcBatchSignatureTaskIds.length }} 个待签检验任务。
           </p>
           <p v-else>确认后将生成本次PQC正式提交签名。</p>
+          <div v-if="pqcSignatureDialogVisible && !pqcActionInProgress" class="frontline-pqc-signature-quantities">
+            <strong>本次检验数量</strong>
+            <div v-for="row in pqcSignatureQuantityRows" :key="row.rowKey">
+              {{ row.processName }} · {{ row.taskLabel }}（任务检验 {{ row.taskQuantity }} 支）· {{ row.itemName }} {{ row.quantity }} 支
+            </div>
+          </div>
         <template #footer="{ confirm, pending }">
           <el-button :disabled="pending" @click="closePqcSignatureDialog">取消</el-button>
-          <el-button type="primary" :loading="pending" data-pqc-submit-confirm-accept @click="confirm">
+          <el-button type="primary" :loading="pending" :disabled="pqcSubmitResultUncertain || isPqcInteractionPending" data-pqc-submit-confirm-accept @click="confirm">
             {{ pqcBatchSelectionMode ? '确认批量签名并提交' : '确认签名并提交' }}
           </el-button>
         </template>
@@ -2479,12 +2496,15 @@ const productionReceiptErrorMessage = (error: unknown, readError: unknown) => {
   const receipt = resolveErrorMessage(readError, '未能读取报工记录', '系统查询报工记录时出现异常').replace(/。$/, '')
   return `报工结果待核实，已禁止重复提交。${reason}。核对结果：${receipt}。请点击“核对原报工”。若仍无法确认，请组长按订单、工序和提交时间核对记录，并联系管理员排查。`
 }
-const showFrontlineError = (error: unknown) => {
+let frontlineQuantityErrorKey: string | undefined
+const showFrontlineError = (error: unknown, quantityKey?: string) => {
+  frontlineQuantityErrorKey = quantityKey
   isProductionQuantityInputError.value = error instanceof ProductionQuantityInputError
   frontlineErrorMessage.value = resolveErrorMessage(error)
   workflowLog.blocked(frontlineErrorMessage.value)
 }
 const clearFrontlineError = () => {
+  frontlineQuantityErrorKey = undefined
   frontlineErrorMessage.value = ''
   isProductionQuantityInputError.value = false
 }
@@ -2585,6 +2605,8 @@ const pqcInspectionTableRef = ref<{
   toggleRowSelection: (row: PqcRouteInspectionRow, selected: boolean) => void
 }>()
 const pqcEmptyInspectionQuantities = reactive(new Set<string>())
+// 切换签名任务会重绘表格。键入值只用于显示，签署和样本计算仍取保存成功的数量。
+const pqcPatrolQuantityInputs = reactive(new Map<string, string>())
 const pqcPatrolQuantitySavingKeys = reactive(new Set<string>())
 const pqcMissingInspectionCell = ref<{
   taskId: number
@@ -4826,7 +4848,8 @@ const handlePqcBatchSignatureAction = async (taskIds: number[]) => {
           ? missingCell.itemName + '检验数量未填写，请补充后再签名。'
           : missingCell.field === 'result'
             ? missingCell.itemName + '检验结果未填写或尚未确认，请完成后再签名。'
-            : missingCell.itemName + '尚未选择检验设备，请选择设备、目测或其他后再签名。')
+            : missingCell.itemName + '尚未选择检验设备，请选择设备、目测或其他后再签名。',
+          missingCell.field === 'quantity' ? String(missingCell.taskId) + ':' + missingCell.itemKey : undefined)
         await focusPqcMissingInspectionCell(missingCell)
         return
       }
@@ -4867,6 +4890,13 @@ const isPqcValidationCellMissing = (row: PqcRouteInspectionRow, field: 'quantity
 const getPqcInspectionRowQuantityKey = (row: PqcRouteInspectionRow) =>
   row.taskOption ? String(row.taskOption.pqcTaskId) + ':' + row.item.key : ''
 
+const clearPqcQuantityError = (row: PqcRouteInspectionRow) => {
+  const key = getPqcInspectionRowQuantityKey(row)
+  pqcEmptyInspectionQuantities.delete(key)
+  if (isPqcValidationCellMissing(row, 'quantity')) pqcMissingInspectionCell.value = undefined
+  if (frontlineQuantityErrorKey === key) clearFrontlineError()
+}
+
 const getPqcInspectionRowQuantity = (row: PqcRouteInspectionRow) => {
   if (isPqcReceiptAwaitingDetail(row)) return '待同步'
   if (isPqcInspectionRowSigned(row)) {
@@ -4895,12 +4925,25 @@ const getPqcPatrolQuantitySavingKey = (row: PqcRouteInspectionRow) =>
 const isPqcPatrolQuantitySaving = (row: PqcRouteInspectionRow) =>
   Boolean(row.ruleKey === 'PATROL' && pqcPatrolQuantitySavingKeys.has(getPqcPatrolQuantitySavingKey(row)))
 
+const trackPqcPatrolQuantityInput = (row: PqcRouteInspectionRow, event: Event) => {
+  if (row.ruleKey !== 'PATROL' || row.taskOption?.taskStatus !== 'PENDING' || isPqcPatrolQuantitySaving(row)) return
+  pqcPatrolQuantityInputs.set(getPqcInspectionRowQuantityKey(row), (event.target as HTMLInputElement).value)
+}
+
+const finishPqcPatrolQuantityInput = (row: PqcRouteInspectionRow) => {
+  if (!isPqcPatrolQuantitySaving(row)) pqcPatrolQuantityInputs.delete(getPqcInspectionRowQuantityKey(row))
+}
+
 const updatePqcRouteRowInspectionQuantity = async (row: PqcRouteInspectionRow, event: Event) => {
   const input = event.target as HTMLInputElement
   const option = row.taskOption
   if (row.ruleKey === 'FIRST' || !option) return
   if (row.ruleKey === 'PATROL') {
-    await savePqcPatrolRowQuantity(row, input)
+    try {
+      await savePqcPatrolRowQuantity(row, input)
+    } finally {
+      finishPqcPatrolQuantityInput(row)
+    }
     return
   }
   if (input.value.trim() === '') {
@@ -4928,7 +4971,7 @@ const updatePqcRouteRowInspectionQuantity = async (row: PqcRouteInspectionRow, e
   const taskQuantity = getPqcInspectionQuantityForTask(option)
   if (!pqcSelectedTaskReadonly.value && getPqcInspectionQuantityForItem(option, row.item.key) === quantity &&
     taskQuantity >= normalizePqcQuantity(getPqcTaskDraft(option).scrapQuantity)) {
-    pqcEmptyInspectionQuantities.delete(getPqcInspectionRowQuantityKey(row))
+    clearPqcQuantityError(row)
   }
 }
 
@@ -4939,12 +4982,17 @@ const savePqcPatrolRowQuantity = async (row: PqcRouteInspectionRow, input: HTMLI
   const key = getPqcPatrolQuantitySavingKey(row)
   const currentQuantity = getPqcInspectionQuantityForItem(option, row.item.key)
   const restoreInput = () => { input.value = String(getPqcInspectionRowQuantity(row)) }
-  if (!Number.isSafeInteger(quantity) || quantity < getPqcPlannedQuantityForItem(option, row.item.key)) {
-    restoreInput()
-    showFrontlineError('巡检数量不能小于规程计算的抽样数量，且必须为正整数。')
+  const minimum = getPqcPlannedQuantityForItem(option, row.item.key)
+  if (!Number.isSafeInteger(quantity) || quantity < minimum) {
+    pqcEmptyInspectionQuantities.add(key)
+    input.value = ''
+    showFrontlineError(`巡检数量未保存，请填写不小于 ${minimum} 的整数。`, key)
     return
   }
-  if (quantity === currentQuantity) return
+  if (quantity === currentQuantity) {
+    clearPqcQuantityError(row)
+    return
+  }
   if (pqcPatrolQuantitySavingKeys.has(key)) {
     restoreInput()
     return
@@ -4968,32 +5016,48 @@ const savePqcPatrolRowQuantity = async (row: PqcRouteInspectionRow, input: HTMLI
   }
 
   pqcPatrolQuantitySavingKeys.add(key)
+  const source = option.returnedSubmission?.row
   let savedQuantities: Record<string, number>
   try {
     savedQuantities = await ProFeedbackApi.saveFrontlinePqcPatrolItemQuantityDraft({
       activeOrderId: row.process.activeOrderId,
       pqcTaskId: option.pqcTaskId,
       itemCode: row.item.key,
-      quantity
+      quantity,
+      ...(source && {
+        returnSource: {
+          eventId: source.eventId,
+          rejectedReviewId: source.rejectedReviewId,
+          expectedRevisionId: source.expectedRevisionId
+        }
+      })
     })
+    // 普通草稿重置时会删除该项。退回更正必须显式覆盖原签名数量。
+    const hasReceipt = Object.prototype.hasOwnProperty.call(savedQuantities, row.item.key)
+    const resetOrdinaryDraft = !source && quantity === minimum && !hasReceipt
+    if (!resetOrdinaryDraft && (!hasReceipt || savedQuantities[row.item.key] !== quantity)) {
+      throw new Error('巡检数量与保存结果不一致，请刷新核对后重填。')
+    }
   } catch (error) {
+    pqcEmptyInspectionQuantities.add(key)
     restoreInput()
-    showFrontlineError(error)
+    showFrontlineError(error, key)
     pqcPatrolQuantitySavingKeys.delete(key)
     return
   }
 
   try {
     option.draftInspectionItemQuantities = savedQuantities
-    taskDraft.itemQuantities = { ...savedQuantities }
-    taskDraft.inspectionQuantity = Math.max(...option.inspectionItems.map(item =>
+    const savedDraft = getPqcTaskDraft(option)
+    savedDraft.itemQuantities = source ? createPqcTaskDraftState(option).itemQuantities : { ...savedQuantities }
+    savedDraft.inspectionQuantity = Math.max(...option.inspectionItems.map(item =>
       getPqcInspectionQuantityForItem(option, item.itemCode)))
     resizePqcPieceValuesForCurrentTask(option)
     markPqcTaskTouched(option)
     if (activePqcTaskOption.value?.pqcTaskId === option.pqcTaskId) {
-      pqcDraft.inspectionQuantity = taskDraft.inspectionQuantity
+      pqcDraft.inspectionQuantity = savedDraft.inspectionQuantity
     }
-    pqcEmptyInspectionQuantities.delete(getPqcInspectionRowQuantityKey(row))
+    clearPqcQuantityError(row)
     input.value = String(quantity)
   } finally {
     pqcPatrolQuantitySavingKeys.delete(key)
@@ -5826,16 +5890,21 @@ const getPqcTaskDraftKey = (taskOption: PqcTaskOptionSnapshot | undefined): PqcT
   ].join(':')
 }
 
-const createPqcTaskDraftState = (taskOption: PqcTaskOptionSnapshot): PqcTaskDraftState => ({
-  inspectionQuantity: taskOption.returnedSubmission?.pqc?.actualInspectionQuantity ??
-    (taskOption.inspectionType === 'PATROL'
-      ? Math.max(taskOption.plannedInspectionQuantity, ...Object.values(taskOption.draftInspectionItemQuantities || {}))
-      : taskOption.plannedInspectionQuantity),
-  scrapQuantity: taskOption.returnedSubmission ? taskOption.returnedSubmission.pqc?.scrapQuantity : 0,
-  itemQuantities: taskOption.returnedSubmission?.pqc
-    ? Object.fromEntries(taskOption.returnedSubmission.pqc.items.map(item => [item.itemCode, item.sampleValues.length]))
-    : taskOption.inspectionType === 'PATROL' ? { ...taskOption.draftInspectionItemQuantities } : undefined
-})
+const createPqcTaskDraftState = (taskOption: PqcTaskOptionSnapshot): PqcTaskDraftState => {
+  const original = taskOption.returnedSubmission?.pqc
+  const patrol = taskOption.inspectionType === 'PATROL'
+  const itemQuantities = original
+    ? Object.fromEntries(original.items.map(item => [item.itemCode, item.sampleValues.length]))
+    : {}
+  if (patrol) Object.assign(itemQuantities, taskOption.draftInspectionItemQuantities)
+  return {
+    inspectionQuantity: patrol
+      ? Math.max(taskOption.plannedInspectionQuantity, ...Object.values(itemQuantities))
+      : original?.actualInspectionQuantity ?? taskOption.plannedInspectionQuantity,
+    scrapQuantity: taskOption.returnedSubmission ? original?.scrapQuantity : 0,
+    itemQuantities: original || patrol ? itemQuantities : undefined
+  }
+}
 
 const getPqcTaskDraft = (taskOption: PqcTaskOptionSnapshot): PqcTaskDraftState => {
   const key = getPqcTaskDraftKey(taskOption)
@@ -5874,6 +5943,9 @@ const clearPqcTaskDraftsByTaskIds = (pqcTaskIds: number[]) => {
     for (const key of pqcEmptyInspectionQuantities) {
       if (key.startsWith(prefix)) pqcEmptyInspectionQuantities.delete(key)
     }
+    for (const key of pqcPatrolQuantityInputs.keys()) {
+      if (key.startsWith(prefix)) pqcPatrolQuantityInputs.delete(key)
+    }
   })
   const submittedTaskIds = new Set(pqcTaskIds.map(String))
   for (const key of Object.keys(pqcTaskDrafts)) {
@@ -5886,6 +5958,7 @@ const clearPqcTaskDraftsByTaskIds = (pqcTaskIds: number[]) => {
 const clearAllPqcTaskDrafts = () => {
   pqcTouchedTaskIds.clear()
   pqcEmptyInspectionQuantities.clear()
+  pqcPatrolQuantityInputs.clear()
   for (const key of Object.keys(pqcTaskDrafts)) {
     delete pqcTaskDrafts[key]
   }
@@ -5959,14 +6032,19 @@ const hydrateReturnedPqcTask = (option: PqcTaskOptionSnapshot) => {
     for (const item of option.returnedSubmission.pqc.items) {
       const key = getPqcPieceStateKeyForTask(item.itemCode, option)
       if (!key) throw new Error('退回检验记录缺少原填写上下文。')
-      if (!pqcPieceValues[key]) pqcPieceValues[key] = item.sampleValues.slice()
+      if (!pqcPieceValues[key]) {
+        pqcPieceValues[key] = option.inspectionType === 'PATROL'
+          ? Array.from({ length: getPqcInspectionQuantityForItem(option, item.itemCode) },
+              (_, index) => item.sampleValues[index] ?? '')
+          : item.sampleValues.slice()
+      }
       const inspectionItem = option.inspectionItems.map(mapPqcInspectionItem)
         .find(candidate => candidate.key === item.itemCode)
       if (inspectionItem?.type === 'number') {
         const quantity = getPqcInspectionQuantityForItem(option, inspectionItem.key)
         const values = pqcPieceValues[key].map(value => String(value ?? '').trim())
         pqcNumericEntryConfirmed[key] = values.length === quantity &&
-          values.every(value => isPqcNumericValue(value, inspectionItem.standardPrecision))
+          values.every(value => value !== '' && isPqcNumericValue(value, inspectionItem.standardPrecision))
       }
     }
   }
@@ -6670,6 +6748,14 @@ const assertPqcSubmissionSampleQuantities = () => {
 
 const assertPqcSubmissionSampleQuantitiesForTask = (taskOption: PqcTaskOptionSnapshot) => {
   for (const item of taskOption.inspectionItems.map(mapPqcInspectionItem)) {
+    if (taskOption.inspectionRuleKey === 'PATROL' &&
+        pqcPatrolQuantityInputs.has(String(taskOption.pqcTaskId) + ':' + item.key)) {
+      throw new Error(`${item.itemName || item.key}巡检数量尚未保存，请保存后再签名。`)
+    }
+    if (taskOption.inspectionRuleKey === 'PATROL' &&
+        pqcEmptyInspectionQuantities.has(String(taskOption.pqcTaskId) + ':' + item.key)) {
+      throw new Error(`${item.itemName || item.key}巡检数量未填写，请补充后再签名。`)
+    }
     getPqcExactPieceValuesForTask(item.key, taskOption)
   }
 }
@@ -6713,6 +6799,26 @@ const getPqcCurrentSubmitTaskContexts = () => {
 
 const getPqcCurrentSubmitTaskOptions = () =>
   getPqcCurrentSubmitTaskContexts().map(({ taskOption }) => taskOption)
+
+const pqcSignatureQuantityRows = computed(() => {
+  const taskIds = new Set(pqcBatchSignatureTaskIds.value)
+  if (pqcRowSignatureTaskId.value !== undefined) taskIds.add(pqcRowSignatureTaskId.value)
+  const contexts = taskIds.size
+    ? allSwitchablePqcProcessOptions.value.flatMap(process =>
+        process.pqcTaskOptions.filter(hasPqcTaskOptionSnapshot)
+          .filter(taskOption => taskIds.has(taskOption.pqcTaskId))
+          .map(taskOption => ({ process, taskOption })))
+    : getPqcCurrentSubmitTaskContexts()
+  return contexts.flatMap(({ process, taskOption }) =>
+    taskOption.inspectionItems.map(item => ({
+      rowKey: String(taskOption.pqcTaskId) + ':' + item.itemCode,
+      processName: process.qaProcessName,
+      itemName: item.itemName || item.itemCode,
+      taskLabel: formatPqcTaskOptionLabel(taskOption),
+      taskQuantity: getPqcInspectionQuantityForTask(taskOption),
+      quantity: getPqcInspectionQuantityForItem(taskOption, item.itemCode)
+    })))
+})
 
 const buildPqcItemResultsPayload = (
   taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
@@ -8417,7 +8523,7 @@ const resolveProductionProgressQuantity = (
 }
 
 // 退回只能按原明细折算，不能读普通填报草稿的手填数量。
-const resolveReturnedMaterialProgress: ReturnedMaterialProgress = (details, factors) => {
+const resolveReturnedMaterialProgress: ReturnedMaterialProgress = (details, factors, returnedLossOnly) => {
   if (!details.length || !factors || Object.keys(factors).length !== details.length ||
       new Set(details.map(item => String(item.materialId))).size !== details.length ||
       details.some(item => !Object.hasOwn(factors, item.materialId))) {
@@ -8428,6 +8534,7 @@ const resolveReturnedMaterialProgress: ReturnedMaterialProgress = (details, fact
   }))
   try {
     const quantity = resolveProductionProgressQuantity(details, materials)
+    if (returnedLossOnly && details.every(item => item.outputQuantity === 0)) return { quantity: 0 }
     return quantity > 0 ? { quantity } : { error: '折算工序进度必须大于 0，请核对产出数量。' }
   } catch (error) {
     return { error: resolveErrorMessage(error) }
@@ -9028,7 +9135,8 @@ const handleValidate = async (targetTask?: PqcTaskOptionSnapshot) => {
         ? missingCell.itemName + '检验数量未填写，请补充后再签名。'
         : missingCell.field === 'result'
           ? missingCell.itemName + '检验结果未填写或尚未确认，请完成后再签名。'
-          : missingCell.itemName + '尚未选择检验设备，请选择设备、目测或其他后再签名。')
+          : missingCell.itemName + '尚未选择检验设备，请选择设备、目测或其他后再签名。',
+        missingCell.field === 'quantity' ? String(missingCell.taskId) + ':' + missingCell.itemKey : undefined)
       await focusPqcMissingInspectionCell(missingCell)
       return
     }
@@ -9268,6 +9376,7 @@ const handleConfirmPqcSubmit = async () => {
     return
   }
   if (payloadLoading.value || pqcSubmitResultUncertain.value) return
+  clearFrontlineError()
   const isCurrent = pqcSubmitGuard.capture()
   const sessionKey = approvalInvalidation.syncSession().key
   const submittedProcess = deviceState.selectedProcess
@@ -9279,10 +9388,10 @@ const handleConfirmPqcSubmit = async () => {
       }
     : undefined
   const signatureFields = pqcFields.capture()
+  const batchTaskIds = [...pqcBatchSignatureTaskIds.value]
   let submitPayloads: FrontlinePqcInspectionSubmitReqVO[]
   try {
     const rowTaskId = pqcRowSignatureTaskId.value
-    const batchTaskIds = [...pqcBatchSignatureTaskIds.value]
     if (rowTaskId !== undefined && batchTaskIds.length) throw new Error('签名任务范围冲突，请重新选择后操作。')
     const rowTask = rowTaskId === undefined ? undefined : allSwitchablePqcProcessOptions.value
       .flatMap(process => process.pqcTaskOptions)
@@ -9453,7 +9562,7 @@ const handleConfirmPqcSubmit = async () => {
           void syncPqcSubmittedInspectionInBackground(orderId, submitReceipts)
           return
         }
-        if (submitPayloads.length > 1) {
+        if (batchTaskIds.length || submitPayloads.length > 1) {
           const detail = uncertain ? frontlineErrorMessage.value : resolveErrorMessage(error)
           showFrontlineError(batchInterruption(submitPayloads.length, 0, indices.length, Boolean(uncertain)) + ' ' + detail)
           return
@@ -11497,10 +11606,28 @@ onUnmounted(() => {
 
 .frontline-pqc-quantity-cell {
   display: flex;
+  flex-direction: column;
   width: 100%;
   align-items: center;
   justify-content: center;
   text-align: center;
+}
+
+.frontline-pqc-minimum {
+  color: var(--el-text-color-regular);
+  line-height: 1.4;
+  white-space: normal;
+
+  &.is-invalid {
+    color: var(--el-color-danger);
+    font-weight: 600;
+  }
+}
+
+.frontline-pqc-signature-quantities {
+  max-height: 24vh;
+  overflow-y: auto;
+  line-height: 1.6;
 }
 
 .frontline-pqc-quantity-input {

@@ -465,14 +465,14 @@ public class ControlledContentLifecycleCoreService {
         LocalDateTime transitionTime = LocalDateTime.now();
         Integer openCandidateUniqueFlag = stateMachine.isOpenCandidate(toStatus) ? 1 : null;
         Integer activeUniqueFlag = stateMachine.isActive(toStatus) ? 1 : null;
-        versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
+        requireSingleUpdate(versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
                 .eq("id", ref.getId())
                 .set("canonical_status", toStatus.name())
                 .set("domain_status", domainToStatus)
                 .set("approval_process_instance_id", approvalProcessInstanceId)
                 .set("open_candidate_unique_flag", openCandidateUniqueFlag)
                 .set("active_unique_flag", activeUniqueFlag)
-                .set("last_transition_time", transitionTime));
+                .set("last_transition_time", transitionTime)));
 
         insertAudit(key, ref.getId(), fromStatus, toStatus, ref.getDomainStatus(), domainToStatus, action,
                 actorId, reason, eventKey, transitionTime);
@@ -502,7 +502,7 @@ public class ControlledContentLifecycleCoreService {
         stateMachine.validateTransition(candidateFromStatus, ACTIVE, PUBLISH);
 
         LocalDateTime transitionTime = LocalDateTime.now();
-        versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
+        requireSingleUpdate(versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
                 .eq("id", activeRef.getId())
                 .set("canonical_status", SUPERSEDED.name())
                 .set("domain_status", activeDomainToStatus)
@@ -510,17 +510,17 @@ public class ControlledContentLifecycleCoreService {
                 .set("successor_native_version_id", candidateNativeVersionId)
                 .set("active_unique_flag", null)
                 .set("open_candidate_unique_flag", null)
-                .set("last_transition_time", transitionTime));
+                .set("last_transition_time", transitionTime)));
         insertAudit(key, activeRef.getId(), activeFromStatus, SUPERSEDED, activeRef.getDomainStatus(),
                 activeDomainToStatus, SUPERSEDE_ACTIVE, actorId, reason, null, transitionTime);
 
-        versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
+        requireSingleUpdate(versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
                 .eq("id", candidateRef.getId())
                 .set("canonical_status", ACTIVE.name())
                 .set("domain_status", candidateDomainToStatus)
                 .set("active_unique_flag", 1)
                 .set("open_candidate_unique_flag", null)
-                .set("last_transition_time", transitionTime));
+                .set("last_transition_time", transitionTime)));
         insertAudit(key, candidateRef.getId(), candidateFromStatus, ACTIVE, candidateRef.getDomainStatus(),
                 candidateDomainToStatus, PUBLISH, actorId, reason, null, transitionTime);
     }
@@ -549,7 +549,7 @@ public class ControlledContentLifecycleCoreService {
         stateMachine.validateTransition(candidateFromStatus, ACTIVE, ControlledContentTransitionAction.FINALIZE_SUCCESS);
 
         LocalDateTime transitionTime = LocalDateTime.now();
-        versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
+        requireSingleUpdate(versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
                 .eq("id", activeRef.getId())
                 .set("canonical_status", SUPERSEDED.name())
                 .set("domain_status", activeDomainToStatus)
@@ -557,18 +557,18 @@ public class ControlledContentLifecycleCoreService {
                 .set("successor_native_version_id", candidateNativeVersionId)
                 .set("active_unique_flag", null)
                 .set("open_candidate_unique_flag", null)
-                .set("last_transition_time", transitionTime));
+                .set("last_transition_time", transitionTime)));
         insertAudit(key, activeRef.getId(), activeFromStatus, SUPERSEDED, activeRef.getDomainStatus(),
                 activeDomainToStatus, SUPERSEDE_ACTIVE, actorId, reason, normalizedEventKey + ":active",
                 transitionTime);
 
-        versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
+        requireSingleUpdate(versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
                 .eq("id", candidateRef.getId())
                 .set("canonical_status", ACTIVE.name())
                 .set("domain_status", candidateDomainToStatus)
                 .set("active_unique_flag", 1)
                 .set("open_candidate_unique_flag", null)
-                .set("last_transition_time", transitionTime));
+                .set("last_transition_time", transitionTime)));
         insertAudit(key, candidateRef.getId(), candidateFromStatus, ACTIVE, candidateRef.getDomainStatus(),
                 candidateDomainToStatus, ControlledContentTransitionAction.FINALIZE_SUCCESS, actorId, reason,
                 normalizedEventKey + ":candidate", transitionTime);
@@ -580,10 +580,16 @@ public class ControlledContentLifecycleCoreService {
         rejectRegistrationMutationWithoutProjection(key);
         ControlledContentVersionRefDO ref = requireRefByNativeVersion(key, nativeVersionId);
         ControlledContentVersionRefDO successorRef = requireRefByNativeVersion(key, successorNativeVersionId);
-        versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
+        requireSingleUpdate(versionRefMapper.update(null, new UpdateWrapper<ControlledContentVersionRefDO>()
                 .eq("id", ref.getId())
                 .set("successor_version_ref_id", successorRef.getId())
-                .set("successor_native_version_id", successorNativeVersionId));
+                .set("successor_native_version_id", successorNativeVersionId)));
+    }
+
+    private static void requireSingleUpdate(int affected) {
+        if (affected != 1) {
+            throw new IllegalStateException("受控版本登记已变化，更新行数应为 1，实际为 " + affected);
+        }
     }
 
     private ControlledContentVersionRefDO requireRefByNativeVersion(ControlledContentKey key, Long nativeVersionId) {

@@ -46,6 +46,7 @@ class ControlledContentLifecycleCoreServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(versionRefMapper.update(any(), any())).thenReturn(1);
         lifecycleCoreService = new ControlledContentLifecycleCoreService(versionRefMapper, transitionAuditMapper,
                 new ControlledContentStateMachine());
     }
@@ -375,6 +376,19 @@ class ControlledContentLifecycleCoreServiceTest {
         Transactional transactional = method.getAnnotation(Transactional.class);
         assertTrue(transactional != null, methodName + " should be transactional");
         assertEquals(Exception.class, transactional.rollbackFor()[0]);
+    }
+
+    @Test
+    void noUpdatedRefMustAbortBeforeTransitionAudit() {
+        var key = ControlledContentKey.of(122L, MES_ROUTE, "9001");
+        when(versionRefMapper.selectByNativeVersion(122L, "MES_ROUTE", "9001", 1001L)).thenReturn(
+                ControlledContentVersionRefDO.builder().id(11L).canonicalStatus("DRAFT").domainStatus("DRAFT")
+                        .nativeVersionId(1001L).build());
+        when(versionRefMapper.update(any(), any())).thenReturn(0);
+        var failure = assertThrows(IllegalStateException.class, () -> lifecycleCoreService.transitionVersionRef(
+                key, 1001L, IN_REVIEW, "PENDING_APPROVAL", SUBMIT, 500L, "提交", "bpm-1"));
+        assertTrue(failure.getMessage().contains("更新行数"));
+        verify(transitionAuditMapper, never()).insert(any(ControlledContentTransitionAuditDO.class));
     }
 
 }

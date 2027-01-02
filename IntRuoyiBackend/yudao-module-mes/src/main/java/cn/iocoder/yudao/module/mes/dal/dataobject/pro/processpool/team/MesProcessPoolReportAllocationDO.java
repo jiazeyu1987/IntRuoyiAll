@@ -30,6 +30,13 @@ public class MesProcessPoolReportAllocationDO extends TenantBaseDO {
     public static final String MODE_MANUAL = "MANUAL";
     public static final String MODE_SYSTEM = "SYSTEM";
     public static final String MODE_FRONTLINE_SELECTED = "FRONTLINE_SELECTED";
+    /** 只关联原订单和复核证据，不是产量来源，不参与拆分或分配。 */
+    public static final String MODE_FRONTLINE_LOSS = "FRONTLINE_LOSS";
+
+    public static boolean isLossOnly(MesProcessPoolReportAllocationDO row) {
+        return row != null && MODE_FRONTLINE_LOSS.equals(row.getAllocationMode())
+                && row.getAllocatedQuantity() != null && row.getAllocatedQuantity().signum() == 0;
+    }
     public static final String LIFECYCLE_CURRENT = "CURRENT";
     public static final String LIFECYCLE_SUPERSEDED = "SUPERSEDED";
 

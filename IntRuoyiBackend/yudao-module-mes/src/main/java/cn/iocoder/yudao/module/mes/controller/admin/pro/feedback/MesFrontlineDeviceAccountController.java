@@ -260,7 +260,8 @@ public class MesFrontlineDeviceAccountController {
     public CommonResult<Map<String, Integer>> savePatrolItemQuantityDraft(@Valid @RequestBody
             MesFrontlinePqcPatrolItemQuantityDraftSaveReqVO reqVO) {
         return success(pqcContextService.savePatrolInspectionItemQuantityDraft(getLoginUserId(),
-                reqVO.getActiveOrderId(), reqVO.getPqcTaskId(), reqVO.getItemCode(), reqVO.getQuantity()));
+                reqVO.getActiveOrderId(), reqVO.getPqcTaskId(), reqVO.getItemCode(), reqVO.getQuantity(),
+                reqVO.getReturnSource()));
     }
 
     @jakarta.annotation.Resource

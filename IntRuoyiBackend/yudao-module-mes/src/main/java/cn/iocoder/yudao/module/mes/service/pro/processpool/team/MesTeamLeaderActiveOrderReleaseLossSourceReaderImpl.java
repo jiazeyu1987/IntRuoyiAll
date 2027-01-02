@@ -65,7 +65,17 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
     @Override
     public MesTeamLeaderActiveOrderReleaseLossSourceReadResult read(
             MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command) {
-        return read(command, true);
+        try {
+            return read(command, true);
+        } catch (org.springframework.dao.DataAccessException failure) {
+            // MySQL 的 NOWAIT 冲突（3572）也可能由驱动包装成未分类 SQL 异常。
+            if (!(failure instanceof org.springframework.dao.PessimisticLockingFailureException)
+                    && !(failure.getMostSpecificCause() instanceof java.sql.SQLException sql && sql.getErrorCode() == 3572))
+                throw failure;
+            var conflict = new ServiceException(409, "报工或损耗记录正在被其他操作使用，本次完工未提交。请刷新订单，核对状态后重试。");
+            conflict.initCause(failure);
+            throw conflict;
+        }
     }
 
     @Override
@@ -96,15 +106,22 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
         }
         targetAllocations = targetAllocations.stream().filter(allocation -> allocation.getAllocatedQuantity().signum() > 0).toList();
         List<Long> sourceEventIds = targetAllocations.stream().map(MesProcessPoolReportAllocationDO::getEventId).distinct().toList();
-        var query = new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
-                .eq(MesProProcessPoolEventDO::getTenantId, command.getTenantId())
-                .eq(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
-                .and(q -> {
-                    q.eq(MesProProcessPoolEventDO::getWorkOrderId, command.getWorkOrderId())
-                            .apply("CASE WHEN JSON_VALID(raw_payload) THEN JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.activeOrderId')) END = {0}", command.getActiveOrderId());
-                    if (!sourceEventIds.isEmpty()) q.or().in(MesProProcessPoolEventDO::getId, sourceEventIds);
-                }).orderByAsc(MesProProcessPoolEventDO::getId).last(lock ? "FOR UPDATE" : "");
-        List<MesProProcessPoolEventDO> events = orderedEvents(eventMapper.selectList(query));
+        // 工单条件和跨单分配主键不能用 OR 合并锁读，否则并发完工会扫描、锁住其他工单的报工事件。
+        var own = eventMapper.selectList(productionEvents(command)
+                .eq(MesProProcessPoolEventDO::getWorkOrderId, command.getWorkOrderId())
+                .apply("CASE WHEN JSON_VALID(raw_payload) THEN JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.activeOrderId')) END = {0}",
+                        command.getActiveOrderId())
+                .orderByAsc(MesProProcessPoolEventDO::getId).last(lock ? "FOR UPDATE NOWAIT" : ""));
+        var eventsById = new java.util.TreeMap<Long, MesProProcessPoolEventDO>();
+        for (var event : own) eventsById.put(event.getId(), event);
+        var remaining = sourceEventIds.stream().filter(id -> !eventsById.containsKey(id)).sorted().toList();
+        if (!remaining.isEmpty()) {
+            var allocated = eventMapper.selectList(productionEvents(command)
+                    .in(MesProProcessPoolEventDO::getId, remaining)
+                    .orderByAsc(MesProProcessPoolEventDO::getId).last(lock ? "FOR UPDATE NOWAIT" : ""));
+            for (var event : allocated) eventsById.put(event.getId(), event);
+        }
+        List<MesProProcessPoolEventDO> events = List.copyOf(eventsById.values());
         LinkedHashSet<Long> feedbackIds = new LinkedHashSet<>();
         for (MesProProcessPoolEventDO event : events) {
             if (event != null && FEEDBACK_SOURCE_TYPE.equals(event.getFeedbackSourceType())
@@ -355,11 +372,12 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                 && MesReportAllocationReviewBinding.matches(allocation, review)));
     }
 
-    private List<MesProProcessPoolEventDO> orderedEvents(List<MesProProcessPoolEventDO> events) {
-        return events == null ? List.of() : events.stream().filter(Objects::nonNull)
-                .sorted(Comparator.comparing(MesProProcessPoolEventDO::getId,
-                        Comparator.nullsLast(Long::compareTo)))
-                .toList();
+    private LambdaQueryWrapperX<MesProProcessPoolEventDO> productionEvents(
+            MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command) {
+        var query = new LambdaQueryWrapperX<MesProProcessPoolEventDO>();
+        query.eq(MesProProcessPoolEventDO::getTenantId, command.getTenantId())
+                .eq(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT);
+        return query;
     }
 
     private MesTeamLeaderActiveOrderReleaseBlocker blocker(

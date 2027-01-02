@@ -327,6 +327,7 @@
               </button>
             </template>
           </ActiveOrderFormalLossSummary>
+          <InputLossDetails v-if="displayMode === 'full'" :order="detail" />
         </el-tab-pane>
         <el-tab-pane
           v-if="showProductionSubmissionTab"
@@ -453,7 +454,7 @@
                       <template #default="{ row }">{{ row.replacements?.length ? replacementQuantity(row) : formatTraceQuantity(row.actualQuantity) }}</template>
                     </el-table-column>
                     <el-table-column label="来源说明" min-width="220">
-                      <template #default="{ row }">{{ formatInputMaterialSource(row) }}。领料数量不代表本工序实际消耗。</template>
+                      <template #default="{ row }">{{ formatInputMaterialSource(row).replace(/。+$/, '') }}。领料数量不代表本工序实际消耗。</template>
                     </el-table-column>
                   </el-table>
                 </div>
@@ -493,7 +494,12 @@
                           <small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small>
                         </td>
                         <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="本次提交未记录输出物料" /></td>
-                        <td>{{ output.material?.materialName || '本次提交未记录输出物料' }}</td>
+                        <td>
+                          {{ output.material?.materialName || '本次提交未记录输出物料' }}
+                          <small v-if="output.material && output.outputQuantity === 0 && output.lossQuantity === 0" class="block">
+                            本笔该物料无产出及损耗
+                          </small>
+                        </td>
                         <td>{{ output.material?.materialSpecification || '未记录' }}</td>
                         <td>{{ formatProductQuantity(output.outputQuantity) }}</td>
                         <td>{{ formatProductQuantity(output.lossQuantity) }}</td>
@@ -617,7 +623,7 @@
                 </div>
               </section>
               <section
-                v-if="internalReporting && process.internalSubmissions?.length"
+                v-if="process.internalSubmissions?.length"
                 class="team-leader-workbench__production-record-form team-leader-workbench__internal-submissions"
               >
                 <h3 class="team-leader-workbench__production-record-process-title">内部报工明细</h3>
@@ -647,6 +653,21 @@
                   </el-table-column>
                   <el-table-column label="报工单号（ID）" prop="feedbackId" min-width="185" />
                   <el-table-column label="电子签名编号" prop="signatureId" min-width="185" />
+                  <el-table-column label="本人签署时间" min-width="170">
+                    <template #default="{ row }">{{ row.signedAt == null ? '—' : formatDateTime(row.signedAt) }}</template>
+                  </el-table-column>
+                  <el-table-column label="配件损耗复核" min-width="175">
+                    <template #default="{ row }">
+                      <span v-if="!row.inputLosses?.length">—</span>
+                      <span v-else-if="row.lastStep">按对外报工审批</span>
+                      <template v-else-if="internalLossApproved(row)">
+                        已复核
+                        <div>审批编号 {{ row.reviewId }}</div>
+                        <div>班长签名 {{ row.reviewSignatureId }}</div>
+                      </template>
+                      <span v-else>待复核</span>
+                    </template>
+                  </el-table-column>
                 </el-table>
               </section>
             </el-tab-pane>
@@ -770,6 +791,13 @@
                           </strong>
                         </div>
                       </div>
+                      <p
+                        v-if="submission.actualInspectionQuantity !== submission.submittedInspectionQuantity"
+                        class="team-leader-workbench__pqc-original-note"
+                      >
+                        原检验数量 {{ formatPqcSubmissionQuantity(submission.submittedInspectionQuantity) }}，已更正为
+                        {{ formatPqcSubmissionQuantity(submission.actualInspectionQuantity) }}。下表保留原始签署内容。
+                      </p>
                       <table
                         v-if="buildActiveOrderPqcSubmittedItemRows(submission).length"
                         class="team-leader-workbench__pqc-original-submission-table"
@@ -1765,7 +1793,20 @@
                   <tr v-if="fact.handoverReason" data-market-release-handover-history>
                     <td colspan="4">原办理人：{{ fact.handoverFromName }}；接收人：{{ fact.handoverToName }}；原因：{{ fact.handoverReason }}</td>
                   </tr>
-                  <tr v-if="hasNonconformanceEvidence(fact)" data-active-order-operation-ncr-trace>
+                  <tr v-if="isApprovedReleaseFact(fact)" data-active-order-release-trace>
+                    <td colspan="4">
+                      <ActiveOrderReleaseOpinion
+                        v-if="activeTab === 'operationRecords'"
+                        :context="signatureEvidenceContext"
+                        :fact="fact"
+                      />
+                      <button type="button" class="team-leader-workbench__signature-link"
+                        :disabled="!fact.signatureId" @click="openActiveOrderSignatureRecord(toOperationFactSignature(fact))">
+                        {{ formatOperationFactSignatureText(fact) }}
+                      </button>
+                    </td>
+                  </tr>
+                  <tr v-else-if="hasNonconformanceEvidence(fact)" data-active-order-operation-ncr-trace>
                     <td colspan="4">
                       <div
                         class="team-leader-workbench__operation-fact-evidence"
@@ -1777,7 +1818,7 @@
                               不合格原因
                             </span>
                             <span class="team-leader-workbench__operation-fact-evidence-value">
-                              {{ fact.nonconformanceReason || (isApprovedReleaseFact(fact) ? '不适用（批准放行）' : '--') }}
+                              {{ fact.nonconformanceReason || '--' }}
                             </span>
                           </div>
                           <div
@@ -1788,7 +1829,7 @@
                               评审意见
                             </span>
                             <span class="team-leader-workbench__operation-fact-evidence-value">
-                              {{ fact.reviewOpinion || (isApprovedReleaseFact(fact) ? '不适用（批准放行）' : '--') }}
+                              {{ fact.reviewOpinion || '--' }}
                             </span>
                           </div>
                           <div
@@ -1799,7 +1840,7 @@
                               处置结果
                             </span>
                             <span class="team-leader-workbench__operation-fact-evidence-value">
-                              {{ !fact.disposition && isApprovedReleaseFact(fact) ? '不适用（批准放行）' : resolveNonconformanceDispositionLabel(fact.disposition) }}
+                              {{ resolveNonconformanceDispositionLabel(fact.disposition) }}
                             </span>
                           </div>
                           <div class="team-leader-workbench__operation-fact-evidence-item">
@@ -1962,7 +2003,7 @@
                 <template #default="{ row }">{{ row.replacements?.length ? replacementQuantity(row) : formatTraceQuantity(row.actualQuantity) }}</template>
               </el-table-column>
               <el-table-column label="来源说明" min-width="220">
-                <template #default="{ row }">{{ formatInputMaterialSource(row) }}。领料数量不代表本工序实际消耗。</template>
+                <template #default="{ row }">{{ formatInputMaterialSource(row).replace(/。+$/, '') }}。领料数量不代表本工序实际消耗。</template>
               </el-table-column>
             </el-table>
           </div>
@@ -2002,7 +2043,12 @@
                     <small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small>
                   </td>
                   <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="本次提交未记录输出物料" /></td>
-                  <td>{{ output.material?.materialName || '本次提交未记录输出物料' }}</td>
+                  <td>
+                    {{ output.material?.materialName || '本次提交未记录输出物料' }}
+                    <small v-if="output.material && output.outputQuantity === 0 && output.lossQuantity === 0" class="block">
+                      本笔该物料无产出及损耗
+                    </small>
+                  </td>
                   <td>{{ output.material?.materialSpecification || '未记录' }}</td>
                   <td>{{ formatProductQuantity(output.outputQuantity) }}</td>
                   <td>{{ formatProductQuantity(output.lossQuantity) }}</td>
@@ -2416,7 +2462,7 @@
 
 <script setup lang="ts">
 import { businessDisplayText } from '@/utils/errorMessage'
-import { useInternalReporting } from '@/hooks/web/useInternalReporting'
+import { internalLossApproved } from './materialBalance'
 import { displayDecimal } from '@/utils/decimalDisplay'
 import {
   isReleaseInspectionIncomplete,
@@ -2431,6 +2477,8 @@ import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import MaterialBalance from './MaterialBalance.vue'
+import InputLossDetails from './InputLossDetails.vue'
+import ActiveOrderReleaseOpinion from './ActiveOrderReleaseOpinion.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -2543,7 +2591,6 @@ defineEmits<{
   retry: []
 }>()
 
-const internalReporting = useInternalReporting()
 const activeTab = ref('')
 const userStore = useUserStore()
 const uploadOnly = computed(() => userStore.roles.some(role => /^BATCH_ATTACHMENT_(INCOMING_INSPECTION_REPORT|STERILIZATION_REPORT|FINISHED_PRODUCT_INSPECTION_REPORT|FINISHED_PRODUCT_INSPECTION_RECORD)_UPLOAD_1$/.test(role)) &&
@@ -4136,9 +4183,10 @@ const pqcInspectionRecordSummary = computed(() => {
   const batchQuantity = formatTraceQuantity(props.detail?.workOrderQuantity)
   return {
     submissionCount: submissions.length,
-    pendingCount: submissions.filter(submission => !submission.qaConcessionClosed &&
+    pendingCount: submissions.filter(submission => !submission.qaConcessionClosed && !submission.qaClosedDisposition &&
       (submission.reviewStatuses ?? []).includes('PENDING')).length,
-    concessionCount: submissions.filter(submission => submission.qaConcessionClosed).length,
+    concessionCount: submissions.filter(submission => submission.qaConcessionClosed ||
+      submission.qaClosedDisposition === 'concession_release').length,
     itemCount: pqcInspectionRecordRows.value.filter(row => row.isJudgementFirstRow).length,
     inspectionQuantityText: inspectionQuantities.length
       ? `${inspectionQuantities.reduce((total, value) => total + value, 0)} 支`
@@ -4642,14 +4690,19 @@ const replenishmentMaterials = computed<ActiveOrderDetailReplenishmentMaterialRo
 })
 
 const resolvePqcReviewStatusText = (submission: TeamLeaderActiveOrderPqcSubmissionDetailRespVO) => {
+  const disposition = submission.qaClosedDisposition
+  const concession = disposition === 'concession_release' || submission.qaConcessionClosed
   const labels: string[] = (submission.reviewStatuses ?? []).map(status => {
     if (status === 'APPROVED') return '已批准'
     if (status === 'REJECTED') return '已退回'
-    if (status === 'PENDING') return submission.qaConcessionClosed ? '未复核' : '待复核'
+    if (status === 'PENDING') return disposition || concession ? '未复核' : '待复核'
     return '复核状态未记录'
   })
-  if (submission.qaConcessionClosed) labels.push('QA 已批准让步')
-  return labels.length ? [...new Set(labels)].join('、') : '复核状态未记录'
+  if (!labels.length) labels.push('复核状态未记录')
+  if (concession) labels.push('QA 已批准让步')
+  if (disposition === 'rework') labels.push('QA 已判定返工（原周期结束）')
+  if (disposition === 'void') labels.push('QA 已判定作废（本批已作废）')
+  return [...new Set(labels)].join('、')
 }
 
 const resolvePqcInspectionTypeText = (submission: TeamLeaderActiveOrderPqcSubmissionDetailRespVO) => {

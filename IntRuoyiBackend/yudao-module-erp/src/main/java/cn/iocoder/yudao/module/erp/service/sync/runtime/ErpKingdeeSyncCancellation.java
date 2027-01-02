@@ -4,12 +4,14 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncRunDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncRunMapper;
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
 
 /** Each node observes durable stop requests for only its own executing threads. */
 @Component
@@ -20,6 +22,24 @@ public class ErpKingdeeSyncCancellation {
 
     public static String lockKey(Long tenantId, String syncType) {
         return "erp:kingdee:execution:" + tenantId + ":" + syncType;
+    }
+
+    void lockForSync(ErpKingdeeSyncCommand command) {
+        String syncType = command.getSyncType().getType();
+        if (!command.manualProductionOrderByCode()) {
+            lock(syncType);
+            return;
+        }
+        // 按单获取仍与整批同步共享执行锁。只限制等待时间，不缩短持锁任务的执行时间。
+        var executionLock = redisson.getLock(lockKey(TenantContextHolder.getRequiredTenantId(), syncType));
+        try {
+            if (!executionLock.tryLock(10, TimeUnit.SECONDS)) {
+                throw new ErpOperationRejectedException("生产订单正在同步，已等待10秒，本次未获取，请稍后重试");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new ErpOperationRejectedException("等待生产订单同步时被中断，本次未获取，请重新操作", interrupted);
+        }
     }
 
     public void lock(String syncType) {

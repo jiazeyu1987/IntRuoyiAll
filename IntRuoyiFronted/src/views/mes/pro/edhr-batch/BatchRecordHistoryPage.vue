@@ -83,7 +83,8 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty :description="loadError ? '加载失败，请重试' : '暂无追溯记录'" />
+              <span v-if="loading || columnLoading" aria-hidden="true"></span>
+              <el-empty v-else :description="loadError ? '加载失败，请重试' : '暂无追溯记录'" />
             </template>
           </el-table>
         </template>
@@ -135,7 +136,7 @@ import { loadHistoryPage } from './historyPagination'
 import { buildHistorySources, type HistoryRow, type HistoryFilters } from './historySources'
 const router = useRouter()
 const route = useRoute()
-const loading = ref(false)
+const loading = ref(true)
 const loadError = ref('')
 const batchList = ref<HistoryRow[]>([])
 const total = ref(0)
@@ -420,6 +421,7 @@ onMounted(() => {
           }
         }
       } catch {
+        loading.value = false
         loadError.value = '列表返回状态无效，请重新进入历史列表。'
         return
       }

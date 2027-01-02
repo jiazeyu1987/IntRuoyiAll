@@ -92,6 +92,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrDeviationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.ReplacementLotNumberMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
@@ -1532,6 +1533,7 @@ class MesCompletionSourceProducerPersistenceTest {
             MesOrderReleaseCompletenessServiceImpl.class,
             MesOrderExceptionInspector.class,
             OrderPickMaterialCatalog.class,
+            ReplacementLotRegistry.class,
             cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation.class,
             cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class,
             MesTeamLeaderActiveOrderCompletionServiceImpl.class,
@@ -2050,6 +2052,12 @@ class MesCompletionSourceProducerPersistenceTest {
         @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
         MapperFactoryBean<MesMdUnitMeasureMapper> mesMdUnitMeasureMapper(SqlSessionFactory factory) {
             var bean = new MapperFactoryBean<>(MesMdUnitMeasureMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<ReplacementLotNumberMapper> replacementLotNumberMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(ReplacementLotNumberMapper.class);
             bean.setSqlSessionFactory(factory);
             return bean;
         }

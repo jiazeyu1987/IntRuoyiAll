@@ -11,7 +11,8 @@ import { requireExactJavaLong } from '@/utils/exactJavaLong'
 
 export type ReturnedMaterialProgress = (
   details: { materialId: string | number; outputQuantity: number }[],
-  factors: Record<string, number | null | undefined> | undefined
+  factors: Record<string, number | null | undefined> | undefined,
+  returnedLossOnly?: boolean
 ) => { quantity: number; error?: undefined } | { error: string; quantity?: undefined }
 
 export type ProductionReturnScope = FrontlineSignatureScope & { workOrderId: number; leaderId: number }
@@ -175,7 +176,9 @@ export function buildReturnRequest(
     throw new Error('缺少报工原版本，请刷新后重新打开。')
   }
   if (!reason.trim() || !password) throw new Error('请填写更正原因并完成签名。')
-  if (!Number.isFinite(draft.outputQuantity) || draft.outputQuantity <= 0) throw new Error('报工数量必须大于 0。')
+  const returnedLossOnly = event.outputQuantity === 0 && Number(event.lossQuantity) > 0
+  if (!Number.isFinite(draft.outputQuantity) || draft.outputQuantity < 0 ||
+      (draft.outputQuantity === 0 && !returnedLossOnly)) throw new Error('报工数量必须大于 0。')
   const reading = (key: string) => {
     const row = draft.parameters.get(key)
     if (!row?.parameterCode) throw new Error('原报工缺少设备参数编号。')
@@ -204,6 +207,8 @@ export function buildReturnRequest(
       deviceParameterReadings: material.parameterKeys.map(reading)
     }
   })
+  if (draft.outputQuantity === 0 && (!total.size || !materialDetails.length ||
+      materialDetails.some(item => item.outputQuantity !== 0))) throw new Error('请核对单独报损的产量和损耗数量。')
   return {
     eventId: event.id, expectedRejectedReviewId: requireExactJavaLong(task.roundId, '原驳回轮次'),
     expectedRevisionId: revision, expectedPayloadHash: event.displayedPayloadHash,

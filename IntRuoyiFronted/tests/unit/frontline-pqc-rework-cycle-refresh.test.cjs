@@ -62,7 +62,7 @@ function harness({ nextOrders, listFailure, deferList = false } = {}) {
     pqcPostSubmitSyncError: ref(''), activePqcTaskOptionId: ref(30), pqcDraft: { inspectionQuantity: 100 },
     pqcSignatureDialogVisible: ref(true), pqcSignaturePassword: ref('credential'), pqcSubmitResultUncertain: ref(true),
     pqcTaskDrafts: { 'old:30': { result: 'old-result' } }, pqcTouchedTaskIds: new Set([30]),
-    pqcEmptyInspectionQuantities: new Set(['old:30']), restoredInspectionKeys: new Set(['old']),
+    pqcEmptyInspectionQuantities: new Set(['old:30']), pqcPatrolQuantityInputs: new Map(), restoredInspectionKeys: new Set(['old']),
     pqcPieceValues: { old: ['不合格'] }, pqcNumericDraftValues: { old: 2 },
     pqcNumericEntryConfirmed: { old: true }, pqcChoiceEditingStateKeys: { old: true }, pqcItemSelections: { old: {} },
     pqcExpandedNumericItemKey: ref('old'), selectedPqcInspectionKey: ref('old'),

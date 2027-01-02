@@ -973,10 +973,12 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         stubValidQaProcess();
         when(detailReadMapper.selectEventPartiesByEventIds(List.of(8869L))).thenReturn(List.of(
                 new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8869L).setSubmitterName("首检员")));
-        when(concessionProgressResolver.completedTaskIds(any(), any())).thenReturn(java.util.Set.of(4101L));
+        when(concessionProgressResolver.closedDispositionsByTaskId(any(), any()))
+                .thenReturn(java.util.Map.of(4101L, "concession_release"));
 
         var projection = service.getArchivedFormalDetail(8101L).getPqcSubmissions().get(0);
         assertTrue(projection.getQaConcessionClosed());
+        assertEquals("concession_release", projection.getQaClosedDisposition());
         assertEquals("SUBMITTED", projection.getTaskStatus());
         assertEquals(List.of("PENDING"), projection.getReviewStatuses());
         assertTrue(projection.getReviewerSignatures().isEmpty());
@@ -1645,12 +1647,11 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper businessReviewMapper;
 
     @BeforeEach void verifiedPortFixture() { cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(service, signatureQueryService, 1L); }
-    private final cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService internalReporting =
-            org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.frontline.MesInternalReportingSettingService.class);
+    private final MesInternalProductionReview internalReview = org.mockito.Mockito.mock(MesInternalProductionReview.class);
 
     @BeforeEach
     void setUp() {
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "internalReporting", internalReporting);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "internalReview", internalReview);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver", concessionProgressResolver);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "formalLossSourceReader", formalLossSourceReader);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "formalLossReceiptMapper", formalLossReceiptMapper);
@@ -1727,7 +1728,6 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
 
     @Test
     void originalOrderShowsAllInternalSubmissionsWhileFormalQuantitiesOnlyUseActualAllocations() {
-        when(internalReporting.isEnabled()).thenReturn(true);
         var active = MesProcessPoolActiveOrderDO.builder().id(8101L).leaderUserId(3001L)
                 .workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build();
         when(activeOrderMapper.selectById(8101L)).thenReturn(active);
@@ -1771,11 +1771,11 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
             assertTrue(detail.getProcesses().get(1).getInternalSubmissions().isEmpty());
         }
         assertTrue(service.getFormalDetail(8101L).getProcesses().get(0).getInternalSubmissions().isEmpty());
-        when(internalReporting.isEnabled()).thenReturn(false);
         var original = service.getDetail(3001L, 8101L).getProcesses().get(0);
-        assertTrue(original.getInternalSubmissions().isEmpty());
+        assertEquals(4, original.getInternalSubmissions().size());
+        assertEquals("PENDING", original.getInternalSubmissions().get(0).reviewStatus());
         assertEquals(0, new BigDecimal("970").compareTo(original.getSubmittedQuantity()));
-        org.mockito.Mockito.verify(eventMapper, org.mockito.Mockito.times(2)).selectInternalSubmissions(8101L, 9001L, 9201L);
+        org.mockito.Mockito.verify(eventMapper, org.mockito.Mockito.times(3)).selectInternalSubmissions(8101L, 9001L, 9201L);
     }
 
     @Test
@@ -1903,6 +1903,46 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                 "25", "张三", null, "2026-08-13T08:10:00");
         productionRow.setOriginalPayloadJson(payload);
         assertThrows(ServiceException.class, () -> readProductionQuantityFixture(productionRow));
+    }
+
+    private static MesTeamLeaderActiveOrderDetailReadDO signedLossRecord() {
+        return row(9101L, 5001L, 6001L, "粗洗", "100", 7001L, "0", "张三", null, "2026-08-13T08:10:00")
+                .setAllocationMode("FRONTLINE_LOSS")
+                .setOriginalPayloadJson("""
+                        {"activeOrderId":8101,"activeOrderProcess":{"activeOrderId":8101,
+                         "activeOrderProcessSnapshotId":9101,"routeProcessId":5001,"processId":6001},
+                         "outputQuantity":0,"lossQuantity":2,"hasActualLoss":true,"materialDetails":[]}
+                        """);
+    }
+
+    @Test
+    void signedLossOnlyAppearsInLeaderDetailAndPqcContextWithoutIncreasingOutput() {
+        var loss = signedLossRecord();
+        var process = readProductionQuantityFixture(loss);
+        assertEquals(BigDecimal.ZERO, process.getSubmittedQuantity());
+        assertEquals(new BigDecimal("2"), process.getSubmissions().get(0).getOriginalLossQuantity());
+        var regular = row(9101L, 5001L, 6001L, "粗洗", "100", 7002L, "100", "张三", null, "2026-08-13T09:00:00");
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(loss, regular));
+        var inspected = service.getPqcOrderContext(8101L, 9001L).processes().get(0);
+        assertEquals(new BigDecimal("100"), inspected.getSubmittedQuantity());
+        assertEquals(2, inspected.getSubmissions().size());
+        assertEquals(new BigDecimal("2"), inspected.getSubmissions().get(0).getOriginalLossQuantity());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mode", "signature", "snapshot", "quantity", "loss", "output", "owner"})
+    void rejectsInvalidLossOnlyDetail(String invalid) {
+        var record = signedLossRecord();
+        switch (invalid) {
+            case "mode" -> record.setAllocationMode("FRONTLINE_SELECTED");
+            case "signature" -> record.setSubmitterSignatureId(null);
+            case "snapshot" -> record.setSnapshotId(9102L);
+            case "quantity" -> record.setSubmittedQuantity(BigDecimal.ONE);
+            case "loss" -> record.setOriginalPayloadJson(record.getOriginalPayloadJson().replace("\"lossQuantity\":2", "\"lossQuantity\":0"));
+            case "output" -> record.setOriginalPayloadJson(record.getOriginalPayloadJson().replace("\"outputQuantity\":0", "\"outputQuantity\":1"));
+            case "owner" -> record.setOriginalPayloadJson(record.getOriginalPayloadJson().replace("8101", "8102"));
+        }
+        assertThrows(ServiceException.class, () -> readProductionQuantityFixture(record));
     }
 
     private MesTeamLeaderActiveOrderDetail.ProcessDetail readProductionQuantityFixture(

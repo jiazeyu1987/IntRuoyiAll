@@ -846,7 +846,6 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         if (review.getPreviousWorkOrderTemporaryFrozen() == null) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_WORK_ORDER_STATE_REQUIRED);
         }
-        LocalDateTime now = now();
         Integer nextBatchStatus = batch == null ? null : DISPOSITION_VOID.equals(disposition)
                 ? MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_VOIDED
                 : DISPOSITION_REWORK.equals(disposition)
@@ -864,9 +863,10 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 signer, reviewOpinion, qaDispositionAggregateHash);
         ElectronicSignatureRecordDO auditSignature = requireDispositionAuditSignature(
                 qaDispositionSignatureId, qaUserId, review.getId(), reviewOpinion, qaDispositionAggregateHash);
+        LocalDateTime now = now();
         String qaSignature = "电子签名#" + qaDispositionSignatureId;
         String qaSignatureSnapshotJson = buildQaSignatureSnapshotJson(review, qaUserId, qaDispositionSignatureId,
-                disposition, now, qaDispositionAggregateHash);
+                disposition, auditSignature.getSignedAt(), qaDispositionAggregateHash);
         MesProEdhrNonconformanceReviewDO update = new MesProEdhrNonconformanceReviewDO()
                 .setId(review.getId())
                 .setActiveOrderId(activeOrderId)

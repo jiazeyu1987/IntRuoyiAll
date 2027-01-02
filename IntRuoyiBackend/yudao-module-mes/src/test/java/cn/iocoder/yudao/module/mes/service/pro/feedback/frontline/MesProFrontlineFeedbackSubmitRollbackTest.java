@@ -14,12 +14,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.lang.reflect.Method;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -92,6 +94,7 @@ class MesProFrontlineFeedbackSubmitRollbackTest {
         Transactional transactional = submit.getAnnotation(Transactional.class);
         assertNotNull(transactional);
         assertArrayEquals(new Class[]{Exception.class}, transactional.rollbackFor());
+        assertEquals(Isolation.READ_COMMITTED, transactional.isolation());
     }
 
     @Test

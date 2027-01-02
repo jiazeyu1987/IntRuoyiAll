@@ -99,14 +99,21 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
     }
 
     default List<MesProProcessPoolEventDO> selectInternalSubmissions(Long activeOrderId, Long workOrderId, Long routeId) {
-        return selectList(new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
+        return selectInternalSubmissions(activeOrderId, workOrderId, routeId, false);
+    }
+
+    default List<MesProProcessPoolEventDO> selectInternalSubmissions(Long activeOrderId, Long workOrderId,
+                                                                     Long routeId, boolean lock) {
+        var query = new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
                 .eq(MesProProcessPoolEventDO::getWorkOrderId, workOrderId)
                 .eq(MesProProcessPoolEventDO::getRouteId, routeId)
                 .in(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_INTERNAL_SUBMIT,
                         MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
                 .apply("JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.activeOrderId')) = {0}", activeOrderId.toString())
                 .apply("JSON_EXTRACT(raw_payload, '$.internalProcess') IS NOT NULL")
-                .orderByAsc(MesProProcessPoolEventDO::getServerSubmitTime, MesProProcessPoolEventDO::getId));
+                .orderByAsc(MesProProcessPoolEventDO::getServerSubmitTime, MesProProcessPoolEventDO::getId);
+        if (lock) query.last("FOR UPDATE");
+        return selectList(query);
     }
 
     default MesProProcessPoolEventDO selectSubmitByIdempotency(MesProProcessPoolEventDO event) {

@@ -63,6 +63,7 @@ test('reset clears drafts only for submitted tasks, or all when no task ids are 
   const deps = {
     pqcTaskDrafts: drafts,
     pqcEmptyInspectionQuantities: new Set(),
+    pqcPatrolQuantityInputs: new Map(),
     pqcNumericDraftValues: {}, pqcNumericEntryConfirmed: {}, pqcChoiceEditingStateKeys: {},
     pqcPieceValues: pieces,
     pqcItemSelections: equipment,

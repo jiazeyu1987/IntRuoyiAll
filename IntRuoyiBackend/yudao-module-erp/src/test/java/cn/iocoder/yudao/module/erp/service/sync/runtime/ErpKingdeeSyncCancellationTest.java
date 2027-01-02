@@ -3,6 +3,9 @@ package cn.iocoder.yudao.module.erp.service.sync.runtime;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncRunDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncRunMapper;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import org.junit.jupiter.api.Test;
 import org.redisson.api.RedissonClient;
 import org.redisson.api.RLock;
@@ -13,6 +16,34 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ErpKingdeeSyncCancellationTest {
+    @Test
+    void manualOrderWaitsOnExistingTenantLockAndOnlyReleasesAcquiredLock() throws Exception {
+        var redis = mock(RedissonClient.class);
+        var lock = mock(RLock.class);
+        var cancellation = new ErpKingdeeSyncCancellation(mock(ErpKingdeeSyncRunMapper.class), redis);
+        var command = ErpKingdeeSyncCommand.builder().pageTransactions(true)
+                .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL).targetCode("MO1").build();
+        TenantContextHolder.setTenantId(186L);
+        try {
+            when(redis.getLock("erp:kingdee:execution:186:PRODUCTION_ORDER")).thenReturn(lock);
+            when(lock.tryLock(10, TimeUnit.SECONDS)).thenReturn(true, false).thenThrow(new InterruptedException());
+            cancellation.lockForSync(command);
+            cancellation.unlock("PRODUCTION_ORDER");
+            command.setTargetCode("MO2");
+            assertTrue(assertThrows(ErpOperationRejectedException.class,
+                    () -> cancellation.lockForSync(command)).getMessage().contains("稍后重试"));
+            assertThrows(ErpOperationRejectedException.class, () -> cancellation.lockForSync(command));
+            assertTrue(Thread.interrupted());
+            command.setTargetCode(null);
+            assertThrows(IllegalStateException.class, () -> cancellation.lockForSync(command));
+            verify(lock).tryLock();
+            verify(lock).unlock();
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
     @Test
     void productWritersShareTenantLockAndReleaseTypeLockWhenAnotherWriterIsRunning() {
         RedissonClient redis = mock(RedissonClient.class);

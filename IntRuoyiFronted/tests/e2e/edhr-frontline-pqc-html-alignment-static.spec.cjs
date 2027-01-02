@@ -20,7 +20,9 @@ const quantityColumnStart = inspectionTable.indexOf('<el-table-column label="检
 const quantityColumnEnd = inspectionTable.indexOf('</el-table-column>', quantityColumnStart)
 const quantityColumn = inspectionTable.slice(inspectionTable.indexOf('<template', quantityColumnStart), quantityColumnEnd)
 assert.match(quantityColumn, /getPqcInspectionRowQuantity\(row\)/)
-assert.doesNotMatch(quantityColumn, /支|件|个|只|套/, '检验数量只显示数字，不附加单位。')
+const minimumHint = /<small\s+v-if="row.ruleKey === 'PATROL' && row.taskOption\?\.taskStatus === 'PENDING'"\s+class="frontline-pqc-minimum"[^>]*>[^<]*最少检验 \{\{ getPqcPlannedQuantityForItem\(row.taskOption, row.item.key\) \}\} 支\s*<\/small>/
+assert.match(quantityColumn, minimumHint, '巡检下限单独显示计划数量和单位。')
+assert.doesNotMatch(quantityColumn.replace(minimumHint, ''), /支|件|个|只|套/, '检验数量只显示数字，不附加单位。')
 for (const label of ['检验项目', '检验方法 \/ 标准', '检验数量（支）', '检验结果', '检验设备', '判定', '检验员 \/ 日期']) {
   assert.match(source, new RegExp(`label="${label}"`), `检查列表缺少“${label}”列。`)
 }

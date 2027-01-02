@@ -56,6 +56,16 @@ test('按分配精度合计，先核对再展示，不逐笔取整', () => {
   assert.deepEqual(reviewLines(processRow(0, [])), [])
 })
 
+test('单独报损不增加产量，未报损的零分配仍不可计入', () => {
+  const loss = { ...approved('0.000000'), originalOutputQuantity: 0, originalLossQuantity: 2 }
+  assert.deepEqual(reviewLines(processRow(0, [loss])), [])
+  assert.deepEqual(reviewLines(processRow(11023, [loss, approved(11023)])), [])
+  assert.deepEqual(reviewLines(processRow(11025, [loss, approved(11023)])), ['报工明细与总量不符'])
+  for (const change of [{ originalOutputQuantity: 1 }, { originalLossQuantity: 0 }, { originalLossQuantity: -1 }]) {
+    assert.deepEqual(reviewLines(processRow(0, [{ ...loss, ...change }])), ['报工分配量无效'])
+  }
+})
+
 test('明细缺失、分配量非法或总量不符时不展示推算值', () => {
   assert.deepEqual(reviewLines({ submittedQuantity: 1, submissionCount: 1 }), ['报工明细不完整'])
   assert.deepEqual(reviewLines({ ...processRow(1, [approved(1)]), submissionCount: 2 }), ['报工明细不完整'])

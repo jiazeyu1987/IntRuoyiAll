@@ -29,7 +29,7 @@ public class ProcessPoolProductionReportCorrectionReqVO {
     private String expectedPayloadHash;
 
     @NotNull(message = "完成数量不能为空")
-    @DecimalMin(value = "0.001", message = "完成数量必须大于 0")
+    @DecimalMin(value = "0", message = "完成数量不能小于 0")
     private BigDecimal outputQuantity;
 
     @Valid

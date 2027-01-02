@@ -36,6 +36,7 @@ class ControlledContentDomainEventIdempotencyTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(versionRefMapper.update(any(), any())).thenReturn(1);
         lifecycleCoreService = new ControlledContentLifecycleCoreService(versionRefMapper, transitionAuditMapper,
                 new ControlledContentStateMachine());
     }

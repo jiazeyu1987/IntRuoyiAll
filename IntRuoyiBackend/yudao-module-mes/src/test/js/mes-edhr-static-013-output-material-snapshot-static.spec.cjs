@@ -69,12 +69,16 @@ assert(
 assert(
   outputMaterialCalculator.includes('final class MesOutputMaterialProgressCalculator') &&
     outputMaterialCalculator.includes('calculateConservativeProcessProgress') &&
-    outputMaterialCalculator.includes('parseRequiredOutputMaterialIds') &&
+    outputMaterialCalculator.includes('parseOutputScope(activeOrder, snapshot)') &&
+    outputMaterialCalculator.includes('config.getJSONArray("outputMaterialIds")') &&
+    outputMaterialCalculator.includes('if (rawIds == null)') &&
     outputMaterialCalculator.includes('PRODUCTION_OUTPUT_MATERIAL_IDS_REQUIRED') &&
     outputMaterialCalculator.includes('currentAllocationQuantityByEventId') &&
-    outputMaterialCalculator.includes('outputQuantity.min(allocatedQuantity)') &&
+    outputMaterialCalculator.includes('allocatedQuantity.compareTo(poolQuantity) > 0') &&
+    /outputQuantity\.multiply\(allocatedQuantity\)\s*\.divide\(poolQuantity,/.test(outputMaterialCalculator) &&
+    outputMaterialCalculator.includes('matchedEventIds.containsAll(currentAllocationQuantityByEventId.keySet())') &&
     !outputMaterialCalculator.includes('return allocationProgress == null ? BigDecimal.ZERO : allocationProgress'),
-  'Shared output-material progress calculator must fail fast on missing outputMaterialIds, cap event materialDetails by formal allocation quantity, and must not fall back to allocation progress.'
+  'Shared output-material progress calculator must fail fast on missing outputMaterialIds, prorate event materialDetails by formal allocation quantity, and must not fall back to allocation progress.'
 )
 
 assert(
@@ -105,7 +109,8 @@ assert(
 assert(
   orderProcessCompletionService.includes('MesProcessPoolActiveOrderProcessSnapshotMapper') &&
     orderProcessCompletionService.includes('MesProProcessPoolEventMapper') &&
-    orderProcessCompletionService.includes('eventMapper.selectProductionSubmitsByWorkOrderAndRouteForUpdate') &&
+    !orderProcessCompletionService.includes('eventMapper.selectProductionSubmitsByWorkOrderAndRouteForUpdate') &&
+    orderProcessCompletionService.includes('eventMapper.selectProductionSubmitsByIdsForUpdate(sourceEventIds)') &&
     orderProcessCompletionService.includes('MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress'),
   'Order process completion records must use the same conservative output-material completion quantity as the release gate.'
 )

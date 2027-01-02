@@ -19,7 +19,6 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -112,6 +111,7 @@ public class MesTeamLeaderOrderProcessCompletionService {
             List<MesProcessPoolReportAllocationDO> activeOrderSourceAllocations = ordered(allocationMapper
                     .selectListByWorkOrderIdsAndProcessForUpdate(List.of(workOrderId), key.routeProcessId(),
                             key.processId()).stream()
+                    .filter(allocation -> !MesProcessPoolReportAllocationDO.isLossOnly(allocation))
                     .filter(allocation -> Objects.equals(activeOrder.getId(),
                             allocation.getActiveOrderId()))
                     .toList());
@@ -123,27 +123,16 @@ public class MesTeamLeaderOrderProcessCompletionService {
             if (snapshot == null || !Objects.equals(workOrderId, snapshot.getWorkOrderId())) {
                 throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrder.getId());
             }
-            List<MesProProcessPoolEventDO> productionEvents = new ArrayList<>(
-                    eventMapper.selectProductionSubmitsByWorkOrderAndRouteForUpdate(workOrderId, activeOrder.getRouteId()));
+            // Only allocations locked for this process contribute to progress. Locking the whole
+            // route here can deadlock with a review holding an unrelated submission.
             List<Long> sourceEventIds = activeOrderSourceAllocations.stream()
                     .map(MesProcessPoolReportAllocationDO::getEventId)
                     .filter(Objects::nonNull)
                     .distinct()
+                    .sorted()
                     .toList();
-            if (!sourceEventIds.isEmpty()) {
-                Map<Long, MesProProcessPoolEventDO> productionEventsById = productionEvents.stream()
-                        .filter(Objects::nonNull)
-                        .filter(productionEvent -> productionEvent.getId() != null)
-                        .collect(Collectors.toMap(MesProProcessPoolEventDO::getId, Function.identity(),
-                                (first, ignored) -> first, LinkedHashMap::new));
-                for (MesProProcessPoolEventDO sourceEvent :
-                        eventMapper.selectProductionSubmitsByIdsForUpdate(sourceEventIds)) {
-                    if (sourceEvent != null && sourceEvent.getId() != null) {
-                        productionEventsById.putIfAbsent(sourceEvent.getId(), sourceEvent);
-                    }
-                }
-                productionEvents = new ArrayList<>(productionEventsById.values());
-            }
+            List<MesProProcessPoolEventDO> productionEvents = sourceEventIds.isEmpty()
+                    ? List.of() : eventMapper.selectProductionSubmitsByIdsForUpdate(sourceEventIds);
             persistProcessCompletion(activeOrder, snapshot, productionEvents, activeOrderSourceAllocations, event.getId());
         }
     }

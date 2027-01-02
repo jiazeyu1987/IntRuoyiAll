@@ -201,6 +201,9 @@ const frontlineHarness = kind => {
     assertPqcSignatureAndQuantityReady() {}, assertPqcCurrentProcessAllMethodSubmissionReady() {},
     assertPqcCurrentProcessInspectionDisplayFieldsReady() {}, cloneDeep: x => structuredClone(x),
     buildPqcInspectionSubmitPayloads: () => [{ pqcTaskId: 14, activeOrderId: 13, actualEmployeeId: 7 }],
+    verifyPendingPqcSubmission: async (payloads, current) =>
+      current() && payloads.length === 1 && payloads[0].pqcTaskId === 14 && payloads[0].activeOrderId === 13,
+    describePqcSubmissionIdentity: payload => payload.pqcTaskId,
     pqcMethodKey: (key, p) => key + ':' + p.pqcTaskId, pqcMethodWrites: new Set(),
     pqcUncertainMethods: new Set(), pqcMethodReceipts: new Map(), pqcActionInProgress: ref(false),
     savePendingInspectionDrafts: inputs => inputs.map(() => []), recoverPqcSubmitReceiptAfterUncertainError: async () => false,

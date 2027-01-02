@@ -13,7 +13,7 @@
     :loading="submitting"
     :blocked="blocked"
     :input-attrs="{ 'data-team-leader-batch-approval-signature': true }"
-    :input-disabled="submitting || problem?.blocked || !allClearanceConfirmed || !allPqcReviewed"
+    :input-disabled="submitting || problem?.blocked || !allClearanceConfirmed || !allPqcReviewed || !!internalReviewError"
   >
     <el-alert
       v-if="problem"
@@ -70,6 +70,10 @@
         </template>
       </el-table-column>
     </el-table>
+    <template v-if="leaderType === 'PRODUCTION' && reviewStatus === 'APPROVED'">
+      <el-alert v-if="internalReviewError" :title="internalReviewError" type="error" :closable="false" class="mt-12px" />
+      <InternalReviewItems v-else :rows="pendingRows" />
+    </template>
     <el-alert v-if="pqcDetailsError" :title="pqcDetailsError" type="error" :closable="false" class="mt-12px" />
     <el-form v-if="isRejection || isWithdrawal" label-width="92px" class="mt-20px" @submit.prevent>
       <el-form-item :label="isWithdrawal ? '撤回原因' : '驳回原因'" required>
@@ -119,6 +123,8 @@ import { createSecureUuid } from '@/utils/uuid'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import { buildPqcReviewItems, pqcReviewContextKey } from './pqcInspectionReview'
 import { submissionReviewProblem, type ReviewProblem } from './submissionReviewProblem'
+import InternalReviewItems from './InternalReviewItems.vue'
+import { internalReviewProblem } from './internalReview'
 const signatureFields = createSignature()
 
 const props = defineProps<{
@@ -169,6 +175,9 @@ const loadPqcDetails = async () => {
           String(row.workOrderId) !== String(detail.workOrderId) || !detail.pqcOrderContext) {
         throw new Error('检验记录的订单或生产上下文不完整，请刷新后重新选择')
       }
+      if (detail.nonconformanceReviewPending) {
+        throw new Error('所选订单正在不合格评审中，请待处置完成后刷新列表重新选择')
+      }
       if (!row.expectedReviews?.length || pqcReviewContextKey(row.expectedReviews) !== pqcReviewContextKey(detail.expectedReviews)) {
         throw new Error('检验记录或签名范围已变化，请关闭后刷新列表重新选择')
       }
@@ -182,7 +191,15 @@ const loadPqcDetails = async () => {
     pqcDetailsError.value = error instanceof Error ? error.message : String(error)
   }
 }
-const blocked = computed(() => !!problem.value?.blocked || !pendingRows.value.length ||
+const internalReviewError = computed(() => {
+  if (props.leaderType !== 'PRODUCTION' || props.reviewStatus !== 'APPROVED') return ''
+  for (const row of pendingRows.value) {
+    const error = internalReviewProblem(row)
+    if (error) return error
+  }
+  return ''
+})
+const blocked = computed(() => !!problem.value?.blocked || !!internalReviewError.value || !pendingRows.value.length ||
   !signaturePassword.value.trim() || !allClearanceConfirmed.value || !allPqcReviewed.value || missingReason.value)
 const guard = createFormalActionGuard(() => JSON.stringify([
   route.fullPath, invalidation.syncSession().key, props.leaderType, props.reviewStatus
@@ -210,6 +227,7 @@ onBeforeUnmount(reset)
 onDeactivated(() => { reset(); visible.value = false })
 
 const submit = async () => {
+  if (internalReviewError.value) return
   if (submitting.value || problem.value?.blocked || !pendingRows.value.length || !signaturePassword.value.trim() || missingReason.value || !allPqcReviewed.value) return
   problem.value = undefined
   if (isWithdrawal.value && props.leaderType !== 'PRODUCTION') {

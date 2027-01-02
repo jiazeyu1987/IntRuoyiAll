@@ -16,6 +16,8 @@ public class MesSubmissionReviewExpectedContext {
     private Integer reviewRound;
     private String reviewStatus;
     private Integer allocationVersion;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String internalReviewHash;
 
     public static MesSubmissionReviewExpectedContext fromDisplayedEvent(ProcessPoolTimelineEventReadDO event) {
         if(event.getOriginalPayloadJson()==null || event.getDisplayedReviewId()==null

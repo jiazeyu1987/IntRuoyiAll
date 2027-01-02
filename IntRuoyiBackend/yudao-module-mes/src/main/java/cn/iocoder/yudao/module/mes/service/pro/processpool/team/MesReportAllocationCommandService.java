@@ -88,6 +88,7 @@ public class MesReportAllocationCommandService {
     private final MesProcessPoolReportAllocationStateMapper stateMapper;
     private final MesProcessPoolReportAllocationAdjustmentAuditMapper auditMapper;
     private final MesProcessPoolSubmissionReviewMapper reviewMapper;
+    @jakarta.annotation.Resource private MesInternalProductionReview internalReview;
     private final MesReportAllocationPoolQuantityService poolQuantityService;
     private final MesReportAllocationReleaseStateService releaseStateService;
     private final MesTeamLeaderOrderProcessTargetService targetService;
@@ -202,7 +203,7 @@ public class MesReportAllocationCommandService {
     @Transactional(rollbackFor = Exception.class)
     public void createInitialAllocation(Long eventId, Long activeOrderId, BigDecimal outputQuantity) {
         if (eventId == null || activeOrderId == null || outputQuantity == null
-                || outputQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+                || outputQuantity.signum() < 0) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "frontlineInitialAllocation");
         }
         MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
@@ -220,6 +221,10 @@ public class MesReportAllocationCommandService {
         List<MesProcessPoolReportAllocationDO> current = allocationMapper.selectListByEventIdForUpdate(eventId);
         var payload = JsonUtils.parseTree(event.getRawPayload());
         var submittedOrderId = payload == null ? null : payload.path("activeOrderId");
+        boolean lossOnly = outputQuantity.signum() == 0;
+        if (lossOnly && !isSignedLossOnly(event, activeOrderId)) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "frontlineInitialAllocation.lossQuantity");
+        }
         var nestedOrderId = payload == null ? null : payload.path("activeOrderProcess").path("activeOrderId");
         if (!activeOrderId.equals(MesProductionPayloadId.positive(submittedOrderId))
                 || (nestedOrderId != null && !nestedOrderId.isMissingNode() && !nestedOrderId.isNull()
@@ -240,12 +245,14 @@ public class MesReportAllocationCommandService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        String mode = lossOnly ? MesProcessPoolReportAllocationDO.MODE_FRONTLINE_LOSS
+                : MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED;
         MesProcessPoolReportAllocationDO allocation = MesProcessPoolReportAllocationDO.builder()
                 .eventId(eventId).reviewId(null).leaderUserId(activeOrder.getLeaderUserId())
                 .activeOrderId(activeOrderId).workOrderId(activeOrder.getWorkOrderId())
                 .routeProcessId(event.getRouteProcessId()).processId(event.getProcessId())
                 .allocatedQuantity(outputQuantity)
-                .allocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED)
+                .allocationMode(mode)
                 .lifecycleStatus(MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT)
                 .createdVersion(1).confirmedAt(now).build();
         if (!Boolean.TRUE.equals(allocationMapper.insertBatch(List.of(allocation)))) {
@@ -259,7 +266,7 @@ public class MesReportAllocationCommandService {
                         .beforeQuantity(BigDecimal.ZERO).afterQuantity(outputQuantity).deltaQuantity(outputQuantity)
                         .actorUserId(event.getDeviceAccountId())
                         .adjustmentReason("一线生产选择活跃订单后自动分配")
-                        .allocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED)
+                        .allocationMode(mode)
                         .changeSource(MesProcessPoolReportAllocationAdjustmentAuditDO.SOURCE_INITIAL_BASELINE)
                         .occurredAt(now).build();
         if (!Boolean.TRUE.equals(auditMapper.insertBatch(List.of(audit)))) {
@@ -270,9 +277,27 @@ public class MesReportAllocationCommandService {
         if (stateMapper.updateById(state) != 1) {
             throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_VERSION_CONFLICT, eventId, 0, 1);
         }
-        quantityFragmentService.rebuildForVersion(event, 1, List.of(allocation));
+        if (!lossOnly) quantityFragmentService.rebuildForVersion(event, 1, List.of(allocation));
         reportManagementSummaryService.refreshProductionEvent(event);
         appendInitialAllocationGxpAudit(event, activeOrder, allocation, state);
+    }
+
+    public static boolean isSignedLossOnly(MesProProcessPoolEventDO event, Long orderId) {
+        if (event == null || orderId == null || event.getSignatureId() == null || event.getSignatureId() <= 0
+                || !MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())
+                || event.getReportOutputQuantity() == null || event.getReportOutputQuantity().signum() != 0
+                || StrUtil.isBlank(event.getRawPayload())) return false;
+        var raw = JsonUtils.parseTree(event.getRawPayload());
+        if (raw == null) return false;
+        var process = raw.path("activeOrderProcess");
+        return orderId.equals(MesProductionPayloadId.positive(raw.path("activeOrderId")))
+                && orderId.equals(MesProductionPayloadId.positive(process.path("activeOrderId")))
+                && Objects.equals(event.getRouteProcessId(), MesProductionPayloadId.positive(process.path("routeProcessId")))
+                && Objects.equals(event.getProcessId(), MesProductionPayloadId.positive(process.path("processId")))
+                && MesProductionPayloadId.positive(process.path("activeOrderProcessSnapshotId")) != null
+                && raw.path("outputQuantity").isNumber() && raw.path("outputQuantity").decimalValue().signum() == 0
+                && raw.path("lossQuantity").isNumber() && raw.path("lossQuantity").decimalValue().signum() > 0
+                && raw.path("hasActualLoss").isBoolean() && raw.path("hasActualLoss").booleanValue();
     }
 
     private void appendInitialAllocationGxpAudit(MesProProcessPoolEventDO event,
@@ -487,7 +512,15 @@ public class MesReportAllocationCommandService {
         Map<Long, MesTeamLeaderOrderProcessTarget> targets = validation.targets();
         BigDecimal desiredTotal = desired.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal allocationTotal = lockedTotal.add(desiredTotal);
-        if (allocationTotal.signum() <= 0) {
+        var latestReview = reviewMapper.selectLatestByEventIdForUpdate(event.getId());
+        // 退回时原关联已失效，仅允许按本次退回签名更正的报损重新关联原单。
+        boolean lossOnly = directOrderApproval && !lockedIds.contains(submittedActiveOrderId)
+                && isSignedLossOnly(event, submittedActiveOrderId)
+                && ((current.size() == 1 && MesProcessPoolReportAllocationDO.isLossOnly(current.get(0)))
+                    || (current.isEmpty() && latestReview != null
+                        && MesProcessPoolSubmissionReviewDO.STATUS_REJECTED.equals(latestReview.getReviewStatus())
+                        && returnCorrectionResolver.find(event, latestReview) != null));
+        if (allocationTotal.signum() <= 0 && !lossOnly) {
             throw new cn.iocoder.yudao.framework.common.exception.ServiceException(
                     PRO_PROCESS_POOL_REPORT_ALLOCATION_TOTAL_MISMATCH.getCode(),
                     directOrderApproval ? "报工数量必须大于0" : "分配总量必须大于0，请先完成订单和数量分配");
@@ -502,7 +535,6 @@ public class MesReportAllocationCommandService {
         }
 
         Map<Long, BigDecimal> before = aggregateRows(editableOld);
-        var latestReview = reviewMapper.selectLatestByEventIdForUpdate(event.getId());
         ReviewEvidenceRequirement evidenceRequirement = before.equals(desired) ? reviewEvidenceRequirement(event, current)
                 : new ReviewEvidenceRequirement(latestReview == null || !hasApprovedReviewEvidence(latestReview), null);
         if (evidenceRequirement.required() || !before.equals(desired)) {
@@ -510,7 +542,7 @@ public class MesReportAllocationCommandService {
         }
         if (evidenceRequirement.required()) {
             Set<Long> evidenceOrders = current.stream()
-                    .filter(row -> row.getAllocatedQuantity() != null && row.getAllocatedQuantity().signum() > 0)
+                    .filter(row -> lossOnly || row.getAllocatedQuantity() != null && row.getAllocatedQuantity().signum() > 0)
                     .filter(row -> evidenceRequirement.required() || !lockedIds.contains(row.getActiveOrderId()))
                     .map(MesProcessPoolReportAllocationDO::getActiveOrderId)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -591,7 +623,7 @@ public class MesReportAllocationCommandService {
                             "REVIEW:" + auditReview.getId());
                 }
             }
-            if (!current.isEmpty()) {
+            if (!current.isEmpty() && !lossOnly) {
                 completionService.reconcileAffectedAllocations(event, current.stream()
                         .filter(row -> !lockedIds.contains(row.getActiveOrderId())).toList());
             }
@@ -653,7 +685,8 @@ public class MesReportAllocationCommandService {
                     .eventId(event.getId()).reviewId(reviewId).leaderUserId(command.getLeaderUserId())
                     .activeOrderId(order.getId()).workOrderId(order.getWorkOrderId())
                     .routeProcessId(target.routeProcessId()).processId(target.processId())
-                    .allocatedQuantity(entry.getValue()).allocationMode(command.getAllocationMode())
+                    .allocatedQuantity(entry.getValue()).allocationMode(lossOnly
+                            ? MesProcessPoolReportAllocationDO.MODE_FRONTLINE_LOSS : command.getAllocationMode())
                     .lifecycleStatus(MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT)
                     .createdVersion(newVersion).confirmedAt(now).build();
         }).toList();
@@ -662,11 +695,13 @@ public class MesReportAllocationCommandService {
         }
         List<MesProcessPoolReportAllocationDO> next = new ArrayList<>(locked);
         next.addAll(inserted);
-        if (locked.isEmpty()) quantityFragmentService.rebuildForVersion(event, newVersion, inserted);
-        else quantityFragmentService.rebuildPreservingAllocations(event, newVersion, inserted, locked);
-        List<MesProcessPoolReportAllocationDO> affected = new ArrayList<>(editableOld);
-        affected.addAll(inserted);
-        completionService.reconcileAffectedAllocations(event, affected);
+        if (!lossOnly) {
+            if (locked.isEmpty()) quantityFragmentService.rebuildForVersion(event, newVersion, inserted);
+            else quantityFragmentService.rebuildPreservingAllocations(event, newVersion, inserted, locked);
+            List<MesProcessPoolReportAllocationDO> affected = new ArrayList<>(editableOld);
+            affected.addAll(inserted);
+            completionService.reconcileAffectedAllocations(event, affected);
+        }
         insertAudits(event, command, newVersion, before, desired, editableOld, activeById, targets, now);
         state.setCurrentVersion(newVersion).setLastIdempotencyKey(command.getIdempotencyKey())
                 .setLastRequestHash(requestHash).setLastChangedBy(command.getLeaderUserId()).setLastChangedAt(now);
@@ -752,12 +787,16 @@ public class MesReportAllocationCommandService {
         }
 
         validateDisplayedProductionContext(event, state, expectedReview);
+        boolean lossOnly = current.size() == 1 && MesProcessPoolReportAllocationDO.isLossOnly(current.get(0))
+                && isSignedLossOnly(event, current.get(0).getActiveOrderId());
         Set<Long> activeOrderIds = current.stream()
-                .filter(line -> line.getAllocatedQuantity() != null && line.getAllocatedQuantity().signum() > 0)
+                .filter(line -> lossOnly || line.getAllocatedQuantity() != null && line.getAllocatedQuantity().signum() > 0)
                 .map(MesProcessPoolReportAllocationDO::getActiveOrderId)
                 .filter(Objects::nonNull)
                 .sorted()
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+        // 已撤掉分配的退回报工仍须守住提交时的生产周期。
+        addPayloadSourceOrder(event, activeOrderIds);
         Map<Long, MesProcessPoolActiveOrderDO> activeById = new LinkedHashMap<>();
         for (Long activeOrderId : activeOrderIds) {
             activeById.put(activeOrderId, lockedOrders.get(activeOrderId));
@@ -798,9 +837,9 @@ public class MesReportAllocationCommandService {
         }
 
         // Rebuild with an empty current allocation set: this supersedes FIFO lines and restores fragment balances.
-        quantityFragmentService.rebuildForVersion(event, rejectedVersion, List.of());
+        if (!lossOnly) quantityFragmentService.rebuildForVersion(event, rejectedVersion, List.of());
         if (!current.isEmpty()) {
-            completionService.reconcileAffectedAllocations(event, current);
+            if (!lossOnly) completionService.reconcileAffectedAllocations(event, current);
             insertRejectionAudits(event, leaderUserId, rejectReason, rejectedVersion, current);
         }
 
@@ -1650,20 +1689,29 @@ public class MesReportAllocationCommandService {
                                                                   MesReportAllocationSaveCommand command,
                                                                   LocalDateTime reviewedAt) {
         var correction = returnCorrectionResolver.find(event, reviewMapper.selectLatestByEventIdForUpdate(event.getId()));
+        var scope = MesInternalProductionReview.isLastStep(event.getRawPayload())
+                ? internalReview.forApproval(event, command.getExpectedReview())
+                : new MesInternalProductionReview.Scope(List.of(), List.of());
+        String digest = scope.hash(event.getId());
+        if (!Objects.equals(digest, command.getExpectedReview().getInternalReviewHash())) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "内部工序");
+        }
+        String suffix = MesInternalProductionReview.signedSuffix(digest);
         Long signatureId = correction == null ? signatureService.recordTeamLeaderReviewSignature(command.getLeaderUserId(),
-                command.getSignaturePassword(), "组长批准生产报工:PRODUCTION:" + event.getId(),
+                command.getSignaturePassword(), "组长批准生产报工:PRODUCTION:" + event.getId() + suffix,
                 "PROCESS_POOL_EVENT", event.getId(), "生产报工组长复核")
                 : signatureService.recordTeamLeaderReviewSignature(command.getLeaderUserId(), command.getSignaturePassword(),
-                    "组长复核本人更正报工:PRODUCTION:" + event.getId(), reviewSignatureContext(event, "APPROVED", correction));
+                    "组长复核本人更正报工:PRODUCTION:" + event.getId() + suffix, reviewSignatureContext(event, "APPROVED", correction));
         return new ReviewSignaturePayload(signatureId, command.getLeaderUserId(),
-                buildApprovedReviewSignatureSnapshot(event, command, signatureId, reviewedAt));
+                buildApprovedReviewSignatureSnapshot(event, command, signatureId, reviewedAt, scope.sources()));
     }
 
     private String buildApprovedReviewSignatureSnapshot(MesProProcessPoolEventDO event,
                                                         MesReportAllocationSaveCommand command,
                                                         Long signatureId,
-                                                        LocalDateTime reviewedAt) {
+                                                        LocalDateTime reviewedAt, List<MesInternalProductionReview.Source> sources) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
+        if (!sources.isEmpty()) snapshot.put("internalSources", sources);
         snapshot.put("signatureId", signatureId);
         snapshot.put("actorId", command.getLeaderUserId());
         snapshot.put("expectedReview", command.getExpectedReview());

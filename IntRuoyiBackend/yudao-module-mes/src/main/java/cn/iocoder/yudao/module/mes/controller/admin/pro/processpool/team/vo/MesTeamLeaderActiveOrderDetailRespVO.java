@@ -48,6 +48,9 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
+    private List<PreviousLossCycle> previousLossCycles;
+    public record PreviousLossCycle(Long activeOrderId, List<ProcessDetail> processes,
+            cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionLossSummary formalLossSummary) { }
     private List<OperationFact> operationFacts;
     /** Released formal batch-record cell corrections projected onto this detached view. */
     private Map<String,Object> releasedFormCorrections = new LinkedHashMap<>();
@@ -272,6 +275,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private Integer inspectionGroupNo;
         private java.util.List<String> reviewStatuses;
         private Boolean qaConcessionClosed;
+        private String qaClosedDisposition;
         private Integer actualInspectionQuantity;
         private Integer scrapQuantity;
         private Integer submittedInspectionQuantity;

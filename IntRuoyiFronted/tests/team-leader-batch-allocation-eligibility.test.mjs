@@ -24,13 +24,20 @@ const harness = () => {
     ALL_PQC_RANGES: 0,
     pqcApprovalRange: { value: 0 },
     reviewEvent: { value: undefined },
+    reviewDialogMode: { value: 'APPROVAL' },
     structuredClone,
     toRaw: value => value
   }
+  const internal = readFileSync(new URL('../src/views/mes/pro/processpool/components/internalReview.ts', import.meta.url), 'utf8')
+  const module = { exports: {} }
+  runInNewContext(ts.transpileModule(internal, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+  }).outputText, module)
+  context.internalReviewProblem = module.exports.internalReviewProblem
   runInNewContext(ts.transpileModule(
     [
       'isProductionReportOpen', 'canManageProductionReport', 'canApproveProductionSubmission',
-      'canReviewSubmission', 'isSubmissionHead', 'approvalRangeKey', 'inApprovalRange',
+      'canReviewSubmission', 'canOpenPqcSubmissionNonconformanceReview', 'isSubmissionHead', 'approvalRangeKey', 'inApprovalRange',
       'isSubmissionOrderFrozen', 'canWithdrawProductionApproval', 'canBatchApproveSubmission', 'requireProductionDisplayedReview'
     ].map(extract).join('\n') +
     '\nglobalThis.canSelect = canBatchApproveSubmission; globalThis.displayedReview = requireProductionDisplayedReview',
@@ -75,6 +82,11 @@ test('PQC selection still uses its own review conditions without production allo
   assert.equal(h.canSelect(row), true)
   assert.equal(h.canSelect({ ...row, pqcLine: { submissionSpan: 0 } }), false)
   assert.equal(h.canSelect({ ...row, processInspectionAggregationStatus: 'AGGREGATED' }), false)
+  const frozen = { ...row, nonconformanceReviewPending: true }
+  assert.equal(h.canSelect(frozen), false)
+  assert.equal(runInNewContext('canReviewSubmission({ id: 42, nonconformanceReviewPending: true })', h), false)
+  assert.equal(runInNewContext('canOpenPqcSubmissionNonconformanceReview({ id: 42, activeOrderId: 1, nonconformanceReviewPending: true })', h), false)
+  assert.equal(runInNewContext('canOpenPqcSubmissionNonconformanceReview({ id: 42, activeOrderId: 1, nonconformanceReviewPending: false })', h), true)
   h.pqcApprovalRange.value = JSON.stringify([1, '前段'])
   assert.equal(h.canSelect(row), true)
   assert.equal(h.canSelect({ ...row, activeOrderId: 2 }), false)
@@ -91,6 +103,8 @@ test('production approval requires a unique displayed review matching the event 
   }
   h.reviewEvent.value = { ...pending, expectedReviews: [review] }
   assert.deepEqual(h.displayedReview(), review)
+  h.reviewEvent.value = { ...pending, expectedReviews: [{ ...review, internalReviewHash: 'signed' }] }
+  assert.throws(h.displayedReview, /内部工序复核信息不完整/)
   for (const expectedReviews of [
     [], [review, review], [{ ...review, eventId: 43 }], [{ ...review, allocationVersion: null }]
   ]) {

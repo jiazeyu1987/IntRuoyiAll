@@ -13,6 +13,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.Objects;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_ACTIVE_REF_CONFLICT;
+
 /**
  * MES route-version adapter for the platform controlled-content lifecycle.
  */
@@ -57,6 +60,10 @@ public class MesProRouteControlledContentAdapter {
         if (activeRef == null) {
             throw new IllegalStateException("controlled content active ref does not exist for route: "
                     + candidate.getRouteId());
+        }
+        if (!Objects.equals(activeRef.getNativeVersionId(), active.getId())) {
+            throw exception(PRO_ROUTE_ACTIVE_REF_CONFLICT, active.getRouteId(), active.getVersionNo(), active.getId(),
+                    activeRef.getVersionNo(), activeRef.getNativeVersionId());
         }
         lifecycleCoreService.createCandidateRef(key, candidate.getRouteId(), candidate.getId(),
                 candidate.getVersionNo(), candidate.getLifecycleStatus(), activeRef.getId(), active.getId(),

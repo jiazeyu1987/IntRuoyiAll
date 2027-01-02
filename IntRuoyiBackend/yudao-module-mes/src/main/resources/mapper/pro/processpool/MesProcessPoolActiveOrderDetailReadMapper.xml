@@ -240,6 +240,7 @@
                process_snapshot.planned_quantity_snapshot AS requiredQuantity,
                allocation.event_id AS eventId,
                allocation.allocated_quantity AS submittedQuantity,
+               allocation.allocation_mode AS allocationMode,
                <include refid="ActualEmployeeName"/> AS submitterName,
                pool_event.server_submit_time AS submittedAt,
                pool_event.signature_id AS submitterSignatureId,

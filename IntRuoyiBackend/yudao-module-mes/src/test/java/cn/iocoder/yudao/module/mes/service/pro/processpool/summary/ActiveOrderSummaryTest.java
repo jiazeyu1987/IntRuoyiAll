@@ -296,6 +296,40 @@ class ActiveOrderSummaryTest {
     }
 
     @Test
+    void revisionConflictRollsBackAndReportsAnExplicitConflictInsteadOfAnUnknownWrite() {
+        sql.execute("SET MODE MySQL");
+        sql.execute("CREATE TABLE mes_pro_process_pool_active_order(tenant_id BIGINT, id BIGINT, work_order_id BIGINT)");
+        sql.execute("""
+                CREATE TABLE mes_pro_edhr_nonconformance_review(tenant_id BIGINT, active_order_id BIGINT,
+                    work_order_id BIGINT, deleted INT, review_status VARCHAR, disposition VARCHAR)
+                """);
+        sql.update("INSERT INTO mes_pro_active_order_dirty VALUES(1,101,0)");
+        var orders = mock(MesProcessPoolActiveOrderMapper.class);
+        var manager = new DataSourceTransactionManager(db);
+        var concurrent = new TransactionTemplate(manager);
+        concurrent.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+        when(orders.selectByIds(List.of(101L))).thenAnswer(call -> {
+            concurrent.executeWithoutResult(status ->
+                    sql.update("UPDATE mes_pro_active_order_summary SET revision=2 WHERE tenant_id=1 AND active_order_id=101"));
+            return List.of();
+        });
+        var writer = new ActiveOrderSummaryWriter(new NamedParameterJdbcTemplate(db), orders,
+                mock(MesTeamLeaderActiveOrderService.class), mock(MesFrontlinePqcContextService.class),
+                mock(MesFrontlineOrderProjectCodeService.class), mock(MesFrontlineReworkContextService.class),
+                mock(MesProWorkOrderMapper.class), mock(MesReportAllocationReleaseStateService.class),
+                mock(MesProEdhrNonconformanceReviewMapper.class));
+        var failure = assertThrows(ServiceException.class, () -> new TransactionTemplate(manager).executeWithoutResult(status -> {
+            sql.update("INSERT INTO mes_pro_process_pool_active_order VALUES(1,101,7)");
+            writer.initializeBatch();
+        }));
+        assertEquals(409, failure.getCode());
+        assertTrue(failure.getMessage().contains("核对最新记录"));
+        assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM mes_pro_process_pool_active_order", Integer.class));
+        assertEquals(2, sql.queryForObject("SELECT revision FROM mes_pro_active_order_summary WHERE active_order_id=101", Integer.class));
+        assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM mes_pro_active_order_dirty", Integer.class));
+    }
+
+    @Test
     void failureRollsBackSourceAndLeavesUnacknowledgedKeysBlockingOnlyTheirTenant() {
         sql.update("INSERT INTO mes_pro_active_order_dirty VALUES(1,101,0)");
         var leaderError = assertThrows(ServiceException.class, () -> reader.leaderList(11L));

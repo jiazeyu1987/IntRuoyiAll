@@ -103,8 +103,39 @@ public class MesPqcConcessionProgressResolver {
                 && Objects.equals(order.getRouteVersionId(), task.getRouteVersionId());
     }
 
+    /** 历史展示包含复核后的原检验，不用于判定当前任务进度或放行。 */
+    public Map<Long, String> closedDispositionsByTaskId(MesProcessPoolActiveOrderDO order,
+                                                        List<MesPqcInspectionTaskDO> tasks) {
+        var eligible = tasks.stream().filter(task -> belongsToOrder(order, task)).toList();
+        if (eligible.isEmpty()) return Map.of();
+        var sources = eligible.stream().map(MesPqcInspectionTaskDO::getSubmittedEventId).collect(Collectors.toSet());
+        var bySource = reviews.selectLatestBySourceIds(SOURCE_TYPE_PQC_SUBMISSION, sources, order.getTenantId())
+                .stream().collect(Collectors.toMap(MesProEdhrNonconformanceReviewDO::getSourceId, review -> review));
+        Map<Long, String> closed = new LinkedHashMap<>();
+        for (var task : eligible) {
+            var review = bySource.get(task.getSubmittedEventId());
+            if (review != null && hasSignedClosure(order, task, review)) {
+                closed.put(task.getId(), review.getDisposition());
+            }
+        }
+        return closed;
+    }
+
     public static boolean isValidConcession(MesProcessPoolActiveOrderDO order, MesPqcInspectionTaskDO task,
                                              MesProEdhrNonconformanceReviewDO review) {
+        return DISPOSITION_CONCESSION_RELEASE.equals(review.getDisposition()) && hasSignedClosure(order, task, review);
+    }
+
+    private static boolean hasSignedClosure(MesProcessPoolActiveOrderDO order, MesPqcInspectionTaskDO task,
+                                            MesProEdhrNonconformanceReviewDO review) {
+        String disposition = review.getDisposition();
+        if (DISPOSITION_VOID.equals(disposition)) {
+            if (review.getVoidedAt() == null || review.getUnfrozenAt() != null) return false;
+        } else if (DISPOSITION_REWORK.equals(disposition) || DISPOSITION_CONCESSION_RELEASE.equals(disposition)) {
+            if (review.getUnfrozenAt() == null || review.getVoidedAt() != null) return false;
+        } else {
+            return false;
+        }
         // Whole-order dispositions and prose references do not establish task-level coverage.
         if (!SOURCE_TYPE_PQC_SUBMISSION.equals(review.getSourceType())
                 || !belongsToOrder(order, task) || !task.getSubmittedEventId().equals(review.getSourceId())
@@ -112,8 +143,7 @@ public class MesPqcConcessionProgressResolver {
                 || !Objects.equals(order.getId(), review.getActiveOrderId())
                 || !Objects.equals(order.getWorkOrderId(), review.getWorkOrderId())
                 || !STATUS_CLOSED.equals(review.getReviewStatus())
-                || !DISPOSITION_CONCESSION_RELEASE.equals(review.getDisposition())
-                || review.getClosedAt() == null || review.getUnfrozenAt() == null || review.getVoidedAt() != null
+                || review.getClosedAt() == null
                 || review.getQaUserId() == null || review.getId() == null
                 || StrUtil.hasBlank(review.getReviewOpinion(), review.getQaSignature(), review.getTraceSnapshotJson())) return false;
         // Malformed stored JSON is surfaced rather than silently treated as valid evidence.
@@ -122,11 +152,11 @@ public class MesPqcConcessionProgressResolver {
         return trace.path("reviewId").asLong() == review.getId()
                 && SOURCE_TYPE_PQC_SUBMISSION.equals(trace.path("sourceType").asText())
                 && trace.path("sourceId").asLong() == review.getSourceId()
-                && DISPOSITION_CONCESSION_RELEASE.equals(trace.path("disposition").asText())
+                && disposition.equals(trace.path("disposition").asText())
                 && "QA_DISPOSITION".equals(signature.path("actionType").asText())
                 && signature.path("reviewId").asLong() == review.getId()
                 && signature.path("qaUserId").asLong() == review.getQaUserId()
-                && DISPOSITION_CONCESSION_RELEASE.equals(signature.path("disposition").asText())
+                && disposition.equals(signature.path("disposition").asText())
                 && signature.path("signatureId").asLong() > 0
                 && ("电子签名#" + signature.path("signatureId").asLong()).equals(review.getQaSignature())
                 && !signature.path("aggregateHash").asText("").isBlank()

@@ -658,7 +658,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
     }
 
     @Test
-    void shouldSaveExplicitZeroForEveryOutputMaterialWithoutProgressAllocation() {
+    void shouldBindSignedLossToSelectedOrderWithZeroProductionProgress() {
         when(processPoolSubmitEventService.findExistingSubmitEvent(any())).thenReturn(Optional.empty());
         when(feedbackService.createFrontlineFeedback(any())).thenReturn(501L);
         when(processPoolSubmitEventService.createSubmitEvent(any())).thenReturn(801L);
@@ -681,7 +681,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
                 && command.entries().stream().allMatch(entry -> BigDecimal.ZERO.compareTo(entry.outputQuantity()) == 0)));
         verify(processPoolSubmitEventService).createSubmitEvent(argThat(payload ->
                 BigDecimal.ZERO.compareTo(payload.getOutputQuantity()) == 0));
-        org.mockito.Mockito.verify(processPoolSubmitEventService, org.mockito.Mockito.never()).createInitialAllocation(any(), any(), any());
+        verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, BigDecimal.ZERO);
     }
 
     @Test
@@ -788,6 +788,104 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         verifyNoInteractions(autoCodeRecordService, signatureService);
         verify(submitAuthorizationService, never()).authorizeNewSubmission(any(), any());
         verify(processPoolSubmitEventService, never()).createSubmitEvent(any());
+    }
+
+    interface ReceiptProbe {
+        @org.apache.ibatis.annotations.Select("SELECT id FROM receipt_probe WHERE submission_key = #{key}")
+        Long find(String key);
+    }
+
+    @Test
+    void lockedLookupSeesOtherConnectionsCommitDespiteFirstLevelSessionCache() {
+        var ds = new org.h2.jdbcx.JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:receipts" + java.util.UUID.randomUUID());
+        var config = new org.apache.ibatis.session.Configuration(new org.apache.ibatis.mapping.Environment(
+                "test", new org.mybatis.spring.transaction.SpringManagedTransactionFactory(), ds));
+        config.addMapper(ReceiptProbe.class);
+        var session = new org.mybatis.spring.SqlSessionTemplate(
+                new org.apache.ibatis.session.SqlSessionFactoryBuilder().build(config));
+        ReflectionTestUtils.setField(submitService, "sqlSessionTemplate", session);
+        var probe = session.getMapper(ReceiptProbe.class);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(processPoolSubmitEventService.findExistingSubmitEvent(any())).thenAnswer(invocation -> {
+            var lookup = invocation.getArgument(0,
+                    cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolSubmitEventCreateReqBO.class);
+            var key = lookup.getProcessPoolSubmissionIdempotencyKey();
+            var id = probe.find(key);
+            if (calls.incrementAndGet() == 1) {
+                assertNull(id);
+                try (var second = ds.getConnection();
+                     var insert = second.prepareStatement("INSERT INTO receipt_probe VALUES (801, ?)")) {
+                    insert.setString(1, key);
+                    insert.executeUpdate();
+                }
+                assertNull(probe.find(key), "第一次的空结果应保留在同一 SqlSession 中");
+                return Optional.empty();
+            }
+            assertEquals(801L, id);
+            return Optional.of(new MesProcessPoolSubmitEventResult().setProcessPoolEventId(id)
+                    .setSignatureIdentityDomain("SYSTEM_USER").setFeedbackId(501L)
+                    .setParameterAuditResult(MesFrontlineParameterAuditResult.empty()));
+        });
+        stubValidLossReason();
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            tx.executeWithoutResult(status -> {
+                new org.springframework.jdbc.core.JdbcTemplate(ds)
+                        .execute("CREATE TABLE receipt_probe(id BIGINT, submission_key VARCHAR(200))");
+                var receipt = MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService,
+                        MesProFrontlineFeedbackSubmitTestData.buildSubmitReq());
+                assertEquals(801L, receipt.getProcessPoolEventId());
+            });
+        }
+        assertEquals(2, calls.get());
+        verifyNoInteractions(feedbackService, signatureService, autoCodeRecordService);
+        verify(processPoolSubmitEventService, never()).createSubmitEvent(any());
+    }
+
+    @Test
+    void shouldVerifyReceiptThatAppearsWhileWaitingForOrderLockWithoutWritingAgain() {
+        stubConcurrentReceipt();
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            var receipt = MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService,
+                    MesProFrontlineFeedbackSubmitTestData.buildSubmitReq());
+            assertEquals(801L, receipt.getProcessPoolEventId());
+            assertEquals(501L, receipt.getFeedbackId());
+        }
+        verify(processPoolSubmitEventService, times(2)).findExistingSubmitEvent(any());
+        verify(activeOrderSnapshotResolver, never()).markPickReferenced(any());
+        verifyNoInteractions(feedbackService, signatureService, autoCodeRecordService);
+        verify(processPoolSubmitEventService, never()).createSubmitEvent(any());
+    }
+
+    @Test
+    void shouldRejectUnsignedReceiptThatAppearsWhileWaitingForOrderLock() {
+        stubConcurrentReceipt();
+        var evidence = (MesProductionSignatureEvidenceService)
+                ReflectionTestUtils.getField(submitService, "productionReplayEvidence");
+        when(evidence.isValidForEvent(any())).thenReturn(false);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            var error = assertThrows(IllegalStateException.class,
+                    () -> MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService,
+                            MesProFrontlineFeedbackSubmitTestData.buildSubmitReq()));
+            assertEquals("PRODUCTION_REPLAY_EVIDENCE_INVALID", error.getMessage());
+        }
+        verifyNoInteractions(feedbackService, signatureService, autoCodeRecordService);
+        verify(processPoolSubmitEventService, never()).createSubmitEvent(any());
+    }
+
+    private void stubConcurrentReceipt() {
+        var result = new MesProcessPoolSubmitEventResult().setSignatureIdentityDomain("SYSTEM_USER")
+                .setFeedbackId(501L).setProcessPoolEventId(801L)
+                .setParameterAuditResult(MesFrontlineParameterAuditResult.empty());
+        when(processPoolSubmitEventService.findExistingSubmitEvent(any()))
+                .thenReturn(Optional.empty()).thenReturn(Optional.of(result));
+        stubValidLossReason();
     }
 
     @Test

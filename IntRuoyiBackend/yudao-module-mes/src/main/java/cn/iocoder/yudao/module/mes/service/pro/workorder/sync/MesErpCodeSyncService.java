@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeItemSyncServic
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.*;
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import jakarta.annotation.Resource;
 import org.springframework.transaction.annotation.Propagation;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,7 +54,13 @@ public class MesErpCodeSyncService {
             throw failure("不支持的ERP同步类型：" + syncType);
         }
         if ("PRODUCTION_ORDER".equals(syncType)) {
-            return syncBusiness(syncType, code);
+            try {
+                return syncBusiness(syncType, code);
+            } catch (ErpOperationRejectedException rejected) {
+                RuntimeException error = failure(rejected.getMessage());
+                error.initCause(rejected);
+                throw error;
+            }
         }
         AtomicReference<Result> result = new AtomicReference<>();
         kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
